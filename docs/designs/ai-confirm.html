@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-prr-screen="ai-confirm">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Start AI review</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* ai-confirm LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  body.ov .stage { padding-top: 90px; }
+  .dlg { width: 640px; }
+  .dh { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .dh h2 { font-size: 15px; }
+  .db { padding: 12px 16px; display: grid; gap: 12px; }
+  .lbl { margin-bottom: 4px; }
+  .engsel { display: inline-flex; padding: 2px; gap: 2px; overflow: visible; }
+  .engsel span { padding: 5px 14px; font-weight: 600; }
+  .engsel span.on { font-weight: 650; }
+  .pr { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+  .pr:last-child { border-bottom: 0; }
+  .list { border: 1px solid var(--border); }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .fact { border: 1px solid transparent; padding: 7px 10px; }
+  .fact b { display: block; font-size: 15px; }
+  .df { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="ov" data-prr="app.body" data-screen="ai-confirm">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<iframe class="bgapp" src="inbox.html" title="Inbox behind the dialog" tabindex="-1" data-prr="ai-confirm.background"></iframe>
+<div class="scrim" data-ui="scrim" data-prr="ai-confirm.scrim"></div>
+<div class="stage" data-prr="ai-confirm.stage">
+  <div class="modal dlg" role="dialog" aria-label="Start AI review" data-ui="dialog" data-prr="ai-confirm.dialog">
+    <div class="dh" data-ui="dialog-header" data-prr="ai-confirm.header"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="ai-confirm.header.badge">AI</span><h2 data-prr="ai-confirm.header.title">Start AI review for 3 PRs?</h2><span class="spacer" style="flex:1" data-prr="ai-confirm.header.spacer"></span><span class="chip" data-ui="chip" data-prr="ai-confirm.header.count">3 selected</span></div>
+    <div class="db" data-prr="ai-confirm.body">
+      <div data-prr="ai-confirm.engine">
+        <div class="lbl" data-prr="ai-confirm.engine.label">Engine (your last choice is remembered)</div>
+        <div class="engsel" role="radiogroup" aria-label="AI engine" data-ui="segmented" data-prr="ai-confirm.engine.options"><span class="on" role="radio" aria-checked="true" data-ui="segment" data-selected data-prr="ai-confirm.engine.options.option">Claude Code</span><span role="radio" aria-checked="false" data-ui="segment" data-prr="ai-confirm.engine.options.option">Codex</span></div>
+        <span class="kbd" style="margin-left:6px" data-ui="keycap" data-prr="ai-confirm.engine.key">⌥E</span>
+      </div>
+      <div data-prr="ai-confirm.prs">
+        <div class="lbl" data-prr="ai-confirm.prs.label">Pull requests</div>
+        <div class="list" data-ui="list" data-prr="ai-confirm.prs.list">
+          <div class="pr" data-prr="ai-confirm.prs.list.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="ai-confirm.prs.list.item.forge">GH</span><span class="mono" style="font-size:12px" data-prr="ai-confirm.prs.list.item.ref">acme/web #2284</span><span data-prr="ai-confirm.prs.list.item.title">Fix focus trap in command dialog</span><span class="spacer" style="flex:1" data-prr="ai-confirm.prs.list.item.spacer"></span><span class="add" data-ui="stat-add" data-prr="ai-confirm.prs.list.item.added">+22</span> <span class="del" data-ui="stat-del" data-prr="ai-confirm.prs.list.item.removed">−8</span></div>
+          <div class="pr" data-prr="ai-confirm.prs.list.item"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="ai-confirm.prs.list.item.forge">BB</span><span class="mono" style="font-size:12px" data-prr="ai-confirm.prs.list.item.ref">payco/mobile #581</span><span data-prr="ai-confirm.prs.list.item.title">Update onboarding copy (NL, DE)</span><span class="spacer" style="flex:1" data-prr="ai-confirm.prs.list.item.spacer"></span><span class="add" data-ui="stat-add" data-prr="ai-confirm.prs.list.item.added">+60</span> <span class="del" data-ui="stat-del" data-prr="ai-confirm.prs.list.item.removed">−60</span></div>
+          <div class="pr" data-prr="ai-confirm.prs.list.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="ai-confirm.prs.list.item.forge">GH</span><span class="mono" style="font-size:12px" data-prr="ai-confirm.prs.list.item.ref">acme/web #2268</span><span data-prr="ai-confirm.prs.list.item.title">Update Storybook to 9</span><span class="spacer" style="flex:1" data-prr="ai-confirm.prs.list.item.spacer"></span><span class="add" data-ui="stat-add" data-prr="ai-confirm.prs.list.item.added">+210</span> <span class="del" data-ui="stat-del" data-prr="ai-confirm.prs.list.item.removed">−198</span></div>
+        </div>
+      </div>
+      <div class="facts" data-prr="ai-confirm.facts">
+        <div class="fact" data-ui="tile" data-prr="ai-confirm.facts.item"><span data-text="secondary" style="font-size:12px" data-prr="ai-confirm.facts.item.label">Uses today</span><b data-prr="ai-confirm.facts.item.value">3 runs · 31 of 60 → 34 of 60</b></div>
+        <div class="fact" data-ui="tile" data-prr="ai-confirm.facts.item"><span data-text="secondary" style="font-size:12px" data-prr="ai-confirm.facts.item.label">Context</span><b data-prr="ai-confirm.facts.item.value">API only, no checkout</b></div>
+      </div>
+      <div data-text="secondary" style="font-size:12.5px" data-prr="ai-confirm.notice">The AI reads the diff and drafts findings. It never posts, approves or merges. You decide on every finding. Runs two at a time.</div>
+    </div>
+    <div class="df" data-ui="dialog-footer" data-prr="ai-confirm.footer"><span data-text="secondary" style="font-size:12px" data-prr="ai-confirm.footer.note">Runs on your own Claude Code login.</span><span class="spacer" style="flex:1" data-prr="ai-confirm.footer.spacer"></span><button class="btn" data-ui="button" data-prr="ai-confirm.footer.cancel">Cancel <span class="kbd" data-ui="keycap" data-prr="ai-confirm.footer.cancel.key">Esc</span></button><button class="btn primary" data-ui="button" data-variant="primary" data-prr="ai-confirm.footer.start">Start AI review <span class="kbd" data-ui="keycap" data-prr="ai-confirm.footer.start.key">⌘↵</span></button></div>
+  </div>
+</div>
+</body>
+</html>

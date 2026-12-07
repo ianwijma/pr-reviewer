@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-prr-screen="palette">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Command palette</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* palette LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .pal { width: 680px; }
+  .pin { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 15px; }
+  .pin .q { flex: 1; }
+  .caret { display: inline-block; width: 2px; height: 17px; vertical-align: -3px; }
+  .ctxrow { display: flex; gap: 6px; padding: 6px 14px; border-bottom: 1px solid var(--border); align-items: center; font-size: 12px; }
+  .gl { padding: 8px 14px 3px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+  .it { display: flex; align-items: center; gap: 10px; padding: 6px 14px; margin: 0 6px; }
+  .it .ic { width: 22px; text-align: center; font-family: var(--mono); }
+  .it .keys { margin-left: auto; display: flex; gap: 3px; }
+  .it mark { font-weight: 700; }
+  .pfoot { display: flex; gap: 14px; padding: 7px 14px; margin-top: 6px; border-top: 1px solid var(--border); font-size: 12px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="ov" data-prr="app.body" data-screen="palette">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<iframe class="bgapp" src="review.html" title="PR review screen behind the palette" tabindex="-1" data-prr="palette.background"></iframe>
+<div class="scrim" data-ui="scrim" data-prr="palette.scrim"></div>
+<div class="stage" data-prr="palette.stage">
+  <div class="modal pal" role="dialog" aria-label="Command palette" data-ui="dialog" data-prr="palette.dialog">
+    <div class="pin" data-surface="well" data-prr="palette.input"><span data-text="tertiary" data-prr="palette.input.shortcut">⌘K</span><span class="q" data-prr="palette.input.query">rev<span class="caret" data-prr="palette.input.caret"></span></span><span class="kbd" data-ui="keycap" data-prr="palette.input.close-key">Esc</span></div>
+    <div class="ctxrow" data-ui="dialog-subbar" data-prr="palette.context">Context: <span class="chip acc" data-ui="chip" data-tone="accent" data-prr="palette.context.badge">PR acme/api #4412</span> PR actions rank first</div>
+    <div class="gl" data-prr="palette.group-title">Actions</div>
+    <div class="it cur" data-ui="palette-item" data-current data-prr="palette.item"><span class="ic" data-prr="palette.item.icon">▸</span><span data-prr="palette.item.label">Submit <mark data-ui="match" data-prr="palette.item.match">rev</mark>iew…</span><span class="chip ai" data-ui="chip" data-tone="ai" style="height:17px" data-prr="palette.item.badge">3 drafts</span><span class="keys" data-prr="palette.item.keys"><span class="kbd" data-ui="keycap" data-prr="palette.item.key">⇧S</span></span></div>
+    <div class="it" data-ui="palette-item" data-alt data-prr="palette.item"><span class="ic" data-prr="palette.item.icon">✦</span><span data-prr="palette.item.label">Start AI <mark data-ui="match" data-prr="palette.item.match">rev</mark>iew…</span><span class="chip" data-ui="chip" style="height:17px" data-prr="palette.item.badge">Claude Code</span><span class="keys" data-prr="palette.item.keys"><span class="kbd" data-ui="keycap" data-prr="palette.item.key">⇧I</span></span></div>
+    <div class="it" data-ui="palette-item" data-prr="palette.item"><span class="ic" data-prr="palette.item.icon">⟲</span><span data-prr="palette.item.label">Toggle interdiff (since my <mark data-ui="match" data-prr="palette.item.match">rev</mark>iew)</span><span class="keys" data-prr="palette.item.keys"><span class="kbd" data-ui="keycap" data-prr="palette.item.key">i</span></span></div>
+    <div class="it" data-ui="palette-item" data-alt data-prr="palette.item"><span class="ic" data-prr="palette.item.icon">▤</span><span data-prr="palette.item.label">Toggle P<mark data-ui="match" data-prr="palette.item.match">rev</mark>iew pane</span><span class="keys" data-prr="palette.item.keys"><span class="kbd" data-ui="keycap" data-prr="palette.item.key">p</span></span></div>
+    <div class="gl" data-prr="palette.group-title">Pull requests</div>
+    <div class="it" data-ui="palette-item" data-prr="palette.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="palette.item.forge">GH</span><span data-prr="palette.item.label"><mark data-ui="match" data-prr="palette.item.match">Rev</mark>erse proxy timeout fix</span><span class="mono" data-text="tertiary" style="margin-left:auto" data-prr="palette.item.ref">acme/infra #301</span></div>
+    <div class="it" data-ui="palette-item" data-alt data-prr="palette.item"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="palette.item.forge">BB</span><span data-prr="palette.item.label"><mark data-ui="match" data-prr="palette.item.match">Rev</mark>ert invoice rounding change</span><span class="mono" data-text="tertiary" style="margin-left:auto" data-prr="palette.item.ref">payco/billing #902</span></div>
+    <div class="it" data-ui="palette-item" data-prr="palette.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="palette.item.forge">GH</span><span data-prr="palette.item.label">Bump <mark data-ui="match" data-prr="palette.item.match">rev</mark>iewdog to v0.20</span><span class="mono" data-text="tertiary" style="margin-left:auto" data-prr="palette.item.ref">acme/web #2277</span></div>
+    <div class="gl" data-prr="palette.group-title">Go to</div>
+    <div class="it" data-ui="palette-item" data-prr="palette.item"><span class="ic" data-prr="palette.item.icon">⌂</span><span data-prr="palette.item.label">Inbox: Changes since my <mark data-ui="match" data-prr="palette.item.match">rev</mark>iew</span><span class="keys" data-prr="palette.item.keys"><span class="kbd" data-ui="keycap" data-prr="palette.item.key">2</span></span></div>
+    <div class="it" data-ui="palette-item" data-alt data-prr="palette.item"><span class="ic" data-prr="palette.item.icon">⚙</span><span data-prr="palette.item.label">Settings: <mark data-ui="match" data-prr="palette.item.match">Rev</mark>iew</span><span class="keys" data-prr="palette.item.keys"><span class="kbd" data-ui="keycap" data-prr="palette.item.key">g</span><span class="kbd" data-ui="keycap" data-prr="palette.item.key">s</span></span></div>
+    <div class="pfoot" data-ui="dialog-footer" data-prr="palette.footer"><span data-prr="palette.footer.item"><span class="kbd" data-ui="keycap" data-prr="palette.footer.item.key">↑</span><span class="kbd" data-ui="keycap" data-prr="palette.footer.item.key">↓</span><span data-prr="palette.footer.item.label"> move</span></span><span data-prr="palette.footer.item"><span class="kbd" data-ui="keycap" data-prr="palette.footer.item.key">⏎</span><span data-prr="palette.footer.item.label"> run</span></span><span data-prr="palette.footer.item"><span class="kbd" data-ui="keycap" data-prr="palette.footer.item.key">⇥</span><span data-prr="palette.footer.item.label"> only PRs</span></span><span style="margin-left:auto" data-prr="palette.footer.close"><span class="kbd" data-ui="keycap" data-prr="palette.footer.close.key">Esc</span><span data-prr="palette.footer.close.label"> close · ⌘ is Ctrl on Linux and Windows</span></span></div>
+  </div>
+</div>
+</body>
+</html>

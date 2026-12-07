@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" data-prr-screen="settings-repos">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Settings · Repos and checkout</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="settings-repos">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" data-prr="app.topbar.nav"><a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a><a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span></a><a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span></a><a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span></a><a href="settings.html" aria-current="page" data-prr="app.topbar.nav.item" data-ui="nav-item" data-current><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a></nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status"><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme: system ▾</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span></div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <aside class="side" aria-label="Settings sections" data-prr="app.sidebar">
+      <a href="settings.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Accounts</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">1</span></a>
+      <a href="settings-ai.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">AI engines</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">2</span></a>
+      <a href="settings-repos.html" aria-current="true" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section" data-current><span data-prr="app.sidebar.item.label">Repos and checkout</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">3</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Review</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">4</span></a>
+      <a href="settings-appearance.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Appearance</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">5</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Keyboard</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">6</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Disclosure</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">7</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Data</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">8</span></a>
+    </aside>
+
+    <div class="content" data-prr="settings.content">
+      <div class="card" data-ui="card" data-prr="settings.repos.checkout">
+        <div class="ch" data-ui="card-header" data-prr="settings.repos.checkout.header"><h2 data-prr="settings.repos.checkout.header.title">Checkout mode</h2><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="settings.repos.checkout.header.badge">optional</span><span class="spacer" data-prr="settings.repos.checkout.header.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="settings.repos.checkout.header.off">Off</span><span class="toggle on" role="switch" aria-checked="true" aria-label="Checkout mode" data-ui="toggle" data-checked data-prr="settings.repos.checkout.header.toggle"></span><span style="font-size:12px;font-weight:600" data-prr="settings.repos.checkout.header.on">On</span></div>
+        <div class="cb" data-prr="settings.repos.checkout.body">
+          <div data-text="secondary" style="font-size:12.5px" data-prr="settings.repos.checkout.help">When on, the AI can read code around a change in a separate worktree. Your working tree is never touched. Off, or any failure, falls back to API only. prr works fully without it.</div>
+          <div style="border:1px solid var(--border);border-radius:var(--r)" data-ui="list" data-prr="settings.repos.checkout.list">
+            <div class="ph" data-prr="settings.repos.checkout.list.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="settings.repos.checkout.list.item.forge">GH</span><span class="mono" data-prr="settings.repos.checkout.list.item.name">acme/api</span><span class="spacer" style="flex:1" data-prr="settings.repos.checkout.list.item.spacer"></span><span class="mono" data-text="secondary" style="font-size:11.5px" data-prr="settings.repos.checkout.list.item.path">~/code/acme-api</span><span class="chip low" data-ui="chip" data-tone="low" data-prr="settings.repos.checkout.list.item.mode">Checkout</span></div>
+            <div class="ph" data-alt data-prr="settings.repos.checkout.list.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="settings.repos.checkout.list.item.forge">GH</span><span class="mono" data-prr="settings.repos.checkout.list.item.name">acme/web</span><span class="spacer" style="flex:1" data-prr="settings.repos.checkout.list.item.spacer"></span><span class="mono" data-text="secondary" style="font-size:11.5px" data-prr="settings.repos.checkout.list.item.path">~/code/web (sparse)</span><span class="chip low" data-ui="chip" data-tone="low" data-prr="settings.repos.checkout.list.item.mode">Checkout</span></div>
+            <div class="ph" data-prr="settings.repos.checkout.list.item"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="settings.repos.checkout.list.item.forge">BB</span><span class="mono" data-prr="settings.repos.checkout.list.item.name">payco/billing</span><span class="spacer" style="flex:1" data-prr="settings.repos.checkout.list.item.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="settings.repos.checkout.list.item.path">no path set</span><span class="chip" data-ui="chip" data-prr="settings.repos.checkout.list.item.mode">API only</span></div>
+            <div class="ph" data-alt data-prr="settings.repos.checkout.list.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="settings.repos.checkout.list.item.forge">GH</span><span class="mono" data-prr="settings.repos.checkout.list.item.name">acme/monorepo</span><span class="spacer" style="flex:1" data-prr="settings.repos.checkout.list.item.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="settings.repos.checkout.list.item.path">over 4 GB, sparse only</span><span class="chip" data-ui="chip" data-prr="settings.repos.checkout.list.item.mode">API only</span></div>
+          </div>
+          <div class="opt" data-prr="settings.repos.checkout.option"><div class="d" data-prr="settings.repos.checkout.option.text">Clean up worktrees<small data-prr="settings.repos.checkout.option.hint">After the PR closes or after</small></div><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="settings.repos.checkout.option.value">7 days ▾</span></div>
+        </div>
+      </div>
+
+      <div class="col" data-prr="settings.repos.column">
+        <div class="card" data-ui="card" data-prr="settings.repos.watched">
+          <div class="ch" data-ui="card-header" data-prr="settings.repos.watched.header"><h2 data-prr="settings.repos.watched.header.title">Watched repos</h2><span class="chip" data-ui="chip" data-prr="settings.repos.watched.header.count">5</span><span class="spacer" data-prr="settings.repos.watched.header.spacer"></span><button class="btn sm" data-ui="button" data-size="sm" data-prr="settings.repos.watched.header.add">+ Add repo</button></div>
+          <div class="cb" style="gap:0;padding:0" data-prr="settings.repos.watched.body">
+            <div class="ph" data-prr="settings.repos.watched.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="settings.repos.watched.item.forge">GH</span><span class="mono" data-prr="settings.repos.watched.item.name">acme/web</span><span class="spacer" style="flex:1" data-prr="settings.repos.watched.item.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="settings.repos.watched.item.open">34 open</span></div>
+            <div class="ph" data-alt data-prr="settings.repos.watched.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="settings.repos.watched.item.forge">GH</span><span class="mono" data-prr="settings.repos.watched.item.name">acme/api</span><span class="spacer" style="flex:1" data-prr="settings.repos.watched.item.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="settings.repos.watched.item.open">41 open</span></div>
+            <div class="ph" data-prr="settings.repos.watched.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="settings.repos.watched.item.forge">GH</span><span class="mono" data-prr="settings.repos.watched.item.name">acme/infra</span><span class="spacer" style="flex:1" data-prr="settings.repos.watched.item.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="settings.repos.watched.item.open">12 open</span></div>
+            <div class="ph" data-alt data-prr="settings.repos.watched.item"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="settings.repos.watched.item.forge">BB</span><span class="mono" data-prr="settings.repos.watched.item.name">payco/billing</span><span class="spacer" style="flex:1" data-prr="settings.repos.watched.item.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="settings.repos.watched.item.open">17 open</span></div>
+            <div class="ph" data-prr="settings.repos.watched.item"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="settings.repos.watched.item.forge">BB</span><span class="mono" data-prr="settings.repos.watched.item.name">payco/mobile</span><span class="spacer" style="flex:1" data-prr="settings.repos.watched.item.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="settings.repos.watched.item.open">8 open</span></div>
+          </div>
+        </div>
+        <div class="card" data-ui="card" data-prr="settings.repos.rules">
+          <div class="ch" data-ui="card-header" data-prr="settings.repos.rules.header"><h2 data-prr="settings.repos.rules.header.title">Path rules for acme/api</h2></div>
+          <div class="cb" data-prr="settings.repos.rules.body">
+            <div class="field" data-prr="settings.repos.rules.sensitive"><label data-ui="field-label" data-prr="settings.repos.rules.sensitive.label">Sensitive paths (always held in bulk, raise risk)</label><div class="glob" data-prr="settings.repos.rules.sensitive.globs"><span class="chip outline mono" data-ui="chip" data-tone="outline" data-prr="settings.repos.rules.sensitive.globs.item">auth/**</span><span class="chip outline mono" data-ui="chip" data-tone="outline" data-prr="settings.repos.rules.sensitive.globs.item">infra/**</span><span class="chip outline mono" data-ui="chip" data-tone="outline" data-prr="settings.repos.rules.sensitive.globs.item">migrations/**</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="settings.repos.rules.sensitive.globs.add">+ add</span></div></div>
+            <div class="field" data-prr="settings.repos.rules.noise"><label data-ui="field-label" data-prr="settings.repos.rules.noise.label">Noise (hidden in diffs)</label><div class="glob" data-prr="settings.repos.rules.noise.globs"><span class="chip outline mono" data-ui="chip" data-tone="outline" data-prr="settings.repos.rules.noise.globs.item">*.lock</span><span class="chip outline mono" data-ui="chip" data-tone="outline" data-prr="settings.repos.rules.noise.globs.item">dist/**</span><span class="chip outline mono" data-ui="chip" data-tone="outline" data-prr="settings.repos.rules.noise.globs.item">*.snap</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="settings.repos.rules.noise.globs.add">+ add</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Tab</span> <span data-prr="app.hintbar.item.label">next field</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">1</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">8</span> <span data-prr="app.hintbar.item.label">section</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘↵</span> <span data-prr="app.hintbar.item.label">save</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Esc</span> <span data-prr="app.hintbar.item.label">back</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span> <span data-prr="app.hintbar.item.label">commands</span></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span> <span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>

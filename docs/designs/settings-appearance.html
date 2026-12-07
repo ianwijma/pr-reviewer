@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" data-prr-screen="settings-appearance">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Settings · Appearance</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* appearance LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .wide { grid-column: 1 / -1; }
+  /* --app-inset / --pane-gap take height from the page: give it back out of the content padding and the row gap (14px when both are unset, never below 2px) */
+  .content { padding-block: clamp(2px, calc(14px - var(--app-inset, 0px) - var(--pane-gap, 0px)), 14px); }
+  .card .cb { padding-block: clamp(4px, calc(10px - (var(--app-inset, 0px) + var(--pane-gap, 0px)) / 2), 10px); }
+  .themes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(4px, calc(10px - (var(--app-inset, 0px) + var(--pane-gap, 0px)) / 2), 10px); }
+  /* card: one fixed-width column (minmax(0,1fr)) so wide content can never stretch it past the card's padding box. The 8px padding is the minimum gap
+     between a chip and the card edge in every theme; a selected ring is a box-shadow / outline OUTSIDE the box, so it never eats into that gap. */
+  .tc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; border: 1px solid transparent; align-content: start; min-width: 0; }
+  .tc > * { min-width: 0; }
+  .tc .pv { position: relative; height: 112px; overflow: hidden; }
+  .tc .pv iframe { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; border: 0; transform: scale(.145); transform-origin: 0 0; pointer-events: none; }
+  .tc .nm { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .tc .nm > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tc .nm .chip, .tc .row2 .chip, .tc .row2 .btn { flex: none; }
+  .tc .nm .spacer { flex: 1; }
+  /* mode switch + status chip: wraps (status chip drops to its own line, right-aligned) instead of overflowing when a theme font is wide */
+  .tc .row2 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .tc .row2 > :last-child { margin-left: auto; }
+  .tc .seg { min-width: 0; }
+  .tc .seg span { padding: 2px 5px; font-size: 11.5px; }
+  .path { padding: 5px 9px; font-family: var(--mono); font-size: 12px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="settings-appearance">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" data-prr="app.topbar.nav"><a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a><a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span></a><a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span></a><a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span></a><a href="settings.html" aria-current="page" data-prr="app.topbar.nav.item" data-ui="nav-item" data-current><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a></nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status"><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme: system ▾</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span></div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <aside class="side" aria-label="Settings sections" data-prr="app.sidebar">
+      <a href="settings.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Accounts</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">1</span></a>
+      <a href="settings-ai.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">AI engines</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">2</span></a>
+      <a href="settings-repos.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Repos and checkout</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">3</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Review</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">4</span></a>
+      <a href="settings-appearance.html" aria-current="true" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section" data-current><span data-prr="app.sidebar.item.label">Appearance</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">5</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Keyboard</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">6</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Disclosure</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">7</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Data</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">8</span></a>
+    </aside>
+
+    <div class="content" data-prr="settings.content">
+      <div class="card wide" data-ui="card" data-prr="settings.appearance.themes">
+        <div class="ch" data-ui="card-header" data-prr="settings.appearance.themes.header"><h2 data-prr="settings.appearance.themes.header.title">Theme</h2><span class="chip" data-ui="chip" data-prr="settings.appearance.themes.header.count" id="count">0</span><span class="spacer" data-prr="settings.appearance.themes.header.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="settings.appearance.themes.header.hint">Each theme remembers its own light, dark or system mode.</span></div>
+        <div class="cb" data-prr="settings.appearance.themes.body">
+          <div class="themes" id="themes" data-ui="scroll" data-prr="settings.appearance.themes.grid"></div>
+        </div>
+      </div>
+
+      <div class="card" data-ui="card" data-prr="settings.appearance.folder">
+        <div class="ch" data-ui="card-header" data-prr="settings.appearance.folder.header"><h2 data-prr="settings.appearance.folder.header.title">Your themes folder</h2></div>
+        <div class="cb" data-prr="settings.appearance.folder.body">
+          <div data-text="secondary" style="font-size:12.5px" data-prr="settings.appearance.folder.help">Drop a <span class="mono" data-prr="settings.appearance.folder.help.code">.css</span> file in this folder and it becomes a theme. The name comes from <span class="mono" data-prr="settings.appearance.folder.help.code">@name</span> in the first comment, or from the file name.</div>
+          <div class="path" data-ui="field" data-prr="settings.appearance.folder.path">~/.config/prr/themes/</div>
+          <div style="display:flex;gap:6px" data-prr="settings.appearance.folder.actions"><button class="btn sm" data-ui="button" data-size="sm" data-prr="settings.appearance.folder.actions.open">Open folder</button><button class="btn sm soft" data-ui="button" data-variant="soft" data-size="sm" data-prr="settings.appearance.folder.actions.reload">Reload themes <span class="kbd" data-ui="keycap" data-prr="settings.appearance.folder.actions.reload.key">r</span></button></div>
+        </div>
+      </div>
+
+      <div class="card" data-ui="card" data-prr="settings.appearance.guide">
+        <div class="ch" data-ui="card-header" data-prr="settings.appearance.guide.header"><h2 data-prr="settings.appearance.guide.header.title">Make your own</h2></div>
+        <div class="cb" data-prr="settings.appearance.guide.body">
+          <div data-text="secondary" style="font-size:12.5px" data-prr="settings.appearance.guide.help">Colours, surfaces, radii, shadows and fonts only. Layout never changes. The guide lists every token and hook, so an AI assistant can write a theme for you in one go.</div>
+          <div data-prr="settings.appearance.guide.links"><a href="#" data-ui="link" data-prr="settings.appearance.guide.link">Open THEMING.md ↗</a></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Tab</span> <span data-prr="app.hintbar.item.label">next field</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">←</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">→</span> <span data-prr="app.hintbar.item.label">choose</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">↵</span> <span data-prr="app.hintbar.item.label">use theme</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Esc</span> <span data-prr="app.hintbar.item.label">back</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span> <span data-prr="app.hintbar.item.label">commands</span></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span> <span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+<script>
+/* Mock of the picker: one card per theme in the list the server built (themes/manifest.js). */
+(function () {
+  var T = window.prrTheme; if (!T) return;
+  var grid = document.getElementById('themes');
+  document.getElementById('count').textContent = T.list.length;
+  function el(tag, attrs, text) {
+    var e = document.createElement(tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  T.list.forEach(function (t) {
+    var active = t.id === T.current;
+    var mode = T.modeOf(t.id);
+    var c = el('div', { 'class': 'tc', 'data-ui': 'tile', 'data-prr': 'settings.appearance.themes.item' });
+    c.setAttribute('data-ui', 'theme-card');
+    if (active) c.setAttribute('data-selected', '');
+    var pv = el('div', { 'class': 'pv', 'data-ui': 'theme-swatch', 'data-prr': 'settings.appearance.themes.item.preview' });
+    var f = el('iframe', { src: 'inbox.html?theme=' + t.id + '&mode=' + (mode === 'system' ? 'system' : mode), title: t.name + ' preview', tabindex: '-1', loading: 'lazy', 'data-prr': 'settings.appearance.themes.item.preview.frame' });
+    pv.appendChild(f); c.appendChild(pv);
+    var nm = el('div', { 'class': 'nm', 'data-prr': 'settings.appearance.themes.item.title' });
+    nm.appendChild(el('span', { 'data-prr': 'settings.appearance.themes.item.name' }, t.name));
+    nm.appendChild(el('span', { 'class': 'spacer', 'data-prr': 'settings.appearance.themes.item.spacer' }));
+    nm.appendChild(el('span', { 'class': 'chip outline', 'data-ui': 'chip', 'data-tone': 'outline', 'data-prr': 'settings.appearance.themes.item.source' }, t.source === 'user' ? 'Yours' : 'Built-in'));
+    c.appendChild(nm);
+    var r2 = el('div', { 'class': 'row2', 'data-prr': 'settings.appearance.themes.item.controls' });
+    var seg = el('div', { 'class': 'seg', role: 'radiogroup', 'aria-label': t.name + ' mode', 'data-ui': 'segmented', 'data-prr': 'settings.appearance.themes.item.mode' });
+    ['light', 'dark', 'system'].forEach(function (m) {
+      var o = el('span', { role: 'radio', 'aria-checked': String(m === mode), tabindex: '0', 'data-ui': 'segment', 'data-prr': 'settings.appearance.themes.item.mode.option' }, m.charAt(0).toUpperCase() + m.slice(1));
+      if (m === mode) { o.className = 'on'; o.setAttribute('data-selected', ''); }
+      o.addEventListener('click', function () { T.setModeFor(t.id, m); if (t.id !== T.current) location.reload(); });
+      seg.appendChild(o);
+    });
+    r2.appendChild(seg);
+    r2.appendChild(el('span', { 'class': 'spacer', 'data-prr': 'settings.appearance.themes.item.spacer' }));
+    if (active) r2.appendChild(el('span', { 'class': 'chip info', 'data-ui': 'chip', 'data-tone': 'info', 'data-prr': 'settings.appearance.themes.item.active' }, 'In use'));
+    else {
+      var b = el('button', { 'class': 'btn sm', 'data-ui': 'button', 'data-size': 'sm', 'data-prr': 'settings.appearance.themes.item.use' }, 'Use');
+      b.addEventListener('click', function () { T.set(t.id); });
+      r2.appendChild(b);
+    }
+    c.appendChild(r2);
+    grid.appendChild(c);
+  });
+})();
+</script>
+</body>
+</html>

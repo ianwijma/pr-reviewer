@@ -1,0 +1,259 @@
+/* @name Starter
+   prr theme STARTER: a flat, neutral theme. Copy this file to themes/<your-name>.css (or the user themes folder) and change the values.
+   Put an "@name Your Name" line in the first comment: it becomes the name in the theme picker.
+   Layout, spacing, sizes and type scale come from prr.css and must not be touched here.
+   You may only target [data-prr], [data-ui], state attributes (see THEMING.md) and tokens.
+   Light and dark are both required: every colour token uses light-dark(<light>, <dark>).
+   Contrast: text on its background must reach 4.5:1 (check with themes/tools/check-theme.mjs). */
+
+/* ===================================================================
+   1. TOKENS: change these first; most of the look lives here
+   =================================================================== */
+:root {
+  color-scheme: light dark;
+
+  /* page + surfaces */
+  --bg:        light-dark(#f6f7f9, #0e1014);   /* app background */
+  --wash-a:    transparent;                    /* optional decorative blobs behind the app */
+  --wash-b:    transparent;
+  --wash-c:    transparent;
+  --surface:   light-dark(#ffffff, #15181e);   /* content areas: list, preview */
+  --surface-2: light-dark(#f3f4f6, #1b1f27);   /* sub-areas: cluster rows */
+  --surface-3: light-dark(#e5e7eb, #2a303b);   /* neutral chips, avatars */
+  --raised:    light-dark(#ffffff, #1b1f27);   /* cards, findings */
+  --card:      light-dark(#ffffff, #1b1f27);
+  --field:     light-dark(#ffffff, #0e1014);   /* text inputs, search */
+
+  /* chrome material (bars, sidebar, floating bars). Flat = solid colour, no gloss, no blur. */
+  --glass-fill:   light-dark(#ffffff, #15181e);
+  --glass-strong: light-dark(#ffffff, #1b1f27);
+  --glass-solid:  light-dark(#ffffff, #15181e);   /* fallback when transparency is reduced */
+  --gloss:        linear-gradient(transparent, transparent);   /* must be an image */
+  --sidebar-fill: light-dark(#f3f4f6, #12151b);
+  --blur:         none;
+  --rim-hi:       transparent;   /* inner highlight on the top and left edge of glass shadows (inset 0 2px 0) */
+  --rim-lo:       transparent;   /* fainter inner highlight on the right edge (inset -1px 0 0); flat themes: transparent */
+  --edge-low:     light-dark(rgb(0 0 0 / .10), rgb(0 0 0 / .50));
+  --hairline:     light-dark(rgb(0 0 0 / .14), rgb(255 255 255 / .14));
+  --drop:         light-dark(rgb(0 0 0 / .10), rgb(0 0 0 / .50));
+  --bar-shadow:   0 0 0 1px var(--hairline);
+  --glass-shadow: 0 0 0 1px var(--hairline), 0 6px 16px var(--drop);
+
+  /* controls: buttons, key caps */
+  --ctl-top:   light-dark(#ffffff, #232833);
+  --ctl-bot:   light-dark(#f3f4f6, #1d222b);
+  --ctl-base:  light-dark(#f3f4f6, #1d222b);
+  --ctl-shadow: 0 0 0 1px var(--hairline);
+  --tint-glow: transparent;                     /* outer glow colour under the primary button; only used inside --tint-shadow */
+  --tint-shadow: none;                          /* primary button shadow, e.g. 0 3px 8px var(--tint-glow) */
+  --tint-fill: var(--accent-fill);              /* primary button fill: colour or gradient. EVERY gradient stop must pass 4.5:1 with --on-accent */
+  --ok-fill:   light-dark(#2e9e52, #34c25f);
+  --warn-fill: light-dark(#e09a1c, #f2aa30);
+  --bad-fill:  light-dark(#d9434a, #ee5a5a);
+
+  /* lines */
+  --border:        light-dark(rgb(0 0 0 / .09), rgb(255 255 255 / .09));   /* dividers (structure draws them) */
+  --border-strong: light-dark(rgb(0 0 0 / .30), rgb(255 255 255 / .30));
+
+  /* text */
+  --text:   light-dark(#1a1d23, #e8eaee);
+  --text-2: light-dark(#3b414c, #c3c8d0);
+  --text-3: light-dark(#55606f, #a0a8b4);
+
+  /* accent */
+  --accent:       light-dark(#1f5fbf, #6aa8ff);
+  --accent-fill:  light-dark(#1f5fbf, #2f6fdb);   /* vivid fill (primary button, checkbox). Dark value must still carry --on-accent at 4.5:1 */
+  --accent-fg:    light-dark(#ffffff, #0a1020);   /* text on --accent */
+  --on-accent:    light-dark(#ffffff, #ffffff);   /* text on --accent-fill. Pale accent in dark mode? make this dark there */
+  --accent-bg:    light-dark(#e3edfb, #1b2f52);   /* tinted fill: current row, next-up strip */
+  --on-accent-bg: light-dark(#174a97, #b5d3ff);   /* text on --accent-bg */
+  --sel-bg:       light-dark(#e3edfb, #1b2f52);   /* selected/current nav item fill */
+  --sel-ring:     light-dark(#1f5fbf, #6aa8ff);
+  --focus:        light-dark(#0b57d0, #8ab4ff);
+  --mark-fg:      light-dark(#ffffff, #ffffff);   /* glyph inside the brand mark; must contrast with --tint-fill */
+
+  /* OPTIONAL extras (each has a fallback; delete the ones you do not need) */
+  --track:        light-dark(#e5e7eb, #2a303b);   /* groove behind segmented controls and steppers */
+  --track-strong: light-dark(#d1d5db, #3a4250);   /* switch track when off */
+  --thumb:        #ffffff;                        /* switch thumb */
+  --dialog-bar:   light-dark(#f3f4f6, #1b1f27);   /* footer / context strip inside dialogs */
+  --on-ok:        #ffffff;                        /* text on the --ok fill (ticks, done steps); must pass 4.5:1 */
+  --focus-width: 2px; --focus-offset: 2px;        /* focus ring geometry (colour = --focus) */
+  --current-rule-w: 0px;                          /* >0 draws a bar on the left of the current row/item, e.g. 3px */
+  --current-rule: var(--accent-fill);
+  --pressed-filter: brightness(.94);              /* buttons while pressed */
+  --ai-btn-bg: var(--ai-bg);  --ai-btn-fg: var(--ai);   /* "Ask AI" button; used by the rule further down */
+  --scroll-thumb: var(--border-strong);  --scroll-track: transparent;
+  /* OPTIONAL fine-tuning tokens. base.css reads each one with a fallback, so leave them out unless the look needs them. Examples:
+  --link: var(--accent);                                  link colour (default: --accent)
+  --on-sel: var(--text);                                  text on --sel-bg (current tab, option, palette item, cluster)
+  --ok-solid: #1b6b34;  --on-ok-solid: #ffffff;           solid green: ticks, done steps
+  --check-bg: var(--accent);  --check-fg: #ffffff;        checked checkbox fill and tick
+  --check-edge: var(--accent);                            checked checkbox border (default: --check-bg)
+  --radio-dot: var(--accent);                             checked radio ring + dot, selected option ring (default: --check-bg)
+  --ctl-edge: var(--border-strong);                       ring of fields, unchecked checkbox and radio, options
+  --seg-on: var(--ctl-top);  --seg-on-fg: var(--text);    selected segment fill (colour or gradient) and its text
+  --invalid-ring: var(--bad);                             outline of an invalid field (an outline: a field box-shadow cannot hide it)
+  --topbar-lights-w: 0px;                                 width of the empty top-bar slot [data-prr="app.topbar.lights"] (window dots); 0 = no slot
+  --toggle-on: var(--accent-fill);  --thumb-on: #ffffff;  switch on: track and thumb
+  --bubble-me-bg: var(--tint-fill);  --bubble-me-fg: var(--on-accent);  --bubble-ai-bg: var(--raised);   chat bubbles
+  --dialog-bg: var(--glass-strong);  --dialog-radius: 12px;  --dialog-blur: none;  --scrim-blur: none;   dialogs and scrim
+  --code-bg: var(--field);  --composer-bg: var(--field);  --file-header-shadow: 0 0 0 1px var(--hairline);
+  --ai-line: var(--ai);  --current-ring: var(--focus);    AI inline comment border, current finding ring
+  --gutter-add: #d5f0de;  --gutter-del: #f8d7da;  --gutter-text: var(--text-3);  --gutter-text-on-tint: var(--text);  --diff-sel: var(--accent-bg);   diff gutter, line numbers on add/del rows, selection
+  --scroll-color: auto;  --scroll-width: auto;            use ::-webkit-scrollbar rules instead of the standard properties
+  --disabled-fg: var(--text-3);  --disabled-bg: var(--surface-3);   disabled controls (see states.html)
+  --toggle-disabled-bg: var(--disabled-bg);  --thumb-disabled: var(--disabled-fg);   disabled toggle track and thumb (flat, also when checked)
+  --diff-sel-layer: color-mix(in srgb, var(--accent) 14%, transparent);  --diff-sel-bar: var(--accent);   selected add/del lines keep their tint: translucent layer on top + left bar (--diff-sel = context lines only)
+  --app-inset: 12px;                                      space from the window edge to every outer edge of the app; unset = classic layout (each pane keeps its built-in margin), set = uniform
+  --pane-gap: 12px;                                       space between two adjacent panes; unset = classic, set = uniform. To float the panes evenly set both; paint the space with --bg / app.backdrop */
+  /* type: weights 400-800 and tracking. Defaults live in prr.css; set them here only to change them.
+  --fw-medium: 500; --fw-semibold: 600; --fw-heading: 650; --fw-bold: 700;
+  --ls-body: .01em; --ls-heading: -.012em; --ls-caps: .06em; */
+
+  /* row states (inbox list). OPTIONAL tokens: the rules below fall back to the accent/surface tokens if you omit them.
+     current  = the keyboard cursor row (data-current, exactly one row, moves with j/k)
+     selected = rows ticked with x / the checkbox (data-selected + checkbox data-checked, any number)
+     hover    = pointer over a row, nav item or ghost/default button */
+  --row-hover:    light-dark(#f3f4f6, #1b1f27);
+  --row-current:  light-dark(#e3edfb, #1b2f52);
+  --row-selected: light-dark(#eef3fc, #17243d);
+
+  /* status: tinted fill + readable text */
+  --ok:    light-dark(#1b6b34, #6fd49a);  --ok-bg:   light-dark(#e1f3e7, #143324);
+  --warn:  light-dark(#7a4a00, #ffcf87);  --warn-bg: light-dark(#fdf0d5, #38290f);
+  --bad:   light-dark(#b3122a, #ffaaa6);  --bad-bg:  light-dark(#fce8eb, #3f1f26);
+  --ai:    light-dark(#5b34b5, #d7c6ff);  --ai-bg:   light-dark(#eee8fb, #2c2554);
+
+  /* forge badges */
+  --forge-gh-bg: light-dark(#24292f, #e6edf3);  --forge-gh-fg: light-dark(#ffffff, #1b1f24);
+  --forge-bb-bg: light-dark(#0c55cc, #6aa2ff);  --forge-bb-fg: light-dark(#ffffff, #06163a);
+
+  /* diff + syntax (screens not hooked yet read these) */
+  --diff-add: light-dark(#e2f6e9, #10301f);  --diff-add-strong: light-dark(#b0e6c4, #1f6038);
+  --diff-del: light-dark(#fde7e8, #371a1f);  --diff-del-strong: light-dark(#f6babf, #722d34);
+  --diff-hunk: light-dark(#eef1f6, #1a2030);
+  --gutter: light-dark(rgb(0 0 0 / .04), rgb(255 255 255 / .04));
+  --syn-kw: light-dark(#a1239b, #f09ae8);  --syn-str: light-dark(#0a6b3d, #8fe0b0);
+  --syn-fn: light-dark(#1c4fc4, #8fb4ff);  --syn-cm: light-dark(#475365, #a6b2c6);
+
+  --shadow-card: 0 0 0 1px var(--hairline);                 /* card outline/shadow */
+  --shadow:      0 0 0 1px var(--hairline), 0 16px 40px var(--drop);   /* overlays */
+  --scrim:       light-dark(rgb(0 0 0 / .25), rgb(0 0 0 / .55));
+
+  /* fonts */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* radii */
+  --r-xs: 3px; --r-sm: 4px; --r-row: 6px; --r: 6px; --r-md: 8px; --r-lg: 10px; --r-xl: 12px; --r-pill: 6px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* ===================================================================
+   2. HOOK SKIN: one rule group per area. Delete what you do not need to change.
+   =================================================================== */
+
+/* page */
+[data-prr="app.body"] { background: radial-gradient(900px 620px at 4% -6%, var(--wash-a), transparent 62%), var(--bg); color: var(--text); }
+:focus-visible, [data-focused] { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
+/* OPTIONAL slots, empty by default: paint them to decorate. Their position is fixed by structure.
+[data-prr="app.backdrop"] { background: linear-gradient(135deg, transparent 40%, var(--wash-a)); }          wallpaper, streaks
+[data-prr="app.topbar.decoration"] { background: linear-gradient(90deg, var(--accent-bg), transparent 30%); }  behind the top bar content
+[data-prr="app.topbar.lights"] { background: radial-gradient(circle, #ff5f57 5px, transparent 6px) 0 50% / 18px 100% no-repeat; }   window dots; set --topbar-lights-w to reserve room
+[data-prr="inbox.list.row"][data-alt]:not([data-current], [data-selected]) { background: var(--surface-2); }    striped rows
+*/
+
+/* chrome: top bar, hint bar, sidebar, bulk bar */
+[data-prr="app.topbar"], [data-prr="app.hintbar"] { background: var(--glass-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-md); color: var(--text-2); }
+[data-prr="app.sidebar"] { background: var(--sidebar-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-xl); }
+[data-prr="inbox.bulkbar"] { background: var(--glass-fill); box-shadow: var(--glass-shadow); border-radius: var(--r-xl); }
+[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-sm); background: var(--tint-fill); }
+[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
+[data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-prr="app.topbar.status"] { color: var(--text-2); }
+
+/* nav items (top bar + sidebar) */
+[data-ui="nav-item"] { border-radius: var(--r); }
+[data-prr="app.topbar.nav.item"] { color: var(--text-2); }
+[data-prr="app.sidebar.item"] { color: var(--text); }
+[data-ui="nav-item"][data-current] { color: var(--text); background: var(--sel-bg); box-shadow: inset 3px 0 0 var(--sel-ring); }
+[data-prr="app.sidebar.heading"] { color: var(--text-3); }
+[data-prr="app.sidebar.item.count"] { color: var(--text-2); }
+
+/* widgets: key cap, button (variants), chip (tones), badges */
+[data-ui="keycap"] { color: var(--text); background: var(--ctl-top); border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--border-strong); }
+[data-ui="button"] [data-ui="keycap"] { background: transparent; box-shadow: 0 0 0 1px currentColor; color: inherit; }
+[data-ui="button"][data-variant="danger"] [data-ui="keycap"] { color: var(--text-2); }
+[data-ui="button"] { background: var(--ctl-top); border-radius: var(--r); color: var(--text); box-shadow: var(--ctl-shadow); }
+[data-ui="button"][data-variant="primary"] { background: var(--tint-fill); color: var(--on-accent); box-shadow: none; }
+[data-ui="button"][data-variant="approve"] { color: var(--text); }   /* neutral by default; a theme may make approve green: color/background only */
+[data-ui="button"][data-variant="danger"]  { color: var(--bad); }
+[data-ui="button"][data-variant="soft"]    { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-ui="button"][data-variant="ghost"]   { background: transparent; box-shadow: none; color: var(--text-2); }
+[data-ui="button"][data-variant="ai"]      { background: var(--ai-btn-bg); color: var(--ai-btn-fg); }   /* contrast of --ai-btn-fg on --ai-btn-bg must pass 4.5:1 */
+[data-ui="chip"] { border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); }
+[data-ui="chip"][data-tone="high"]    { background: var(--bad-bg);  color: var(--bad); }
+[data-ui="chip"][data-tone="med"]     { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="low"]     { background: var(--ok-bg);   color: var(--ok); }
+[data-ui="chip"][data-tone="ai"]      { background: var(--ai-bg);   color: var(--ai); }
+[data-ui="chip"][data-tone="accent"]  { background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="chip"][data-tone="warn"]    { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="outline"] { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="chip"][data-tone="filter"]  { box-shadow: inset 0 0 0 1px var(--border); }
+[data-ui="forge"] { border-radius: var(--r-sm); }
+[data-ui="forge"][data-forge="gh"] { background: var(--forge-gh-bg); color: var(--forge-gh-fg); }
+[data-ui="forge"][data-forge="bb"] { background: var(--forge-bb-bg); color: var(--forge-bb-fg); }
+[data-ui="ci"][data-ci="pass"] { color: var(--ok); }
+[data-ui="ci"][data-ci="fail"] { color: var(--bad); }
+[data-ui="ci"][data-ci="run"]  { color: var(--warn); }
+[data-ui="avatar"] { border-radius: 50%; background: var(--surface-3); color: var(--text); }
+[data-ui="avatar"][data-kind="bot"] { border-radius: var(--r-sm); background: var(--accent-bg); color: var(--accent); }
+[data-ui="dot"] { border-radius: 50%; background: var(--ok); }
+[data-ui="dot"][data-tone="warn"] { background: var(--warn); }
+[data-ui="dot"][data-tone="bad"]  { background: var(--bad); }
+[data-ui="stat-add"] { color: var(--ok); }
+[data-ui="stat-del"] { color: var(--bad); }
+[data-text="secondary"] { color: var(--text-2); }
+[data-text="tertiary"]  { color: var(--text-3); }
+
+/* inbox list */
+[data-prr="inbox.toolbar"], [data-prr="inbox.list"], [data-prr="inbox.list.header"] { background: var(--surface); }
+[data-prr="inbox.list.header"] { color: var(--text-3); }
+[data-prr="inbox.nextup"] { background: var(--accent-bg); }
+[data-prr="inbox.list.cluster"], [data-prr="inbox.list.cluster-more"] { background: var(--surface-2); border-top-color: transparent; border-bottom-color: transparent; }
+[data-prr="inbox.list.cluster-more"] { color: var(--text-2); }
+[data-prr="inbox.list.row"] { border-radius: var(--r-row); box-shadow: inset 0 -1px 0 var(--border); }
+/* order matters: hover, then selected, then current (current wins when a row is both) */
+[data-prr="inbox.list.row"]:hover { background: var(--row-hover, var(--surface-2)); }
+[data-prr="inbox.list.row"][data-selected] { background: var(--row-selected, var(--surface-2)); box-shadow: none; }
+[data-prr="inbox.list.row"][data-current]  { background: var(--row-current, var(--accent-bg)); box-shadow: none; }
+[data-prr="inbox.list.row.checkbox"] { border-color: var(--border-strong); border-radius: var(--r-xs); background: var(--surface); color: var(--accent-fg); }
+[data-prr="inbox.list.row.checkbox"][data-checked] { background: var(--accent); border-color: var(--accent); }
+[data-prr="inbox.list.row.title.repo"] { color: var(--text-3); }
+[data-prr="inbox.list.row.author"] { color: var(--text-2); }
+[data-prr="inbox.list.row.age"], [data-prr="inbox.list.row.comments"] { color: var(--text-3); }
+[data-prr="inbox.list.row.ai.unreviewed"] { border-color: var(--border-strong); border-radius: var(--r); color: var(--text-2); }
+
+/* hover: colour/background/shadow/filter only, never movement or size. One rule per variant, so one variant's hover never overrides another. */
+[data-ui="nav-item"]:hover:not([data-current]) { background: var(--row-hover, var(--surface-2)); }
+[data-ui="button"]:is(:not([data-variant]), [data-variant="approve"], [data-variant="danger"]):hover:not([data-disabled]) { background: var(--ctl-bot); }
+[data-ui="button"][data-variant="soft"]:hover:not([data-disabled]) { filter: brightness(.97); }
+[data-ui="button"][data-variant="primary"]:hover:not([data-disabled]) { filter: brightness(1.08); }   /* check contrast at hover too */
+[data-ui="button"][data-variant="ghost"]:hover:not([data-disabled]) { background: var(--row-hover, var(--surface-2)); }
+
+/* OPTIONAL: round toolbar + next-up + list + bulk bar as ONE card. inbox.center clips its children (structure sets
+   overflow:hidden), so a radius here rounds the whole block; children keep square corners.
+[data-prr="inbox.center"] { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-card); }
+*/
+[data-prr="inbox.bulkbar.engine"] { background: transparent; border-radius: var(--r); box-shadow: none; }
+
+/* inbox preview pane */
+[data-prr="inbox.preview"] { background: var(--surface); }
+[data-prr="inbox.preview.section-title"] { color: var(--text-3); }
+[data-prr="inbox.preview.reasons"] { color: var(--text-2); }
+[data-prr="inbox.preview.summary"] { background: var(--ai-bg); border-radius: var(--r-md); color: var(--text); }
+[data-prr="inbox.preview.airun"], [data-prr="inbox.preview.finding"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="inbox.preview.finding"][data-risk="high"] { border-left-color: var(--bad); }
+[data-prr="inbox.preview.finding"][data-risk="med"]  { border-left-color: var(--warn); }

@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en" data-prr-screen="inbox">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Inbox</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* inbox LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (hook rules). */
+  :root { --cols: 18px 22px minmax(0, 1fr) 88px 70px 50px 16px 142px 28px 38px; }
+  .side { width: 208px; margin-left: calc(var(--app-inset, 6px) - var(--app-inset, 0px)); padding: 10px 5px; }
+  .side a { gap: 6px; padding: 5px 6px; }
+  .nextup .kbd { flex: none; }
+  .content { flex: 1; min-width: 0; display: flex; gap: var(--pane-gap, 0px); }   /* wraps list + preview so a theme can draw one card around both */
+  .center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .toolbar { display: flex; gap: 6px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  .nextup { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; }
+  .nextup b { font-weight: 600; }
+  .list { flex: 1; overflow: hidden; }
+  .gh-row { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--border); border-top: 1px solid var(--border); font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .row { display: grid; grid-template-columns: var(--cols); align-items: center; gap: 6px; height: 31px; margin: 0 6px; padding: 0 6px; }
+  .row > div { white-space: nowrap; min-width: 0; }
+  .row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .title .repo { margin-right: 6px; font-size: 12px; }
+  .row .title b { font-weight: 500; }
+  .row .who { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .row .who .avatar { margin-right: 5px; vertical-align: middle; margin-top: -2px; }
+  .toolbar { overflow: hidden; white-space: nowrap; }
+  .center { overflow: hidden; }
+  .row .sz { overflow: hidden; text-overflow: ellipsis; }
+  .cb { width: 14px; height: 14px; border: 1.5px solid transparent; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; }
+  .age { text-align: right; font-size: 12px; }
+  .colh { display: grid; grid-template-columns: var(--cols); gap: 6px; padding: 4px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .noai { font-size: 11.5px; border: 1px dashed transparent; padding: 1px 7px; }
+  .bulkbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; white-space: nowrap; overflow: hidden; }
+  .bulkbar .eng { padding: 0 8px; height: 24px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+  .prev { width: 288px; flex: none; padding: 0; display: flex; flex-direction: column; }
+  .prev .body { padding: 12px; overflow: hidden; flex: 1; }
+  .prev h3 { font-size: 15px; line-height: 1.3; margin: 6px 0 2px; }
+  .reasons { margin: 0; padding-left: 16px; }
+  .reasons li { margin: 2px 0; }
+  .find { display: flex; gap: 8px; padding: 6px 8px; border-style: solid; border-width: 1px 1px 1px 4px; border-color: transparent; margin-bottom: 6px; }
+  .sumbox { padding: 8px 10px; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--border); }
+  .actions .btn { height: 26px; padding: 0 8px; font-size: 12px; }
+  .airun { flex-wrap: wrap; white-space: nowrap; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid transparent; margin-top: 6px; font-size: 12px; }
+  .mini { font-size: 12px; }
+</style>
+<!-- base skin, then ONE theme link (written by switch.js) goes LAST so a theme wins every tie against structure -->
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="inbox">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" aria-label="Main" data-prr="app.topbar.nav">
+      <a href="inbox.html" aria-current="page" data-prr="app.topbar.nav.item" data-ui="nav-item" data-current><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a>
+      <a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g b</span></a>
+      <a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g j</span></a>
+      <a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g m</span></a>
+    </nav>
+    <div class="search" role="search" data-surface="well" data-prr="app.topbar.search"><span data-prr="app.topbar.search.label">Filter or search PRs…</span><span class="kbd" data-ui="keycap" data-prr="app.topbar.search.key">/</span></div>
+    <div class="status" data-prr="app.topbar.status">
+      <span data-prr="app.topbar.status.github-rate"><i class="dot" data-ui="dot" data-prr="app.topbar.status.github-rate.dot"></i>GH 4,820 left</span>
+      <span data-prr="app.topbar.status.bitbucket-rate"><i class="dot warn" data-ui="dot" data-tone="warn" data-prr="app.topbar.status.bitbucket-rate.dot"></i>BB 310 / 1000 h</span>
+      <span data-prr="app.topbar.status.sync" data-text="secondary">Synced 40 s ago</span>
+      <span class="chip ai" data-ui="chip" data-tone="ai" data-prr="app.topbar.status.ai-jobs">AI 2 running</span>
+      <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span>
+    </div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <aside class="side" aria-label="Sections" data-prr="app.sidebar">
+      <a href="#" aria-current="true" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view" data-current><span data-prr="app.sidebar.item.label">Review requested</span> <span class="n" data-prr="app.sidebar.item.count">23</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">1</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Changes since my review</span> <span class="n" data-prr="app.sidebar.item.count">4</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">2</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Mine</span> <span class="n" data-prr="app.sidebar.item.count">6</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">3</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Watched repos</span> <span class="n" data-prr="app.sidebar.item.count">112</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">4</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Saved: Bots only</span> <span class="n" data-prr="app.sidebar.item.count">31</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">5</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Snoozed</span> <span class="n" data-prr="app.sidebar.item.count">9</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">6</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Done</span> <span class="n" data-prr="app.sidebar.item.count">214</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">7</span></a>
+      <h4 data-prr="app.sidebar.heading">GitHub</h4>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="gh"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="app.sidebar.item.forge">GH</span><span data-prr="app.sidebar.item.label">acme/web</span> <span class="n" data-prr="app.sidebar.item.count">34</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="gh"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="app.sidebar.item.forge">GH</span><span data-prr="app.sidebar.item.label">acme/api</span> <span class="n" data-prr="app.sidebar.item.count">41</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="gh"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="app.sidebar.item.forge">GH</span><span data-prr="app.sidebar.item.label">acme/infra</span> <span class="n" data-prr="app.sidebar.item.count">12</span></a>
+      <h4 data-prr="app.sidebar.heading">Bitbucket</h4>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="bb"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="app.sidebar.item.forge">BB</span><span data-prr="app.sidebar.item.label">payco/billing</span> <span class="n" data-prr="app.sidebar.item.count">17</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="bb"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="app.sidebar.item.forge">BB</span><span data-prr="app.sidebar.item.label">payco/mobile</span> <span class="n" data-prr="app.sidebar.item.count">8</span></a>
+    </aside>
+
+    <div class="content" data-prr="inbox.content">
+    <section class="center" aria-label="Pull requests" data-prr="inbox.center">
+      <div class="toolbar" data-prr="inbox.toolbar">
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">Forge: all ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">Risk ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">AI review ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">CI ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">Author ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter-add">+ Filter</span>
+        <span class="spacer" data-prr="inbox.toolbar.spacer"></span>
+        <span data-text="secondary" data-prr="inbox.toolbar.group-label">Group by</span>
+        <span class="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.toolbar.group-value">Cluster ▾</span>
+        <span data-text="secondary" data-prr="inbox.toolbar.sort-label">Sort</span>
+        <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.toolbar.sort-value">Risk + age ▾</span>
+      </div>
+      <div class="nextup" data-prr="inbox.nextup">
+        <span class="kbd" data-ui="keycap" data-prr="inbox.nextup.key">Space</span>
+        <span data-prr="inbox.nextup.target"><b data-prr="inbox.nextup.target.label">Next reviewable:</b> <span class="mono" data-prr="inbox.nextup.target.ref">acme/api #4412</span> · High risk</span>
+        <span class="spacer" data-prr="inbox.nextup.spacer"></span>
+        <span class="mini" data-text="secondary" data-prr="inbox.nextup.hint">12 of 23 not reviewed by AI yet · <span class="kbd" data-ui="keycap" data-prr="inbox.nextup.hint.key">⌘A</span> <span class="kbd" data-ui="keycap" data-prr="inbox.nextup.hint.key">⇧I</span></span>
+      </div>
+
+      <div class="list" data-ui="scroll" data-prr="inbox.list">
+        <div class="colh" data-prr="inbox.list.header"><span data-prr="inbox.list.header.cell"></span><span data-prr="inbox.list.header.cell"></span><span data-prr="inbox.list.header.cell">Pull request</span><span data-prr="inbox.list.header.cell">Author</span><span data-prr="inbox.list.header.cell">Size</span><span data-prr="inbox.list.header.cell">Risk</span><span data-prr="inbox.list.header.cell">CI</span><span data-prr="inbox.list.header.cell">AI review · me</span><span data-prr="inbox.list.header.cell" style="text-align:right">Age</span><span data-prr="inbox.list.header.cell"></span></div>
+
+        <div class="row cur" data-prr="inbox.list.row" data-current data-forge="gh" data-risk="high" data-ci="pass" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">acme/api #4412</span><b data-prr="inbox.list.row.title.text">Rework session refresh and token rotation</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">MV</span><span data-prr="inbox.list.row.author.name">m.vries</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+412</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−187</span></div>
+          <span class="chip high" data-ui="chip" data-tone="high" data-prr="inbox.list.row.risk">High</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci" title="CI passing">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">3 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">3 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 8</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-unread data-forge="bb" data-risk="high" data-ci="run" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="inbox.list.row.forge">BB</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">payco/billing #902</span><b data-prr="inbox.list.row.title.text">Add proration to plan downgrade</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">JK</span><span data-prr="inbox.list.row.author.name">j.kuiper</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+244</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−61</span></div>
+          <span class="chip high" data-ui="chip" data-tone="high" data-prr="inbox.list.row.risk">High</span><span class="ci run" data-ui="ci" data-ci="run" data-prr="inbox.list.row.ci" title="CI running">●</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">2 findings</span> <span class="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.list.row.ai.flag">new</span></div>
+          <span class="age" data-prr="inbox.list.row.age">1 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 2</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-unread data-forge="gh" data-risk="high" data-ci="pass" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">acme/infra #318</span><b data-prr="inbox.list.row.title.text">Open port 5432 on staging security group</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">SA</span><span data-prr="inbox.list.row.author.name">s.amrani</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+9</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−2</span></div>
+          <span class="chip high" data-ui="chip" data-tone="high" data-prr="inbox.list.row.risk">High</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">1 finding</span> <span class="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.list.row.ai.flag">changed</span></div>
+          <span class="age" data-prr="inbox.list.row.age">5 h</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="gh" data-risk="none" data-ci="fail" data-ai="running" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">acme/web #2290</span><b data-prr="inbox.list.row.title.text">Checkout: split address form into steps</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">LD</span><span data-prr="inbox.list.row.author.name">l.dekker</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+301</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−144</span></div>
+          <span data-text="secondary" data-prr="inbox.list.row.risk" title="No risk score until AI has reviewed">—</span><span class="ci fail" data-ui="ci" data-ci="fail" data-prr="inbox.list.row.ci" title="CI failing">✕</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">AI review running…</span></div>
+          <span class="age" data-prr="inbox.list.row.age">2 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 5</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-forge="bb" data-risk="med" data-ci="pass" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="inbox.list.row.forge">BB</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">payco/mobile #588</span><b data-prr="inbox.list.row.title.text">Migrate push token storage to keychain</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">NB</span><span data-prr="inbox.list.row.author.name">n.bos</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+128</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−96</span></div>
+          <span class="chip med" data-ui="chip" data-tone="med" data-prr="inbox.list.row.risk">Med</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">4 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">4 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 3</span>
+        </div>
+
+        <div class="gh-row" data-prr="inbox.list.cluster" data-expanded><span data-prr="inbox.list.cluster.toggle">▾</span><span class="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.list.cluster.badge">Cluster</span><span data-prr="inbox.list.cluster.title">Bump lodash 4.17.x → 4.17.21</span><span class="mini" data-text="secondary" data-prr="inbox.list.cluster.meta">8 PRs · bot · 7 same, 1 deviates</span><span class="spacer" data-prr="inbox.list.cluster.spacer"></span><button class="btn sm" data-ui="button" data-size="sm" data-prr="inbox.list.cluster.action">Review as group… <span class="kbd" data-ui="keycap" data-prr="inbox.list.cluster.action.key">⇧G</span></button><span class="kbd" data-ui="keycap" data-prr="inbox.list.cluster.key">c</span><span class="mini" data-text="secondary" data-prr="inbox.list.cluster.state">open</span></div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="gh" data-risk="low" data-ci="pass" data-ai="clean" data-author-kind="bot">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">acme/web #2301</span><b data-prr="inbox.list.row.title.text">chore(deps): bump lodash from 4.17.15 to 4.17.21</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar bot" data-ui="avatar" data-kind="bot" data-prr="inbox.list.row.author.avatar">⚙</span><span data-prr="inbox.list.row.author.name">dependabot</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+3</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−3</span></div>
+          <span class="chip low" data-ui="chip" data-tone="low" data-prr="inbox.list.row.risk">Low</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">0 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">6 h</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-forge="gh" data-risk="low" data-ci="pass" data-ai="clean" data-author-kind="bot">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">acme/api #4409</span><b data-prr="inbox.list.row.title.text">chore(deps): bump lodash from 4.17.20 to 4.17.21</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar bot" data-ui="avatar" data-kind="bot" data-prr="inbox.list.row.author.avatar">⚙</span><span data-prr="inbox.list.row.author.name">dependabot</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+3</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−3</span></div>
+          <span class="chip low" data-ui="chip" data-tone="low" data-prr="inbox.list.row.risk">Low</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">0 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">6 h</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="bb" data-risk="low" data-ci="pass" data-ai="clean" data-author-kind="bot">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="inbox.list.row.forge">BB</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">payco/billing #899</span><b data-prr="inbox.list.row.title.text">Bump lodash from 4.17.19 to 4.17.21</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar bot" data-ui="avatar" data-kind="bot" data-prr="inbox.list.row.author.avatar">⚙</span><span data-prr="inbox.list.row.author.name">renovate</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+3</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−3</span></div>
+          <span class="chip low" data-ui="chip" data-tone="low" data-prr="inbox.list.row.risk">Low</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">0 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">9 h</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-forge="gh" data-risk="med" data-ci="pass" data-ai="findings" data-author-kind="bot">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">acme/infra #316</span><b data-prr="inbox.list.row.title.text">chore(deps): bump lodash from 4.17.21 to 4.17.21-patch</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar bot" data-ui="avatar" data-kind="bot" data-prr="inbox.list.row.author.avatar">⚙</span><span data-prr="inbox.list.row.author.name">dependabot</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+41</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−3</span></div>
+          <span class="chip med" data-ui="chip" data-tone="med" data-prr="inbox.list.row.risk">Med</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">1 finding</span> <span class="chip warn" data-ui="chip" data-tone="warn" data-prr="inbox.list.row.ai.flag">deviates</span></div>
+          <span class="age" data-prr="inbox.list.row.age">9 h</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="gh-row" style="font-weight:500" data-prr="inbox.list.cluster-more"><span style="width:18px" data-prr="inbox.list.cluster-more.indent"></span><span data-prr="inbox.list.cluster-more.label">+ 4 more in this cluster</span><span class="spacer" data-prr="inbox.list.cluster-more.spacer"></span><span class="kbd" data-ui="keycap" data-prr="inbox.list.cluster-more.key">c</span><span class="mini" data-prr="inbox.list.cluster-more.action">see all 8</span></div>
+        <div class="gh-row" data-prr="inbox.list.cluster"><span data-prr="inbox.list.cluster.toggle">▸</span><span class="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.list.cluster.badge">Cluster</span><span data-prr="inbox.list.cluster.title">Rename <span class="mono" data-prr="inbox.list.cluster.title.code">getUser</span> → <span class="mono" data-prr="inbox.list.cluster.title.code">fetchUser</span></span><span class="mini" data-text="secondary" data-prr="inbox.list.cluster.meta">12 PRs · agent batch · collapsed</span></div>
+
+        <div class="row sel" data-prr="inbox.list.row" data-selected data-alt data-forge="gh" data-risk="none" data-ci="pass" data-ai="unreviewed" data-author-kind="human">
+          <span class="cb on" data-ui="checkbox" data-checked data-prr="inbox.list.row.checkbox"><span data-prr="inbox.list.row.checkbox.glyph">✓</span></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">acme/web #2284</span><b data-prr="inbox.list.row.title.text">Fix focus trap in command dialog</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">EH</span><span data-prr="inbox.list.row.author.name">e.hendriks</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+22</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−8</span></div>
+          <span data-text="secondary" data-prr="inbox.list.row.risk">—</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="noai" data-prr="inbox.list.row.ai.unreviewed">not reviewed by AI yet</span></div>
+          <span class="age" data-prr="inbox.list.row.age">3 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 1</span>
+        </div>
+        <div class="row sel" data-prr="inbox.list.row" data-selected data-forge="bb" data-risk="none" data-ci="pass" data-ai="unreviewed" data-author-kind="human">
+          <span class="cb on" data-ui="checkbox" data-checked data-prr="inbox.list.row.checkbox"><span data-prr="inbox.list.row.checkbox.glyph">✓</span></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="inbox.list.row.forge">BB</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">payco/mobile #581</span><b data-prr="inbox.list.row.title.text">Update onboarding copy (NL, DE)</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">RT</span><span data-prr="inbox.list.row.author.name">r.tan</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+60</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−60</span></div>
+          <span data-text="secondary" data-prr="inbox.list.row.risk">—</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="noai" data-prr="inbox.list.row.ai.unreviewed">not reviewed by AI yet</span></div>
+          <span class="age" data-prr="inbox.list.row.age">5 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="gh" data-risk="low" data-ci="pass" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">acme/web #2279</span><b data-prr="inbox.list.row.title.text">Lazy-load the settings route</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">PW</span><span data-prr="inbox.list.row.author.name">p.wouters</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+57</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−12</span></div>
+          <span class="chip low" data-ui="chip" data-tone="low" data-prr="inbox.list.row.risk">Low</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">1 finding</span></div>
+          <span class="age" data-prr="inbox.list.row.age">6 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 2</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-forge="gh" data-risk="med" data-ci="pass" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">acme/api #4398</span><b data-prr="inbox.list.row.title.text">Add rate limit headers to public endpoints</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">TV</span><span data-prr="inbox.list.row.author.name">t.visser</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+174</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−20</span></div>
+          <span class="chip med" data-ui="chip" data-tone="med" data-prr="inbox.list.row.risk">Med</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">2 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">6 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 4</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="bb" data-risk="none" data-ci="pass" data-ai="queued" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="inbox.list.row.forge">BB</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">payco/billing #890</span><b data-prr="inbox.list.row.title.text">Fix rounding in invoice totals</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">JK</span><span data-prr="inbox.list.row.author.name">j.kuiper</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+31</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−9</span></div>
+          <span data-text="secondary" data-prr="inbox.list.row.risk">—</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">AI review queued</span></div>
+          <span class="age" data-prr="inbox.list.row.age">1 w</span><span class="age mini" data-prr="inbox.list.row.comments">💬 6</span>
+        </div>
+        <div class="row sel" data-prr="inbox.list.row" data-selected data-forge="gh" data-risk="none" data-ci="pass" data-ai="unreviewed" data-author-kind="bot">
+          <span class="cb on" data-ui="checkbox" data-checked data-prr="inbox.list.row.checkbox"><span data-prr="inbox.list.row.checkbox.glyph">✓</span></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="repo" data-prr="inbox.list.row.title.repo">acme/web #2268</span><b data-prr="inbox.list.row.title.text">Update Storybook to 9</b></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar bot" data-ui="avatar" data-kind="bot" data-prr="inbox.list.row.author.avatar">⚙</span><span data-prr="inbox.list.row.author.name">renovate</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+210</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−198</span></div>
+          <span data-text="secondary" data-prr="inbox.list.row.risk">—</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="noai" data-prr="inbox.list.row.ai.unreviewed">not reviewed by AI yet</span></div>
+          <span class="age" data-prr="inbox.list.row.age">1 w</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+      </div>
+
+      <div class="bulkbar" role="toolbar" aria-label="Bulk actions" data-prr="inbox.bulkbar">
+        <b data-prr="inbox.bulkbar.count">3 selected</b>
+        <span class="spacer" data-prr="inbox.bulkbar.spacer"></span>
+        <span class="eng" title="Last choice is remembered" data-prr="inbox.bulkbar.engine">Claude Code ▾</span>
+        <button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="inbox.bulkbar.action.ai-review"><span data-prr="inbox.bulkbar.action.ai-review.badge" data-ui="ai-badge">AI</span> Start AI review… <span class="kbd" data-ui="keycap" data-prr="inbox.bulkbar.action.ai-review.key">⇧I</span></button>
+        <button class="btn sm" data-ui="button" data-size="sm" data-prr="inbox.bulkbar.action.done">Done <span class="kbd" data-ui="keycap" data-prr="inbox.bulkbar.action.done.key">e</span></button>
+        <button class="btn sm" data-ui="button" data-size="sm" data-prr="inbox.bulkbar.action.snooze">Snooze <span class="kbd" data-ui="keycap" data-prr="inbox.bulkbar.action.snooze.key">s</span></button>
+        <button class="btn sm" data-ui="button" data-size="sm" data-prr="inbox.bulkbar.action.tag">Tag <span class="kbd" data-ui="keycap" data-prr="inbox.bulkbar.action.tag.key">l</span></button>
+        <button class="btn sm" data-ui="button" data-size="sm" data-prr="inbox.bulkbar.action.approve">Approve… <span class="kbd" data-ui="keycap" data-prr="inbox.bulkbar.action.approve.key">⇧A</span></button>
+      </div>
+    </section>
+
+    <aside class="pane prev" aria-label="Preview" data-surface="panel" data-prr="inbox.preview">
+      <div class="pane-h" data-prr="inbox.preview.header"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.preview.header.forge">GH</span><span class="mono" data-prr="inbox.preview.header.ref">acme/api #4412</span><span class="spacer" data-prr="inbox.preview.header.spacer"></span><span class="mini" data-text="secondary" data-prr="inbox.preview.header.label">Preview</span><span class="kbd" data-ui="keycap" data-prr="inbox.preview.header.key">p</span></div>
+      <div class="body" data-ui="scroll" data-prr="inbox.preview.body">
+        <div style="display:flex;gap:6px;flex-wrap:wrap" data-prr="inbox.preview.badges"><span class="chip high" data-ui="chip" data-tone="high" data-prr="inbox.preview.badges.risk">High risk</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.preview.badges.waiting">3 days waiting</span></div>
+        <h3 data-prr="inbox.preview.title">Rework session refresh and token rotation</h3>
+        <div class="mini" data-text="secondary" data-prr="inbox.preview.meta">m.vries · feature/session-rotate → main · <span class="add" data-ui="stat-add" data-prr="inbox.preview.meta.added">+412</span> <span class="del" data-ui="stat-del" data-prr="inbox.preview.meta.removed">−187</span> · 14 files</div>
+
+        <div class="airun" data-author="ai" data-prr="inbox.preview.airun"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.preview.airun.badge">AI review</span><span data-prr="inbox.preview.airun.summary">Claude Code · 3 findings · 12 min ago</span><span class="spacer" style="flex:1" data-prr="inbox.preview.airun.spacer"></span><button class="btn sm" data-ui="button" data-size="sm" data-prr="inbox.preview.airun.rerun">Run again… <span class="kbd" data-ui="keycap" data-prr="inbox.preview.airun.rerun.key">⇧I</span></button></div>
+
+        <div class="sec-h" data-prr="inbox.preview.section-title">AI summary</div>
+        <div class="sumbox" data-author="ai" data-prr="inbox.preview.summary">Replaces the sliding session with rotating refresh tokens. Touches auth middleware, token store and 3 call sites. Tests cover the happy path only.</div>
+
+        <div class="sec-h" data-prr="inbox.preview.section-title">Why High</div>
+        <ul class="reasons" data-prr="inbox.preview.reasons">
+          <li data-prr="inbox.preview.reasons.item">Touches <span class="mono" data-prr="inbox.preview.reasons.item.code">auth/</span> (sensitive path)</li>
+          <li data-prr="inbox.preview.reasons.item">Large change: 599 lines</li>
+          <li data-prr="inbox.preview.reasons.item">No tests for token expiry</li>
+        </ul>
+
+        <div class="sec-h" data-prr="inbox.preview.section-title">Top findings</div>
+        <div class="find high" data-prr="inbox.preview.finding" data-risk="high"><span class="chip high" data-ui="chip" data-tone="high" data-prr="inbox.preview.finding.badge">High</span><div data-prr="inbox.preview.finding.text"><b data-prr="inbox.preview.finding.title">Old refresh token stays valid after rotation</b><div class="mini mono" data-text="tertiary" data-prr="inbox.preview.finding.location">auth/refresh.ts:78</div></div></div>
+        <div class="find med" data-prr="inbox.preview.finding" data-risk="med"><span class="chip med" data-ui="chip" data-tone="med" data-prr="inbox.preview.finding.badge">Med</span><div data-prr="inbox.preview.finding.text"><b data-prr="inbox.preview.finding.title">Race when two tabs refresh at once</b><div class="mini mono" data-text="tertiary" data-prr="inbox.preview.finding.location">auth/store.ts:41</div></div></div>
+        <div class="find" data-prr="inbox.preview.finding" data-risk="low"><span class="chip" data-ui="chip" data-prr="inbox.preview.finding.badge">Low</span><div data-prr="inbox.preview.finding.text"><b data-prr="inbox.preview.finding.title">Unused import left behind</b><div class="mini mono" data-text="tertiary" data-prr="inbox.preview.finding.location">auth/index.ts:3</div></div></div>
+
+        <div class="sec-h" data-prr="inbox.preview.section-title">Checks</div>
+        <div class="mini" data-prr="inbox.preview.checks"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.preview.checks.icon">✓</span> 12 checks passed · <span data-text="secondary" data-prr="inbox.preview.checks.note">Needs 1 more approval</span></div>
+      </div>
+      <div class="actions" data-prr="inbox.preview.actions">
+        <button class="btn soft" data-ui="button" data-variant="soft" data-prr="inbox.preview.actions.open">Open <span class="kbd" data-ui="keycap" data-prr="inbox.preview.actions.open.key">Enter</span></button>
+        <button class="btn ok" data-ui="button" data-variant="approve" data-prr="inbox.preview.actions.approve">Approve… <span class="kbd" data-ui="keycap" data-prr="inbox.preview.actions.approve.key">⇧A</span></button>
+        <button class="btn danger" data-ui="button" data-variant="danger" data-prr="inbox.preview.actions.request-changes">Request changes… <span class="kbd" data-ui="keycap" data-prr="inbox.preview.actions.request-changes.key">⇧R</span></button>
+        <button class="btn ghost" data-ui="button" data-variant="ghost" data-prr="inbox.preview.actions.done">Done <span class="kbd" data-ui="keycap" data-prr="inbox.preview.actions.done.key">e</span></button>
+      </div>
+    </aside>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">j</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">k</span><span data-prr="app.hintbar.item.label">move</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">x</span><span data-prr="app.hintbar.item.label">select</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘A</span><span data-prr="app.hintbar.item.label">select all</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⇧I</span><span data-prr="app.hintbar.item.label">start AI review…</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Enter</span><span data-prr="app.hintbar.item.label">open</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Space</span><span data-prr="app.hintbar.item.label">next reviewable</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">e</span><span data-prr="app.hintbar.item.label">done</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">c</span><span data-prr="app.hintbar.item.label">cluster</span></span>
+    <span class="spacer" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span><span data-prr="app.hintbar.item.label">commands</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">all shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>

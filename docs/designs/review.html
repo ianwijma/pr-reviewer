@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en" data-prr-screen="review">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · PR review</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* review LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0 var(--app-inset, 0px); }   /* the body column: same left / right outer edge as .main elsewhere */
+  .phead { border-bottom: 1px solid var(--border); padding: 8px 12px 0; }
+  .l1 { display: flex; align-items: center; gap: 8px; }
+  .l1 h1 { font-size: 15px; font-weight: 650; }
+  .l2 { display: flex; align-items: center; gap: 12px; margin: 4px 0 6px; font-size: 12px; flex-wrap: nowrap; white-space: nowrap; }
+  .tabs { display: flex; gap: 2px; }
+  .tabs a { padding: 6px 12px; border-bottom: 2px solid transparent; font-weight: 500; display: flex; gap: 6px; align-items: center; }
+  .tabs a[aria-current="true"] { font-weight: 650; }
+  .tabs .kbd { font-size: 10px; line-height: 15px; }
+  .grid { flex: 1; min-height: 0; display: flex; gap: var(--pane-gap, 0px); margin-top: var(--pane-gap, 0px); }   /* gap: files | viewer | findings; margin-top: header | grid */
+  .tree { width: 268px; flex: none; overflow: hidden; padding: 6px 0; }
+  .tree .grp { padding: 7px 12px 3px; display: flex; gap: 6px; align-items: center; font-weight: 650; }
+  .tree .grp .step { width: 18px; height: 18px; display: grid; place-items: center; font-size: 11px; }
+  .tree .grp .why { font-weight: 400; font-size: 11.5px; padding: 0 12px 2px 36px; display: block; }
+  .tree .f { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 30px; margin: 0 6px; }
+  .tree .f.cur { font-weight: 600; }
+  .tree .f .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; }
+  .tree .f .v { width: 12px; font-size: 11px; }
+  .tree .f .ai-dot { width: 8px; height: 8px; }
+  .st { font: 700 10px var(--mono); width: 12px; text-align: center; }
+  .noise { margin: 8px 8px 0; padding: 6px 8px; border: 1px dashed transparent; font-size: 12px; display: flex; gap: 6px; align-items: center; }
+  .viewer { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  /* flex-wrap: when --app-inset / --pane-gap narrow the viewer the trailing group (hunk position, keys, "Viewed, next file") drops to a second row instead of being cut off */
+  .dtool { white-space: nowrap; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+  .dtool [data-prr="review.viewer.toolbar.hunk-position"] { margin-left: auto; }
+  .seg { display: inline-flex; padding: 2px; gap: 2px; overflow: visible; }
+  .seg span { white-space: nowrap; padding: 2px 7px; font-size: 12px; font-weight: 500; }
+  .seg span.on { font-weight: 650; }
+  .fhead { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
+  .dscroll { flex: 1; overflow: hidden; }
+  .inl { margin: 4px 12px 6px 118px; border: 1px solid transparent; font-family: var(--font); font-size: 12.5px; line-height: 1.45; }
+  .inl.ai { border-left-width: 4px; }
+  .inl .h { display: flex; align-items: center; gap: 6px; padding: 5px 10px; }
+  .inl .b { padding: 0 10px 8px; }
+  .inl .f { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); align-items: center; }
+  .quote { font-family: var(--mono); font-size: 11.5px; padding: 4px 8px; margin-top: 4px; }
+  .rail { width: 330px; flex: none; display: flex; flex-direction: column; }
+  .rail .list { padding: 8px; overflow: hidden; flex: 1; }
+  .fc { border-style: solid; border-width: 1px 1px 1px 4px; border-color: transparent; padding: 7px 9px; margin-bottom: 8px; }
+  .fc.cur { outline-width: 2px; outline-style: solid; outline-offset: 0; }
+  .fc .t { font-weight: 600; margin: 3px 0 1px; }
+  .fc .r { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+  .tray { display: flex; align-items: center; gap: 10px; padding: 7px 12px; }
+  .tray .drafts { display: flex; gap: 8px; overflow: hidden; flex: 1; }
+  .dr { border: 1px solid transparent; padding: 3px 8px; font-size: 12px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .progress { height: 4px; width: 80px; overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 21%; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="review">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" aria-label="Main" data-prr="app.topbar.nav">
+      <a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">b</span></a>
+      <a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span></a>
+      <a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span></a>
+      <a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span></a>
+    </nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status">
+      <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="app.topbar.status.queue">3 of 23 in queue</span>
+      <span data-prr="app.topbar.status.prev"><button class="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.prev.button">‹ Prev <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.prev.key">⇧N</span></button></span>
+      <span data-prr="app.topbar.status.next"><button class="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.next.button">Next PR › <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.next.key">n</span></button></span>
+      <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span>
+    </div>
+  </header>
+
+  <div class="col" style="min-height:0" data-prr="review.body">
+    <div class="phead" data-prr="review.header">
+      <div class="l1" data-prr="review.header.title-row">
+        <span class="forge gh" data-ui="forge" data-forge="gh" data-prr="review.header.forge">GH</span><span class="mono" data-text="secondary" data-prr="review.header.ref">acme/api #4412</span>
+        <h1 data-prr="review.header.title">Rework session refresh and token rotation</h1>
+        <span class="chip low" data-ui="chip" data-tone="low" data-prr="review.header.state">Open</span>
+        <span class="chip high" data-ui="chip" data-tone="high" data-prr="review.header.risk" title="Auth path, 599 lines, no expiry tests">High risk</span>
+        <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.header.mode" title="No checkout: AI reads diff and fetched files only">API only</span>
+        <span class="spacer" data-prr="review.header.spacer"></span>
+        <button class="btn ok" data-ui="button" data-variant="approve" data-prr="review.header.action.approve">Approve… <span class="kbd" data-ui="keycap" data-prr="review.header.action.approve.key">⇧A</span></button>
+        <button class="btn danger" data-ui="button" data-variant="danger" data-prr="review.header.action.request-changes">Request changes… <span class="kbd" data-ui="keycap" data-prr="review.header.action.request-changes.key">⇧R</span></button>
+        <button class="btn" data-ui="button" data-prr="review.header.action.merge">Merge… <span class="kbd" data-ui="keycap" data-prr="review.header.action.merge.key">⇧M</span></button>
+        <button class="btn ghost" data-ui="button" data-variant="ghost" data-prr="review.header.action.more">⋯</button>
+      </div>
+      <div class="l2" data-prr="review.header.meta-row">
+        <span data-prr="review.header.branches"><span class="mono" data-prr="review.header.branches.head">feature/session-rotate</span> → <span class="mono" data-prr="review.header.branches.base">main</span></span>
+        <span data-prr="review.header.author">m.vries · 3 d ago</span>
+        <span data-prr="review.header.stats"><span class="add" data-ui="stat-add" data-prr="review.header.stats.added">+412</span> <span class="del" data-ui="stat-del" data-prr="review.header.stats.removed">−187</span> · 14 files</span>
+        <span data-prr="review.header.checks"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.header.checks.icon">✓</span> 12 checks</span>
+        <span data-prr="review.header.mergeable">Mergeable · needs 1 approval</span>
+        <span data-prr="review.header.reviewers">Reviewers: <span class="avatar" data-ui="avatar" data-prr="review.header.reviewers.avatar">SA</span> approved · <span class="avatar" data-ui="avatar" data-author="me" data-prr="review.header.reviewers.avatar">You</span> pending</span>
+        <span class="chip ai" data-ui="chip" data-tone="ai" data-prr="review.header.ai-status">AI review done · Claude Code</span>
+      </div>
+      <nav class="tabs" aria-label="PR tabs" data-prr="review.tabs">
+        <a href="#" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Overview</span> <span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">1</span></a>
+        <a href="#" aria-current="true" data-prr="review.tabs.tab" data-ui="tab" data-current><span data-prr="review.tabs.tab.label">Files</span> <span class="chip" data-ui="chip" data-prr="review.tabs.tab.count">14</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">2</span></a>
+        <a href="#" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Conversation</span> <span class="chip" data-ui="chip" data-prr="review.tabs.tab.count">8</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">3</span></a>
+        <a href="#" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Checks</span> <span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">4</span></a>
+        <span class="spacer" style="flex:1" data-prr="review.tabs.spacer"></span>
+        <span data-text="secondary" style="align-self:center;font-size:12px" data-prr="review.tabs.progress">Viewed 3 of 12 <span class="progress" data-ui="progress" style="display:inline-block;vertical-align:middle" data-prr="review.tabs.progress.bar"><i data-ui="progress-fill" data-prr="review.tabs.progress.bar.fill"></i></span></span>
+      </nav>
+    </div>
+
+    <div class="grid" data-prr="review.grid">
+      <nav class="tree" aria-label="Files by concern" data-ui="scroll" data-surface="panel" data-prr="review.files">
+        <div class="grp" data-prr="review.files.group"><span class="step" data-prr="review.files.group.step">1</span><span data-prr="review.files.group.title">Token model</span><span class="spacer" data-prr="review.files.group.spacer"></span><span class="mini" data-text="tertiary" style="font-size:11px" data-prr="review.files.group.count">3</span></div>
+        <span class="grp why" style="padding-top:0" data-prr="review.files.group.note"><span class="why" data-prr="review.files.group.note.text">New rotating token store</span></span>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed">✓</span><span class="st a" data-status="added" data-prr="review.files.file.status">A</span><span class="nm" data-prr="review.files.file.name">auth/rotation.ts</span><span class="add" data-ui="stat-add" data-prr="review.files.file.added">+96</span></div>
+        <div class="f cur" data-prr="review.files.file" data-current><span class="v" data-prr="review.files.file.viewed"></span><span class="st m" data-status="modified" data-prr="review.files.file.status">M</span><span class="nm" data-prr="review.files.file.name">auth/refresh.ts</span><span data-author="ai" class="ai-dot hi" data-risk="high" data-prr="review.files.file.ai-dot" title="2 findings"></span><span class="chip ai" data-ui="chip" data-tone="ai" style="height:16px;padding:0 5px" data-prr="review.files.file.ai-count">2</span></div>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed"></span><span class="st m" data-status="modified" data-prr="review.files.file.status">M</span><span class="nm" data-prr="review.files.file.name">auth/store.ts</span><span data-author="ai" class="ai-dot" data-prr="review.files.file.ai-dot"></span><span data-text="tertiary" style="font-size:11px" data-prr="review.files.file.comments">💬1</span></div>
+        <div class="grp" data-prr="review.files.group"><span class="step" data-prr="review.files.group.step">2</span><span data-prr="review.files.group.title">Middleware and call sites</span><span class="spacer" data-prr="review.files.group.spacer"></span><span data-text="tertiary" style="font-size:11px" data-prr="review.files.group.count">5</span></div>
+        <span class="grp why" style="padding-top:0" data-prr="review.files.group.note"><span class="why" data-prr="review.files.group.note.text">Uses the new store</span></span>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed">✓</span><span class="st m" data-status="modified" data-prr="review.files.file.status">M</span><span class="nm" data-prr="review.files.file.name">middleware/session.ts</span></div>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed">✓</span><span class="st m" data-status="modified" data-prr="review.files.file.status">M</span><span class="nm" data-prr="review.files.file.name">routes/login.ts</span></div>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed"></span><span class="st r" data-status="renamed" data-prr="review.files.file.status">R</span><span class="nm" data-prr="review.files.file.name">lib/cookies.ts</span><span data-text="tertiary" style="font-size:11px" data-prr="review.files.file.note">moved</span></div>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed"></span><span class="st m" data-status="modified" data-prr="review.files.file.status">M</span><span class="nm" data-prr="review.files.file.name">routes/logout.ts</span></div>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed"></span><span class="st m" data-status="modified" data-prr="review.files.file.status">M</span><span class="nm" data-prr="review.files.file.name">auth/index.ts</span><span data-author="ai" class="ai-dot" data-prr="review.files.file.ai-dot"></span></div>
+        <div class="grp" data-prr="review.files.group"><span class="step" data-prr="review.files.group.step">3</span><span data-prr="review.files.group.title">Tests</span><span class="spacer" data-prr="review.files.group.spacer"></span><span data-text="tertiary" style="font-size:11px" data-prr="review.files.group.count">4</span></div>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed"></span><span class="st a" data-status="added" data-prr="review.files.file.status">A</span><span class="nm" data-prr="review.files.file.name">auth/rotation.test.ts</span></div>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed"></span><span class="st m" data-status="modified" data-prr="review.files.file.status">M</span><span class="nm" data-prr="review.files.file.name">auth/refresh.test.ts</span></div>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed"></span><span class="st m" data-status="modified" data-prr="review.files.file.status">M</span><span class="nm" data-prr="review.files.file.name">e2e/login.spec.ts</span></div>
+        <div class="f" data-prr="review.files.file"><span class="v" data-prr="review.files.file.viewed"></span><span class="st a" data-status="added" data-prr="review.files.file.status">A</span><span class="nm" data-prr="review.files.file.name">test/fixtures/tokens.ts</span></div>
+        <div class="noise" data-prr="review.files.notice"><span class="kbd" data-ui="keycap" data-prr="review.files.notice.key">h</span><span data-prr="review.files.notice.text">2 generated and lock files hidden (14 files in total)</span><span class="spacer" data-prr="review.files.notice.spacer"></span><a href="#" data-prr="review.files.notice.action">Show</a></div>
+        <div class="noise" style="border-style:solid" data-prr="review.files.filter"><span class="kbd" data-ui="keycap" data-prr="review.files.filter.key">t</span><span data-prr="review.files.filter.text">Type to filter files…</span></div>
+      </nav>
+
+      <div class="viewer" data-surface="panel" data-prr="review.viewer">
+        <div class="dtool" data-prr="review.viewer.toolbar">
+          <div class="seg" role="group" aria-label="Diff layout" data-ui="segmented" data-prr="review.viewer.toolbar.layout"><span class="on" data-selected data-ui="segment" data-prr="review.viewer.toolbar.layout.option">Unified</span><span data-ui="segment" data-prr="review.viewer.toolbar.layout.option">Split</span></div><span class="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.layout.key">u</span>
+          <div class="seg" role="group" aria-label="Range" data-ui="segmented" data-prr="review.viewer.toolbar.range"><span data-ui="segment" data-prr="review.viewer.toolbar.range.option">All</span><span class="on" data-selected data-ui="segment" data-prr="review.viewer.toolbar.range.option">Since my review</span></div><span class="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.range.key">i</span>
+          <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.viewer.toolbar.whitespace">Whitespace off <span class="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.whitespace.key">w</span></span>
+          <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.viewer.toolbar.noise">Noise hidden <span class="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.noise.key">h</span></span>
+          <span class="spacer" style="flex:1" data-prr="review.viewer.toolbar.spacer"></span>
+          <span data-text="secondary" style="font-size:12px" data-prr="review.viewer.toolbar.hunk-position">Hunk 2/5</span>
+          <span class="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.hunk-key">j</span><span class="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.hunk-key">k</span>
+          <button class="btn sm soft" data-ui="button" data-variant="soft" data-size="sm" data-prr="review.viewer.toolbar.viewed-next">Viewed, next file <span class="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.viewed-next.key">v</span></button>
+        </div>
+        <div class="fhead" data-prr="review.viewer.file-header"><span class="st m" data-status="modified" data-prr="review.viewer.file-header.status">M</span><span class="mono" style="font-weight:600" data-prr="review.viewer.file-header.path">auth/refresh.ts</span><span class="add" data-ui="stat-add" data-prr="review.viewer.file-header.added">+41</span><span class="del" data-ui="stat-del" data-prr="review.viewer.file-header.removed">−18</span><span class="spacer" data-prr="review.viewer.file-header.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="review.viewer.file-header.position">File 2 of 12 · concern 1: Token model</span></div>
+        <div class="dscroll diff" data-ui="scroll" data-prr="review.viewer.diff">
+          <div class="dl hunk" data-kind="hunk" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number"></span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign"></span><span class="code" data-prr="review.viewer.diff.line.code">@@ -72,14 +72,30 @@ export async function refreshSession(req: Request)</span></div>
+          <div class="dl" data-kind="context" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number">72</span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">72</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign"></span><span class="code" data-prr="review.viewer.diff.line.code">  const token = readRefreshToken(req);</span></div>
+          <div class="dl" data-kind="context" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number">73</span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">73</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign"></span><span class="code" data-prr="review.viewer.diff.line.code">  if (!token) throw new HttpError(401, <span class="s" data-ui="syn" data-syn="string" data-prr="review.viewer.diff.token">"missing token"</span>);</span></div>
+          <div class="dl del" data-kind="del" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number">74</span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number"></span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign">−</span><span class="code" data-prr="review.viewer.diff.line.code">  const session = await store.touch(token, <mark class="d" data-ui="diff-mark" data-kind="del" data-prr="review.viewer.diff.mark">SLIDING_WINDOW_MS</mark>);</span></div>
+          <div class="dl add" data-kind="add" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">74</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign">+</span><span class="code" data-prr="review.viewer.diff.line.code">  const session = await store.<mark class="a" data-ui="diff-mark" data-kind="add" data-prr="review.viewer.diff.mark">rotate</mark>(token, <mark class="a" data-ui="diff-mark" data-kind="add" data-prr="review.viewer.diff.mark">{ reuseDetection: true }</mark>);</span></div>
+          <div class="dl add" data-kind="add" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">75</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign">+</span><span class="code" data-prr="review.viewer.diff.line.code">  if (!session) throw new HttpError(401, <span class="s" data-ui="syn" data-syn="string" data-prr="review.viewer.diff.token">"expired"</span>);</span></div>
+          <div class="dl add cur" data-kind="add" data-current data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">76</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign">+</span><span class="code" data-prr="review.viewer.diff.line.code">  <span class="k" data-ui="syn" data-syn="keyword" data-prr="review.viewer.diff.token">const</span> next = <span class="k" data-ui="syn" data-syn="keyword" data-prr="review.viewer.diff.token">await</span> <span class="f" data-ui="syn" data-syn="function" data-prr="review.viewer.diff.token">issueTokens</span>(session.userId);</span></div>
+          <div class="dl add" data-kind="add" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">77</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign">+</span><span class="code" data-prr="review.viewer.diff.line.code">  <span class="c" data-ui="syn" data-syn="comment" data-prr="review.viewer.diff.token">// keep the old token for a short grace period</span></span></div>
+          <div class="dl add" data-kind="add" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">78</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign">+</span><span class="code" data-prr="review.viewer.diff.line.code">  <span class="k" data-ui="syn" data-syn="keyword" data-prr="review.viewer.diff.token">await</span> store.<span class="f" data-ui="syn" data-syn="function" data-prr="review.viewer.diff.token">expireLater</span>(token, GRACE_MS);</span></div>
+
+          <div class="inl ai" role="group" aria-label="AI finding" data-ui="inline-comment" data-tone="ai" data-author="ai" data-prr="review.viewer.ai-comment">
+            <div class="h" data-prr="review.viewer.ai-comment.header"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="review.viewer.ai-comment.badge">AI</span><span class="chip high" data-ui="chip" data-tone="high" data-prr="review.viewer.ai-comment.severity">High</span><b data-prr="review.viewer.ai-comment.title">Old refresh token stays valid after rotation</b><span class="spacer" style="flex:1" data-prr="review.viewer.ai-comment.spacer"></span><span data-text="secondary" style="font-size:11.5px" data-prr="review.viewer.ai-comment.confidence">confidence 0.86 · verified ✓</span></div>
+            <div class="b" data-prr="review.viewer.ai-comment.body">The old token is kept alive for <code data-prr="review.viewer.ai-comment.body.code">GRACE_MS</code> (line 78). If it leaks, an attacker can refresh with it until the grace period ends, and reuse detection will not fire.
+              <div class="quote" data-ui="quote" data-prr="review.viewer.ai-comment.body.quote">GRACE_MS = 15 * 60 * 1000 // store.ts:12</div></div>
+            <div class="f" data-ui="inline-comment-footer" data-prr="review.viewer.ai-comment.footer"><button class="btn sm soft" data-ui="button" data-variant="soft" data-size="sm" data-prr="review.viewer.ai-comment.footer.accept">Accept to draft <span class="kbd" data-ui="keycap" data-prr="review.viewer.ai-comment.footer.accept.key">Enter</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.viewer.ai-comment.footer.edit">Edit <span class="kbd" data-ui="keycap" data-prr="review.viewer.ai-comment.footer.edit.key">e</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.viewer.ai-comment.footer.dismiss">Dismiss ▾ <span class="kbd" data-ui="keycap" data-prr="review.viewer.ai-comment.footer.dismiss.key">d</span></button><button class="btn sm ai" data-ui="button" data-variant="ai" data-size="sm" data-prr="review.viewer.ai-comment.footer.ask">Ask AI <span class="kbd" data-ui="keycap" data-prr="review.viewer.ai-comment.footer.ask.key">⇧.</span></button><span class="spacer" style="flex:1" data-prr="review.viewer.ai-comment.footer.spacer"></span><span data-text="tertiary" style="font-size:11.5px" data-prr="review.viewer.ai-comment.footer.note">AI drafts. You post.</span></div>
+          </div>
+
+          <div class="dl hunk" data-kind="hunk" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number">…</span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">…</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign"></span><span class="code" data-prr="review.viewer.diff.line.code">▾ Expand 14 lines <span class="kbd" data-ui="keycap" data-prr="review.viewer.diff.line.key">x</span></span></div>
+          <div class="dl add" data-kind="add" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">93</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign">+</span><span class="code" data-prr="review.viewer.diff.line.code"><span class="k" data-ui="syn" data-syn="keyword" data-prr="review.viewer.diff.token">export function</span> <span class="f" data-ui="syn" data-syn="function" data-prr="review.viewer.diff.token">isReused</span>(session: Session, token: string) {</span></div>
+          <div class="dl add" data-kind="add" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">94</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign">+</span><span class="code" data-prr="review.viewer.diff.line.code">  <span class="k" data-ui="syn" data-syn="keyword" data-prr="review.viewer.diff.token">return</span> session.rotatedFrom.<span class="f" data-ui="syn" data-syn="function" data-prr="review.viewer.diff.token">includes</span>(hash(token));</span></div>
+          <div class="dl add" data-kind="add" data-prr="review.viewer.diff.line"><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="review.viewer.diff.line.new-number">95</span><span class="sg" data-ui="gutter" data-prr="review.viewer.diff.line.sign">+</span><span class="code" data-prr="review.viewer.diff.line.code">}</span></div>
+
+          <div class="inl" role="group" aria-label="Thread" data-ui="inline-comment" data-prr="review.viewer.thread">
+            <div class="h" data-prr="review.viewer.thread.header"><span class="avatar" data-ui="avatar" data-prr="review.viewer.thread.avatar">SA</span><b data-prr="review.viewer.thread.author">s.amrani</b><span data-text="secondary" data-prr="review.viewer.thread.time">2 d ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.viewer.thread.state">Open thread</span></div>
+            <div class="b" data-prr="review.viewer.thread.body">Should <code data-prr="review.viewer.thread.body.code">isReused</code> also check the family id? Otherwise two devices collide.</div>
+            <div class="b" data-prr="review.viewer.thread.reply"><span class="avatar" data-ui="avatar" data-prr="review.viewer.thread.reply.avatar">MV</span> <b data-prr="review.viewer.thread.reply.author">m.vries</b> <span data-text="secondary" data-prr="review.viewer.thread.reply.time">1 d ago</span> · Good point, will add in a follow-up.</div>
+            <div class="f" data-ui="inline-comment-footer" data-prr="review.viewer.thread.footer"><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.viewer.thread.footer.reply">Reply <span class="kbd" data-ui="keycap" data-prr="review.viewer.thread.footer.reply.key">r</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.viewer.thread.footer.resolve">Resolve <span class="kbd" data-ui="keycap" data-prr="review.viewer.thread.footer.resolve.key">⇧X</span></button><span class="spacer" style="flex:1" data-prr="review.viewer.thread.footer.spacer"></span></div>
+          </div>
+          <div class="inl" role="group" aria-label="Posted comment" data-ui="inline-comment" data-prr="review.viewer.posted">
+            <div class="h" data-prr="review.viewer.posted.header"><span class="avatar" data-ui="avatar" data-author="me" data-prr="review.viewer.posted.avatar">You</span><b data-prr="review.viewer.posted.author">you</b><span data-text="secondary" data-prr="review.viewer.posted.time">just now</span><span class="chip low" data-ui="chip" data-tone="low" data-prr="review.viewer.posted.state">Posted</span></div>
+            <div class="b" data-prr="review.viewer.posted.body">Please add a test for reuse of a rotated token. The current suite only covers the happy path.
+              <div class="disclosure" data-prr="review.viewer.posted.body.disclosure">Posted with prr · AI-assisted review</div></div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="pane rail" aria-label="AI findings" data-surface="panel" data-prr="review.findings">
+        <div class="pane-h" data-ui="panel-header" data-prr="review.findings.header">AI findings <span class="chip ai" data-ui="chip" data-tone="ai" data-prr="review.findings.header.count">3 open</span><span class="spacer" data-prr="review.findings.header.spacer"></span><span class="kbd" data-ui="keycap" data-prr="review.findings.header.key">[</span><span class="kbd" data-ui="keycap" data-prr="review.findings.header.key">]</span><span data-text="secondary" style="font-size:12px" data-prr="review.findings.header.hint">prev / next</span></div>
+        <div style="display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border)" data-ui="subbar" data-prr="review.findings.engine-row"><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="review.findings.engine-row.engine" title="Last choice is remembered">Claude Code ▾ <span class="kbd" data-ui="keycap" data-prr="review.findings.engine-row.engine.key">⌥E</span></span><span class="spacer" style="flex:1" data-prr="review.findings.engine-row.spacer"></span><button class="btn sm ai" data-ui="button" data-variant="ai" data-size="sm" data-prr="review.findings.engine-row.start">Start AI review… <span class="kbd" data-ui="keycap" data-prr="review.findings.engine-row.start.key">⇧I</span></button></div>
+        <div data-text="secondary" style="font-size:11.5px;padding:3px 10px;border-bottom:1px solid var(--border)" data-prr="review.findings.last-run">Last run: Claude Code, 12 min ago. Runs only when you start it.</div>
+        <div style="display:flex;gap:6px;padding:6px 8px;border-bottom:1px solid var(--border)" data-prr="review.findings.filters"><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="review.findings.filters.filter">Severity ▾</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="review.findings.filters.filter">Open ▾</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="review.findings.filters.filter">Verified only</span></div>
+        <div class="list" data-ui="scroll" data-prr="review.findings.list">
+          <div class="fc high cur" data-ui="tile" data-risk="high" data-current data-author="ai" data-prr="review.findings.item"><div style="display:flex;gap:6px;align-items:center" data-prr="review.findings.item.header"><span class="chip high" data-ui="chip" data-tone="high" data-prr="review.findings.item.severity">High</span><span class="chip" data-ui="chip" data-prr="review.findings.item.category">security</span><span class="spacer" style="flex:1" data-prr="review.findings.item.spacer"></span><span style="font-size:11.5px" data-ui="status-text" data-tone="ok" data-prr="review.findings.item.verified">✓ verified</span></div>
+            <div class="t" data-prr="review.findings.item.title">Old refresh token stays valid after rotation</div><div class="mono" data-text="secondary" style="font-size:11.5px" data-prr="review.findings.item.location">auth/refresh.ts:78</div>
+            <div class="r" data-prr="review.findings.item.actions"><button class="btn sm soft" data-ui="button" data-variant="soft" data-size="sm" data-prr="review.findings.item.actions.accept">Accept <span class="kbd" data-ui="keycap" data-prr="review.findings.item.actions.accept.key">⏎</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.findings.item.actions.edit">Edit <span class="kbd" data-ui="keycap" data-prr="review.findings.item.actions.edit.key">e</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.findings.item.actions.dismiss">Dismiss <span class="kbd" data-ui="keycap" data-prr="review.findings.item.actions.dismiss.key">d</span></button></div></div>
+          <div class="fc med" data-ui="tile" data-alt data-risk="med" data-author="ai" data-prr="review.findings.item"><div style="display:flex;gap:6px;align-items:center" data-prr="review.findings.item.header"><span class="chip med" data-ui="chip" data-tone="med" data-prr="review.findings.item.severity">Med</span><span class="chip" data-ui="chip" data-prr="review.findings.item.category">concurrency</span><span class="spacer" style="flex:1" data-prr="review.findings.item.spacer"></span><span data-text="secondary" style="font-size:11.5px" data-prr="review.findings.item.verified">✓ verified</span></div>
+            <div class="t" data-prr="review.findings.item.title">Race when two tabs refresh at once</div><div class="mono" data-text="secondary" style="font-size:11.5px" data-prr="review.findings.item.location">auth/store.ts:41</div>
+            <div class="r" data-prr="review.findings.item.actions"><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.findings.item.actions.accept">Accept</button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.findings.item.actions.dismiss">Dismiss</button><button class="btn sm ai" data-ui="button" data-variant="ai" data-size="sm" data-prr="review.findings.item.actions.ask">Ask</button></div></div>
+          <div class="fc" data-ui="tile" data-risk="low" data-author="ai" data-prr="review.findings.item"><div style="display:flex;gap:6px;align-items:center" data-prr="review.findings.item.header"><span class="chip" data-ui="chip" data-prr="review.findings.item.severity">Low</span><span class="chip" data-ui="chip" data-prr="review.findings.item.category">cleanup</span><span class="spacer" style="flex:1" data-prr="review.findings.item.spacer"></span><span data-text="secondary" style="font-size:11.5px" data-prr="review.findings.item.verified">unverified</span></div>
+            <div class="t" data-prr="review.findings.item.title">Unused import left behind</div><div class="mono" data-text="secondary" style="font-size:11.5px" data-prr="review.findings.item.location">auth/index.ts:3</div></div>
+          <div data-text="secondary" style="font-size:12px;padding:4px 2px" data-prr="review.findings.rejected">1 finding rejected by verify pass · <a href="#" data-prr="review.findings.rejected.action">show</a></div>
+          <div class="banner info" data-ui="banner" data-tone="info" style="border:1px solid var(--border);margin-top:6px;font-size:12px" data-author="ai" data-prr="review.findings.notice">AI found nothing is not proof of safety. Keep reading the diff.</div>
+        </div>
+        <div style="padding:8px;border-top:1px solid var(--border)" data-prr="review.findings.footer"><button class="btn ai" data-ui="button" data-variant="ai" style="width:100%;justify-content:center" data-prr="review.findings.footer.open-chat">Open chat <span class="kbd" data-ui="keycap" data-prr="review.findings.footer.open-chat.key">.</span></button></div>
+      </aside>
+    </div>
+
+    <div class="tray" role="region" aria-label="Draft tray" data-surface="panel" data-prr="review.drafts">
+      <b data-prr="review.drafts.title">Drafts 3</b>
+      <div class="drafts" data-prr="review.drafts.list">
+        <span class="dr" data-ui="draft" data-author="ai" data-prr="review.drafts.item"><span class="chip ai" data-ui="chip" data-tone="ai" style="height:16px" data-prr="review.drafts.item.badge">AI</span> refresh.ts:78 Old token stays valid…</span>
+        <span class="dr" data-ui="draft" data-prr="review.drafts.item">me · store.ts:41 Lock around rotate()</span>
+        <span class="dr" data-ui="draft" data-prr="review.drafts.item">me · PR · Summary</span>
+      </div>
+      <span data-text="tertiary" style="font-size:11.5px" data-prr="review.drafts.note">Each will end with: <i data-prr="review.drafts.note.text">Posted with prr · AI-assisted review</i></span>
+      <button class="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" data-prr="review.drafts.discard">Discard all</button>
+      <button class="btn primary" data-ui="button" data-variant="primary" data-prr="review.drafts.submit">Submit review… <span class="kbd" data-ui="keycap" data-prr="review.drafts.submit.key">⇧S</span></button>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">j</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">k</span><span data-prr="app.hintbar.item.label">hunk</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⇧J</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⇧K</span><span data-prr="app.hintbar.item.label">file</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">[</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">]</span><span data-prr="app.hintbar.item.label">finding</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">c</span><span data-prr="app.hintbar.item.label">comment</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">v</span><span data-prr="app.hintbar.item.label">viewed</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">i</span><span data-prr="app.hintbar.item.label">since my review</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">.</span><span data-prr="app.hintbar.item.label">chat</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span><span data-prr="app.hintbar.item.label">commands</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>

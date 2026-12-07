@@ -1,0 +1,7 @@
+{
+  "name": "prr-theme-tools",
+  "private": true,
+  "type": "module",
+  "description": "Theme check tool: renders light and dark, measures contrast. Run: npm install && npx playwright-core install chromium",
+  "dependencies": { "playwright-core": "^1.50.0" }
+}

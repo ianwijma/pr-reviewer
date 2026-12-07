@@ -1,0 +1,286 @@
+/* prr theme: Liquid Glass. ARCHIVED EXAMPLE: the first theme and the pixel reference for the hook system.
+   The style itself is retired; the file stays as the most complete example of tokens + hook rules.
+   Layers: 1) tokens  2) hook skin (what a theme author writes)  3) exactness overrides on top of themes/base.css.
+   Rule: glass = chrome (bars, sidebars, buttons, overlays). Solid = content (rows, cards, fields). No glass on glass.
+   Light and dark both come from light-dark(); the page follows the system, or <html data-theme="light|dark"> forces one.
+   Full guide: ../THEMING.md */
+
+/* ===================================================================
+   1. TOKENS
+   =================================================================== */
+:root {
+  color-scheme: light dark;
+
+  /* app background + calm wash (blue and lavender only, no pink or cyan) */
+  --bg:        light-dark(#dbe6f3, #0b0c13);
+  --wash-a:    light-dark(rgb(80 150 255 / .42), rgb(50 100 230 / .30));
+  --wash-b:    light-dark(rgb(110 190 255 / .26), rgb(30 110 200 / .18));
+  --wash-c:    light-dark(rgb(130 200 255 / .30), rgb(25 100 170 / .20));
+
+  /* solid content surfaces */
+  --surface:   light-dark(#ffffff, #171822);
+  --surface-2: light-dark(#f2f4fa, #1f212d);
+  --surface-3: light-dark(#e2e5f0, #2d3042);
+  --raised:    light-dark(#ffffff, #282b3c);
+  --card:      light-dark(#ffffff, #1e2132);
+  --field:     light-dark(#f1f3fa, #0f1019);
+
+  /* glass material */
+  --glass-fill:   light-dark(rgb(240 245 255 / .50), rgb(32 36 58 / .82));
+  --glass-strong: light-dark(rgb(246 249 255 / .74), rgb(38 42 64 / .92));
+  --glass-solid:  light-dark(#f6f7fb, #2a2d40);
+  --gloss:        linear-gradient(180deg, light-dark(rgb(255 255 255 / .98), rgb(255 255 255 / .17)) 0%, light-dark(rgb(255 255 255 / .38), rgb(255 255 255 / .05)) 52%, light-dark(rgb(205 220 255 / .22), rgb(255 255 255 / .02)) 100%);
+  --sidebar-fill: linear-gradient(180deg, light-dark(rgb(255 255 255 / 1), rgb(255 255 255 / .17)) 0, light-dark(rgb(255 255 255 / .82), rgb(255 255 255 / .08)) 140px, light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .04)) 420px, light-dark(rgb(255 255 255 / .38), rgb(255 255 255 / .02)) 100%), var(--glass-fill);
+  --rim-hi:       light-dark(rgb(255 255 255 / 1), rgb(255 255 255 / .44));
+  --rim-lo:       light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .10));
+  --edge-low:     light-dark(rgb(40 55 120 / .26), rgb(0 0 0 / .55));
+  --hairline:     light-dark(rgb(30 45 110 / .22), rgb(0 0 0 / .70));
+  --drop:         light-dark(rgb(40 55 130 / .24), rgb(0 0 0 / .55));
+  --blur:         saturate(150%) blur(22px);
+
+  --glass-shadow:
+    inset 0 2px 0 var(--rim-hi), inset 1.5px 0 0 var(--rim-hi), inset -1px 0 0 var(--rim-lo), inset 0 -2px 0 var(--edge-low),
+    0 0 0 1px var(--hairline), 0 12px 30px var(--drop), 0 2px 4px rgb(0 0 0 / .14);
+  --bar-shadow:
+    inset 0 2px 0 var(--rim-hi), inset 1.5px 0 0 var(--rim-hi), inset -1px 0 0 var(--rim-lo), inset 0 -2px 0 var(--edge-low),
+    0 0 0 1px var(--hairline), 0 6px 18px var(--drop), 0 1px 2px rgb(0 0 0 / .12);
+
+  /* controls: raised glass buttons, key caps, thumbs */
+  --ctl-top:   light-dark(#ffffff, rgb(255 255 255 / .12));
+  --ctl-bot:   light-dark(#e4e8f5, rgb(255 255 255 / .03));
+  --ctl-base:  light-dark(#eceff8, #2a2e4f);
+  --ctl-shadow:
+    inset 0 1.5px 0 var(--rim-hi), inset 0 -1.5px 0 var(--edge-low),
+    0 0 0 1px var(--hairline), 0 3px 8px var(--drop);
+  --tint-glow: rgb(11 110 230 / .30);
+  --tint-shadow:
+    inset 0 1.5px 0 rgb(255 255 255 / .55), inset 0 -1px 0 rgb(0 30 100 / .18),
+    0 0 0 1px rgb(0 50 150 / .40), 0 3px 8px var(--tint-glow);
+  --tint-fill: linear-gradient(180deg, rgb(255 255 255 / .16), rgb(255 255 255 / 0) 40%), var(--accent-fill);
+  --ok-fill:   light-dark(#2eae55, #34c25f);
+  --warn-fill: light-dark(#f0a020, #f2aa30);
+  --bad-fill:  light-dark(#e5484d, #ee5a5a);
+
+  --border:        light-dark(rgb(30 45 110 / .12), rgb(255 255 255 / .11));
+  --border-strong: light-dark(rgb(30 45 110 / .34), rgb(255 255 255 / .34));
+
+  /* text */
+  --text:      light-dark(#14151b, #f7f7fb);
+  --text-2:    light-dark(#33353f, #dcdde8);
+  --text-3:    light-dark(#4b4d59, #c0c2d1);
+
+  /* one restrained accent */
+  --accent:    light-dark(#0856c0, #5aa9ff);
+  --accent-fill: #0a66d8;   /* vivid fill for primary buttons, switches; text on it is --on-accent */
+  --accent-fg: light-dark(#ffffff, #00142a);   /* text on --accent */
+  --on-accent: #ffffff;                        /* text on --accent-fill / --tint-fill */
+  --accent-bg: light-dark(#d9e6fb, #1d3b6a);
+  --on-accent-bg: light-dark(#0a4aa8, #a9d0ff); /* text on --accent-bg */
+  --sel-bg:    light-dark(rgb(10 100 235 / .18), rgb(25 95 215 / .50));
+  --sel-ring:  light-dark(rgb(10 90 220 / .50), rgb(130 190 255 / .70));
+  --focus:     light-dark(#0071e3, #6bb4ff);
+  --mark-fg:   #ffffff;                        /* check glyph inside the brand mark */
+
+  /* semantic colours: tinted fills with high-contrast text */
+  --ok:        light-dark(#126b29, #6fdc98);
+  --ok-bg:     light-dark(#dcf2e4, #14392a);
+  --warn:      light-dark(#7d4300, #ffd085);
+  --warn-bg:   light-dark(#fff0d2, #3b2d12);
+  --bad:       light-dark(#b50f25, #ffaeaa);
+  --bad-bg:    light-dark(#fde6e9, #46222b);
+  --ai:        light-dark(#5f34bd, #dccbff);
+  --ai-bg:     light-dark(#ece6fb, #302857);
+
+  /* forge badges */
+  --forge-gh-bg: light-dark(#2b2d38, #e9eaf2);
+  --forge-gh-fg: light-dark(#fff, #1d1d24);
+  --forge-bb-bg: light-dark(#0a5bd3, #6aa2ff);
+  --forge-bb-fg: light-dark(#fff, #06163a);
+
+  /* diff + syntax (used by screens that are not hooked yet) */
+  --diff-add:  light-dark(#e2f6e9, #10301f);
+  --diff-add-strong: light-dark(#b0e6c4, #1f6038);
+  --diff-del:  light-dark(#fde7e8, #371a1f);
+  --diff-del-strong: light-dark(#f6babf, #722d34);
+  --diff-hunk: light-dark(#e8ecf8, #1a2038);
+  --gutter:    light-dark(rgb(30 40 100 / .04), rgb(255 255 255 / .04));
+  --syn-kw:    light-dark(#a1239b, #f09ae8);
+  --syn-str:   light-dark(#0a6b3d, #8fe0b0);
+  --syn-fn:    light-dark(#1c4fc4, #8fb4ff);
+  --syn-cm:    light-dark(#475365, #a6b2c6);
+
+  --shadow-card: 0 0 0 1px light-dark(rgb(30 45 110 / .14), rgb(255 255 255 / .17)), inset 0 1px 0 light-dark(rgb(255 255 255 / .9), rgb(255 255 255 / .10)), 0 2px 6px light-dark(rgb(30 45 110 / .10), rgb(0 0 0 / .45));
+  --shadow:    inset 0 2px 0 var(--rim-hi), inset 2px 0 0 var(--rim-hi), inset -1px 0 0 var(--rim-lo), inset 0 -2px 0 var(--edge-low),
+               0 0 0 1px var(--hairline), 0 0 0 5px light-dark(rgb(255 255 255 / .30), rgb(255 255 255 / .07)),
+               0 12px 28px rgb(0 0 0 / .24), 0 50px 120px light-dark(rgb(10 14 60 / .55), rgb(0 0 0 / .85));
+  --scrim:     light-dark(rgb(30 40 95 / .20), rgb(2 3 14 / .44));
+
+  /* optional tokens used by themes/base.css (each has a fallback there) */
+  --track:        light-dark(rgb(30 45 110 / .12), rgb(0 0 0 / .34));   /* groove behind segmented controls and steppers */
+  --track-strong: light-dark(rgb(30 45 110 / .20), rgb(0 0 0 / .40));   /* switch track when off */
+  --thumb:        linear-gradient(180deg, #fff, #e8ebf4);               /* switch thumb */
+  --dialog-bar:   light-dark(rgb(30 45 110 / .07), rgb(0 0 0 / .22));   /* footer / context strip inside dialogs */
+  --on-ok:        light-dark(#fff, #07210f);                            /* text on --ok fill (ticks, done steps) */
+
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, "JetBrains Mono", Consolas, monospace;
+
+  /* radii */
+  --r-xs: 3px;      /* checkbox */
+  --r-sm: 6px;      /* key caps, badges, brand mark */
+  --r-row: 9px;     /* list rows */
+  --r: 10px;        /* controls */
+  --r-md: 12px;     /* cards, fields, findings */
+  --r-lg: 14px;     /* big cards */
+  --r-xl: 22px;     /* floating panels, overlays */
+  --r-pill: 999px;  /* capsules */
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* ===================================================================
+   2. HOOK SKIN (only [data-prr], [data-ui], state attributes and tokens)
+   =================================================================== */
+
+/* ---- page ---- */
+[data-prr="app.body"] {
+  background:
+    radial-gradient(900px 620px at 4% -6%, var(--wash-a), transparent 62%),
+    radial-gradient(800px 560px at 98% 30%, var(--wash-b), transparent 60%),
+    radial-gradient(1000px 640px at 55% 108%, var(--wash-c), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+  color: var(--text);
+}
+:focus-visible, [data-focused] { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: var(--focus-offset, 2px); border-radius: 8px; }
+
+/* ---- glass chrome: top bar, hint bar, sidebar, bulk bar ---- */
+[data-prr="app.topbar"], [data-prr="app.hintbar"], [data-prr="app.sidebar"] {
+  background: var(--gloss), var(--glass-fill);
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--bar-shadow);
+}
+[data-prr="app.topbar"], [data-prr="app.hintbar"] { border-radius: var(--r-pill); }
+[data-prr="app.hintbar"] { color: var(--text-2); }
+[data-prr="app.sidebar"] { border-radius: var(--r-xl); background: var(--sidebar-fill); }
+[data-prr="inbox.bulkbar"] {
+  background: var(--gloss), var(--glass-fill);
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  border-radius: var(--r-xl); box-shadow: var(--glass-shadow);
+}
+
+/* ---- top bar ---- */
+[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-sm); background: var(--tint-fill); box-shadow: var(--tint-shadow); }
+[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
+[data-prr="app.topbar.search"] {
+  background: var(--field); border-radius: var(--r-pill); color: var(--text-3);
+  box-shadow: inset 0 1px 3px var(--edge-low), inset 0 0 0 1px var(--hairline);
+}
+[data-prr="app.topbar.status"] { color: var(--text-2); }
+
+/* ---- nav items (top bar) and sidebar items share one pill look ---- */
+[data-ui="nav-item"] { border-radius: var(--r-pill); }
+[data-prr="app.topbar.nav.item"] { color: var(--text-2); }
+[data-prr="app.sidebar.item"] { color: var(--text); }
+[data-ui="nav-item"][data-current] { color: var(--text); background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-prr="app.sidebar.heading"] { color: var(--text-3); }
+[data-prr="app.sidebar.item.count"] { color: var(--text-2); }
+
+/* ---- shared widgets ---- */
+[data-ui="keycap"] {
+  color: var(--text);
+  background: linear-gradient(180deg, var(--ctl-top), var(--ctl-bot)), var(--ctl-base);
+  border-radius: var(--r-sm); box-shadow: inset 0 1px 0 var(--rim-hi), 0 0 0 1px var(--hairline), 0 1px 2px var(--drop);
+}
+[data-ui="button"] [data-ui="keycap"] { background: transparent; box-shadow: 0 0 0 1px currentColor; color: inherit; }
+[data-ui="button"][data-variant="danger"] [data-ui="keycap"] { color: var(--text-2); }
+
+[data-ui="button"] {
+  background: linear-gradient(180deg, var(--ctl-top), var(--ctl-bot)), var(--ctl-base);
+  border-radius: var(--r-pill); color: var(--text); box-shadow: var(--ctl-shadow);
+}
+[data-ui="button"][data-variant="primary"] { background: var(--tint-fill); color: var(--on-accent); box-shadow: var(--tint-shadow); }
+[data-ui="button"][data-variant="danger"]  { color: var(--bad); }
+[data-ui="button"][data-variant="soft"]    { background: var(--sel-bg); box-shadow: inset 0 1.5px 0 var(--rim-hi), inset 0 0 0 1px var(--sel-ring), 0 3px 8px var(--drop); }
+[data-ui="button"][data-variant="ghost"]   { background: transparent; box-shadow: none; color: var(--text-2); }
+[data-ui="button"][data-disabled] { opacity: .6; }
+
+[data-ui="chip"] { border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); }
+[data-ui="chip"][data-tone="high"]    { background: var(--bad-bg);  color: var(--bad); }
+[data-ui="chip"][data-tone="med"]     { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="low"]     { background: var(--ok-bg);   color: var(--ok); }
+[data-ui="chip"][data-tone="ai"]      { background: var(--ai-bg);   color: var(--ai); }
+[data-ui="chip"][data-tone="accent"]  { background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="chip"][data-tone="warn"]    { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="outline"] { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text); }
+[data-ui="chip"][data-tone="filter"]  { box-shadow: inset 0 0 0 1px var(--border); }
+
+[data-ui="forge"] { border-radius: var(--r-sm); }
+[data-ui="forge"][data-forge="gh"] { background: var(--forge-gh-bg); color: var(--forge-gh-fg); }
+[data-ui="forge"][data-forge="bb"] { background: var(--forge-bb-bg); color: var(--forge-bb-fg); }
+[data-ui="ci"][data-ci="pass"] { color: var(--ok); }
+[data-ui="ci"][data-ci="fail"] { color: var(--bad); }
+[data-ui="ci"][data-ci="run"]  { color: var(--warn); }
+[data-ui="avatar"] { border-radius: 50%; background: var(--surface-3); color: var(--text); }
+[data-ui="avatar"][data-kind="bot"] { border-radius: var(--r-sm); background: var(--accent-bg); color: var(--accent); }
+[data-ui="dot"] { border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+[data-ui="dot"][data-tone="warn"] { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 24%, transparent); }
+[data-ui="dot"][data-tone="bad"]  { background: var(--bad); }
+[data-ui="stat-add"] { color: var(--ok); }
+[data-ui="stat-del"] { color: var(--bad); }
+[data-text="secondary"] { color: var(--text-2); }
+[data-text="tertiary"]  { color: var(--text-3); }
+
+/* ---- inbox: toolbar, next-up strip, list ---- */
+[data-prr="inbox.toolbar"] { background: var(--surface); }
+[data-prr="inbox.nextup"]  { background: var(--accent-bg); }
+[data-prr="inbox.list"]    { background: var(--surface); }
+[data-prr="inbox.list.header"] { background: var(--surface); color: var(--text-3); }
+[data-prr="inbox.list.cluster"], [data-prr="inbox.list.cluster-more"] { background: var(--surface-2); border-top-color: transparent; border-bottom-color: transparent; }
+[data-prr="inbox.list.cluster-more"] { color: var(--text-2); }
+
+[data-prr="inbox.list.row"] { border-radius: var(--r-row); box-shadow: inset 0 -1px 0 var(--border); }
+[data-prr="inbox.list.row"][data-current]  { background: var(--accent-bg); box-shadow: none; }
+[data-prr="inbox.list.row"][data-selected] { background: color-mix(in srgb, var(--accent-bg) 60%, var(--surface)); box-shadow: none; }
+[data-prr="inbox.list.row.checkbox"] { border-color: var(--border-strong); border-radius: var(--r-xs); background: var(--surface); color: var(--accent-fg); }
+[data-prr="inbox.list.row.checkbox"][data-checked] { background: var(--accent); border-color: var(--accent); }
+[data-prr="inbox.list.row.title.repo"] { color: var(--text-3); }
+[data-prr="inbox.list.row.author"] { color: var(--text-2); }
+[data-prr="inbox.list.row.age"], [data-prr="inbox.list.row.comments"] { color: var(--text-3); }
+[data-prr="inbox.list.row.ai.unreviewed"] { border-color: var(--border-strong); border-radius: var(--r); color: var(--text-2); }
+
+/* ---- inbox: bulk bar ---- */
+[data-prr="inbox.bulkbar.engine"] { background: transparent; border-radius: var(--r); box-shadow: none; }
+
+/* ---- inbox: preview pane ---- */
+[data-prr="inbox.preview"] { background: var(--surface); }
+[data-prr="inbox.preview.section-title"] { color: var(--text-3); }
+[data-prr="inbox.preview.reasons"] { color: var(--text-2); }
+[data-prr="inbox.preview.summary"] { background: var(--ai-bg); border-radius: var(--r-md); color: var(--text); }
+[data-prr="inbox.preview.airun"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="inbox.preview.finding"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="inbox.preview.finding"][data-risk="high"] { border-left-color: var(--bad); }
+[data-prr="inbox.preview.finding"][data-risk="med"]  { border-left-color: var(--warn); }
+
+/* ---- exactness: radii and colours of the other screens that the shared tokens cannot express ---- */
+[data-prr$="diff.line"][data-kind="add"] { color: var(--ok); }    /* the original look tints the whole added / removed line */
+[data-prr$="diff.line"][data-kind="del"] { color: var(--bad); }
+[data-ui="quote"] { border-radius: 8px; }
+[data-ui="progress"] { border-radius: 2px; }
+[data-prr="review.drafts"] { border-radius: 20px; }
+[data-ui="message"][data-author="me"] { border-radius: 16px 16px 6px 16px; }
+[data-ui="message"][data-author="ai"] { border-radius: 16px 16px 16px 6px; }
+[data-prr="shortcuts.dialog"] [data-ui="keycap"] { border-radius: 7px; }
+[data-prr="confirm.post-order.list.step"][data-highlight] { border-radius: 4px; }
+[data-ui="match"] { color: light-dark(#0856c0, #a5d0ff); }
+[data-ui="palette-item"][data-current] [data-ui="match"] { color: var(--text); }
+
+/* ---- accessibility fallbacks ---- */
+@media (prefers-reduced-transparency: reduce) {
+  [data-prr="app.topbar"], [data-prr="app.hintbar"], [data-prr="app.sidebar"], [data-prr="inbox.bulkbar"] {
+    backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--glass-solid);
+  }
+}
+@media (prefers-contrast: more) {
+  [data-prr="app.topbar"], [data-prr="app.hintbar"], [data-prr="app.sidebar"], [data-prr="inbox.bulkbar"] { background: var(--glass-solid); box-shadow: 0 0 0 1.5px var(--text); }
+}

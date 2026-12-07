@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-prr-screen="palette-theme">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Command palette · Themes</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* palette-theme LAYOUT only. Same layout as palette.html. Colours, surfaces, radii and shadows live in themes/. */
+  .pal { width: 680px; }
+  .pin { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 15px; }
+  .pin .q { flex: 1; }
+  .caret { display: inline-block; width: 2px; height: 17px; vertical-align: -3px; }
+  .ctxrow { display: flex; gap: 6px; padding: 6px 14px; border-bottom: 1px solid var(--border); align-items: center; font-size: 12px; }
+  .gl { padding: 8px 14px 3px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+  .it { display: flex; align-items: center; gap: 10px; padding: 6px 14px; margin: 0 6px; }
+  .it .ic { width: 22px; text-align: center; font-family: var(--mono); }
+  .it .keys { margin-left: auto; display: flex; gap: 3px; }
+  .it mark { font-weight: 700; }
+  .pfoot { display: flex; gap: 14px; padding: 7px 14px; margin-top: 6px; border-top: 1px solid var(--border); font-size: 12px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="ov" data-prr="app.body" data-screen="palette-theme">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<iframe class="bgapp" src="settings-appearance.html" title="Appearance settings behind the palette" tabindex="-1" data-prr="palette-theme.background"></iframe>
+<div class="scrim" data-ui="scrim" data-prr="palette-theme.scrim"></div>
+<div class="stage" data-prr="palette-theme.stage">
+  <div class="modal pal" role="dialog" aria-label="Command palette" data-ui="dialog" data-prr="palette-theme.dialog">
+    <div class="pin" data-ui="dialog-header" data-prr="palette-theme.input"><span data-text="tertiary" data-prr="palette-theme.input.shortcut">⌘K</span><span class="q" data-prr="palette-theme.input.query">theme<span class="caret" data-prr="palette-theme.input.caret"></span></span><span class="kbd" data-ui="keycap" data-prr="palette-theme.input.close-key">Esc</span></div>
+    <div class="ctxrow" data-ui="dialog-subbar" data-prr="palette-theme.context">Active: <span class="chip acc" data-ui="chip" data-tone="accent" data-prr="palette-theme.context.badge">Twitch · system</span> themes come from the built-in list and your themes folder</div>
+    <div class="gl" data-prr="palette-theme.group-title">Switch theme</div>
+    <div class="it cur" data-ui="palette-item" data-current data-prr="palette-theme.item"><span class="ic" data-prr="palette-theme.item.icon">◐</span><span data-prr="palette-theme.item.label"><mark data-ui="match" data-prr="palette-theme.item.match">Theme</mark>: Twitch</span><span class="chip outline" data-ui="chip" data-tone="outline" style="height:17px" data-prr="palette-theme.item.badge">Yours</span><span class="chip info" data-ui="chip" data-tone="info" style="height:17px" data-prr="palette-theme.item.badge">In use</span></div>
+    <div class="it" data-ui="palette-item" data-alt data-prr="palette-theme.item"><span class="ic" data-prr="palette-theme.item.icon">◐</span><span data-prr="palette-theme.item.label"><mark data-ui="match" data-prr="palette-theme.item.match">Theme</mark>: Gmail</span><span class="chip" data-ui="chip" style="height:17px" data-prr="palette-theme.item.badge">Built-in</span></div>
+    <div class="it" data-ui="palette-item" data-prr="palette-theme.item"><span class="ic" data-prr="palette-theme.item.icon">◐</span><span data-prr="palette-theme.item.label"><mark data-ui="match" data-prr="palette-theme.item.match">Theme</mark>: Linear</span><span class="chip" data-ui="chip" style="height:17px" data-prr="palette-theme.item.badge">Built-in</span></div>
+    <div class="it" data-ui="palette-item" data-alt data-prr="palette-theme.item"><span class="ic" data-prr="palette-theme.item.icon">◐</span><span data-prr="palette-theme.item.label"><mark data-ui="match" data-prr="palette-theme.item.match">Theme</mark>: Win95</span><span class="chip" data-ui="chip" style="height:17px" data-prr="palette-theme.item.badge">Built-in</span></div>
+    <div class="gl" data-prr="palette-theme.group-title">Mode for Twitch</div>
+    <div class="it" data-ui="palette-item" data-prr="palette-theme.item"><span class="ic" data-prr="palette-theme.item.icon">☀</span><span data-prr="palette-theme.item.label"><mark data-ui="match" data-prr="palette-theme.item.match">Theme</mark> mode: Light</span><span class="keys" data-prr="palette-theme.item.keys"><span class="kbd" data-ui="keycap" data-prr="palette-theme.item.key">⇧T</span></span></div>
+    <div class="it" data-ui="palette-item" data-alt data-prr="palette-theme.item"><span class="ic" data-prr="palette-theme.item.icon">☾</span><span data-prr="palette-theme.item.label"><mark data-ui="match" data-prr="palette-theme.item.match">Theme</mark> mode: Dark</span></div>
+    <div class="it" data-ui="palette-item" data-prr="palette-theme.item"><span class="ic" data-prr="palette-theme.item.icon">◑</span><span data-prr="palette-theme.item.label"><mark data-ui="match" data-prr="palette-theme.item.match">Theme</mark> mode: Follow system</span><span class="chip low" data-ui="chip" data-tone="low" style="height:17px" data-prr="palette-theme.item.badge">Now</span></div>
+    <div class="gl" data-prr="palette-theme.group-title">Go to</div>
+    <div class="it" data-ui="palette-item" data-alt data-prr="palette-theme.item"><span class="ic" data-prr="palette-theme.item.icon">⚙</span><span data-prr="palette-theme.item.label">Settings: Appearance (<mark data-ui="match" data-prr="palette-theme.item.match">theme</mark> folder, previews)</span><span class="keys" data-prr="palette-theme.item.keys"><span class="kbd" data-ui="keycap" data-prr="palette-theme.item.key">g</span><span class="kbd" data-ui="keycap" data-prr="palette-theme.item.key">s</span><span class="kbd" data-ui="keycap" data-prr="palette-theme.item.key">5</span></span></div>
+    <div class="pfoot" data-ui="dialog-footer" data-prr="palette-theme.footer"><span data-prr="palette-theme.footer.item"><span class="kbd" data-ui="keycap" data-prr="palette-theme.footer.item.key">↑</span><span class="kbd" data-ui="keycap" data-prr="palette-theme.footer.item.key">↓</span><span data-prr="palette-theme.footer.item.label"> move</span></span><span data-prr="palette-theme.footer.item"><span class="kbd" data-ui="keycap" data-prr="palette-theme.footer.item.key">⏎</span><span data-prr="palette-theme.footer.item.label"> apply</span></span><span style="margin-left:auto" data-prr="palette-theme.footer.close"><span class="kbd" data-ui="keycap" data-prr="palette-theme.footer.close.key">Esc</span><span data-prr="palette-theme.footer.close.label"> close · the choice is remembered</span></span></div>
+  </div>
+</div>
+</body>
+</html>

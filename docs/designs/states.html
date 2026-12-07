@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" data-prr-screen="states">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · States (disabled, empty, loading, error, focus, scrollbars)</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* states LAYOUT only. This screen exists so themes can style and check states the other mockups never show.
+     Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .content { grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: auto; }
+  .wide { grid-column: 1 / -1; }
+  .span2 { grid-column: span 2; }
+  .pairs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 24px; }
+  .pair { display: grid; grid-template-columns: 96px 1fr 1fr; gap: 8px; align-items: center; min-height: 28px; }
+  .pair .nm { font-size: 12px; }
+  .pair .seg span, .pair .tabx, .pair .opx, .pair .pit { white-space: nowrap; }
+  .cbx { width: 14px; height: 14px; border: 1.5px solid transparent; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; }
+  .tabx { display: inline-flex; padding: 5px 12px; border-bottom: 2px solid transparent; font-weight: var(--fw-medium); }
+  .opx { display: flex; align-items: center; gap: 8px; padding: 5px 10px; }
+  .pit { display: flex; align-items: center; gap: 8px; padding: 5px 10px; }
+  .emps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  .emp { display: grid; gap: 4px; justify-items: start; align-content: start; padding: 8px 12px; border: 1px dashed transparent; }
+  .skl { height: 12px; margin: 6px 0; }
+  .pbar { height: 6px; overflow: hidden; }
+  .pbar i { display: block; height: 100%; width: 40%; }
+  .scr { width: 260px; height: 120px; overflow: auto; }
+  .scr .txt { width: 560px; padding: 6px 320px 220px 8px; }   /* the text stays inside the visible corner; the padding makes the box scroll both ways */
+  .nvs { display: flex; flex-direction: column; gap: 2px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="states">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" data-prr="app.topbar.nav"><a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a><a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span></a><a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span></a><a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span></a><a href="settings.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a></nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status"><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme: system ▾</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span></div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <aside class="side" aria-label="State groups" data-prr="app.sidebar">
+      <a href="#disabled" aria-current="true" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section" data-current><span data-prr="app.sidebar.item.label">Disabled</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">1</span></a>
+      <a href="#empty" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Empty</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">2</span></a>
+      <a href="#loading" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Loading</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">3</span></a>
+      <a href="#error" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Error</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">4</span></a>
+      <a href="#focus" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Focus</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">5</span></a>
+      <a href="#scrollbars" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Scrollbars</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">6</span></a>
+    </aside>
+
+    <div class="content" data-prr="states.content">
+      <div class="card wide" id="disabled" data-ui="card" data-prr="states.disabled">
+        <div class="ch" data-ui="card-header" data-prr="states.disabled.header"><h2 data-prr="states.disabled.header.title">Disabled</h2><span class="spacer" data-prr="states.disabled.header.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="states.disabled.header.hint">Each control, enabled next to disabled. Disabled uses data-disabled, never opacity.</span></div>
+        <div class="cb" data-prr="states.disabled.body">
+          <div class="pairs" data-prr="states.disabled.pairs">
+            <div class="pair" data-prr="states.disabled.button-default"><span class="nm" data-text="secondary" data-prr="states.disabled.button-default.label">Button</span><button class="btn" data-ui="button" data-prr="states.disabled.button-default.enabled">Default</button><button class="btn" data-ui="button" data-disabled aria-disabled="true" data-prr="states.disabled.button-default.disabled">Default</button></div>
+            <div class="pair" data-prr="states.disabled.button-primary"><span class="nm" data-text="secondary" data-prr="states.disabled.button-primary.label">Primary</span><button class="btn primary" data-ui="button" data-variant="primary" data-prr="states.disabled.button-primary.enabled">Submit</button><button class="btn primary" data-ui="button" data-variant="primary" data-disabled aria-disabled="true" data-prr="states.disabled.button-primary.disabled">Submit</button></div>
+            <div class="pair" data-prr="states.disabled.button-ghost"><span class="nm" data-text="secondary" data-prr="states.disabled.button-ghost.label">Ghost</span><button class="btn ghost" data-ui="button" data-variant="ghost" data-prr="states.disabled.button-ghost.enabled">Discard</button><button class="btn ghost" data-ui="button" data-variant="ghost" data-disabled aria-disabled="true" data-prr="states.disabled.button-ghost.disabled">Discard</button></div>
+            <div class="pair" data-prr="states.disabled.button-danger"><span class="nm" data-text="secondary" data-prr="states.disabled.button-danger.label">Danger</span><button class="btn danger" data-ui="button" data-variant="danger" data-prr="states.disabled.button-danger.enabled">Reject</button><button class="btn danger" data-ui="button" data-variant="danger" data-disabled aria-disabled="true" data-prr="states.disabled.button-danger.disabled">Reject</button></div>
+            <div class="pair" data-prr="states.disabled.button-ai"><span class="nm" data-text="secondary" data-prr="states.disabled.button-ai.label">AI</span><button class="btn ai" data-ui="button" data-variant="ai" data-prr="states.disabled.button-ai.enabled">Ask AI</button><button class="btn ai" data-ui="button" data-variant="ai" data-disabled aria-disabled="true" data-prr="states.disabled.button-ai.disabled">Ask AI</button></div>
+            <div class="pair" data-prr="states.disabled.button-soft"><span class="nm" data-text="secondary" data-prr="states.disabled.button-soft.label">Soft</span><button class="btn soft" data-ui="button" data-variant="soft" data-prr="states.disabled.button-soft.enabled">Accept</button><button class="btn soft" data-ui="button" data-variant="soft" data-disabled aria-disabled="true" data-prr="states.disabled.button-soft.disabled">Accept</button></div>
+            <div class="pair" data-prr="states.disabled.field"><span class="nm" data-text="secondary" data-prr="states.disabled.field.label">Field</span><div class="inp" data-ui="field" data-prr="states.disabled.field.enabled"><span data-prr="states.disabled.field.enabled.text">acme/api</span></div><div class="inp" data-ui="field" data-disabled aria-disabled="true" data-prr="states.disabled.field.disabled"><span data-prr="states.disabled.field.disabled.text">acme/api</span></div></div>
+            <div class="pair" data-prr="states.disabled.search"><span class="nm" data-text="secondary" data-prr="states.disabled.search.label">Search</span><div class="search" data-ui="search" data-surface="well" data-prr="states.disabled.search.enabled"><span data-prr="states.disabled.search.enabled.text">Filter…</span></div><div class="search" data-ui="search" data-disabled aria-disabled="true" data-surface="well" data-prr="states.disabled.search.disabled"><span data-prr="states.disabled.search.disabled.text">Filter…</span></div></div>
+            <div class="pair" data-prr="states.disabled.checkbox-on"><span class="nm" data-text="secondary" data-prr="states.disabled.checkbox-on.label">Checkbox on</span><span class="cbx" data-ui="checkbox" data-checked data-prr="states.disabled.checkbox-on.enabled">✓</span><span class="cbx" data-ui="checkbox" data-checked data-disabled aria-disabled="true" data-prr="states.disabled.checkbox-on.disabled">✓</span></div>
+            <div class="pair" data-prr="states.disabled.checkbox-off"><span class="nm" data-text="secondary" data-prr="states.disabled.checkbox-off.label">Checkbox off</span><span class="cbx" data-ui="checkbox" data-prr="states.disabled.checkbox-off.enabled"></span><span class="cbx" data-ui="checkbox" data-disabled aria-disabled="true" data-prr="states.disabled.checkbox-off.disabled"></span></div>
+            <div class="pair" data-prr="states.disabled.radio-on"><span class="nm" data-text="secondary" data-prr="states.disabled.radio-on.label">Radio on</span><span class="radio on" data-ui="radio" data-checked data-prr="states.disabled.radio-on.enabled"></span><span class="radio on" data-ui="radio" data-checked data-disabled aria-disabled="true" data-prr="states.disabled.radio-on.disabled"></span></div>
+            <div class="pair" data-prr="states.disabled.radio-off"><span class="nm" data-text="secondary" data-prr="states.disabled.radio-off.label">Radio off</span><span class="radio" data-ui="radio" data-prr="states.disabled.radio-off.enabled"></span><span class="radio" data-ui="radio" data-disabled aria-disabled="true" data-prr="states.disabled.radio-off.disabled"></span></div>
+            <div class="pair" data-prr="states.disabled.toggle-on"><span class="nm" data-text="secondary" data-prr="states.disabled.toggle-on.label">Toggle on</span><span class="toggle on" role="switch" aria-checked="true" data-ui="toggle" data-checked data-prr="states.disabled.toggle-on.enabled"></span><span class="toggle on" role="switch" aria-checked="true" aria-disabled="true" data-ui="toggle" data-checked data-disabled data-prr="states.disabled.toggle-on.disabled"></span></div>
+            <div class="pair" data-prr="states.disabled.toggle-off"><span class="nm" data-text="secondary" data-prr="states.disabled.toggle-off.label">Toggle off</span><span class="toggle" role="switch" aria-checked="false" data-ui="toggle" data-prr="states.disabled.toggle-off.enabled"></span><span class="toggle" role="switch" aria-checked="false" aria-disabled="true" data-ui="toggle" data-disabled data-prr="states.disabled.toggle-off.disabled"></span></div>
+            <div class="pair" data-prr="states.disabled.segmented"><span class="nm" data-text="secondary" data-prr="states.disabled.segmented.label">Segmented</span><div class="seg" data-ui="segmented" data-prr="states.disabled.segmented.enabled"><span class="on" data-ui="segment" data-selected data-prr="states.disabled.segmented.enabled.option">Unified</span><span data-ui="segment" data-prr="states.disabled.segmented.enabled.option">Split</span></div><div class="seg" data-ui="segmented" data-prr="states.disabled.segmented.disabled"><span class="on" data-ui="segment" data-selected data-prr="states.disabled.segmented.disabled.option">Unified</span><span data-ui="segment" data-disabled aria-disabled="true" data-prr="states.disabled.segmented.disabled.option">Split</span></div></div>
+            <div class="pair" data-prr="states.disabled.option"><span class="nm" data-text="secondary" data-prr="states.disabled.option.label">Option</span><div class="opx" role="radio" aria-checked="false" data-ui="option" data-prr="states.disabled.option.enabled"><span data-prr="states.disabled.option.enabled.text">Approve</span></div><div class="opx" role="radio" aria-checked="false" aria-disabled="true" data-ui="option" data-disabled data-prr="states.disabled.option.disabled"><span data-prr="states.disabled.option.disabled.text">Approve</span></div></div>
+            <div class="pair" data-prr="states.disabled.tab"><span class="nm" data-text="secondary" data-prr="states.disabled.tab.label">Tab</span><span class="tabx" data-ui="tab" data-prr="states.disabled.tab.enabled">Checks</span><span class="tabx" data-ui="tab" data-disabled aria-disabled="true" data-prr="states.disabled.tab.disabled">Checks</span></div>
+            <div class="pair" data-prr="states.disabled.chip"><span class="nm" data-text="secondary" data-prr="states.disabled.chip.label">Chip</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="states.disabled.chip.enabled">Severity ▾</span><span class="chip filter" data-ui="chip" data-tone="filter" data-disabled aria-disabled="true" data-prr="states.disabled.chip.disabled">Severity ▾</span></div>
+            <div class="pair" data-prr="states.disabled.palette-item"><span class="nm" data-text="secondary" data-prr="states.disabled.palette-item.label">Palette item</span><div class="pit" data-ui="palette-item" data-prr="states.disabled.palette-item.enabled"><span data-prr="states.disabled.palette-item.enabled.text">Merge…</span></div><div class="pit" data-ui="palette-item" data-disabled aria-disabled="true" data-prr="states.disabled.palette-item.disabled"><span data-prr="states.disabled.palette-item.disabled.text">Merge…</span></div></div>
+            <div class="pair" data-prr="states.disabled.nav-item"><span class="nm" data-text="secondary" data-prr="states.disabled.nav-item.label">Nav item</span><nav class="nav" data-prr="states.disabled.nav-item.enabled"><a href="#" data-ui="nav-item" data-prr="states.disabled.nav-item.enabled.link">Metrics</a></nav><nav class="nav" data-prr="states.disabled.nav-item.disabled"><a href="#" data-ui="nav-item" data-disabled aria-disabled="true" data-prr="states.disabled.nav-item.disabled.link">Metrics</a></nav></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card span2" id="empty" data-ui="card" data-prr="states.empty">
+        <div class="ch" data-ui="card-header" data-prr="states.empty.header"><h2 data-prr="states.empty.header.title">Empty</h2></div>
+        <div class="cb" data-prr="states.empty.body">
+          <div class="emps" data-prr="states.empty.list">
+            <div class="emp" data-ui="empty" data-prr="states.empty.inbox"><b data-prr="states.empty.inbox.title">Inbox zero</b><span data-prr="states.empty.inbox.hint">Nothing needs your review right now.</span><button class="btn sm" data-ui="button" data-size="sm" data-prr="states.empty.inbox.action">Refresh</button></div>
+            <div class="emp" data-ui="empty" data-prr="states.empty.findings"><b data-prr="states.empty.findings.title">No AI findings</b><span data-prr="states.empty.findings.hint">Start an AI review to get findings for this PR.</span><button class="btn sm ai" data-ui="button" data-variant="ai" data-size="sm" data-prr="states.empty.findings.action">Start AI review…</button></div>
+            <div class="emp" data-ui="empty" data-prr="states.empty.search"><b data-prr="states.empty.search.title">No matches</b><span data-prr="states.empty.search.hint">Try a shorter query or clear the filters.</span></div>
+            <div class="emp" data-ui="empty" data-prr="states.empty.chat"><b data-prr="states.empty.chat.title">Ask about this PR</b><span data-prr="states.empty.chat.hint">The AI reads the diff and answers here. It never posts.</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="scrollbars" data-ui="card" data-prr="states.scrollbars">
+        <div class="ch" data-ui="card-header" data-prr="states.scrollbars.header"><h2 data-prr="states.scrollbars.header.title">Scrollbars</h2><span class="spacer" data-prr="states.scrollbars.header.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="states.scrollbars.header.hint">260 x 120, scrolls both ways</span></div>
+        <div class="cb" data-prr="states.scrollbars.body">
+          <div class="scr" tabindex="0" data-ui="scroll" data-prr="states.scrollbars.box"><div class="txt" data-prr="states.scrollbars.box.text">Scroll this box.<br>Down and sideways.<br>Plain text only.</div></div>
+        </div>
+      </div>
+
+      <div class="card" id="loading" data-ui="card" data-prr="states.loading">
+        <div class="ch" data-ui="card-header" data-prr="states.loading.header"><h2 data-prr="states.loading.header.title">Loading</h2></div>
+        <div class="cb" data-prr="states.loading.body">
+          <div class="pbar" data-ui="progress" data-prr="states.loading.progress"><i data-ui="progress-fill" data-prr="states.loading.progress.fill"></i></div>
+          <div data-prr="states.loading.skeleton"><div class="skl" style="width:80%" data-ui="skeleton" data-prr="states.loading.skeleton.row"></div><div class="skl" style="width:60%" data-ui="skeleton" data-prr="states.loading.skeleton.row"></div><div class="skl" style="width:70%" data-ui="skeleton" data-prr="states.loading.skeleton.row"></div></div>
+          <span data-ui="status-text" data-prr="states.loading.status">Loading pull requests…</span>
+        </div>
+      </div>
+
+      <div class="card" id="error" data-ui="card" data-prr="states.error">
+        <div class="ch" data-ui="card-header" data-prr="states.error.header"><h2 data-prr="states.error.header.title">Error</h2></div>
+        <div class="cb" data-prr="states.error.body">
+          <div style="padding:6px 8px;font-size:12px" data-ui="notice" data-tone="bad" data-prr="states.error.notice"><b data-prr="states.error.notice.title">Could not post.</b> GitHub answered 403. Check the token scopes.</div>
+          <div class="banner warn" data-ui="banner" data-tone="warn" data-prr="states.error.banner">Bitbucket rate limit nearly used up: 310 left.</div>
+          <div class="field" data-prr="states.error.field"><label data-ui="field-label" data-prr="states.error.field.label">GitHub token</label><div class="inp" data-ui="field" data-invalid data-prr="states.error.field.input"><span data-prr="states.error.field.input.text">abc123</span></div><div style="font-size:12px" data-ui="field-error" data-prr="states.error.field.error">Token must start with ghp_ or github_pat_.</div></div>
+        </div>
+      </div>
+
+      <div class="card" id="focus" data-ui="card" data-prr="states.focus">
+        <div class="ch" data-ui="card-header" data-prr="states.focus.header"><h2 data-prr="states.focus.header.title">Focus</h2></div>
+        <div class="cb" data-prr="states.focus.body">
+          <div data-prr="states.focus.button"><button class="btn" data-ui="button" data-focused data-prr="states.focus.button.control">Focused button</button></div>
+          <div class="inp" data-ui="field" data-focused data-prr="states.focus.field"><span data-prr="states.focus.field.text">Focused field</span></div>
+          <div class="ph" data-focused data-prr="states.focus.row"><span data-prr="states.focus.row.text">Focused row</span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Tab</span> <span data-prr="app.hintbar.item.label">next field</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">1</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">6</span> <span data-prr="app.hintbar.item.label">group</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Esc</span> <span data-prr="app.hintbar.item.label">back</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span> <span data-prr="app.hintbar.item.label">commands</span></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span> <span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>
