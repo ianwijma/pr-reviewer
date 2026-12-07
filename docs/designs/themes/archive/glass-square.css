@@ -1,0 +1,225 @@
+/* prr theme: glass-square. Apple Liquid Glass chrome (frosted fills, bright rim highlights, gloss) with square corners (0-2px).
+   Content stays solid. Dark mode is a neutral layered grey palette in the style of macOS dark appearance
+   (base < raised < overlay), vivid blue accent, no navy tint.
+   Only tokens and hooks; layout is never touched. */
+
+:root {
+  color-scheme: light dark;
+
+  /* page + surfaces */
+  --bg:        light-dark(#dde2ee, #161618);
+  --wash-a:    light-dark(rgb(70 140 255 / .75), rgb(10 132 255 / .13));
+  --wash-b:    light-dark(rgb(255 140 195 / .65), rgb(255 255 255 / .045));
+  --wash-c:    light-dark(rgb(165 175 250 / .55), rgb(10 132 255 / .07));
+  --surface:   light-dark(#ffffff, #1e1e20);
+  --surface-2: light-dark(#f4f4f7, #262628);
+  --surface-3: light-dark(#e4e4ea, #3a3a3d);
+  --raised:    light-dark(#ffffff, #2b2b2e);
+  --card:      light-dark(#ffffff, #2b2b2e);
+  --field:     light-dark(#ffffff, #121214);
+
+  /* chrome material */
+  --glass-fill:   light-dark(rgb(255 255 255 / .30), rgb(52 52 56 / .58));
+  --glass-strong: light-dark(rgb(255 255 255 / .75), rgb(60 60 64 / .82));
+  --glass-solid:  light-dark(#f4f4f7, #2c2c2f);
+  --gloss:        linear-gradient(180deg, light-dark(rgb(255 255 255 / .95), rgb(255 255 255 / .09)) 0%, light-dark(rgb(255 255 255 / .45), rgb(255 255 255 / .03)) 48%, light-dark(rgb(255 255 255 / .05), rgb(255 255 255 / .01)) 52%, light-dark(rgb(170 190 240 / .30), rgb(255 255 255 / .03)) 100%);
+  --sidebar-fill: light-dark(rgb(240 244 252 / .34), rgb(38 38 41 / .66));
+  --blur:         blur(26px) saturate(1.9);
+  --rim-hi:       light-dark(rgb(255 255 255 / 1), rgb(255 255 255 / .34));
+  --rim-lo:       light-dark(rgb(30 40 90 / .26), rgb(0 0 0 / .60));
+  --edge-low:     light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .55));
+  --hairline:     light-dark(rgb(40 50 90 / .20), rgb(0 0 0 / .60));
+  --drop:         light-dark(rgb(30 40 90 / .22), rgb(0 0 0 / .55));
+  --bar-shadow:   inset 0 1px 0 var(--rim-hi), inset 0 2px 4px -2px var(--rim-hi), inset 0 -1px 0 var(--rim-lo), 0 0 0 1px var(--hairline), 0 4px 12px var(--drop);
+  --glass-shadow: inset 0 1px 0 var(--rim-hi), inset 0 2px 4px -2px var(--rim-hi), inset 0 -1px 0 var(--rim-lo), 0 0 0 1px var(--hairline), 0 12px 30px var(--drop);
+
+  /* controls: translucent glass, no bevel */
+  --ctl-top:   light-dark(#ffffff, #48484d);
+  --ctl-bot:   light-dark(#e4e8f4, #3b3b40);
+  --ctl-base:  light-dark(#e6e9f4, #38383b);
+  --ctl-shadow: inset 0 1px 0 var(--rim-hi), inset 0 -1px 0 var(--rim-lo), 0 0 0 1px var(--hairline), 0 2px 5px var(--drop);
+  --tint-glow: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .30));
+  --tint-shadow: inset 0 1px 0 var(--tint-glow), 0 0 0 1px light-dark(rgb(0 60 160 / .45), rgb(0 0 0 / .55)), 0 2px 8px light-dark(rgb(10 100 230 / .35), rgb(10 100 230 / .30));
+  --tint-fill: linear-gradient(180deg, light-dark(#0f6fe0, #0f6bdc) 0%, var(--accent-fill) 100%);
+  --ok-fill:   light-dark(#2fa850, #32c05a);
+  --warn-fill: light-dark(#e69a10, #f0a824);
+  --bad-fill:  light-dark(#e0383e, #f0504f);
+
+  /* lines */
+  --border:        light-dark(rgb(0 0 0 / .08), rgb(255 255 255 / .08));
+  --border-strong: light-dark(rgb(0 0 0 / .30), rgb(255 255 255 / .32));
+
+  /* text */
+  --text:   light-dark(#1d1d1f, #f2f2f4);
+  --text-2: light-dark(#34343a, #c9c9cf);
+  --text-3: light-dark(#46464e, #a6a6ae);
+
+  /* row states */
+  --row-hover:    light-dark(#eef2fa, #26262a);
+  --row-current:  light-dark(#d4e4fc, #2c313a);
+  --row-selected: light-dark(#e6eefb, #27292f);
+
+  /* accent */
+  --accent:       light-dark(#0a5cc8, #62afff);
+  --accent-fill:  light-dark(#0a62d6, #0a5fcc);
+  --accent-fg:    light-dark(#ffffff, #07101e);
+  --on-accent:    #ffffff;
+  --accent-bg:    light-dark(#dbe9fd, #2b2f38);
+  --on-accent-bg: light-dark(#0a4aa8, #d3e4ff);
+  --sel-bg:       light-dark(#dbe9fd, #32363f);
+  --sel-ring:     light-dark(#0a74f0, #3d97ff);
+  --focus:        light-dark(#0a64d8, #5aa9ff);
+  --mark-fg:      #ffffff;
+
+  /* status */
+  --ok:    light-dark(#17692f, #6fd68f);  --ok-bg:   light-dark(#dff3e5, #1f3426);
+  --warn:  light-dark(#7a4a00, #ffcd7a);  --warn-bg: light-dark(#fcefd0, #3b2f17);
+  --bad:   light-dark(#b0102a, #ffa09c);  --bad-bg:  light-dark(#fbe6e8, #412326);
+  --ai:    light-dark(#5a32b0, #d6c6ff);  --ai-bg:   light-dark(#ece6fa, #393249);
+
+  /* forge */
+  --forge-gh-bg: light-dark(#2a2a2e, #ececf0);  --forge-gh-fg: light-dark(#ffffff, #1c1c1e);
+  --forge-bb-bg: light-dark(#0c55cc, #5ea3ff);  --forge-bb-fg: light-dark(#ffffff, #06142e);
+
+  /* diff + syntax */
+  --diff-add: light-dark(#e0f5e7, #1b3324);  --diff-add-strong: light-dark(#aee3c1, #25623a);
+  --diff-del: light-dark(#fde6e8, #3b2124);  --diff-del-strong: light-dark(#f5b9be, #74303a);
+  --diff-hunk: light-dark(#eeeff4, #28282b);
+  --gutter: light-dark(rgb(0 0 0 / .04), rgb(255 255 255 / .04));
+  --syn-kw: light-dark(#a1239b, #f29fe9);  --syn-str: light-dark(#0a6b3d, #8fe0b0);
+  --syn-fn: light-dark(#1c4fc4, #8fb9ff);  --syn-cm: light-dark(#4b5362, #a9a9b2);
+
+  --shadow-card: 0 0 0 1px var(--hairline), 0 1px 3px var(--drop);
+  --shadow:      inset 0 1px 0 var(--rim-hi), 0 0 0 1px var(--hairline), 0 18px 44px var(--drop);
+  --scrim:       light-dark(rgb(20 20 30 / .28), rgb(0 0 0 / .55));
+
+  /* fonts */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* radii: square */
+  --r-xs: 0px; --r-sm: 1px; --r-row: 0px; --r: 2px; --r-md: 2px; --r-lg: 2px; --r-xl: 2px; --r-pill: 2px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* page */
+[data-prr="app.body"] {
+  background:
+    radial-gradient(900px 620px at 4% -6%, var(--wash-a), transparent 62%),
+    radial-gradient(800px 560px at 98% 30%, var(--wash-b), transparent 60%),
+    radial-gradient(1000px 640px at 55% 108%, var(--wash-c), transparent 62%),
+    var(--bg);
+  background-attachment: fixed;
+  color: var(--text);
+}
+:focus-visible, [data-focused] { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 2px; }
+
+/* glass chrome */
+[data-prr="app.topbar"], [data-prr="app.hintbar"], [data-prr="app.sidebar"], [data-prr="inbox.bulkbar"] {
+  background: var(--gloss), var(--glass-fill);
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  box-shadow: var(--bar-shadow);
+  border-radius: var(--r);
+}
+[data-prr="app.hintbar"], [data-prr="app.topbar"] { color: var(--text-2); }
+[data-prr="app.sidebar"] { background: var(--gloss), var(--sidebar-fill); }
+[data-prr="inbox.bulkbar"] { box-shadow: var(--glass-shadow); }
+[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-sm); background: var(--tint-fill); box-shadow: var(--tint-shadow); }
+[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
+[data-prr="app.topbar.search"] {
+  background: var(--field); border-radius: var(--r); color: var(--text-3);
+  box-shadow: inset 0 1px 3px var(--edge-low), inset 0 0 0 1px var(--hairline);
+}
+[data-prr="app.topbar.status"] { color: var(--text-2); }
+
+/* nav items */
+[data-ui="nav-item"] { border-radius: var(--r); }
+[data-prr="app.topbar.nav.item"] { color: var(--text-2); }
+[data-prr="app.sidebar.item"] { color: var(--text); }
+[data-ui="nav-item"][data-current] {
+  color: var(--text);
+  background: var(--gloss), var(--sel-bg);
+  box-shadow: inset 0 1px 0 var(--rim-hi), inset 0 -1px 0 var(--rim-lo), 0 0 0 1px var(--hairline), inset 2px 0 0 var(--sel-ring);
+}
+[data-prr="app.sidebar.heading"] { color: var(--text-3); }
+[data-prr="app.sidebar.item.count"] { color: var(--text-2); }
+
+/* widgets */
+[data-ui="keycap"] { color: var(--text); background: linear-gradient(180deg, var(--ctl-top), var(--ctl-bot)); border-radius: var(--r-sm); box-shadow: inset 0 1px 0 var(--rim-hi), inset 0 -1px 0 var(--rim-lo), 0 0 0 1px var(--hairline); }
+[data-ui="button"] [data-ui="keycap"] { background: transparent; box-shadow: 0 0 0 1px currentColor; color: inherit; }
+[data-ui="button"][data-variant="danger"] [data-ui="keycap"] { color: var(--text-2); }
+[data-ui="button"] { background: linear-gradient(180deg, var(--ctl-top), var(--ctl-bot)); border-radius: var(--r); color: var(--text); box-shadow: var(--ctl-shadow); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
+[data-ui="button"][data-variant="primary"] { background: var(--tint-fill) var(--accent-fill); color: var(--on-accent); box-shadow: var(--tint-shadow); }
+[data-ui="button"][data-variant="danger"]  { color: var(--bad); }
+[data-ui="button"][data-variant="soft"]    { background: var(--sel-bg); box-shadow: inset 0 1px 0 var(--rim-hi), inset 0 0 0 1px var(--sel-ring); }
+[data-ui="button"][data-variant="ghost"]   { background: transparent; box-shadow: none; color: var(--text-2); }
+[data-ui="button"][data-disabled] { opacity: .6; }
+[data-ui="chip"] { border-radius: var(--r-sm); background: var(--surface-3); color: var(--text); }
+[data-ui="chip"][data-tone="high"]    { background: var(--bad-bg);  color: var(--bad); }
+[data-ui="chip"][data-tone="med"]     { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="low"]     { background: var(--ok-bg);   color: var(--ok); }
+[data-ui="chip"][data-tone="ai"]      { background: var(--ai-bg);   color: var(--ai); }
+[data-ui="chip"][data-tone="accent"]  { background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="chip"][data-tone="warn"]    { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="outline"] { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="chip"][data-tone="filter"]  { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="forge"] { border-radius: var(--r-sm); }
+[data-ui="forge"][data-forge="gh"] { background: var(--forge-gh-bg); color: var(--forge-gh-fg); }
+[data-ui="forge"][data-forge="bb"] { background: var(--forge-bb-bg); color: var(--forge-bb-fg); }
+[data-ui="ci"][data-ci="pass"] { color: var(--ok); }
+[data-ui="ci"][data-ci="fail"] { color: var(--bad); }
+[data-ui="ci"][data-ci="run"]  { color: var(--warn); }
+[data-ui="avatar"] { border-radius: 0; background: var(--surface-3); color: var(--text); }
+[data-ui="avatar"][data-kind="bot"] { border-radius: 0; background: var(--accent-bg); color: var(--accent); }
+[data-ui="dot"] { border-radius: 0; background: var(--ok); }
+[data-ui="dot"][data-tone="warn"] { background: var(--warn); }
+[data-ui="dot"][data-tone="bad"]  { background: var(--bad); }
+[data-ui="stat-add"] { color: var(--ok); }
+[data-ui="stat-del"] { color: var(--bad); }
+[data-text="secondary"] { color: var(--text-2); }
+[data-text="tertiary"]  { color: var(--text-3); }
+
+/* inbox list: solid content */
+[data-prr="inbox.toolbar"], [data-prr="inbox.list"], [data-prr="inbox.list.header"] { background: var(--surface); }
+[data-prr="inbox.list.header"] { color: var(--text-3); }
+[data-prr="inbox.nextup"] { background: light-dark(#eef3fb, #262628); box-shadow: inset 2px 0 0 var(--sel-ring); }
+[data-prr="inbox.list.cluster"], [data-prr="inbox.list.cluster-more"] { background: var(--surface-2); border-top-color: transparent; border-bottom-color: transparent; }
+[data-prr="inbox.list.cluster-more"] { color: var(--text-2); }
+[data-prr="inbox.list.row"] { border-radius: var(--r-row); box-shadow: inset 0 -1px 0 var(--border); }
+[data-prr="inbox.list.row"]:hover { background: var(--row-hover); }
+[data-prr="inbox.list.row"][data-selected] { background: var(--row-selected); box-shadow: none; }
+[data-prr="inbox.list.row"][data-current]  { background: var(--row-current); box-shadow: inset 2px 0 0 var(--sel-ring); }
+
+/* hover: colour/background/filter only */
+[data-ui="nav-item"]:hover:not([data-current]) { background: var(--row-hover); }
+[data-ui="button"]:is(:not([data-variant]), [data-variant="approve"], [data-variant="danger"]):hover:not([data-disabled]) { background: var(--ctl-bot); }
+[data-ui="button"][data-variant="soft"]:hover:not([data-disabled]) { filter: brightness(.97); }
+[data-ui="button"][data-variant="primary"]:hover:not([data-disabled]) { filter: brightness(.92); }
+[data-ui="button"][data-variant="ghost"]:hover:not([data-disabled]) { background: var(--row-hover); }
+[data-prr="inbox.list.row.checkbox"] { border-color: var(--border-strong); border-radius: var(--r-xs); background: var(--surface); color: var(--accent-fg); }
+[data-prr="inbox.list.row.checkbox"][data-checked] { background: var(--accent); border-color: var(--accent); }
+[data-prr="inbox.list.row.title.repo"] { color: var(--text-3); }
+[data-prr="inbox.list.row.author"] { color: var(--text-2); }
+[data-prr="inbox.list.row.age"], [data-prr="inbox.list.row.comments"] { color: var(--text-3); }
+[data-prr="inbox.list.row.ai.unreviewed"] { border-color: var(--border-strong); border-radius: var(--r); color: var(--text-2); }
+[data-prr="inbox.bulkbar.engine"] { background: transparent; border-radius: var(--r); box-shadow: none; }
+
+/* preview pane: solid */
+[data-prr="inbox.preview"] { background: var(--surface); }
+[data-prr="inbox.preview.section-title"] { color: var(--text-3); }
+[data-prr="inbox.preview.reasons"] { color: var(--text-2); }
+[data-prr="inbox.preview.summary"] { background: light-dark(#f6f3fc, #2a2a2d); box-shadow: inset 2px 0 0 var(--ai); border-radius: var(--r-md); color: var(--text); }
+[data-prr="inbox.preview.airun"], [data-prr="inbox.preview.finding"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="inbox.preview.finding"][data-risk="high"] { border-left-color: var(--bad); }
+[data-prr="inbox.preview.finding"][data-risk="med"]  { border-left-color: var(--warn); }
+
+/* accessibility */
+@media (prefers-reduced-transparency: reduce) {
+  [data-prr="app.topbar"], [data-prr="app.hintbar"], [data-prr="app.sidebar"], [data-prr="inbox.bulkbar"] {
+    backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--glass-solid);
+  }
+}
+@media (prefers-contrast: more) {
+  [data-prr="app.topbar"], [data-prr="app.hintbar"], [data-prr="app.sidebar"], [data-prr="inbox.bulkbar"] { background: var(--glass-solid); box-shadow: 0 0 0 1.5px var(--text); }
+}

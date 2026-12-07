@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-prr-screen="shortcuts">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Keyboard shortcuts</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* shortcuts LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .sc { width: 1040px; }
+  .sc .kbd { font-size: 12px; line-height: 20px; min-width: 24px; padding: 0 6px; }
+  .sch { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .sgrid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 28px; padding: 6px 18px 14px; }
+  .sgrid h4 { font-size: 11px; margin: 12px 0 4px; }
+  .sr { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; gap: 8px; }
+  .sr > span:first-child { white-space: nowrap; }
+  .sr .keys { display: flex; gap: 3px; }
+  .and { font-size: 11px; align-self: center; }
+  .sfoot { display: flex; gap: 14px; padding: 8px 16px; border-top: 1px solid var(--border); font-size: 12px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="ov" data-prr="app.body" data-screen="shortcuts">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<iframe class="bgapp" src="review.html" title="PR review screen behind the dialog" tabindex="-1" data-prr="shortcuts.background"></iframe>
+<div class="scrim" data-ui="scrim" data-prr="shortcuts.scrim"></div>
+<div class="stage" data-prr="shortcuts.stage">
+  <div class="modal sc" role="dialog" aria-label="Keyboard shortcuts" data-ui="dialog" data-prr="shortcuts.dialog">
+    <div class="sch" data-ui="dialog-header" data-prr="shortcuts.header"><b style="font-size:15px" data-prr="shortcuts.header.title">Keyboard shortcuts</b><span class="chip acc" data-ui="chip" data-tone="accent" data-prr="shortcuts.header.context">PR review</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="shortcuts.header.scope">Global</span><span class="spacer" data-prr="shortcuts.header.spacer"></span><div class="search" data-ui="search" style="max-width:220px;padding:3px 8px" data-surface="well" data-prr="shortcuts.header.search"><span data-prr="shortcuts.header.search.label">Search keys…</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.header.search.key">/</span></div><span class="kbd" data-ui="keycap" data-prr="shortcuts.header.close-key">?</span></div>
+    <div class="sgrid" data-prr="shortcuts.groups">
+      <div data-prr="shortcuts.group">
+        <h4 data-prr="shortcuts.group.title">Move</h4>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Next / previous hunk</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">j</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">k</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Next / previous file</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧J</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧K</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Next / previous AI finding</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">]</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">[</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Next / previous PR in queue</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">n</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧N</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Tabs</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">1</span><span class="and" data-text="tertiary" data-prr="shortcuts.group.row.joiner">to</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">4</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Back to inbox</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">b</span></span></div>
+        <h4 data-prr="shortcuts.group.title">Diff</h4>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Mark viewed, jump to next</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">v</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Split / unified</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">u</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Since my review</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">i</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Whitespace / hidden noise</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">w</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">h</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Focus file tree</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">t</span></span></div>
+      </div>
+      <div data-prr="shortcuts.group">
+        <h4 data-prr="shortcuts.group.title">Comment</h4>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Comment on line / file / PR</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">c</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧C</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">g</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">c</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Suggested change</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">s</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Reply / resolve thread</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">r</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧X</span></span></div>
+        <h4 data-prr="shortcuts.group.title">AI</h4>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Accept finding to draft</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⏎</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Dismiss finding</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">d</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Edit finding or draft</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">e</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Open chat</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">.</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Ask about selection</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧.</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Start AI review (asks to confirm)</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧I</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Switch engine (remembered)</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⌥E</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Stop AI run in chat</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⌘.</span></span></div>
+      </div>
+      <div data-prr="shortcuts.group">
+        <h4 data-prr="shortcuts.group.title">Verdict (always asks to confirm)</h4>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Submit review</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧S</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Approve</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧A</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Request changes</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧R</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Merge (one PR only)</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧M</span></span></div>
+        <h4 data-prr="shortcuts.group.title">Global</h4>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Command palette</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⌘K</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Go to inbox / bulk / jobs</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">g</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">i</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">b</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">j</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Go to metrics / audit / settings</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">g</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">m</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">l</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">s</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Refresh / cycle theme</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">g r</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧T</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Open on forge</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">f</span></span></div>
+        <h4 data-prr="shortcuts.group.title">Inbox</h4>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Select all / select row</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⌘A</span><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">x</span></span></div>
+        <div class="sr" data-prr="shortcuts.group.row"><span data-prr="shortcuts.group.row.label">Review cluster as group</span><span class="keys" data-prr="shortcuts.group.row.keys"><span class="kbd" data-ui="keycap" data-prr="shortcuts.group.row.key">⇧G</span></span></div>
+      </div>
+    </div>
+    <div class="sfoot" data-ui="dialog-footer" data-prr="shortcuts.footer"><span data-prr="shortcuts.footer.search"><span class="kbd" data-ui="keycap" data-prr="shortcuts.footer.search.key">/</span><span data-prr="shortcuts.footer.search.label"> search</span></span><span style="margin-left:auto" data-prr="shortcuts.footer.close"><span class="kbd" data-ui="keycap" data-prr="shortcuts.footer.close.key">?</span><span data-prr="shortcuts.footer.close.label"> or </span><span class="kbd" data-ui="keycap" data-prr="shortcuts.footer.close.key">Esc</span><span data-prr="shortcuts.footer.close.label"> close · ⌘ is Ctrl on Linux and Windows</span></span></div>
+  </div>
+</div>
+</body>
+</html>

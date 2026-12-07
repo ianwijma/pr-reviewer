@@ -1,0 +1,172 @@
+/* prr STRUCTURE layer. Layout, spacing, sizing, density, type scale. No colours, no surfaces, no shadows, no radii.
+   Themes never edit or override this file's properties. Looks come from themes/ (see THEMING.md).
+
+   Conventions
+   - Structure may READ tokens only for: font families (--font, --mono) and divider colour (--border).
+   - Boxes that need a border keep width + style here with a transparent colour; the theme paints it.
+   - Structure is class-based (these classes are private, not a theming API). Themes target data-prr / data-ui hooks.
+   - Screen-local layout still lives in each page's <style> block (inbox keeps only layout there too). */
+
+/* Type tokens a theme MAY override in :root (defaults = the current look). Weights 400-800, tracking in em.
+   --fw-regular body copy · --fw-medium nav, filters · --fw-semibold buttons, chips, titles · --fw-heading headings, current items · --fw-bold badges, small caps labels
+   --ls-body body text · --ls-heading h1-h4 · --ls-caps UPPERCASE labels (column heads, section titles) */
+:root {
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-heading: 650; --fw-bold: 700;
+  --ls-body: .01em; --ls-heading: -.012em; --ls-caps: .06em;
+  --focus-width: 2px; --focus-offset: 2px;
+  --current-rule-w: 0px;   /* width of the left rule on the current row / item; 0 = no rule (see [data-current]::before below) */
+  --current-rule-inset: 20%;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-size: 13px; line-height: 1.45; font-family: var(--font, system-ui, sans-serif); letter-spacing: var(--ls-body);
+  overflow: hidden; min-width: 1024px;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4 { margin: 0; font-weight: var(--fw-heading); letter-spacing: var(--ls-heading); }
+a { text-decoration: none; }
+code, .mono { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
+button { font: inherit; color: inherit; }
+:focus-visible, .focus { outline-width: var(--focus-width); outline-style: solid; outline-offset: var(--focus-offset); }
+
+/* ---------- app shell ---------- */
+/* Two spacing tokens a theme MAY set in :root. Both unset = the classic layout: every pane keeps its own built-in margin (the values below).
+   Both set = a uniform layout on every screen (inbox, review, bulk, chat, settings, states).
+   --app-inset  the space between the window edge and every outer edge of the app (top bar, hint bar, sidebar, the last pane on the right, ...): all four sides equal.
+   --pane-gap   the space between two adjacent panes (sidebar | content, files | viewer | findings, viewer | drawer, top bar | body, body | hint bar, ...): all gaps equal.
+   To float the panes evenly set both. Paint the space between them with --bg / app.backdrop.
+   How: an outer edge reads var(--app-inset, <its classic margin>) and a gap reads var(--pane-gap, <its classic margin>), each written ONCE.
+   A pane that used to carry a margin of its own writes it as calc(var(--x, <classic>) - var(--x, 0px)): the classic value when the token is unset, 0 when it is set
+   (the neighbour or the container then supplies the space). The app shell has no padding. */
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; }
+/* bar heights are fixed (34px = the 44px row minus 5px + 5px; 22px = the 28px row minus 2px + 4px), so a different inset or gap never squeezes them */
+.topbar {
+  display: flex; align-items: center; gap: 12px; padding: 0 12px; height: 34px;
+  margin: var(--app-inset, 5px) var(--app-inset, 8px) var(--pane-gap, 5px);
+  position: relative; z-index: 3;
+}
+.brand { font-weight: var(--fw-bold); font-family: var(--mono, ui-monospace, monospace); font-size: 14px; display: flex; align-items: center; gap: 6px; }
+.brand i { width: 18px; height: 18px; display: inline-block; position: relative; }
+:where(.brand i)::after { content: ""; position: absolute; inset: 5px 4px; border-style: solid; border-width: 0 0 2px 2px; border-color: transparent; transform: rotate(-45deg) scale(.8); }
+.nav { display: flex; gap: 2px; }
+.nav a { padding: 5px 10px; font-weight: var(--fw-medium); display: flex; gap: 6px; align-items: center; }
+.nav a[aria-current="page"] { font-weight: var(--fw-heading); }
+.search { flex: 1; max-width: 420px; display: flex; align-items: center; gap: 8px; border: 0; padding: 5px 12px; }
+.search span:first-child { flex: 1; }
+.spacer { flex: 1; }
+.status { display: flex; align-items: center; gap: 14px; font-size: 12px; }
+.status > span { display: inline-flex; align-items: center; gap: 5px; }
+.dot { width: 8px; height: 8px; display: inline-block; }
+/* .main (and review's body column) supplies the left and right outer edge for every pane in it; the panes inside keep only their vertical margin */
+.main { min-height: 0; display: flex; position: relative; gap: var(--pane-gap, 0px); margin: 0 var(--app-inset, 0px); }
+.hintbar {
+  display: flex; align-items: center; gap: 16px; padding: 0 14px; height: 22px;
+  margin: var(--pane-gap, 2px) var(--app-inset, 8px) var(--app-inset, 4px);
+  font-size: 12px; white-space: nowrap; overflow: hidden; position: relative; z-index: 3;
+}
+.hintbar span { display: inline-flex; gap: 5px; align-items: center; }
+
+.kbd {
+  display: inline-block; min-width: 18px; padding: 0 5px; text-align: center; border: 0;
+  font: 600 10.5px/16px var(--mono, ui-monospace, monospace);
+}
+.btn .kbd { margin-left: 2px; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 0;
+  font-weight: var(--fw-semibold); cursor: pointer; white-space: nowrap;
+}
+.btn.sm { height: 24px; padding: 0 10px; font-size: 12px; }
+.btn[disabled], .btn.disabled { cursor: not-allowed; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border: 0;
+  font-size: 11.5px; font-weight: var(--fw-semibold); white-space: nowrap;
+}
+.chip.filter { font-weight: var(--fw-medium); }
+
+.forge { display: inline-grid; place-items: center; width: 20px; height: 16px; font: 700 9.5px/1 var(--mono, ui-monospace, monospace); letter-spacing: 0; flex: none; }
+.ci { font: 700 12px/1 var(--mono, ui-monospace, monospace); width: 16px; text-align: center; }
+.avatar { width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 9.5px; font-weight: 700; flex: none; }
+.add, .del { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
+.disclosure { font-size: 11.5px; font-style: italic; border-top: 1px solid var(--border); margin-top: 6px; padding-top: 4px; }
+
+/* ---------- panels ---------- */
+.side { width: 232px; flex: none; padding: 10px 8px; overflow: hidden; margin: calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) 0 calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) calc(var(--app-inset, 8px) - var(--app-inset, 0px)); position: relative; z-index: 2; }
+.side h4 { font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); margin: 14px 8px 4px; font-weight: var(--fw-bold); }
+.side a { white-space: nowrap; display: flex; align-items: center; gap: 8px; padding: 5px 8px; }
+.side a .n { margin-left: auto; font-variant-numeric: tabular-nums; }
+.side a[aria-current="true"] { font-weight: var(--fw-heading); }
+.side a .kbd { font-size: 10px; line-height: 15px; }
+.pane { border-left: 1px solid var(--border); overflow: hidden; }
+.pane-h { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-weight: 650; }
+.sec-h { font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); font-weight: var(--fw-bold); margin: 12px 0 5px; }
+
+.engine span.on { font-weight: var(--fw-heading); }
+.banner { display: flex; align-items: center; gap: 10px; padding: 6px 12px; font-size: 12.5px; border-bottom: 1px solid var(--border); }
+
+/* ---------- tables ---------- */
+table.t { width: 100%; border-collapse: collapse; }
+table.t th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 5px 8px; border-bottom: 1px solid var(--border); font-weight: 700; }
+table.t td { padding: 5px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+
+/* ---------- overlays ---------- */
+.scrim { position: absolute; inset: 0; z-index: 20; }
+.bgapp { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+body.ov .scrim { position: fixed; }
+body.ov .stage { position: fixed; inset: 0; z-index: 25; display: flex; padding: 56px 36px; align-items: flex-start; justify-content: center; }
+body.ov .stage .modal { position: static; transform: none; }
+.modal { position: absolute; z-index: 30; left: 50%; transform: translateX(-50%); overflow: hidden; }
+
+/* ---------- diff ---------- */
+.diff { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; line-height: 1.55; }
+.dl { display: grid; grid-template-columns: 44px 44px 18px 1fr; }
+.dl .no { text-align: right; padding-right: 8px; user-select: none; }
+.dl .sg { text-align: center; }
+.dl .code { white-space: pre; padding-right: 12px; overflow: hidden; padding-left: 4px; }
+.dl.add .sg, .dl.del .sg { font-weight: 700; }
+.dl mark.a, .dl mark.d { border-radius: 4px; padding: 0 1px; }
+.c { font-style: italic; }
+
+/* ---------- shared layout from the old "round 5" layer ---------- */
+body .colh { text-transform: uppercase; letter-spacing: .05em; font-size: 11px; font-weight: var(--fw-bold); }
+body .sgrid h4, body .lbl { text-transform: uppercase; letter-spacing: var(--ls-caps); font-size: 11px; font-weight: var(--fw-bold); }
+body .bulkbar, body .tray { margin: 0 10px 8px; }
+body .tray { margin: var(--pane-gap, 0px) calc(var(--app-inset, 8px) - var(--app-inset, 0px)) calc(var(--pane-gap, 4px) - var(--pane-gap, 0px)); }
+body .clist, body .tree { margin: calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) 0 calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) calc(var(--app-inset, 8px) - var(--app-inset, 0px)); position: relative; z-index: 2; }
+body .fhead { position: relative; z-index: 2; margin: 0 6px; }
+body .drawer { margin: calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) calc(var(--app-inset, 8px) - var(--app-inset, 0px)) calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) 0; width: 492px; }
+body .drawer .input { position: relative; padding: 0 12px 10px; }
+body .drawer .sug { margin: 0 0 8px; position: relative; }
+body .drawer .foot { padding: 0 6px; }
+
+/* ---------- theme slots (empty, invisible until a theme paints them) ---------- */
+/* backdrop layer: a full-window layer behind the whole app. A theme paints it (wallpaper, gradient mesh, pattern). */
+[data-prr="app.backdrop"] { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+/* decoration slot in the top bar: covers the bar, sits behind its content. A theme can paint it or use ::before / ::after
+   (title-bar stripes, a glow, a logo). Never takes layout space. */
+[data-prr="app.topbar.decoration"] { position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit; overflow: hidden; }
+/* lights slot: first child of the top bar, reserved room for window dots (Aqua). Zero-width by default; a theme sets --topbar-lights-w
+   and paints it. The negative margin cancels the bar's 12px flex gap while the slot is empty (clamp: -12px at 0px width, 0 from 1px up). */
+[data-prr="app.topbar.lights"] {
+  flex: 0 0 var(--topbar-lights-w, 0px); width: var(--topbar-lights-w, 0px); align-self: stretch; pointer-events: none;
+  margin-right: clamp(-12px, calc((var(--topbar-lights-w, 0px) - 1px) * 12), 0px);
+}
+/* small "AI" mark inside a button */
+[data-ui="ai-badge"] { display: inline-block; padding: 0 3px; font-size: 9px; line-height: 13px; font-weight: var(--fw-bold); letter-spacing: .04em; }
+/* selection marker: every row-like item can show a rule on its left edge. Width comes from --current-rule-w (0 = hidden),
+   colour from --current-rule (falls back to --accent). Use it for "current" (keyboard cursor) and, with a second token, for hover. */
+.row, .nav a, .side a, .cl, .tree .f, .it { position: relative; }
+/* :where() keeps this list at zero specificity so [data-current]::before below wins on every row-like item (rows, nav, sidebar, file tree) */
+:where(.row, .nav a, .side a, .cl, .tree .f, .it)::before {
+  content: ""; position: absolute; left: 0; top: var(--current-rule-inset); bottom: var(--current-rule-inset);
+  width: 0; pointer-events: none; border-radius: 0 2px 2px 0;
+}
+[data-current]::before { width: var(--current-rule-w); background: var(--current-rule, var(--accent)); }
+/* draft tray chips: layout width limit */
+[data-prr="review.drafts.item"] { max-width: 250px; }
+/* pressed state shared by all buttons (themes tune it with --pressed-filter / --pressed-shift, or write their own :active rule) */
+[data-ui="button"]:active:not([data-disabled]) { filter: var(--pressed-filter, brightness(.94)); transform: translateY(var(--pressed-shift, 0px)); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

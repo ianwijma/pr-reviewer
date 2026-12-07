@@ -1,0 +1,877 @@
+# Plan: bulk PR review tool
+
+Date: 2026-12-07. Status: plan only, no code yet.
+Fixed input: `docs/decisions.md` (decisions 1-43). This plan does not reopen them.
+Design base: the 11 themes and the theming system are locked (decision 42).
+Research input: `docs/research/01` to `04`.
+Theming detail: `docs/designs/THEMING.md` and `docs/designs/theming/` (hooks, tokens, tools, tips). This plan only summarizes them.
+
+Working product name and CLI command: **`prr`** (decision 9). This plan uses `prr` for both.
+
+---
+
+## 1. Product summary
+
+### What it is
+- One person reviews many PRs fast, without losing quality.
+- Works on **GitHub** and **Bitbucket Cloud**. Private repos first, public too.
+- A CLI (`prr`) starts a local server and opens a web UI on `localhost` (decision 2).
+- The forge is the source of truth. Local storage is small (decision 2).
+- AI runs through the user's own **Claude Code CLI** or **Codex CLI** (decision 4).
+- AI advises and drafts. The human posts. Every posted comment carries a disclosure note (decisions 8, 10).
+- Open source from the start, license AGPL-3.0 (decisions 20, 23). No telemetry (decision 21).
+- v1 runs on Linux and macOS; Windows through WSL (decision 19).
+
+### Core loop
+1. Inbox shows all PRs that need me, across both forges, ranked by risk and age.
+2. I start an AI review on selected PRs, or on all PRs in a list. It never starts by itself (decision 14). It drafts findings.
+3. I open the next PR (one key), read a de-noised, guided diff with findings inline.
+4. I accept, edit or dismiss findings, add my own comments, then approve or request changes.
+5. For look-alike PRs (bots, codemods, agent batches) I review one, the tool checks the rest are equivalent, and I act on the group.
+6. Metrics show my speed and depth. They inform only; there is no warning on a fast approve (decision 17).
+
+### Non-goals
+| Not doing | Why |
+| --- | --- |
+| Hosted service or shared server | Decision 2 and 3: each user runs their own copy |
+| Sharing state between users in the tool | Decision 3: the PR itself is the only shared thing |
+| API-key AI, hosted AI, PR-Agent | Decision 4 |
+| AI posting, approving or merging by itself | Decision 8 |
+| Auto-approve without a human click | Follows from decision 8 |
+| Bulk merge | Decision 12: merge exists only on a single PR |
+| AI reviews that start by themselves | Decision 14: the user starts every AI review |
+| Telemetry or crash reports | Decision 21 |
+| Native Windows | Decision 19: Linux and macOS; Windows through WSL |
+| Running PR code (build, tests, scripts) | Security: PR code is untrusted |
+| Creating PRs, editing code, committing | It is a review tool, not an IDE |
+| GitLab, Azure DevOps, Bitbucket Data Center | Out of scope for now; adapter layer keeps the door open |
+| Browser extension | Possible later add-on for Bitbucket gaps; not in this plan |
+| Mobile layout | Desktop browser only; must not break below 1024 px but not designed for phones |
+
+---
+
+## 2. Feature list
+
+Priority: **M** = must (v1), **S** = should (v1 if time, else v1.1), **L** = later.
+
+### 2.1 Accounts and setup
+| Feature | Prio |
+| --- | --- |
+| Connect GitHub with a fine-grained or classic PAT | M |
+| Connect Bitbucket Cloud with an Atlassian API token (email + token) | M |
+| Several accounts per forge (work and personal) | S |
+| GitHub OAuth device flow (no PAT copy-paste) | L |
+| Bitbucket OAuth consumer flow | L |
+| Pick repos and workspaces to watch; auto-suggest from "my recent PRs" | M |
+| Tokens stored in OS keychain | M |
+| Detect installed AI CLIs, version and login state | M |
+| Map a watched repo to a local checkout path (optional) | S |
+
+### 2.2 Inbox and triage (both forges)
+| Feature | Prio |
+| --- | --- |
+| One unified list across both forges and all watched repos | M |
+| Default inbox: review requested, my own PRs, all open PRs in watched repos (decision 16) | M |
+| Sections: Review requested, Changes since my review, Mine, Watched repos, Done, Snoozed | M |
+| Custom sections from saved filters (gh-dash style) | S |
+| Filters: forge, repo, author, bot vs human, size, risk tier, CI state, draft, age, local tag | M |
+| Sort: risk + age (default), updated, size, oldest waiting | M |
+| Row shows: forge icon, repo, title, author, size, risk tier, CI, review state, my state, AI state, age, comments count | M |
+| Preview pane: summary, risk reasons, top findings, checks, without opening the PR | M |
+| Risk score (heuristic) with tier Low / Medium / High and the reasons | M |
+| "Next reviewable" queue: one key opens the best next PR | M |
+| Mark done (hide until PR changes) and snooze (until time or until update) | M |
+| Local tags (labels) on any PR, both forges | S |
+| Show native GitHub labels next to local tags | S |
+| Changes-since-my-review badge (new commits after my last review) | M |
+| Stale PR indicator (waiting on me > N hours) | S |
+| Desktop notification for new review requests | L |
+
+### 2.3 Single-PR review screen
+| Feature | Prio |
+| --- | --- |
+| Header: title, repo, branches, author, state, CI, mergeability, reviewers, risk | M |
+| Overview tab: description (rendered, sanitized), AI summary, intent check, risk reasons | M |
+| Files tab: file tree + diff viewer (split and unified) | M |
+| Syntax highlighting, virtualized large diffs | M |
+| Mark file viewed (native on GitHub, local on Bitbucket) | M |
+| Viewed resets per file when that file changes (both forges) | M |
+| Hide noise: generated files, lockfiles, vendored, whitespace, pure renames; one click to reveal | M |
+| Moved-code detection (show as "moved", not as delete + add) | S |
+| Guided file order: grouped by concern, dependency order, tests next to code | S |
+| Interdiff: "changes since my last review" view | M |
+| Pick any commit or commit range | S |
+| Existing threads shown inline and in a Conversation tab | M |
+| Outdated threads shown, with original position | M |
+| Checks panel: CI status, failing jobs with links | M |
+| Test-evidence panel: which changed code has test changes | S |
+| Semantic diff (difftastic) toggle | L |
+| Expand context lines (from API, no checkout needed) | M |
+| Full-file view of any changed file | M |
+| Open in forge (browser) for anything we lack | M |
+
+### 2.4 PR actions (per forge detail in section 8)
+| Feature | Prio |
+| --- | --- |
+| Comment on a line, a line range, a whole file, or the PR | M |
+| Reply to a thread | M |
+| Resolve / unresolve a thread | M |
+| Suggested change (GitHub native; Bitbucket as a code block) | M |
+| Draft batch: collect comments locally, submit together | M |
+| Submit review: Comment / Approve / Request changes, with a summary | M |
+| Withdraw approval or request-changes | M |
+| Edit and delete my own comments | M |
+| Add / remove reviewers | S |
+| Merge with strategy (shows only strategies the repo allows) | M |
+| GitHub auto-merge and merge queue | S |
+| Decline / close; reopen (GitHub only) | M |
+| Convert to draft / ready for review | S |
+| Edit title and description | S |
+| Bitbucket tasks: list, create, resolve | S |
+| GitHub reactions | L |
+| Update branch (GitHub) | L |
+
+### 2.5 AI features
+| Feature | Prio |
+| --- | --- |
+| Engine selector: Claude Code or Codex. Default Claude Code. Last choice saved and reused | M |
+| AI review started by the user, on selected PRs or on all PRs in a list. Never automatic. Always asks for a confirm first, also for one PR (decision 27) | M |
+| PR summary: what changed, grouped by concern | M |
+| Intent check: does the diff do what the title, description and linked issue say, and only that | S |
+| Findings: file, line, severity, category, explanation, evidence, confidence | M |
+| Verify pass: a second run re-checks each finding; unverified ones are hidden or marked | S |
+| Accept finding into a draft comment, edit before posting | M |
+| Dismiss finding with a reason (feeds precision metric) | M |
+| Chat about the PR (ask questions, multi-turn) | M |
+| Ask about a selected line or range ("why", "what calls this") | M |
+| Draft a review summary from accepted findings and my comments | S |
+| Draft a reply to an existing thread | S |
+| Suggested fix as a suggestion block (human accepts) | S |
+| Per-repo review rules file (what to look for, what to ignore) | S |
+| Cluster summary: describe the common pattern of a PR group | S |
+| Live stream of AI progress in the UI | M |
+| Cost and usage per run, concurrency cap (no daily cap) | M |
+| Cancel a running job | M |
+| Model choice per engine | S |
+
+### 2.6 Bulk methods
+| Feature | Prio |
+| --- | --- |
+| Multi-select in inbox (range, all visible) | M |
+| Bulk actions: done, snooze, tag, run AI, approve, request changes, comment. No bulk merge (decision 12) | M |
+| Bulk approve safety checks (CI green, equivalent to representative, sample done, sensitive paths held). No override | M |
+| Bulk confirm screen listing every PR, its CI, risk and what will happen | M |
+| Partial failure handling: per-PR result, retry failed | M |
+| Auto clusters: same bot or author, same title template, same file pattern, same normalized diff | S |
+| Cluster review: review one representative in full | S |
+| Equivalence check: each member diff compared to the representative; deviations drop out | S |
+| Sampling: the user sets the sample per group; the tool suggests one, no fixed rate. Sensitive-path members are always included | S |
+| Dependency-bump view: package, version jump class (patch/minor/major), changelog link | S |
+| Audit log of every bulk action | M |
+
+### 2.7 Keyboard power use
+| Feature | Prio |
+| --- | --- |
+| Every action reachable by keyboard | M |
+| Command palette (`Mod+K`) with fuzzy search over actions, PRs, repos, themes | M |
+| Shortcut overview overlay (`?`). A separate overlay from the palette (decision 26) | M |
+| Chords with `g` prefix for navigation | M |
+| Dangerous actions need `Shift` plus a confirm | M |
+| Remappable shortcuts | L |
+
+### 2.8 Light and dark mode
+| Feature | Prio |
+| --- | --- |
+| Light, dark, follow system | M |
+| Diff and syntax themes matched to the mode | M |
+| High-contrast check (WCAG AA) on both modes, for every built-in theme | M |
+| Dyslexia-friendly options: font choice, line spacing | S |
+
+### 2.8a Theming (decisions 28-38, 41-43)
+Detail lives in `docs/designs/THEMING.md` and `docs/designs/theming/`. Not repeated here.
+The 11 themes and the theming system are locked as the design base (decision 42).
+
+| Feature | Prio |
+| --- | --- |
+| 11 built-in themes: Raycast (default on first start), Linear, Gmail, Arc, Cursor, ChatGPT, Discord, Windows 95, Mac OS X Aqua, GNOME, KDE | M |
+| Every theme in light and dark. Dark is its own design, not an inversion | M |
+| Structure layer (layout, spacing, sizes, density) that themes never touch | M |
+| One CSS file per theme. Themes set colours, surfaces, borders, radii, shadows, fonts | M |
+| Stable `data-prr` hook on every element, so any element is easy to target | M |
+| Design tokens as the main styling input; hooks only for what tokens cannot do | M |
+| User themes: drop a CSS file in the `themes/` folder of the prr config directory (for example `~/.config/prr/themes/`). Works in every repo; no per-repo theme folder (decision 43). The theme is named after the file (`twitch.css` gives "Twitch") | M |
+| Theme picker in Settings > Appearance and in the command palette | M |
+| AI theming guide (`THEMING.md`): an AI agent can build a theme from "make it look like <app>" | M |
+| Five colour conventions (AI colour only on AI content, red never for selection, one main button per view, Approve neutral, AI buttons lightly tinted) are advice in the guide, not hard rules (decision 39) | M |
+| Theme check tools: contrast, states, layout compare, clipping, hook coverage | M |
+| Each theme finished to the same depth as Raycast on all main screens (decision 41) | M |
+| Findings from theme work go into the guide or the theme system; a system change updates all 11 themes | M |
+| Liquid Glass is not a styling target and not a theme | - |
+
+### 2.9 Optional checkout mode
+| Feature | Prio |
+| --- | --- |
+| Detect that `prr` runs inside a checkout of a watched repo | S |
+| Check out the PR head into a separate worktree (never touch the user's working tree) | S |
+| Sparse checkout of changed dirs for massive repos | S |
+| AI can read and search surrounding code in the worktree | S |
+| Clean degrade: no checkout, failed fetch, or too big means API-only mode with a visible banner | M |
+| Clean up worktrees on PR close or after N days | S |
+
+"Clean degrade" is **M** even though checkout mode is **S**: the tool must work fully without it (decision 7).
+
+### 2.10 Quality metrics (local, per user, no telemetry)
+| Feature | Prio |
+| --- | --- |
+| P75 time in review, time to first action, per forge and repo | M |
+| Depth guardrail: time viewing diff, files viewed %, comments per 100 lines | M |
+| AI precision: accepted vs dismissed findings, by category and engine | M |
+| Reverts or fix-up PRs within 14 days of a merge I approved | S |
+| Bulk audit: sample miss rate for clusters | S |
+| Export metrics as CSV | L |
+
+---
+
+## 3. Screen inventory
+
+Design rules for all screens:
+- Desktop first, min width 1024 px. Dense but calm.
+- Keyboard focus is always visible (2 px ring).
+- Every list row and panel has: loading, empty, error and stale states.
+- Forge shown by the real GitHub or Bitbucket logo (decision 25), small, on every PR reference. No text badges.
+- Light and dark for every screen.
+- Every screen is themable (section 4.10). Mockups exist for the theme picker (`settings-appearance`, `palette-theme`) and for shared states (`states`).
+- Colour conventions (decision 39): AI colour only on AI content, red never for selection, one main button per view, Approve neutral, AI buttons lightly tinted. Advice for themes, not hard rules.
+- Shortcut hints shown as small key caps next to buttons.
+
+`Mod` = `Cmd` on macOS, `Ctrl` elsewhere.
+
+### 3.0 Global shortcuts (all screens)
+| Key | Action |
+| --- | --- |
+| `?` | Shortcut overview overlay (separate from the palette, decision 26) |
+| `Mod+K` | Command palette (separate from the shortcut overview, decision 26) |
+| `/` | Focus search or filter |
+| `g i` | Go to Inbox |
+| `g b` | Go to Bulk / clusters |
+| `g j` | Go to AI jobs |
+| `g m` | Go to Metrics |
+| `g l` | Go to Audit log |
+| `g s` | Go to Settings |
+| `g r` | Refresh now |
+| `Shift+T` | Cycle mode (light / dark / system). Picking a theme is in Settings or the palette |
+| `Esc` | Close dialog, drawer or clear selection |
+
+### 3.1 First run: Connect
+- **Shows:** welcome, 3 steps: connect forge(s), pick repos, check AI engines.
+- **Step 1 Connect:** cards for GitHub and Bitbucket Cloud. Each: token field, link to create the token with the right scopes pre-listed, "Test" button, result (login, scopes found, missing scopes in red).
+- **Step 2 Repos:** searchable list of repos and workspaces the token can see, grouped by org/workspace, checkboxes. Suggested repos on top (recent activity).
+- **Step 3 AI:** two rows, Claude Code and Codex: installed? version, logged in? Buttons "Re-check", link to install docs. Engine selector, default Claude Code.
+- **Actions:** Test, Skip forge, Back, Finish.
+- **Keys:** `Tab` moves, `Enter` next step, `Mod+Enter` finish.
+
+### 3.2 Inbox (home)
+Layout: left sidebar (sections) | centre list | right preview pane (toggle).
+
+**Top bar**
+- Search/filter field, filter chips (forge, repo, author, risk, CI, size, bot, draft, tag).
+- Sync status: "Synced 40 s ago", per-forge rate budget dot (green / amber / red), click for details.
+- AI status: running jobs count.
+- Theme toggle, settings icon.
+
+**Left sidebar: sections**
+- Review requested (count), Changes since my review, Mine, Watched, Saved filters, Snoozed, Done.
+- Repos list below, grouped by forge, with counts.
+
+**Centre list: PR rows**
+- Checkbox, forge icon, repo, `#id`, title, author avatar + bot badge, size (`+120 −30`, files), risk chip (Low / Med / High), CI icon, review state (approved by N, changes requested), my state (new / seen / reviewed / changed since review), AI state (none / queued / running / N findings, highest severity), age, comments count, cluster badge if in a cluster.
+- Group-by toggle: none / repo / cluster / risk.
+- Selected rows show a sticky bulk bar at the bottom: count, actions (Done, Snooze, Tag, Start AI review, Approve, Request changes, Comment). No Merge.
+- **Start AI review** is the main (solid) button on the inbox, in the theme's accent, with a small AI badge instead of a purple fill (decision 40). It always asks for a confirm, also for one PR (decision 27).
+
+**Right preview pane**
+- Title, description excerpt, AI summary (3 lines), risk reasons (bullets), top 3 findings, checks, reviewers.
+- Buttons: Open, Approve, Request changes, Done.
+
+**States:** first sync (skeleton rows + progress per repo), empty section ("Inbox zero" illustration), rate-limited (amber banner with reset time), token expired (red banner, "Fix" link).
+
+**Keys**
+| Key | Action |
+| --- | --- |
+| `j` / `k` | Next / previous row |
+| `Enter` or `o` | Open PR |
+| `Space` | Open next reviewable PR (top of queue) |
+| `x` | Toggle select row |
+| `Shift+j` / `Shift+k` | Extend selection |
+| `Mod+A` | Select all visible |
+| `1`-`9` | Jump to section |
+| `p` | Toggle preview pane |
+| `e` | Mark done |
+| `s` | Snooze (opens picker) |
+| `l` | Tag (opens picker) |
+| `Shift+I` | Start AI review on selection (or on all PRs in the list). Always asks for a confirm, also for one PR (decision 27) |
+| `Shift+A` | Approve (selection; opens bulk confirm if > 1) |
+| `Shift+R` | Request changes |
+| `Shift+M` | Merge the focused PR (single PR only, always confirm; disabled with a multi-selection) |
+| `c` | Open cluster of this PR |
+| `f` | Open forge page in browser |
+
+### 3.3 PR review screen
+Layout: header bar | tab strip | main area. Files tab main area = file tree (left) | diff (centre) | findings rail (right, collapsible). Chat drawer slides from the right over the rail. Draft tray docked at the bottom.
+
+**Header**
+- Forge icon, repo, `#id`, title (editable on click), state badge, draft badge.
+- Branches `source → target`, author, age, size, risk chip with reasons on hover.
+- CI summary, mergeability (conflicts, required approvals, blocking checks).
+- Reviewers with their state.
+- Position in queue: "3 of 27", prev / next arrows.
+- Buttons: Approve, Request changes, Merge, More (close, draft, edit, reviewers, open in forge).
+- Mode chip: "Checkout" or "API only" (with tooltip why).
+
+**Tab: Overview**
+- Rendered description (sanitized markdown).
+- AI summary grouped by concern, each concern links to its files.
+- Intent check: "Matches description" / "Does more than described: …" / "Unclear".
+- Risk reasons list (size, sensitive paths, no tests, new author, CI red).
+- Linked issue if found.
+
+**Tab: Files (main work area)**
+- *File tree panel:* grouped by concern (default) or folder. Each file: status icon (added / changed / deleted / renamed / moved), `+/−`, viewed check, findings count dot, thread count. Hidden-noise group collapsed at bottom ("12 generated files hidden").
+- *Diff panel:* one file at a time or continuous scroll (toggle). Split / unified. Inline threads and inline AI findings (distinct style: AI findings have a left accent and an "AI" tag). Line gutter "+" to comment. Expand-context arrows. Interdiff toggle at top ("All changes" / "Since my review at abc123" / pick range).
+- *Findings rail:* list of AI findings for the PR, sorted by severity then file order. Each card: severity, title, file:line, short body, confidence, verified tick. Buttons: Accept (to draft), Edit, Dismiss (with reason menu), Ask (opens chat about it). Filter: severity, status.
+- *Diff toolbar:* split/unified, whitespace, hide noise, interdiff picker, file order, theme of diff.
+
+**Tab: Conversation**
+- Timeline: description, commits, reviews, threads (resolved collapsed), status changes, Bitbucket tasks.
+- Reply, resolve, edit, delete inline.
+
+**Tab: Checks**
+- List of checks/statuses with state, duration, link out. Failing first.
+- Test-evidence block: changed source files vs changed test files.
+
+**Chat drawer**
+- Thread of messages with the AI about this PR. Context chips at top: "PR diff", "Selected lines L40-58", "Checkout: yes/no".
+- Input with "Ask about selection" when lines are selected.
+- Stream shows tool use in small grey lines ("Read src/auth.ts").
+- Any AI text can be turned into a draft comment with one click (never posted automatically).
+- Engine selector (last choice remembered), cost of this chat so far, Stop button.
+
+**Draft tray (bottom)**
+- Count of draft comments, expandable list (file:line, first line of body, origin: me / AI-accepted).
+- Disclosure preview line shown under each draft (read-only).
+- Buttons: Submit review (opens 3.4), Discard all.
+
+**Keys (PR screen)**
+| Key | Action |
+| --- | --- |
+| `j` / `k` | Next / previous hunk |
+| `Shift+j` / `Shift+k` | Next / previous file |
+| `]` / `[` | Next / previous AI finding |
+| `n` / `Shift+N` | Next / previous PR in queue |
+| `b` | Back to inbox |
+| `1`-`4` | Tabs: Overview, Files, Conversation, Checks |
+| `v` | Mark file viewed and jump to next unviewed file |
+| `c` | Comment on current line (or selection) |
+| `Shift+C` | Comment on whole file |
+| `g c` | Comment on the PR |
+| `s` | Suggested change on selection |
+| `Enter` | On a finding: accept to draft |
+| `d` | On a finding: dismiss |
+| `e` | On a finding or draft: edit |
+| `r` | Reply on focused thread |
+| `Shift+X` | Resolve / unresolve focused thread |
+| `i` | Toggle interdiff (since my review / all) |
+| `u` | Toggle split / unified |
+| `w` | Toggle whitespace |
+| `h` | Toggle hidden noise |
+| `t` | Focus file tree (type to filter) |
+| `.` | Open chat drawer |
+| `Shift+.` | Ask about current selection |
+| `Shift+I` | Start / re-run AI review on this PR. Always asks for a confirm (decision 27) |
+| `Shift+S` | Submit review |
+| `Shift+A` | Approve (opens submit with Approve preselected) |
+| `Shift+R` | Request changes (same) |
+| `Shift+M` | Merge dialog |
+| `f` | Open on forge in browser |
+| `Mod+Enter` | Send / save in any text box |
+
+### 3.4 Submit review dialog
+- Verdict radio: Comment / Approve / Request changes.
+- Summary text box, "Draft with AI" button (fills box, human edits).
+- List of drafts to post with checkboxes (default all on).
+- Disclosure preview (exact text that will be added).
+- Forge note: GitHub "posted as one review"; Bitbucket "posted as N comments, then approve / request changes". On Bitbucket, Approve and Request changes without text also post a short comment with the disclosure note (decisions 11, 24).
+- No depth hint or warning on a fast approve (decision 17).
+- Progress list while posting; per-item result; retry failed.
+- **Keys:** `a` / `r` / `m` (comment) pick verdict, `Mod+Enter` submit, `Esc` cancel.
+
+### 3.5 Merge dialog
+- Strategy picker (only allowed ones), commit message (prefilled per strategy), delete source branch toggle.
+- Blocking items list (checks, approvals, conflicts). Merge disabled while blocked unless the forge allows admin override.
+- GitHub: auto-merge and merge-queue options if enabled.
+- **Keys:** `Mod+Enter` merge, `Esc` cancel.
+
+### 3.6 Bulk / clusters screen
+Layout: cluster list (left) | cluster detail (right).
+- **Cluster list:** each cluster: kind (bot bump, same title, same diff shape, same author batch), member count, risk mix, CI mix, status (not started / representative reviewed / sampled / done).
+- **Cluster detail:**
+  - Pattern summary (AI cluster summary + signature: files pattern, title template).
+  - Representative PR with "Review" button (opens PR screen in cluster mode; returns here after).
+  - Member table: PR, equivalence (Same / Deviates, with reason), CI, risk, sensitive-path flag, sampled flag, my state.
+  - Sample panel: sample size set by the user for this group; the tool suggests a sample (random + all sensitive). Each picked PR must be opened (tick turns green when files viewed).
+  - Group actions: Approve all eligible, Request changes on all, Comment on all, Mark done, Remove from cluster. No merge action.
+  - "Eligible" = Same + CI green + representative reviewed + sample done. Others listed as "held" with reason. No override.
+- **Keys:** `j`/`k` move, `Enter` open, `x` select, `Shift+A` approve eligible, `Shift+R` request changes, `o` open representative, `Delete` remove member.
+
+### 3.7 Bulk confirm dialog
+- Table of every target PR: forge, repo, title, CI, risk, action, warnings.
+- Excluded PRs with reason (CI red, deviates, not sampled, blocked). They cannot be forced in.
+- One shared comment or summary box (optional), disclosure preview. On Bitbucket, approve also posts the disclosure comment (decision 11).
+- Typed confirm for > 10 PRs ("approve 14").
+- Run: progress bar, per-PR result, retry failed, open audit entry.
+- **Keys:** `Mod+Enter` run, `Esc` cancel.
+
+### 3.8 Command palette
+- Its own overlay, not shared with the shortcut overview (decision 26). Opens with `Mod+K`.
+- Fuzzy list: actions (with key hints), PRs (by title/#id/repo), repos, sections, settings pages, themes.
+- Theme step (mockup `palette-theme`): pick a theme from the palette.
+- Context aware: in PR screen, PR actions rank first.
+- **Keys:** type to filter, `↑`/`↓`, `Enter` run, `Esc` close.
+
+### 3.9 Shortcut overview overlay
+- Its own overlay, not shared with the palette (decision 26). Opens with `?`.
+- Grid of shortcuts for the current screen plus global ones. Search box.
+- **Keys:** `?` or `Esc` closes.
+
+### 3.10 AI jobs panel
+- Table: PR, kind (review, verify, chat, summary, cluster), engine + model, mode (checkout / API), state, duration, tokens, cost (if reported).
+- Top: concurrency (2 of 2 running), queue length, engine health.
+- Detail drawer: live stream log, prompt context list (files sent), error text.
+- Actions: cancel, retry, pause queue, resume.
+- **Keys:** `j`/`k`, `Enter` details, `Shift+Backspace` cancel, `Shift+P` pause/resume queue.
+
+### 3.11 Metrics screen
+- Period picker (7 / 30 / 90 days), forge and repo filters.
+- Tiles: P75 time in review, P75 time to first action, PRs reviewed, median depth (files viewed %).
+- Charts: time in review over time (P50/P75 lines), depth vs speed scatter per PR (no warning zone), AI precision by category and engine (bars), reverts within 14 days after my approval.
+- **Keys:** `[`/`]` change period.
+
+### 3.12 Audit log
+- Every write action done through the tool: time, forge, PR, action, bulk id, result, link.
+- Filter by action, bulk run, result.
+- **Keys:** `j`/`k`, `Enter` open PR, `/` filter.
+
+### 3.13 Settings
+Tabs:
+- **Accounts:** list, add, test, remove, scopes check, token expiry date (Bitbucket API tokens expire).
+- **Repos:** watched list, add/remove, checkout path per repo, per-repo rules file path, sensitive path globs, noise globs.
+- **AI:** engines status, engine selector (default Claude Code, last choice remembered), model per engine, max concurrent runs, verify pass on/off. No daily cap, no automatic runs.
+- **Review:** default diff view, file order, hide-noise defaults. Sampling is set per group, not here.
+- **Appearance:** theme picker (mockup `settings-appearance`: 11 built-in themes plus user themes), light / dark / system, font, font size, line height, diff theme.
+- **Keyboard:** list of shortcuts (read-only in v1).
+- **Disclosure:** preview of the note (fixed text "Posted with prr · AI-assisted review", not removable; decision 10).
+- **Data:** local DB size, clear cache, clear worktrees, export metrics.
+
+### 3.14 Shared banners and states
+- No checkout / API-only banner (info, dismissible per PR).
+- Rate-limited banner (amber, reset time, what is paused).
+- Token invalid or expired (red, fix link).
+- AI engine missing or logged out (amber, fix link).
+- AI usage limit hit (amber, "queue paused until …").
+- Offline / forge down (grey, retry).
+- Stale data marker on any panel older than its refresh interval.
+- Mockup `states` shows these shared states (disabled, empty, loading, error, focus, scrollbars). It is also the screen the theme tools check.
+
+### 3.15 Start AI review confirm
+- Shown every time an AI review is started, also for one PR (decision 27). Mockup `ai-confirm`.
+
+---
+
+## 4. Architecture
+
+### 4.1 Overview
+```
+ browser (React UI)
+     │  HTTP + SSE (127.0.0.1, session token)
+ local server (Node, Hono)
+     ├── forge layer ── GitHubAdapter (GraphQL + REST)
+     │                └ BitbucketAdapter (REST 2.0)
+     ├── sync scheduler + rate budget
+     ├── review service (drafts, submit, bulk, clusters, risk)
+     ├── AI engine layer ── ClaudeCodeEngine (claude -p)
+     │                    └ CodexEngine (codex exec)
+     ├── context builder (API-only dir | git worktree)
+     ├── metrics recorder
+     └── SQLite (local state + small cache)
+ OS keychain (tokens)
+```
+
+### 4.2 CLI
+| Command | Does |
+| --- | --- |
+| `prr` | Start server (random free port), open browser. If already running, open it |
+| `prr --no-open` | Start only, print URL |
+| `prr auth add github|bitbucket` | Add token from terminal (no echo) |
+| `prr doctor` | Check tokens, scopes, AI CLIs, keychain, DB |
+| `prr stop` | Stop running server |
+| `prr open <pr-url>` | Open a PR directly in the UI |
+
+- Run inside a git checkout: CLI records the repo remote, so checkout mode is offered for that repo.
+- One server per user. A lock file holds port and PID.
+
+### 4.3 Forge adapter layer
+One interface, two adapters, capability flags.
+
+```ts
+interface ForgeAdapter {
+  forge: 'github' | 'bitbucket';
+  caps: {
+    viewedFiles: boolean; pendingReview: boolean; suggestions: boolean;
+    labels: boolean; reactions: boolean; tasks: boolean; reopen: boolean;
+    fileComments: boolean; crossRepoSearch: boolean; autoMerge: boolean;
+  };
+  listInbox(q: InboxQuery, since?: Cursor): Promise<Page<PrSummary>>;
+  getPr(ref: PrRef): Promise<PrDetail>;
+  getDiff(ref: PrRef, range?: CommitRange): Promise<FileDiff[]>;
+  getFile(ref: PrRef, path: string, sha: string): Promise<string>;
+  getThreads(ref: PrRef): Promise<Thread[]>;
+  getChecks(ref: PrRef): Promise<Check[]>;
+  postComment(ref, c: NewComment): Promise<Comment>;
+  submitReview(ref, r: ReviewSubmit): Promise<SubmitResult>; // atomic on GH, sequenced on BB
+  resolveThread(ref, id, resolved: boolean): Promise<void>;
+  approve / requestChanges / withdraw / merge / decline / reopen / setDraft /
+  setReviewers / editPr / markViewed? / tasks? ...
+}
+```
+
+Unified model (main types):
+| Type | Key fields |
+| --- | --- |
+| `PrRef` | forge, host, owner/workspace, repo, number |
+| `PrSummary` | ref, title, author (login, isBot), state, draft, createdAt, updatedAt, headSha, baseSha, additions, deletions, filesCount, ciState, reviewDecision, myReviewState, labels (native) |
+| `PrDetail` | summary + description, branches, reviewers[], mergeability, allowedMergeStrategies, commits[] |
+| `FileDiff` | path, oldPath, status, hunks[], binary, generatedHint, blobShaOld, blobShaNew |
+| `Thread` | id, path?, line range, side, outdated, originalLine, resolved, comments[] |
+| `Comment` | id, author, body, createdAt, editedAt, isMine, hasDisclosure |
+| `Check` | name, state, url, required |
+
+Rules:
+- UI reads `caps` and hides or swaps features. It never calls a missing capability.
+- Gaps filled locally (decision 5): viewed files, labels/tags, draft batch on Bitbucket.
+- Bitbucket typed client generated from the official `swagger.json`.
+
+### 4.4 Auth per forge
+| Forge | v1 method | Scopes / notes |
+| --- | --- | --- |
+| GitHub | Fine-grained PAT (preferred) or classic PAT | Fine-grained: Pull requests R/W, Contents R, Metadata R, Checks R, Commit statuses R. Classic: `repo`. Org may require PAT approval or SSO authorization; `prr doctor` detects and explains |
+| Bitbucket Cloud | Atlassian API token, Basic auth with Atlassian email | `read:repository:bitbucket`, `read:pullrequest:bitbucket`, `write:pullrequest:bitbucket`, `read:workspace:bitbucket`, `read:user:bitbucket`. App passwords are dead (stopped 2026-06-09). Tokens expire: show expiry, warn 14 days before |
+| Later | GitHub device flow, Bitbucket OAuth consumer | Avoids copy-paste; needs a registered app |
+
+- Tokens live in the OS keychain. Fallback: file `~/.config/prr/tokens` with `0600` and a clear warning (Linux without a keyring).
+- Tokens never go to the browser, never to the AI process, never into logs.
+
+### 4.5 Sync and rate-limit strategy
+Principles:
+- Forge is truth. Local cache is short-lived and disposable.
+- User actions first. Background sync uses only spare budget.
+
+Scheduler:
+| Priority | Work |
+| --- | --- |
+| P0 | Writes (comments, approve, merge) - never queued behind reads |
+| P1 | Data for the open PR screen |
+| P2 | Preview pane and next items in queue (prefetch 2) |
+| P3 | Inbox polling |
+| P4 | Background AI context fetch, metrics backfill |
+
+Per forge:
+| | GitHub | Bitbucket Cloud |
+| --- | --- | --- |
+| Inbox query | GraphQL `search` per section (`is:pr is:open review-requested:@me`, `author:@me`, `repo:x`) | Fan out per watched repo: `GET /repositories/{ws}/{repo}/pullrequests?state=OPEN&q=updated_on>"T"&sort=-updated_on&fields=…` |
+| Detail | One GraphQL query: PR, reviews, threads, checks rollup, viewed state | Separate calls: PR, diffstat, diff, comments (paged), statuses, tasks, activity. Fetch lazily on open |
+| Incremental | `updatedAt` cursor; skip unchanged `headSha` | `updated_on` filter; `fields=` to trim payloads |
+| Poll interval | 60 s inbox, 20 s open PR | 120 s inbox (adaptive), 30 s open PR |
+| Budget | Read `X-RateLimit-*` and GraphQL `rateLimit { cost remaining }` | 1,000 req/h per user on `repositories` bucket; count our own calls; back off on 429 |
+| Webhooks | Not used in v1 (needs public endpoint) | Not used (needs repo admin) |
+
+- Adaptive polling: interval grows as budget falls; inbox polling pauses below 15% budget; UI shows it.
+- Bitbucket with many repos: round-robin repos by last-activity; quiet repos polled less often.
+- Retries with jitter on 5xx and secondary limits. GitHub secondary limit: max 80 content writes per minute, so bulk posting is paced.
+- Diff size: large diffs are fetched per file and virtualized; if the forge truncates, show "diff truncated, open on forge" per file.
+
+### 4.6 SQLite schema outline
+Rule: **local** = things the forge lacks or that are personal; **cache** = copies of forge data, safe to delete.
+
+| Table | Kind | Purpose |
+| --- | --- | --- |
+| `account` | local | forge, host, login, user uuid, keychain ref, token expiry |
+| `watched_repo` | local | account, owner/workspace, repo, enabled, checkout_path, rules_path, sync cursor, last_activity |
+| `pr_cache` | cache | pr key, head_sha, summary JSON, risk score + reasons, etag, fetched_at (TTL) |
+| `pr_local` | local | pr key, done_until_sha, snoozed_until, last_reviewed_head_sha, last_opened_at |
+| `file_viewed` | local | pr key, path, blob_sha_at_view, viewed_at (Bitbucket always; GitHub only as interdiff helper) |
+| `tag` / `pr_tag` | local | local labels, colours, assignments |
+| `draft_comment` | local | pr key, path, line range, side, body, origin (human / ai), finding_id, state (draft / posting / posted / failed), remote_id |
+| `draft_review` | local | pr key, verdict, summary, state |
+| `ai_run` | local | pr key, head_sha, engine, model, kind, mode (checkout / api), state, timings, tokens, cost, session_id, error |
+| `ai_finding` | local | run, path, line range, severity, category, title, body, evidence, confidence, verified, status (open / accepted / dismissed), dismiss_reason |
+| `chat_message` | local | pr key, session, role, content, run |
+| `cluster` / `cluster_member` | local | signature, kind, representative; member equivalence, reason, sampled, sample_viewed |
+| `action_log` | local | time, pr key, action, bulk_id, request summary (no secrets), result |
+| `metric_event` | local | pr key, type (open, focus, file_view, comment, verdict, merge), visible_ms, at |
+| `setting` | local | key / value |
+
+- Prune: cache rows older than 7 days, AI runs for closed PRs after 30 days (keep counts for metrics), worktrees per setting.
+- Migrations versioned in code.
+
+### 4.7 AI engine layer
+One interface, two engines.
+
+```ts
+interface ReviewEngine {
+  id: 'claude-code' | 'codex';
+  detect(): Promise<{ installed: boolean; version?: string; loggedIn?: boolean }>;
+  run(job: EngineJob, signal: AbortSignal): AsyncIterable<EngineEvent>;
+}
+type EngineJob = {
+  kind: 'first-pass' | 'verify' | 'summary' | 'chat' | 'cluster-summary' | 'draft-text';
+  workdir: string;            // context dir or worktree
+  prompt: string;             // built by us, PR text fenced as untrusted
+  outputSchema?: JSONSchema;  // for findings / summary
+  model?: string; maxTurns: number; timeoutMs: number;
+  resumeSessionId?: string;   // chat
+};
+type EngineEvent =
+  | { type: 'text'; delta: string }
+  | { type: 'tool'; name: string; detail: string }
+  | { type: 'result'; output: unknown; sessionId?: string; usage?: Usage; costUsd?: number }
+  | { type: 'error'; message: string; retryable: boolean; limitHit?: boolean };
+```
+
+**Headless invocation** (exact flags verified in milestone 0):
+| | Claude Code | Codex |
+| --- | --- | --- |
+| Command | `claude -p` (prompt on stdin) | `codex exec` (prompt on stdin) |
+| Streaming | `--output-format stream-json --verbose` (JSON lines) | `--json` (JSON lines events) |
+| Read-only tools | `--allowedTools "Read,Grep,Glob"` and `--disallowedTools "Bash,Edit,Write,WebFetch,WebSearch"` | `--sandbox read-only`, no approvals |
+| Working dir | spawn with `cwd = workdir` | `-C workdir` (`--skip-git-repo-check` for context dir) |
+| Structured output | schema flag if available, else JSON block parsed and validated with zod | `--output-schema <file>` |
+| Chat resume | `--resume <session_id>` | `codex exec resume <id>` |
+| Limits | `--max-turns`, our timeout | our timeout |
+| Usage | `result` event: usage, `total_cost_usd` | token usage events |
+
+- Spawned with `child_process.spawn`, clean env (only `PATH`, `HOME`, locale, CLI's own config vars). No forge tokens.
+- Output validated with zod. Invalid output: one retry with "fix your JSON", then fail the job.
+- Both CLIs use the user's own subscription login (decision 4). No API keys.
+
+**Cost and concurrency**
+- Global max concurrent runs: default 2. Per-engine cap: 2.
+- Queue priority: chat > open PR > preview/next > list-started AI review.
+- No daily cap and no automatic runs: every run is started by the user (decision 14).
+- Usage-limit errors from a CLI pause that engine's queue and show the banner; other engine can take over if the user allows.
+- Re-run only when `head_sha` changes; findings of old runs are kept and marked "outdated".
+- Large PRs: split into file groups (by concern) under a token budget; merge findings; summary run sees all groups' outputs.
+
+**Context: without a checkout (default, always works)**
+- Build a temp context dir per run (deleted after):
+  - `pr/meta.json` (title, author, branches, linked issue text): marked untrusted.
+  - `pr/diff.patch` (budgeted).
+  - `files/head/<path>` for changed files (head version), `files/base/<path>` for small files.
+  - `rules.md` from the repo rules file if fetched.
+- Fetched via the API at P4 priority. Bitbucket raw-file limit (5,000/h) counted.
+- Engine can Read / Grep only inside this dir.
+
+**Context: with a checkout (optional)**
+- Only when the repo has a mapped local checkout and the remote matches the PR repo.
+- `git fetch` the PR head (GitHub `pull/N/head`; Bitbucket source branch, fork remote if needed).
+- `git worktree add` into `~/.cache/prr/worktrees/<repo>/<pr>` at the head sha. Sparse checkout (cone mode) of changed dirs plus their parents if the repo is over a size threshold.
+- Engine cwd = worktree. Same read-only tools, now over real surrounding code.
+- Never touches the user's working tree or branches. Never runs code.
+- Degrade: any failure (no remote match, fetch error, timeout, disk limit) means API-only mode for that run, with the reason in the job log and the banner.
+
+**Verify pass (S)**
+- Second run gets each finding plus the code, must answer: valid / invalid / unsure, with evidence (quote of lines).
+- Invalid findings hidden by default (toggle "show rejected"). Unsure shown with a mark.
+- Prompts never tell the AI the change is safe or "bug-free" (research 04: framing cuts detection).
+
+### 4.8 Comment disclosure (decisions 8, 10, 11)
+- Server appends the note at post time. The UI shows it as a read-only preview; it cannot be removed.
+- Applies to: line comments, file comments, PR comments, replies, review summary bodies, suggestion comments, bulk comments.
+- Format: one italic line under a separator, plain markdown so both forges render it. Wording is fixed (decision 10):
+  `---`
+  `_Posted with prr · AI-assisted review_`
+- On Bitbucket, an approve and a request changes without text always also post a short comment with the note (decisions 11, 24).
+- Our own comments are recognized by the footer, so the UI can show "posted via prr".
+
+### 4.9 Security
+| Threat | Handling |
+| --- | --- |
+| Token theft | OS keychain; tokens stay in server process; never sent to browser, AI process or logs; redaction in error messages |
+| Other local sites calling our server (CSRF, DNS rebinding) | Bind `127.0.0.1` only; random port; random session token passed once in the opened URL, then an `HttpOnly SameSite=Strict` cookie; check `Host` and `Origin` on every request; no CORS |
+| Prompt injection from PR title, body, comments, code | PR content fenced and labelled untrusted in prompts; engine has read-only tools in a sandboxed dir; no network tools; no forge tokens in env; output is data (zod-validated JSON), never commands; AI output cannot trigger any action |
+| AI posting by itself | No code path from engine output to a write call. All writes come from a UI action with a user gesture. Bulk writes need a confirm screen |
+| XSS from PR markdown | Render with a sanitizer (no raw HTML, safe links, no inline scripts); diff text always escaped |
+| Running untrusted code | Never build, test or run hooks. Worktrees created with hooks disabled (`core.hooksPath=/dev/null`) |
+| Secrets in diffs sent to AI | Code goes only to the user's own CLI (decision 6). Still mask obvious secrets (key patterns) in the context dir as a should-have |
+| Fork PRs / outside contributors | Same read-only rules; "external contributor" badge in UI |
+| Local data | DB in user config dir with `0600`; holds no tokens |
+| Data leaving the machine | No telemetry or crash reports (decision 21). Network calls go only to the forges and to the user's own AI CLI |
+
+### 4.10 Theming (decisions 28-38, 41-43)
+The 11 themes and the theming system are locked as the design base (decision 42).
+Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` (`hooks.md`, `tokens.md`, `tools.md`, `tips.md`). Not repeated here.
+
+| Layer | Owns | Themes may edit |
+| --- | --- | --- |
+| Structure | Layout, spacing, sizes, density, type scale | Never |
+| Base skin | Token-driven default look for every hook | Never (override it) |
+| Theme | Tokens plus hook rules, one CSS file | Yes |
+| Switch | Loads the one chosen theme file last | No |
+
+- 11 built-in themes, each in light and dark: Raycast (default), Linear, Gmail, Arc, Cursor, ChatGPT, Discord, Windows 95, Mac OS X Aqua, GNOME, KDE.
+- Liquid Glass is not a target. It is only an archived layout reference in the mockups.
+- Every element has a stable `data-prr` hook that says where it is. Hooks do not change between releases without a migration note.
+- Design tokens give most of the look. Hook rules cover the rest.
+- A theme never changes layout. It sets colour, surface, border, radius, shadow, font.
+- User themes: a CSS file dropped in `themes/` in the prr config directory (for example `~/.config/prr/themes/`). Global, not per repo (decision 43). The file name is the theme name.
+- Two layout tokens, set by a theme and applied by the structure layer: `--app-inset` (space from the window edge to every outer edge of the app) and `--pane-gap` (space between adjacent panes). Unset = classic layout. Set = uniform. Set both to float the panes evenly.
+- Theme tools: besides contrast, states, layout compare and hook coverage, a clipping check fails any text or control cut off by an ancestor (on by default, both modes, every screen). A theme that sets the two tokens must show no clipping at 0 to 12 px.
+- Theme picker: Settings > Appearance and the command palette. Light / dark / system is separate.
+- The colour conventions are advice in the guide. Contrast and "never change layout" are hard rules, and the check tools enforce them.
+- An AI agent builds a theme from the guide (`THEMING.md`). Findings go back into the guide or the system.
+- When the structure changes, all 11 built-in themes are updated in the same change.
+
+---
+
+## 5. Tech stack
+
+| Layer | Pick | Why (one line) |
+| --- | --- | --- |
+| Language | TypeScript everywhere | One language for CLI, server and UI; shared types for the unified PR model |
+| Runtime | Node.js 22 LTS | Stable, runs everywhere, good child-process and SQLite support |
+| Server | Hono | Small, fast, typed routes, built-in SSE helper |
+| Streaming to UI | Server-Sent Events | One-way streams for AI output and sync status; simpler than WebSockets |
+| DB | SQLite via `better-sqlite3` + Drizzle ORM | Fast sync local DB, typed schema and migrations |
+| GitHub client | `@octokit/graphql` + `@octokit/rest` + throttling and retry plugins | Official, handles rate-limit headers |
+| Bitbucket client | `openapi-typescript` + `openapi-fetch` from official swagger | Typed client without a heavy SDK |
+| Validation | zod | Validates AI output and API input at the edge |
+| UI framework | React 19 + Vite | Largest ecosystem; diff libraries target React |
+| Routing and data | TanStack Router + TanStack Query | Typed routes, cache, background refresh, prefetch for "next PR" |
+| Virtual lists | TanStack Virtual | Inbox with thousands of rows and long diffs |
+| Diff viewer | `@pierre/diffs` + Shiki | Line annotations fit AI findings and threads; virtualized (fallback `@git-diff-view/react`) |
+| Styling and themes | Tailwind CSS with CSS-variable design tokens; one plain CSS file per theme (section 4.10) | Light and dark from one token set; themes swap without touching layout |
+| UI primitives | Radix UI | Accessible dialogs, menus, popovers |
+| Command palette | `cmdk` | Proven palette component |
+| Shortcuts | `tinykeys` + own scope manager | Small, supports chords like `g i` |
+| Markdown | `react-markdown` + `rehype-sanitize` | Safe rendering of PR text |
+| Charts | Recharts | Enough for metrics, themeable |
+| Keychain | `@napi-rs/keyring` | Maintained native keychain binding (keytar is archived) |
+| Git | system `git` via `execa` | Worktrees and sparse checkout need real git |
+| Tests | Vitest, Playwright, MSW with recorded forge fixtures | Unit, end-to-end and offline forge mocks |
+| Theme checks | Own scripts from `docs/designs/themes/tools/` (`check-theme`, `check-hooks`, `build-manifest`), run in CI | Contrast (WCAG AA), states, layout compare (no moves, no clipping), hook coverage, theme list in sync |
+| Packaging | npm package (`npx prr`), UI prebuilt into the package | Easy install for a dev team; binary later if needed |
+
+License check (decision 23, AGPL-3.0): the picks above are MIT or Apache-2.0 (for example the Apache-2.0 diff library `@pierre/diffs`, Drizzle, Playwright). Both are compatible with AGPL-3.0, so no pick is flagged. Confirm each license in M0, since `@pierre/diffs` is young. The GitHub and Bitbucket logos are trademarks and are not covered by the AGPL; follow each brand guideline.
+
+---
+
+## 6. Milestones (build order)
+
+Size for one developer: **S** ≈ 1 week, **M** ≈ 2 weeks, **L** ≈ 3-4 weeks.
+Before M1: designs from section 3 approved (decision 7).
+
+| # | Milestone | Usable result | Size |
+| --- | --- | --- | --- |
+| M0 | Spikes | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib) | S |
+| M1 | Skeleton + GitHub inbox | `prr` opens UI; connect GitHub; unified inbox with sections, filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | M |
+| M2 | GitHub PR read | Review screen: diff, file tree, native viewed, threads, checks, hide noise, interdiff | M |
+| M3 | GitHub write | Comments, replies, resolve, suggestions, draft batch, submit review, single-PR merge, close, disclosure note, audit log | M |
+| M4 | Bitbucket parity | BB auth, fan-out sync with budget, review screen, all BB actions, local viewed / tags / draft batch, tasks | L |
+| M5 | AI engines | Claude + Codex engines, API-only context, user-started AI review (selected or all in list), engine selector, findings in diff, accept/dismiss, chat, jobs panel | L |
+| M6 | Speed features | Risk score, next-reviewable queue, done/snooze, guided order, verify pass, review-summary draft | M |
+| M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L |
+| M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M |
+| M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M |
+| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging, docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, trademark review of the look-alike themes | M |
+
+Total: about 6-7 months for one developer; parallel work (UI vs adapters vs engines) after M1 can cut it.
+Metric events are recorded from M2, so the metrics screen in M9 has data.
+
+---
+
+## 7. Risks
+
+| # | Risk | Impact | Handling |
+| --- | --- | --- | --- |
+| 1 | Bitbucket API token Basic-auth format and exact scopes **unverified** | Can't connect BB | M0 spike against a real workspace; fallback OAuth consumer |
+| 2 | Bitbucket has no "review requested of me" feed; `q=` filter on reviewers **unverified** | BB inbox slow or incomplete | Fan out per watched repo; filter reviewers client-side if `q` fails; M0 spike |
+| 3 | Bitbucket 1,000 req/h limit with many repos | Stale inbox | Priority scheduler, lazy detail, `fields=`, adaptive polling, visible budget |
+| 4 | Bitbucket `pending` comments and batch submit not public | No native draft review | Local drafts, sequenced posting with resume on failure (decision 5) |
+| 5 | Bitbucket file-level comments, outdated flag, reopen, update branch **unverified** | Feature gaps | M0 checks; hide via `caps` if absent |
+| 6 | Bitbucket suggestions not in Cloud API | No one-click apply | Post as fenced code block labelled "Suggested change" |
+| 7 | GitHub org policies (PAT approval, SSO) block private repos | Can't read repos | `prr doctor` detects and explains what the org owner must do |
+| 8 | GitHub search limits and GraphQL point cost **unverified** | Throttling | Measure in M0; cache; budget-aware polling |
+| 9 | Fine-grained PAT endpoint gaps **unverified** | Some actions fail | Test each action in M0; classic PAT fallback |
+| 10 | Claude Code / Codex CLI flags change between versions | Engine breaks | Version detect, adapter per CLI, contract tests in CI on pinned versions, clear error |
+| 11 | Read-only enforcement in CLIs not as strict as hoped | AI could run commands | M0 test with hostile prompts; context dir with no secrets; clean env; worktree hooks off |
+| 12 | Subscription usage limits or terms for scripted CLI use | Runs fail or terms issue | Respect limits, pause queue, conservative defaults; check each CLI's terms in M0 |
+| 13 | Prompt injection in PR content | Misleading findings | Untrusted fencing, read-only tools, no action from output, human posts |
+| 14 | AI false positives | Reviewers ignore AI | Verify pass, severity ranking, dismiss reasons, precision metric; alarm if dismissal > 70% |
+| 15 | Anchoring: reviewers only look where AI points | Missed severe bugs | Findings rail collapsible; files-viewed metric; AI never says "safe"; seeded-bug test later |
+| 16 | Bulk approve hides a bad PR | Quality loss | Equivalence check, per-group user-set sampling, sensitive paths always held, CI green required, no override, no bulk merge, audit log |
+| 17 | `@pierre/diffs` young, React bindings **unverified** | Rework of diff view | M0 spike; wrap behind our own `DiffView` component; fallback `@git-diff-view/react` |
+| 18 | Massive repos make checkout slow | Mode unusable | Sparse worktree, size threshold, API-only default, clean degrade |
+| 19 | Huge diffs truncated by forge (limits **unverified**) | Incomplete review | Per-file fetch, truncation notice, link to forge |
+| 20 | Disclosure footers add noise on Bitbucket (one per comment, plus one per approve or request changes) | Annoys colleagues | Short one-line note; batch fewer comments via summary |
+| 21 | Linux without a keyring | Token storage weaker | `0600` file fallback with warning |
+| 22 | Research items from 2026 arXiv and vendor claims **unverified** | Wrong feature bets | Measure our own metrics; features are low-risk even if gains are smaller |
+| 23 | Local server attacked by a web page | Token misuse | Host/Origin checks, session cookie, localhost bind |
+| 24 | A dependency license conflicts with AGPL-3.0 | Cannot ship | All current picks are MIT or Apache-2.0 (compatible); check licenses in M0 and in CI for new deps |
+| 25 | Forge logos are trademarks, not AGPL | Brand misuse | Use official logo files unmodified, follow brand guidelines, keep them out of the AGPL grant |
+| 26 | Product look-alike themes (Raycast, Linear, Gmail, Arc, Cursor, ChatGPT, Discord, Windows 95, Mac OS X Aqua, GNOME, KDE) touch trademarks and trade dress | Takedown or brand complaint | Use colours, tokens and generic shapes only; no logos, product names as marks or copied assets; no required remote fonts; trademark review in M10 |
+| 27 | Eleven themes drift when the structure or a hook changes | Broken or half-updated themes | Hooks are stable; a system change updates all built-in themes in the same change and adds a migration note; theme checks in CI |
+| 28 | A user or AI-made theme breaks layout or contrast | Unreadable UI | Hard rules (contrast, no layout change) checked by the theme tools; a broken user theme can be switched off in the picker |
+| 29 | Theme work is large (11 themes, light and dark, every screen) | Schedule slip | Shared tokens and base skin do most of the work; Raycast first; findings feed the guide so later themes go faster |
+
+---
+
+## 8. Parity table
+
+| Feature | GitHub | Bitbucket Cloud | How we fill the gap |
+| --- | --- | --- | --- |
+| Cross-repo inbox / "review requested" | Yes (search) | Partial | Fan out per watched repo; local filter |
+| Rich filters | Yes | Partial (`q=`) | Filter locally on cached summaries |
+| Read diff / files | Yes | Yes | - |
+| Line and multi-line comment | Yes | Yes | - |
+| File-level comment | Yes | ? | If missing: comment on first line with "(file)" prefix |
+| Outdated comments | Yes | Partial | Compare comment commit to head; mark outdated ourselves |
+| Replies / threads | Yes | Yes | - |
+| Resolve / unresolve | Yes | Yes | - |
+| Suggested change | Yes | No | Fenced code block "Suggested change"; no one-click apply |
+| Draft / pending review | Yes | No public API | Local draft batch, posted in sequence on submit |
+| Approve / request changes / withdraw | Yes | Yes | Bitbucket approve and text-less request changes also post a short disclosure comment |
+| Review summary text | Yes (review body) | No | Post as a PR comment before the verdict |
+| Reviewers add / remove | Yes | Yes | - |
+| Merge strategies | Yes | Yes | Show only allowed ones |
+| Auto-merge / merge queue | Yes | Partial | GitHub only in v1; hide on BB |
+| Decline / close | Yes | Yes | - |
+| Reopen | Yes | No | Hidden on BB; link to forge |
+| Draft PR toggle | Yes | Yes | - |
+| Edit title / description | Yes | Yes | - |
+| Checks / statuses | Yes | Partial | Show BB commit statuses + mergeability checks |
+| Viewed files | Yes | No | Local `file_viewed`, reset per file blob change |
+| Labels | Yes | No | Local tags on both forges |
+| Reactions | Yes | No | Later on GitHub; none on BB |
+| Tasks | No | Yes | Show BB tasks; no GitHub equivalent |
+| Update branch | Yes | ? | GitHub later; BB hidden |
+| Interdiff since my review | Partial | No | Local `last_reviewed_head_sha` + compare API on both |
+| Webhooks | Needs public URL | Needs repo admin | Polling on both |
+| Bulk actions | No | No | Our bulk layer, paced writes. No bulk merge |
+| AI review | Not ours | Not ours | Our engine layer, both forges same |
+
+---
+
+## 9. Open questions
+
+All earlier open questions are decided. See decisions 9 to 41 in `docs/decisions.md`.
+
+Nothing is open now. The name `prr` stays the working name.

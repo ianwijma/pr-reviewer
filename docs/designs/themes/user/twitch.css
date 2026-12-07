@@ -1,0 +1,220 @@
+/* @name Twitch
+   prr theme: Twitch purple (user theme example). Style reference only, no logos or brand assets.
+   Flat chrome in near-black and cool grey, one purple accent, small radii. Light and dark.
+   Written from THEMING.md and themes/_starter.css only. */
+
+:root {
+  color-scheme: light dark;
+
+  /* page + surfaces */
+  --bg:        light-dark(#efeff1, #0e0e10);
+  --wash-a:    light-dark(rgb(145 70 255 / .10), rgb(145 70 255 / .16));
+  --wash-b:    transparent;
+  --wash-c:    transparent;
+  --surface:   light-dark(#ffffff, #18181b);
+  --surface-2: light-dark(#f7f7f8, #1f1f23);
+  --surface-3: light-dark(#e5e5e8, #2f2f35);
+  --raised:    light-dark(#ffffff, #1f1f23);
+  --card:      light-dark(#ffffff, #1f1f23);
+  --field:     light-dark(#ffffff, #0e0e10);
+
+  /* chrome material: flat */
+  --glass-fill:   light-dark(#ffffff, #18181b);
+  --glass-strong: light-dark(#ffffff, #1f1f23);
+  --glass-solid:  light-dark(#ffffff, #18181b);
+  --gloss:        linear-gradient(transparent, transparent);
+  --sidebar-fill: light-dark(#f7f7f8, #131316);
+  --blur:         none;
+  --rim-hi:       transparent;
+  --rim-lo:       transparent;
+  --edge-low:     light-dark(rgb(0 0 0 / .10), rgb(0 0 0 / .50));
+  --hairline:     light-dark(rgb(14 14 16 / .14), rgb(255 255 255 / .14));
+  --drop:         light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .55));
+  --bar-shadow:   0 0 0 1px var(--hairline);
+  --glass-shadow: 0 0 0 1px var(--hairline), 0 6px 16px var(--drop);
+
+  /* controls */
+  --ctl-top:   light-dark(#ffffff, #26262c);
+  --ctl-bot:   light-dark(#efeff1, #1f1f23);
+  --ctl-base:  light-dark(#efeff1, #1f1f23);
+  --ctl-shadow: 0 0 0 1px var(--hairline);
+  --tint-glow: transparent;
+  --tint-shadow: none;
+  --tint-fill: var(--accent-fill);
+  --ok-fill:   light-dark(#00a35b, #00c775);
+  --warn-fill: light-dark(#e09a1c, #f2aa30);
+  --bad-fill:  light-dark(#d6313d, #ee5a5a);
+
+  /* lines */
+  --border:        light-dark(rgb(14 14 16 / .10), rgb(255 255 255 / .10));
+  --border-strong: light-dark(rgb(14 14 16 / .34), rgb(255 255 255 / .34));
+
+  /* text */
+  --text:   light-dark(#0e0e10, #efeff1);
+  --text-2: light-dark(#35353d, #cfcfd6);
+  --text-3: light-dark(#52525c, #a5a5b0);
+
+  /* accent: Twitch purple */
+  --accent:       light-dark(#6d28d9, #bf94ff);
+  --accent-fill:  light-dark(#772ce8, #7d3bee);
+  --accent-fg:    light-dark(#ffffff, #120a22);
+  --on-accent:    #ffffff;
+  --accent-bg:    light-dark(#ece3fd, #2a1c4d);
+  --on-accent-bg: light-dark(#4c1d95, #dcc8ff);
+  --sel-bg:       light-dark(#ece3fd, #2a1c4d);
+  --sel-ring:     light-dark(#772ce8, #bf94ff);
+  --focus:        light-dark(#772ce8, #bf94ff);
+  --mark-fg:      #ffffff;
+
+  /* row states */
+  --row-hover:    light-dark(#f2f0f9, #26262c);
+  --row-current:  light-dark(#ece3fd, #2a1c4d);
+  --row-selected: light-dark(#f4effd, #1f1838);
+
+  /* status */
+  --ok:    light-dark(#00693a, #4fdc9b);  --ok-bg:   light-dark(#d9f4e6, #0f3324);
+  --warn:  light-dark(#7a4a00, #ffcf87);  --warn-bg: light-dark(#fdf0d5, #38290f);
+  --bad:   light-dark(#b3122a, #ffaaa6);  --bad-bg:  light-dark(#fce8eb, #3f1f26);
+  --ai:    light-dark(#5b34b5, #d7c6ff);  --ai-bg:   light-dark(#eee8fb, #2c2554);
+
+  /* forge badges */
+  --forge-gh-bg: light-dark(#24292f, #e6edf3);  --forge-gh-fg: light-dark(#ffffff, #1b1f24);
+  --forge-bb-bg: light-dark(#0c55cc, #6aa2ff);  --forge-bb-fg: light-dark(#ffffff, #06163a);
+
+  /* diff + syntax */
+  --diff-add: light-dark(#e0f5ea, #0f2f22);  --diff-add-strong: light-dark(#a9e5c4, #1d6044);
+  --diff-del: light-dark(#fde7e8, #371a1f);  --diff-del-strong: light-dark(#f6babf, #722d34);
+  --diff-hunk: light-dark(#efeff4, #1c1c24);
+  --gutter: light-dark(rgb(14 14 16 / .04), rgb(255 255 255 / .04));
+  --syn-kw: light-dark(#a1239b, #f09ae8);  --syn-str: light-dark(#0a6b3d, #8fe0b0);
+  --syn-fn: light-dark(#1c4fc4, #8fb4ff);  --syn-cm: light-dark(#475365, #a6b2c6);
+
+  --shadow-card: 0 0 0 1px var(--hairline);
+  --shadow:      0 0 0 1px var(--hairline), 0 16px 40px var(--drop);
+  --scrim:       light-dark(rgb(14 14 16 / .30), rgb(0 0 0 / .62));
+
+  /* optional tokens read by base.css */
+  --track:        light-dark(#e5e5e8, #2f2f35);
+  --track-strong: light-dark(#cfcfd6, #3e3e46);
+  --thumb:        #ffffff;
+  --dialog-bar:   light-dark(#f7f7f8, #1f1f23);
+  --on-ok:        #ffffff;
+  --ok-solid:     light-dark(#00693a, #4fdc9b);
+  --on-ok-solid:  light-dark(#ffffff, #06241a);
+
+  /* fonts */
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* radii */
+  --r-xs: 3px; --r-sm: 4px; --r-row: 4px; --r: 4px; --r-md: 6px; --r-lg: 6px; --r-xl: 8px; --r-pill: 4px;
+
+  /* current-row rule: a 3px purple bar on the left of the cursor row */
+  --current-rule-w: 3px;
+  --current-rule: var(--accent-fill);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* page */
+[data-prr="app.body"] { background: radial-gradient(900px 620px at 4% -6%, var(--wash-a), transparent 62%), var(--bg); color: var(--text); }
+:focus-visible, [data-focused] { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: var(--focus-offset, 2px); border-radius: 4px; }
+
+/* chrome */
+[data-prr="app.topbar"], [data-prr="app.hintbar"] { background: var(--glass-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-md); color: var(--text-2); }
+[data-prr="app.sidebar"] { background: var(--sidebar-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-xl); }
+[data-prr="inbox.bulkbar"] { background: var(--glass-fill); box-shadow: var(--glass-shadow); border-radius: var(--r-xl); }
+[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-sm); background: var(--tint-fill); }
+[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
+[data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-prr="app.topbar.status"] { color: var(--text-2); }
+
+/* nav items */
+[data-ui="nav-item"] { border-radius: var(--r); }
+[data-prr="app.topbar.nav.item"] { color: var(--text-2); }
+[data-prr="app.sidebar.item"] { color: var(--text); }
+[data-ui="nav-item"][data-current] { color: var(--text); background: var(--sel-bg); box-shadow: none; }
+[data-prr="app.sidebar.heading"] { color: var(--text-3); }
+[data-prr="app.sidebar.item.count"] { color: var(--text-2); }
+
+/* widgets */
+[data-ui="keycap"] { color: var(--text); background: var(--ctl-top); border-radius: var(--r-sm); box-shadow: 0 0 0 1px light-dark(var(--border-strong), rgb(255 255 255 / .24)); }
+[data-ui="button"] [data-ui="keycap"] { background: transparent; box-shadow: 0 0 0 1px currentColor; color: inherit; }
+[data-ui="button"][data-variant="danger"] [data-ui="keycap"] { color: var(--text-2); }
+[data-ui="button"] { background: var(--ctl-top); border-radius: var(--r); color: var(--text); box-shadow: var(--ctl-shadow); }
+[data-ui="button"][data-variant="primary"] { background: var(--tint-fill); color: var(--on-accent); box-shadow: none; }
+[data-ui="button"][data-variant="approve"] { color: var(--text); }
+[data-ui="button"][data-variant="danger"]  { color: var(--bad); }
+[data-ui="button"][data-variant="soft"]    { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-ui="button"][data-variant="ghost"]   { background: transparent; box-shadow: none; color: var(--text-2); }
+[data-ui="button"][data-disabled] { opacity: .6; }
+[data-ui="chip"] { border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); }
+[data-ui="chip"][data-tone="high"]    { background: var(--bad-bg);  color: var(--bad); }
+[data-ui="chip"][data-tone="med"]     { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="low"]     { background: var(--ok-bg);   color: var(--ok); }
+[data-ui="chip"][data-tone="ai"]      { background: var(--ai-bg);   color: var(--ai); }
+[data-ui="chip"][data-tone="accent"]  { background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="chip"][data-tone="warn"]    { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="outline"] { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="chip"][data-tone="filter"]  { box-shadow: inset 0 0 0 1px var(--border); }
+[data-ui="forge"] { border-radius: var(--r-sm); }
+[data-ui="forge"][data-forge="gh"] { background: var(--forge-gh-bg); color: var(--forge-gh-fg); }
+[data-ui="forge"][data-forge="bb"] { background: var(--forge-bb-bg); color: var(--forge-bb-fg); }
+[data-ui="ci"][data-ci="pass"] { color: var(--ok); }
+[data-ui="ci"][data-ci="fail"] { color: var(--bad); }
+[data-ui="ci"][data-ci="run"]  { color: var(--warn); }
+[data-ui="avatar"] { border-radius: 50%; background: var(--surface-3); color: var(--text); }
+[data-ui="avatar"][data-kind="bot"] { border-radius: var(--r-sm); background: var(--accent-bg); color: var(--accent); }
+[data-ui="dot"] { border-radius: 50%; background: var(--ok); }
+[data-ui="dot"][data-tone="warn"] { background: var(--warn); }
+[data-ui="dot"][data-tone="bad"]  { background: var(--bad); }
+[data-ui="stat-add"] { color: var(--ok); }
+[data-ui="stat-del"] { color: var(--bad); }
+[data-text="secondary"] { color: var(--text-2); }
+[data-text="tertiary"]  { color: var(--text-3); }
+
+/* inbox list */
+[data-prr="inbox.toolbar"], [data-prr="inbox.list"], [data-prr="inbox.list.header"] { background: var(--surface); }
+[data-prr="inbox.list.header"] { color: var(--text-3); }
+[data-prr="inbox.nextup"] { background: var(--accent-bg); }
+[data-prr="inbox.list.cluster"], [data-prr="inbox.list.cluster-more"] { background: var(--surface-2); border-top-color: transparent; border-bottom-color: transparent; }
+[data-prr="inbox.list.cluster-more"] { color: var(--text-2); }
+[data-prr="inbox.list.row"] { border-radius: var(--r-row); box-shadow: inset 0 -1px 0 var(--border); }
+/* order matters: hover, then selected, then current */
+[data-prr="inbox.list.row"]:hover { background: var(--row-hover); }
+[data-prr="inbox.list.row"][data-selected] { background: var(--row-selected); box-shadow: none; }
+[data-prr="inbox.list.row"][data-current]  { background: var(--row-current); box-shadow: none; }
+[data-prr="inbox.list.row.checkbox"] { border-color: var(--border-strong); border-radius: var(--r-xs); background: var(--surface); color: var(--accent-fg); }
+[data-prr="inbox.list.row.checkbox"][data-checked] { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+[data-prr="inbox.list.row.title.repo"] { color: var(--text-3); }
+[data-prr="inbox.list.row.author"] { color: var(--text-2); }
+[data-prr="inbox.list.row.age"], [data-prr="inbox.list.row.comments"] { color: var(--text-3); }
+[data-prr="inbox.list.row.ai.unreviewed"] { border-color: var(--border-strong); border-radius: var(--r); color: var(--text-2); }
+[data-prr="inbox.list.row"][data-alt]:not([data-current], [data-selected]) { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+
+/* hover */
+[data-ui="nav-item"]:hover:not([data-current]) { background: var(--row-hover); }
+[data-ui="button"]:is(:not([data-variant]), [data-variant="approve"], [data-variant="danger"]):hover:not([data-disabled]) { background: var(--ctl-bot); }
+[data-ui="button"][data-variant="soft"]:hover:not([data-disabled]) { filter: brightness(.97); }
+[data-ui="button"][data-variant="primary"]:hover:not([data-disabled]) { filter: brightness(1.08); }
+[data-ui="button"][data-variant="ghost"]:hover:not([data-disabled]) { background: var(--row-hover); }
+
+[data-prr="inbox.bulkbar.engine"] { background: transparent; border-radius: var(--r); box-shadow: none; }
+
+/* inbox preview pane */
+[data-prr="inbox.preview"] { background: var(--surface); }
+[data-prr="inbox.preview.section-title"] { color: var(--text-3); }
+[data-prr="inbox.preview.reasons"] { color: var(--text-2); }
+[data-prr="inbox.preview.summary"] { background: var(--ai-bg); border-radius: var(--r-md); color: var(--text); }
+[data-prr="inbox.preview.airun"], [data-prr="inbox.preview.finding"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="inbox.preview.finding"][data-risk="high"] { border-left-color: var(--bad); }
+[data-prr="inbox.preview.finding"][data-risk="med"]  { border-left-color: var(--warn); }
+
+/* the same flat look on the other screens: square the glass panels that base.css builds from tokens */
+[data-prr="review.files"], [data-prr="bulk.clusters"] { background: var(--sidebar-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-xl); }
+[data-prr="review.drafts"] { background: var(--glass-fill); box-shadow: var(--glass-shadow); border-radius: var(--r-xl); }
+[data-prr="review.viewer.file-header"], [data-prr="chat.file-header"] { background: var(--surface-2); box-shadow: 0 0 0 1px var(--hairline); border-radius: 0 0 var(--r-md) var(--r-md); }
+[data-prr="chat.drawer"] { box-shadow: var(--shadow-card); border-radius: var(--r-xl); }
+[data-prr="chat.drawer.composer.input"] { background: var(--field); box-shadow: inset 0 0 0 1px var(--border-strong); border-radius: var(--r-md); }
+[data-ui="dialog"] { background: var(--glass-strong); backdrop-filter: none; box-shadow: var(--shadow); border-radius: var(--r-xl); }
+[data-ui="scrim"] { backdrop-filter: none; -webkit-backdrop-filter: none; }

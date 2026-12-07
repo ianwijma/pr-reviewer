@@ -1,0 +1,183 @@
+# Theming reference: hooks
+
+Back to [THEMING.md](../THEMING.md).
+
+Contents: [Scheme](#scheme-and-hook-map-command) | [data-ui kinds](#data-ui-kinds) | [Tag selectors](#tag-selectors-base-still-uses) | [State attributes](#state-and-variant-attributes-never-classes) | [data-author](#data-author-who-wrote-it) | [data-surface](#data-surface) | [Selection model](#selection-model) | [Hook map](#hook-map-prefixes) | [Slots and pseudo-elements](#slots-and-allowed-pseudo-elements)
+
+## Scheme and hook map command
+
+`data-prr="<where>.<region>.<part>[.<subpart>]"`: lowercase, dot path, hyphens inside words. First segment: `app` (shell shared by all screens) or the screen name. **Screen name = file name**: `inbox review chat bulk palette palette-theme shortcuts confirm ai-confirm settings settings-ai settings-repos settings-appearance states`. (Hook prefix for the three settings-* screens is `settings`.)
+
+Every element on every screen has a hook (about 2,900 elements, enforced by `check-hooks.mjs`). Hooks never depend on a CSS class. `app.shell` carries `data-screen="<file name>"`, so you can scope a rule to one screen without `:has()`: `[data-screen="settings"] [data-prr="app.sidebar"]`. To scope the four settings screens at once: `[data-screen^="settings"]`.
+
+**Get the exact hook list of a screen** (do this before writing screen rules). `--map` prints one line per unique hook with its `data-ui`, state attributes, `data-author` and `data-surface`:
+
+```sh
+node themes/tools/check-hooks.mjs --map review --out <scratch>/map-review.txt
+node themes/tools/check-hooks.mjs --map review,chat --out <scratch>/map.txt
+node themes/tools/check-hooks.mjs --map --out <scratch>/map-all.txt     # every screen
+```
+
+| Attribute | Meaning | Example selector |
+|---|---|---|
+| `data-prr` | location path, one per element | `[data-prr="app.topbar"]`, `[data-prr^="inbox.list.row"]`, `[data-prr$="diff.line"]` |
+| `data-ui` | component kind, shared across screens | `[data-ui="button"]` |
+| `data-text` | text role: `secondary`, `tertiary` | `[data-text="secondary"]` |
+
+Suffix selectors (`$=`) let one rule serve review **and** chat: `[data-prr$="diff.line.sign"]`.
+
+## data-ui kinds
+
+| Group | Kinds |
+|---|---|
+| Controls | `button` `checkbox` `radio` `toggle` `field` `field-label` `search` `segmented` `segment` `stepper` `option` `tab` `nav-item` `palette-item` `keycap` `link` |
+| Content | `chip` `avatar` `forge` `ci` `dot` `tick` `stat-add` `stat-del` `status-text` `warn-text` `syn` `match` `diff-mark` `code-block` `quote` `message` `ai-badge` |
+| Containers | `card` `card-header` `panel` `panel-header` `tile` `theme-card` `theme-swatch` `list` `draft` `inline-comment` `inline-comment-footer` `subbar` `scroll` `table` `cell` |
+| Overlays | `dialog` `dialog-header` `dialog-footer` `dialog-subbar` `scrim` |
+| Feedback | `banner` `notice` `meter` `progress` `progress-fill` `empty` `skeleton` `field-error` |
+| Diff | `gutter` (old number, new number and sign cells), `diff-mark` |
+| Slots | `lights` (top-bar window-dots slot), `decoration` (top-bar layer) |
+
+Kinds and what they replace:
+
+| Kind | Where | Use it instead of |
+|---|---|---|
+| `segment` | every option of a `segmented` (review toolbar, chat engine, settings, theme-card mode) | `[data-ui="segmented"] span` |
+| `cell` | table body cells, with `data-first` / `data-last` on the edge cells (row rounding) | `td`, `td:first-child`, `td:last-child` |
+| `progress-fill` | the fill of `progress`, the review tabs bar, **and the bulk cluster bar segments**. Style the plain fill with `[data-ui="progress-fill"]:not([data-tone])`. The settings meter fill is **not** one: it is `option.meter.fill` (`[data-prr$="option.meter.fill"]`) | `[data-ui="progress"] > i` |
+| `gutter` | diff line number and sign cells | `[data-prr$="diff.line.old-number"]` lists |
+| `dialog-header` | header of confirm, ai-confirm, shortcuts, palette, palette-theme. **Not** `palette.input`: that is a search well (see data-surface) | five `*.header` hooks |
+| `panel-header` | `review.findings.header`, `bulk.clusters.header`, `chat.drawer.header` | three header hooks |
+| `empty` | empty list blocks (title, hint, optional button) | n/a, see `states.html` |
+| `skeleton` | loading placeholder rows | n/a |
+| `field-error` | error text under a field (pairs with `data-invalid` on the field) | n/a |
+| `ai-badge` | the small "AI" mark inside the inbox **Start AI review** button (`inbox.bulkbar.action.ai-review.badge`). Base draws it as a `currentColor` outline (`inset 0 0 0 1px currentColor`, transparent fill), so it follows the button text colour on any primary. **Do not fill it purple.** The button itself is the solid primary in the theme accent | n/a |
+| `lights` | `app.topbar.lights`, first child of the top bar. Zero width until the theme sets `--topbar-lights-w` | n/a |
+
+## Tag selectors base still uses
+
+A theme should target the kinds above instead; base keeps these for older themes: `a:where(:not([data-ui]))` (link colour; an `<a>` that carries a `data-ui` kind inherits), `[data-ui="segmented"] span`, `[data-ui="table"] th`, `td` (current and held table rows), `[data-ui="progress"] > i`, `[data-ui="stepper"] > [data-prr$="minus"]`. Hard rule 6 in THEMING.md still applies: no tags, classes or ids in your file. Do **not** write `a { color }`: use `[data-ui="link"]` or set `--link`.
+
+## State and variant attributes (never classes)
+
+| Attribute | Values | Used by |
+|---|---|---|
+| `data-current` | present | keyboard cursor, **one per list**: nav items (also top-bar nav), tabs, inbox row, review file, cluster, finding, palette item, table row, diff line, bulk step |
+| `data-selected` | present | many allowed: inbox rows (ticked), `segment`, `option`, `tile`, `theme-card`, diff lines (add / del lines keep their tint: selection is the overlay `--diff-sel-layer` plus the bar `--diff-sel-bar`, see [tokens.md](tokens.md#diff-and-syntax)) |
+| `data-checked` | present | `checkbox`, `toggle`, `radio` (the checked element itself) |
+| `data-expanded` | present | inbox cluster rows and their toggle |
+| `data-disabled` | present | `button`, `field`, `search`, `chip`, `option`, `tab`, `palette-item`, `segment`, `nav-item`, `checkbox`, `radio`, `toggle` |
+| `data-focused` | present | static focus look: `button`, `field`, `search`, rows. Also `:focus-visible`, and `:focus-within` on search |
+| `data-invalid` | present | `field` (pairs with a `field-error` text). Base draws an **outline** (`--invalid-ring`), not a box-shadow, so you do not need to repeat `[data-ui="field"][data-invalid]` in your file |
+| `data-held` | present | held bulk members table rows |
+| `data-highlight` | present | the highlighted post-order step in `confirm.post-order.list.step` |
+| `data-alt` | present | every second row of a repeated list (zebra): inbox rows, bulk members rows, review findings, palette items, drafts, settings repos rows |
+| `data-unread` | present | two inbox rows (pure hook; base paints nothing) |
+| `data-first` `data-last` | present | first / last `cell` of a table row |
+| `data-author` | `ai` or `me` | who **wrote** a content block. See the next section |
+| `data-surface` | `panel` `well` | shared second kind. See below |
+| `data-ai` | `findings clean running queued unreviewed` | **not** the AI marker: the inbox row's AI status only |
+| `data-author-kind` | `human bot` | inbox rows |
+| `data-risk` | `high med low none` | rows, findings, tiles, ai-dots |
+| `data-forge` | `gh bb` | rows, `forge` badges |
+| `data-ci` | `pass fail run` | rows, `ci` icons |
+| `data-kind` | sidebar items `view repo section`; avatar `bot`; diff lines and marks `add del context hunk` | items |
+| `data-status` | `added modified renamed` | review file status letters |
+| `data-state` | `done current` | bulk steps |
+| `data-syn` | `keyword string function comment` | `syn` tokens |
+| `data-size` | `sm` | buttons |
+| `data-variant` | button: `primary soft approve danger ghost ai` (none = default) | buttons |
+| `data-tone` | see below | per kind |
+
+`data-tone` per kind:
+
+| Kind | Tones |
+|---|---|
+| `chip` | `high med low ai accent warn outline filter info` |
+| `dot` | `warn bad` |
+| `tile` | `warn` |
+| `notice`, `status-text` | `bad ok warn` |
+| `banner` | `info warn` |
+| `inline-comment` | `ai` |
+| bulk cluster bar segment (`progress-fill`) | `ok warn bad none` |
+
+Which chip tone means what: `high/med/low` = risk, `ai` = AI content, `accent` = a count or selection hint, `outline` = neutral label ("Yours", "Built-in"), `filter` = a toggle-like filter, `info` = the "In use" chip, `warn` = an expiry or caution.
+
+**Disabled and variants.** `data-disabled` rules may need extra specificity to beat your own variant rules (a `[data-variant="ai"]` background wins over base's disabled look). Pattern: `[data-ui="button"][data-variant][data-disabled]`.
+
+## data-author: who wrote it
+
+`data-author="me|ai"` says who **wrote a content block**. It is a **selector hook only**: base paints nothing from it, except the chat message rules (`[data-ui="message"][data-author="me|ai"]`).
+
+- **Always combine it with a kind**: `[data-ui="tile"][data-author="ai"]`, `[data-ui="draft"][data-author="ai"]`. A bare `[data-author="ai"]` also hits the chat bubbles and avatars and paints them too.
+- **Controls never carry it.** Buttons use `data-variant="ai"`, chips and inline comments use `data-tone="ai"`.
+- **On findings with a risk edge**: the left edge stays the **risk colour**. Show AI with a tint or background, not with the edge.
+
+Elements that carry it (from the mock HTML; `check-hooks --map` is the truth):
+
+| Value | Hook (kind) |
+|---|---|
+| `ai` | `review.findings.item` (tile), `review.findings.notice` (banner), `review.drafts.item` (draft), `review.viewer.ai-comment` (inline-comment), `review.files.file.ai-dot` (dot), `inbox.preview.summary`, `inbox.preview.airun`, `bulk.detail.summary`, `settings.ai.runs.notice`, `chat.drawer.message` (message, AI bubbles) and `chat.drawer.message.text` |
+| `me` | `chat.drawer.message` (the user's bubbles), `review.header.reviewers.avatar` and `review.viewer.posted.avatar` (avatar) |
+
+## data-surface
+
+A second, shared kind next to `data-ui`. Base paints nothing from it; it lets one rule reach the same sort of region on every screen.
+
+| Value | Meaning | Hooks |
+|---|---|---|
+| `panel` | floating or side framed region | `bulk.clusters`, `bulk.confirm`, `chat.drawer`, `chat.viewer`, `inbox.preview`, `review.drafts`, `review.files`, `review.findings`, `review.viewer` |
+| `well` | search or input well | `app.topbar.search`, `chat.drawer.composer.input`, `palette.input`, `shortcuts.header.search`, `states.disabled.search.*` |
+
+`palette.input` is a **well**, not a dialog-header.
+
+## Selection model
+
+**Current** = keyboard cursor, one, moves with j/k. **Selected** = ticked, many. **Checked** = on the control. **Highlight / held** = special rows. Current wins when a row is both. The `confirm.drafts.item.checkbox` is always checked and has no state attribute (base paints it with `--check-bg`).
+
+## Hook map (prefixes)
+
+| Screen | Region | Hook prefix |
+|---|---|---|
+| all | Page | `app.body` `app.backdrop` `app.shell` `app.main` |
+| all | Top bar | `app.topbar` -> `.decoration` `.lights` `.brand` (`.mark` `.name`) `.nav` (`.item` + `.label` `.key`) `.search` `.status` (`.github-rate` `.bitbucket-rate` `.sync` `.ai-jobs` `.theme-toggle` `.queue` `.prev` `.next`) |
+| inbox, settings, settings-ai, settings-repos, settings-appearance, states | Sidebar (`app.sidebar`) | `.heading` `.tip` `.item` (`.label` `.count` `.key` `.forge`) |
+| review, bulk, chat | Sidebar-like glass panels | `review.files`, `bulk.clusters` (take `--sidebar-fill`) |
+| all with a hint bar | Hint bar | `app.hintbar` -> `.item` (`.key` `.label`) `.spacer` `.note` |
+| inbox | Content | `inbox.content` (wraps list + preview), `inbox.center` (toolbar + next-up + list + bulk bar; clips its children), `inbox.toolbar`, `inbox.nextup` |
+| inbox | List | `inbox.list` -> `.header` `.cluster` `.cluster-more` `.row` -> `.checkbox` (`.glyph`) `.forge` `.title` (`.repo` `.text`) `.author` `.size` `.risk` `.ci` `.ai` `.age` `.comments` |
+| inbox | Bulk bar, preview | `inbox.bulkbar` (`.action.ai-review` with `.badge`), `inbox.preview` (`.header` `.body` `.section-title` `.airun` `.summary` `.reasons` `.finding` `.checks` `.actions`) |
+| review | Header, tabs | `review.header` -> `.title-row` `.meta-row` `.action.*` `.branches` `.checks` `.reviewers` `.ai-status` `.stats`; `review.tabs` -> `.tab` `.progress` (`.bar` `.bar.fill`) |
+| review | Files | `review.files` -> `.group` (`.step` `.title` `.count` `.note`) `.file` (`.status` `.name` `.viewed` `.ai-dot` `.added` `.comments`) `.filter` `.notice` |
+| review | Viewer | `review.viewer` -> `.toolbar` `.file-header` `.diff` (`.line` + `.old-number` `.new-number` `.sign` `.code`) `.ai-comment` (`inline-comment`) `.thread` (`inline-comment`) `.posted` (`inline-comment`) |
+| review | Findings, drafts | `review.findings` -> `.header` `.engine-row` `.filters` `.list` `.item` (`tile`) `.notice` `.rejected` `.footer`; `review.drafts` -> `.title` `.list` `.item` (`draft`) `.discard` `.submit` |
+| chat | | `chat.header` `chat.viewer` `chat.file-header` `chat.diff` `chat.drawer` -> `.header` `.context` `.engine-note` `.messages` `.message` (`.author` `.activity` `.text` with `.code` and `.code-block`) `.composer` (`.suggestions` `.input` `.footer`) |
+| bulk | | `bulk.clusters` -> `.header` `.item` (`.bar` `.bar.segment` `.title` `.meta` `.status` `.kind`); `bulk.detail` -> `.header` `.steps` `.step` `.summary` `.representative` `.sampling` `.members` (`.table` `.row` `.cell`); `bulk.confirm` -> `.rule` `.targets` `.held` `.comment` `.actions` |
+| dialogs | | `palette.*` `palette-theme.*` `shortcuts.*` `confirm.*` `ai-confirm.*`, each with `.scrim` `.stage` `.dialog` `.header` `.body` `.footer` |
+| settings | | `settings.content`; `settings.accounts.*` `settings.ai.*` `settings.repos.*` `settings.appearance.*` -> cards (`.header` `.body`), `.option` (`.text` `.hint` `.toggle` `.meter` `.value`), `.themes.item` (`.preview` `.name` `.source` `.mode` `.use`; a `theme-card`, not a `tile`) |
+| states | | `states.disabled` `states.empty` `states.loading` `states.error` `states.focus` `states.scrollbars`, each a `card` |
+
+This table is a map, not the truth. **The truth is `check-hooks --map <screen>`.**
+
+Dialog screens (palette, shortcuts, confirm, ai-confirm) show the inbox in an iframe behind the dialog. The scrim blurs it.
+
+## Slots and allowed pseudo-elements
+
+Structure fixes their position; you paint them. All are empty or invisible by default.
+
+| Hook / pseudo | What it is | Typical use |
+|---|---|---|
+| `app.backdrop` | full-window layer **behind** the app (absolute, `z-index:-1`, no clicks). It paints above `app.body`'s background, so keep `app.body` a flat `--bg` and put washes here | wallpaper, light streaks, mesh |
+| `app.topbar.decoration` | layer covering the top bar, behind its content, clipped to its rounding | title-bar stripes, glow |
+| `app.topbar.lights` (`data-ui="lights"`) | first child of the top bar, **zero width** until you set `--topbar-lights-w`. It reserves room, so window dots do not overlap the brand. Paint it with a background (Aqua: window dots). Never takes space otherwise | window dots |
+| `inbox.content` | wrapper around list + preview | one card around both |
+| `[data-ui="scroll"]` | every scroll region | scrollbars ([tips.md](tips.md#scrollbars)) |
+| `[data-current]::before` | **selection marker**: an empty left-edge bar on rows, nav items (also **top-bar nav**), sidebar items, clusters, files, palette items. Width `--current-rule-w` (default 0 = hidden), colour `--current-rule` (default `--accent`), vertical inset `--current-rule-inset`. Works on every row-like item (zero-weight `:where()` structure). Set `--current-rule-w: 0px` on `app.topbar.nav.item` to keep it off the top bar | the "left rule" look without `box-shadow`. You may set its `border-radius` for a pill |
+| `[data-ui="toggle"]::after` | the toggle **thumb** | thumb colour and shadow (`--thumb`, `--thumb-on`) |
+| `[data-prr="chat.drawer.composer"]::before` | the fade above the composer | base paints a surface gradient; recolour it to match your composer |
+| `app.topbar.brand.mark::after` | the brand glyph | `border-color: var(--mark-fg)` |
+| `app.topbar.search:focus-within`, `[data-focused]` | search / static focus | ring |
+| `inbox.list.row.checkbox.glyph` | the tick inside a checked inbox checkbox | colour |
+| `::before` / `::after` **inside** a slot or `decoration` | decoration only | patterns |
+
+Rows have **no diff-line marker slot**: base draws `inset 3px 0 0 var(--accent)` on the current and selected diff line (the gutter cells paint over a line's shadow, so recolour the gutter or the line, not the marker).

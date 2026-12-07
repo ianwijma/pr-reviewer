@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en" data-prr-screen="chat">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · AI chat</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* chat LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .viewer { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .fhead { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
+  .phead { border-bottom: 1px solid var(--border); padding: 8px 12px; display: flex; gap: 8px; align-items: center; }
+  .phead h1 { font-size: 15px; font-weight: 650; }
+  .drawer { width: 492px; margin: calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) calc(var(--app-inset, 8px) - var(--app-inset, 0px)) calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) 0; border-left: 0; flex: none; display: flex; flex-direction: column; z-index: 5; }
+  .dh { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  .engine { display: inline-flex; padding: 2px; gap: 2px; overflow: visible; }
+  .engine span { padding: 3px 10px; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
+  .engine .kbd { font-size: 10px; line-height: 14px; }
+  .ctx { display: flex; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; align-items: center; }
+  .ctx .chip { border: 1px solid transparent; }
+  .msgs { flex: 1; overflow: hidden; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+  .m { max-width: 92%; }
+  .m.me { align-self: flex-end; padding: 8px 12px; }
+  .m.ai { align-self: flex-start; }
+  .m.ai .who { font-size: 11.5px; font-weight: 700; margin-bottom: 3px; display: flex; gap: 6px; align-items: center; }
+  .m.ai .txt { padding: 8px 10px; }
+  .tool { font: 11.5px var(--mono); display: flex; gap: 6px; align-items: center; margin: 2px 0; }
+  .tool::before { content: "›"; }
+  .m p { margin: 0 0 6px; }
+  .m ul { margin: 0 0 6px; padding-left: 18px; }
+  .codeb { padding: 6px 8px; font: 12px/1.5 var(--mono); margin: 4px 0 8px; white-space: pre; overflow: hidden; }
+  .acts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .typing { display: inline-block; width: 7px; height: 13px; vertical-align: -2px; }
+  .input { padding: 0 12px 10px; position: relative; }
+  .input::before { content: ""; position: absolute; left: 0; right: 0; top: -34px; height: 34px; pointer-events: none; }
+  .box { padding: 9px 16px; min-height: 40px; outline-width: 2px; outline-style: solid; outline-offset: 2px; }
+  .sug { display: flex; gap: 6px; margin: 0 0 8px; flex-wrap: wrap; position: relative; }
+  .foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; padding: 0 6px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="chat">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" aria-label="Main" data-prr="app.topbar.nav"><a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span></a><a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span></a><a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span></a><a href="#" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span></a></nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="app.topbar.status.ai-jobs">AI 1 running</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span></div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <div class="viewer" data-surface="panel" data-prr="chat.viewer">
+      <div class="phead" data-prr="chat.header"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="chat.header.forge">GH</span><span class="mono" data-text="secondary" data-prr="chat.header.ref">acme/api #4412</span><h1 data-prr="chat.header.title">Rework session refresh and token rotation</h1><span class="chip high" data-ui="chip" data-tone="high" data-prr="chat.header.risk">High risk</span><span class="spacer" data-prr="chat.header.spacer"></span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="chat.header.mode">API only</span></div>
+      <div class="fhead" data-prr="chat.file-header"><span class="st m" data-status="modified" style="font:700 10px var(--mono)" data-prr="chat.file-header.status">M</span><span class="mono" style="font-weight:600" data-prr="chat.file-header.path">auth/refresh.ts</span><span class="spacer" data-prr="chat.file-header.spacer"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-prr="chat.file-header.selection">3 lines selected · L76-78</span><span class="kbd" data-ui="keycap" data-prr="chat.file-header.key">⇧.</span><span data-text="secondary" style="font-size:12px" data-prr="chat.file-header.hint">ask about selection</span></div>
+      <div class="diff" style="overflow:hidden;flex:1" data-prr="chat.diff">
+        <div class="dl hunk" data-kind="hunk" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number"></span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign"></span><span class="code" data-prr="chat.diff.line.code">@@ -72,14 +72,30 @@ export async function refreshSession(req: Request)</span></div>
+        <div class="dl" data-kind="context" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number">72</span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">72</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign"></span><span class="code" data-prr="chat.diff.line.code">  const token = readRefreshToken(req);</span></div>
+        <div class="dl" data-kind="context" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number">73</span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">73</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign"></span><span class="code" data-prr="chat.diff.line.code">  if (!token) throw new HttpError(401, <span class="s" data-ui="syn" data-syn="string" data-prr="chat.diff.token">"missing token"</span>);</span></div>
+        <div class="dl del" data-kind="del" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number">74</span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number"></span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign">−</span><span class="code" data-prr="chat.diff.line.code">  const session = await store.touch(token, SLIDING_WINDOW_MS);</span></div>
+        <div class="dl add" data-kind="add" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">74</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign">+</span><span class="code" data-prr="chat.diff.line.code">  const session = await store.rotate(token, { reuseDetection: true });</span></div>
+        <div class="dl add" data-kind="add" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">75</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign">+</span><span class="code" data-prr="chat.diff.line.code">  if (!session) throw new HttpError(401, <span class="s" data-ui="syn" data-syn="string" data-prr="chat.diff.token">"expired"</span>);</span></div>
+        <div class="dl add selr" data-kind="add" data-selected data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">76</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign">+</span><span class="code" data-prr="chat.diff.line.code">  <span class="k" data-ui="syn" data-syn="keyword" data-prr="chat.diff.token">const</span> next = <span class="k" data-ui="syn" data-syn="keyword" data-prr="chat.diff.token">await</span> <span class="f" data-ui="syn" data-syn="function" data-prr="chat.diff.token">issueTokens</span>(session.userId);</span></div>
+        <div class="dl add selr" data-kind="add" data-selected data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">77</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign">+</span><span class="code" data-prr="chat.diff.line.code">  <span class="c" data-ui="syn" data-syn="comment" data-prr="chat.diff.token">// keep the old token for a short grace period</span></span></div>
+        <div class="dl add selr" data-kind="add" data-selected data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">78</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign">+</span><span class="code" data-prr="chat.diff.line.code">  <span class="k" data-ui="syn" data-syn="keyword" data-prr="chat.diff.token">await</span> store.<span class="f" data-ui="syn" data-syn="function" data-prr="chat.diff.token">expireLater</span>(token, GRACE_MS);</span></div>
+        <div class="dl" data-kind="context" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number">75</span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">79</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign"></span><span class="code" data-prr="chat.diff.line.code">  setRefreshCookie(res, next.refresh);</span></div>
+        <div class="dl" data-kind="context" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number">76</span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">80</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign"></span><span class="code" data-prr="chat.diff.line.code">  <span class="k" data-ui="syn" data-syn="keyword" data-prr="chat.diff.token">return</span> { access: next.access, expiresAt: next.expiresAt };</span></div>
+        <div class="dl" data-kind="context" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number">77</span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">81</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign"></span><span class="code" data-prr="chat.diff.line.code">}</span></div>
+        <div class="dl hunk" data-kind="hunk" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number">…</span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">…</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign"></span><span class="code" data-prr="chat.diff.line.code"></span></div>
+        <div class="dl add" data-kind="add" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">93</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign">+</span><span class="code" data-prr="chat.diff.line.code"><span class="k" data-ui="syn" data-syn="keyword" data-prr="chat.diff.token">export function</span> <span class="f" data-ui="syn" data-syn="function" data-prr="chat.diff.token">isReused</span>(session: Session, token: string) {</span></div>
+        <div class="dl add" data-kind="add" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">94</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign">+</span><span class="code" data-prr="chat.diff.line.code">  <span class="k" data-ui="syn" data-syn="keyword" data-prr="chat.diff.token">return</span> session.rotatedFrom.<span class="f" data-ui="syn" data-syn="function" data-prr="chat.diff.token">includes</span>(hash(token));</span></div>
+        <div class="dl add" data-kind="add" data-prr="chat.diff.line"><span class="no" data-ui="gutter" data-prr="chat.diff.line.old-number"></span><span class="no" data-ui="gutter" data-prr="chat.diff.line.new-number">95</span><span class="sg" data-ui="gutter" data-prr="chat.diff.line.sign">+</span><span class="code" data-prr="chat.diff.line.code">}</span></div>
+      </div>
+    </div>
+
+    <aside class="pane drawer" aria-label="AI chat" data-surface="panel" data-prr="chat.drawer">
+      <div class="dh" data-ui="panel-header" data-prr="chat.drawer.header">
+        <b data-prr="chat.drawer.header.title">Chat about this PR</b><span class="spacer" data-prr="chat.drawer.header.spacer"></span>
+        <div class="engine" role="radiogroup" aria-label="AI engine" data-ui="segmented" data-prr="chat.drawer.header.engine"><span class="on" role="radio" aria-checked="true" data-ui="segment" data-selected data-prr="chat.drawer.header.engine.option">Claude Code</span><span role="radio" aria-checked="false" data-ui="segment" data-prr="chat.drawer.header.engine.option">Codex <span class="kbd" data-ui="keycap" data-prr="chat.drawer.header.engine.key">⌥E</span></span></div>
+        <span class="kbd" data-ui="keycap" data-prr="chat.drawer.header.close-key">Esc</span>
+      </div>
+      <div class="ctx" data-ui="subbar" data-prr="chat.drawer.context">
+        <span data-text="secondary" style="font-size:12px" data-prr="chat.drawer.context.label">Context</span>
+        <span class="chip" data-ui="chip" data-prr="chat.drawer.context.item">PR diff · 14 files</span>
+        <span class="chip acc" data-ui="chip" data-tone="accent" data-prr="chat.drawer.context.item">Selected L76-78 ✕</span>
+        <span class="chip" data-ui="chip" data-prr="chat.drawer.context.item" title="No checkout: only the diff and changed files are readable">Checkout: no</span>
+        <span class="chip" data-ui="chip" data-prr="chat.drawer.context.item">Model: sonnet ▾</span>
+      </div>
+      <div class="ctx" style="padding-top:3px;padding-bottom:3px" data-ui="subbar" data-prr="chat.drawer.engine-note"><span data-text="secondary" style="font-size:12px" data-prr="chat.drawer.engine-note.text">Engine: Claude Code. Your last choice is remembered for the next chat.</span></div>
+      <div class="msgs" data-ui="scroll" data-prr="chat.drawer.messages">
+        <div class="m me" data-ui="message" data-author="me" data-prr="chat.drawer.message">Is the grace period on the old token a real problem, or is it a normal pattern?</div>
+        <div class="m ai" data-author="ai" data-prr="chat.drawer.message">
+          <div class="who" data-prr="chat.drawer.message.author">Claude Code <span data-text="tertiary" style="font-weight:400" data-prr="chat.drawer.message.duration">· 14 s</span></div>
+          <div class="tool" data-prr="chat.drawer.message.activity">Read auth/store.ts</div>
+          <div class="tool" data-prr="chat.drawer.message.activity">Grep "GRACE_MS" in 4 files</div>
+          <div class="txt" data-ui="message" data-author="ai" data-prr="chat.drawer.message.text">
+            <p data-prr="chat.drawer.message.text.paragraph">A short grace period is a known pattern, but here it undermines reuse detection.</p>
+            <ul data-prr="chat.drawer.message.text.list">
+              <li data-prr="chat.drawer.message.text.list.item"><code data-prr="chat.drawer.message.text.list.item.code">GRACE_MS</code> is 15 min (<code data-prr="chat.drawer.message.text.list.item.code">store.ts:12</code>). Common values are 10 to 30 s.</li>
+              <li data-prr="chat.drawer.message.text.list.item"><code data-prr="chat.drawer.message.text.list.item.code">isReused</code> only checks <code data-prr="chat.drawer.message.text.list.item.code">rotatedFrom</code>, which is written after the grace period ends.</li>
+            </ul>
+            <div class="codeb" data-ui="code-block" data-prr="chat.drawer.message.text.code-block"><span class="c" data-ui="syn" data-syn="comment" data-prr="chat.drawer.message.text.code-block.token">// suggested</span>
+const GRACE_MS = <span class="s" data-ui="syn" data-syn="string" data-prr="chat.drawer.message.text.code-block.token">20_000</span>;</div>
+            <div class="acts" data-prr="chat.drawer.message.text.actions"><button class="btn sm soft" data-ui="button" data-variant="soft" data-size="sm" data-prr="chat.drawer.message.text.actions.draft">Turn into draft comment</button><button class="btn sm" data-ui="button" data-size="sm" data-prr="chat.drawer.message.text.actions.copy">Copy</button><button class="btn sm" data-ui="button" data-size="sm" data-prr="chat.drawer.message.text.actions.goto">Go to store.ts:12</button></div>
+            <div class="disclosure" data-prr="chat.drawer.message.text.disclosure">Draft only. Posted comments end with: Posted with prr · AI-assisted review</div>
+          </div>
+        </div>
+        <div class="m me" data-ui="message" data-author="me" data-prr="chat.drawer.message">Does any other caller depend on the old token still working?</div>
+        <div class="m ai" data-author="ai" data-prr="chat.drawer.message">
+          <div class="who" data-prr="chat.drawer.message.author">Claude Code <span data-text="tertiary" style="font-weight:400" data-prr="chat.drawer.message.duration">· streaming…</span></div>
+          <div class="tool" data-prr="chat.drawer.message.activity">Grep "refreshSession(" in changed files</div>
+          <div class="tool" data-prr="chat.drawer.message.activity">Read routes/login.ts</div>
+          <div class="txt" data-ui="message" data-author="ai" data-prr="chat.drawer.message.text"><p data-prr="chat.drawer.message.text.paragraph">Only <code data-prr="chat.drawer.message.text.code">routes/login.ts:34</code> calls <code data-prr="chat.drawer.message.text.code">refreshSession</code> and it uses the returned cookie <span class="typing" data-prr="chat.drawer.message.text.cursor"></span></p></div>
+        </div>
+      </div>
+      <div class="input" data-prr="chat.drawer.composer">
+        <div class="sug" data-prr="chat.drawer.composer.suggestions"><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="chat.drawer.composer.suggestions.item">Explain this change <span class="kbd" data-ui="keycap" data-prr="chat.drawer.composer.suggestions.key">1</span></span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="chat.drawer.composer.suggestions.item">What could break? <span class="kbd" data-ui="keycap" data-prr="chat.drawer.composer.suggestions.key">2</span></span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="chat.drawer.composer.suggestions.item">Draft a review summary <span class="kbd" data-ui="keycap" data-prr="chat.drawer.composer.suggestions.key">3</span></span></div>
+        <div class="box" data-ui="field" data-surface="well" data-prr="chat.drawer.composer.input">Ask about L76-78, or the whole PR…</div>
+        <div class="foot" data-prr="chat.drawer.composer.footer"><span data-prr="chat.drawer.composer.footer.usage">This chat: 3.1k tokens · est. $0.04</span><span class="spacer" style="flex:1" data-prr="chat.drawer.composer.footer.spacer"></span><button class="btn sm danger" data-ui="button" data-variant="danger" data-size="sm" data-prr="chat.drawer.composer.footer.stop">Stop <span class="kbd" data-ui="keycap" data-prr="chat.drawer.composer.footer.stop.key">⌘.</span></button><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="chat.drawer.composer.footer.send">Send <span class="kbd" data-ui="keycap" data-prr="chat.drawer.composer.footer.send.key">⌘↵</span></button></div>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">.</span><span data-prr="app.hintbar.item.label">open / focus chat</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⇧.</span><span data-prr="app.hintbar.item.label">ask about selection</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌥E</span><span data-prr="app.hintbar.item.label">switch engine</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘↵</span><span data-prr="app.hintbar.item.label">send</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘.</span><span data-prr="app.hintbar.item.label">stop</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Esc</span><span data-prr="app.hintbar.item.label">close</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.note">AI never posts. You review every draft.</span>
+  </footer>
+</div>
+</body>
+</html>

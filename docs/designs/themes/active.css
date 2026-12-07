@@ -1,0 +1,4 @@
+/* prr active theme: the fallback used when JavaScript is off (<noscript>) and by the check tool.
+   Normal pages do not link this file: themes/switch.js links the theme the user picked (see THEMING.md, "Theme folders").
+   It follows the default theme (raycast). To change the fallback, change the @import to another file in this folder. */
+@import url("raycast.css");

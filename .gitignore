@@ -1,0 +1,14 @@
+node_modules/
+.cache/
+.npm/
+*.log
+
+# Theme screenshots: commit only the per-screen side-by-sides
+# docs/designs/screenshots/themes/<theme>/<theme>-<screen>.png
+docs/designs/screenshots/themes/*/*-light.png
+docs/designs/screenshots/themes/*/*-dark.png
+docs/designs/screenshots/themes/*/*-states.png
+docs/designs/screenshots/themes/*/*-hover*.png
+docs/designs/screenshots/themes/*/*-focus*.png
+docs/designs/screenshots/themes/*/*-active*.png
+docs/designs/screenshots/themes/*/logs/
