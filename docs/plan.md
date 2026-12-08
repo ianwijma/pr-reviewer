@@ -949,7 +949,7 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 | Reactions | Yes | No | Later on GitHub; none on BB |
 | Tasks | No | Yes | Show BB tasks; no GitHub equivalent |
 | Update branch | Yes | No (no endpoint) | GitHub later; BB hidden |
-| Interdiff since my review | Partial | No | Local `last_reviewed_head_sha` + compare API on both |
+| Interdiff since my review | Partial | No | Local `last_reviewed_head_sha` (written on review submit in M3, decision 87) + compare API on both |
 | Webhooks | Needs public URL | Needs repo admin | Polling on both |
 | Bulk actions | No | No | Our bulk layer, paced writes. No bulk merge |
 | AI review | Not ours | Not ours | Our engine layer, both forges same |
