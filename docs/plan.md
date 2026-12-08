@@ -835,19 +835,27 @@ License check (decision 23, AGPL-3.0): the UI picks are MIT or Apache-2.0 (for e
 Size for one developer: **S** ≈ 1 week, **M** ≈ 2 weeks, **L** ≈ 3-4 weeks.
 Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 60.
 
-| # | Milestone | Usable result | Size |
-| --- | --- | --- | --- |
-| M0 | Spikes. **Done (2026-12-08): [docs/spikes/README.md](spikes/README.md), 75 items** (43 run, 27 docs, 5 unverified) | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib), the Rust picks (GitHub and Bitbucket clients, migrations crate, `keyring`, mock server, type generation, self-update crate, async `rusqlite`), crate licenses against AGPL-3.0, the packaging spike (`rust-embed` of Vite output, Rust-only CI) and the name check. Outcomes: `cargo install` dropped (decision 64), name `prr` kept (decision 63). Test access set up (decision 45) | M |
-| M1 | Skeleton + GitHub inbox | Rust workspace, `web/` UI embedded in one binary, CI (clippy, tests, Linux and macOS), generated types. `prr` opens UI; connect GitHub; unified inbox, newest activity first (decision 54), with all six sections working incl. Done and Snoozed (decision 71), filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | L |
-| M2 | GitHub PR read | Review screen: diff, file tree, native viewed, threads, checks, hide noise, interdiff | M |
-| M3 | GitHub write | Comments, replies, resolve, suggestions, draft batch, submit review, single-PR merge, close, disclosure note, audit log | M |
-| M4 | Bitbucket parity | BB auth, fan-out sync with budget, review screen, all BB actions, local viewed / tags / draft batch, tasks | L |
-| M5 | AI engines | Claude + Codex engines, API-only context, user-started AI review (selected or all in list), engine selector, findings in diff, accept/dismiss, chat, jobs panel | L |
-| M6 | Speed features | Risk score and risk-ranked inbox order (replaces newest-first, decision 54), next-reviewable queue, guided order (done/snooze already in M1, decision 71), verify pass, review-summary draft | M |
-| M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L |
-| M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M |
-| M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M |
-| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update; no `cargo install` and no crates.io publishing, decisions 47 and 64), macOS signing check (risk 37), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M |
+| # | Milestone | Usable result | Size | Status |
+| --- | --- | --- | --- | --- |
+| M0 | Spikes. **Done (2026-12-08): [docs/spikes/README.md](spikes/README.md), 75 items** (43 run, 27 docs, 5 unverified) | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib), the Rust picks (GitHub and Bitbucket clients, migrations crate, `keyring`, mock server, type generation, self-update crate, async `rusqlite`), crate licenses against AGPL-3.0, the packaging spike (`rust-embed` of Vite output, Rust-only CI) and the name check. Outcomes: `cargo install` dropped (decision 64), name `prr` kept (decision 63). Test access set up (decision 45) | M | Done ([PR #3](https://github.com/ianwijma/pr-reviewer/pull/3)) |
+| M1 | Skeleton + GitHub inbox | Rust workspace, `web/` UI embedded in one binary, CI (clippy, tests, Linux and macOS), generated types. `prr` opens UI; connect GitHub; unified inbox, newest activity first (decision 54), with all six sections working incl. Done and Snoozed (decision 71), filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | L | Done ([PR #4](https://github.com/ianwijma/pr-reviewer/pull/4)) |
+| M2 | GitHub PR read | Review screen: diff, file tree, native viewed, threads, checks, hide noise, interdiff | M | Next |
+| M3 | GitHub write | Comments, replies, resolve, suggestions, draft batch, submit review, single-PR merge, close, disclosure note, audit log | M | Later |
+| M4 | Bitbucket parity | BB auth, fan-out sync with budget, review screen, all BB actions, local viewed / tags / draft batch, tasks | L | Later |
+| M5 | AI engines | Claude + Codex engines, API-only context, user-started AI review (selected or all in list), engine selector, findings in diff, accept/dismiss, chat, jobs panel | L | Later |
+| M6 | Speed features | Risk score and risk-ranked inbox order (replaces newest-first, decision 54), next-reviewable queue, guided order (done/snooze already in M1, decision 71), verify pass, review-summary draft | M | Later |
+| M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L | Later |
+| M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M | Later |
+| M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M | Later |
+| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update; no `cargo install` and no crates.io publishing, decisions 47 and 64), macOS signing check (risk 37), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M | Later |
+
+**When a milestone is done**
+A milestone counts as done only when all three are true:
+1. Its PR is merged.
+2. This file marks the milestone as done, with the PR link (Status column).
+3. The build plan board ([claude.ai/artifact/3M7SsCLmnaMRDLgCrS5Qv4](https://claude.ai/artifact/3M7SsCLmnaMRDLgCrS5Qv4)) is updated: the finished milestone is marked done and the next one is marked Next.
+
+The thread that builds a milestone does 2 and 3 itself, right after the merge, before it stops.
 
 **Still to verify (from M0, [spikes/README.md](spikes/README.md))**
 | What | When |
