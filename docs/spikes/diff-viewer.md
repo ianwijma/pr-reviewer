@@ -83,3 +83,24 @@ Docs/package only; no proof built (D1 did not fail).
 - Annotation API: `extendData` (per-line data) with `renderExtendLine`, and widget API (`diffViewAddWidget`, `renderWidgetLine`, `onAddWidgetClick`).
 - Virtualization: not documented in the README. Highlighting is `highlight.js`/`lowlight`, not Shiki.
 - Consequence: usable as fallback for annotations, weaker for long diffs. Our `DiffView` wrapper keeps the swap possible.
+
+## M2 real-diff run (2026-12-09)
+
+Closes B22 / decision 84 ("`@pierre/diffs` on real diffs"). Run: the real app (`prr` + `fake-github`, built `web/dist`, `@pierre/diffs` 1.7.3 through our `DiffView`) driven by Playwright (Chromium headless, 1440x900). Real patches from this repo's git history (sandbox PR #1) plus a 5,000-line generated patch (PR #2). Wide line, unlisted language and many annotations are synthetic files that a scratch script mixed into the files and detail responses of PR #1 (the fake has no such file). Row counts are `[data-line]` elements in the shadow root.
+
+| Check | Input | Result (observed) |
+| --- | --- | --- |
+| Wide lines | one added line of 20,016 chars | **Bug found, fixed.** With the library default `tokenizeMaxLineLength` (1,000) the row held only 1,000 chars: the rest of the line was cut with no notice. With `tokenizeMaxLineLength: 0` (set in `DiffView`) the row holds all 20,016 chars (row 147,231 px wide) and scrolls horizontally inside the diff (`overflow: scroll`). Render of the file about 1.3 s either way, 4 rows, highlighted (3 token colours). |
+| Rename with changes | `uiStore.tsx` to `keys/ui.tsx` (+5 -2) | Header "R old -> new", 25 rows, 4 token colours, no errors. |
+| Pure rename | `docs/research/names.md` to `docs/spikes/names.md` | No patch: `DiffView` not used; our notice "No content changes". In the tree only after `h` (noise group). |
+| Lockfile | `Cargo.lock` (+45) | Renders, 38 rows, plain text (no `lock` grammar, 1 colour). Hidden by default (noise). |
+| Generated file | `web/src/generated/Settings.ts` | Renders highlighted (4 colours), hidden by default (noise). |
+| Binary | PNG, no patch | No `DiffView`; our notice "Binary file not shown" + Open on GitHub. |
+| Split view | `u` on small, 300-row and wide files | Split renders both columns (402 px each), no errors; setting survives reload. 300-row file: 39 rows, 200 annotations kept. |
+| Many annotations | 200 threads (every fifth resolved) on one 300-line file | All 200 thread nodes exist in the light DOM, 38-39 rows in the shadow root, no console errors, file opens in about 1.3 s. Thousands untested. |
+| Unlisted language | `main.zig` (not in the trimmed catalog) | Falls back to `text`: 5 rows, 1 token colour, no console error or warning. `langFor` maps every unlisted extension to `text`, so `resolveLanguage` is never asked. |
+| 5,000-line file | PR #2 `table.rs` (+5,000) | 36 rows in the DOM at the top, 35 after jumping to the end (limit in B6: 200). Scroll height 99,931 px. The thread at line 4,000 is in the light DOM as 1 annotation; scrolling to that line was not repeated here (the M0 spike did it). 0 console errors. |
+| Theme in shadow root | Raycast light and dark | Row tints, gutters and token colours follow the theme (`prr` Shiki theme + `unsafeCSS` bridge). |
+| Bad patch input | blank context lines without the leading space (the fixture patches have them) | Library logged `parseLineType: Invalid firstChar` and miscounted the hunk. Fixed in `toGitPatch` (an empty line in a hunk becomes a blank context line). GitHub itself always sends the space. |
+
+Not covered: patches over 5,000 lines in one file, thousands of annotations, memory, worker pool, a real GitHub response (live token check is Ian's, decision 86).

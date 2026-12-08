@@ -14,6 +14,12 @@ const jobs = [
   { out: "compare-raycast-light-inbox", screen: "inbox", theme: "raycast", mode: "light", app: "raycast-light-inbox" },
   { out: "compare-raycast-dark-inbox", screen: "inbox", theme: "raycast", mode: "dark", app: "raycast-dark-inbox" },
   { out: "compare-linear-light-inbox", screen: "inbox", theme: "linear", mode: "light", app: "linear-light-inbox" },
+  { out: "compare-review-light", screen: "review", theme: "raycast", mode: "light", app: "raycast-light-review" },
+  { out: "compare-review-dark", screen: "review", theme: "raycast", mode: "dark", app: "raycast-dark-review" },
+  { out: "compare-review-interdiff", screen: "review", theme: "raycast", mode: "light", app: "raycast-light-review-interdiff" },
+  { out: "compare-review-overview", screen: "review-overview", theme: "raycast", mode: "light", app: "raycast-light-review-overview" },
+  { out: "compare-review-conversation", screen: "review-conversation", theme: "raycast", mode: "light", app: "raycast-light-review-conversation" },
+  { out: "compare-review-checks", screen: "review-checks", theme: "raycast", mode: "light", app: "raycast-light-review-checks" },
   { out: "compare-connect", screen: "connect", theme: "raycast", mode: "light", app: "raycast-light-connect" },
   { out: "compare-settings-appearance", screen: "settings-appearance", theme: "raycast", mode: "light", app: "raycast-light-settings-appearance" },
 ];

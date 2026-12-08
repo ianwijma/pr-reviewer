@@ -43,6 +43,9 @@ export function toGitPatch(file: Pick<DiffFile, "path" | "oldPath" | "status" | 
   if (file.oldPath && file.oldPath !== file.path) head.push(`rename from ${oldPath}`, `rename to ${file.path}`);
   head.push(file.status === "added" ? "--- /dev/null" : `--- a/${oldPath}`);
   head.push(file.status === "removed" ? "+++ /dev/null" : `+++ b/${file.path}`);
-  const body = file.patch.endsWith("\n") ? file.patch : `${file.patch}\n`;
+  // A blank context line must be " ". Tools that trim trailing whitespace leave "" and the parser then
+  // miscounts the hunk, so treat an empty line inside the hunks as a blank context line.
+  const text = file.patch.replace(/\n$/, "");
+  const body = text === "" ? "" : `${text.split("\n").map((l) => (l === "" ? " " : l)).join("\n")}\n`;
   return `${head.join("\n")}\n${body}`;
 }

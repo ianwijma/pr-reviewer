@@ -64,6 +64,44 @@ test("@shots raycast dark: inbox", async ({ browser }) => {
   await context.close();
 });
 
+// Review screen of sandbox #1 (decision 85 boxes included). The server already has the account from the first test.
+const REVIEW_URL = `/pr/${encodeURIComponent("github:github.com/ianwijma/prr-sandbox#1")}`;
+
+async function openReview(page: Page, tab: string) {
+  await page.goto(`${REVIEW_URL}?tab=${tab}`);
+  await expect(page.locator('[data-prr="review.header.title"]')).toBeVisible();
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`@shots raycast ${scheme}: review files`, async ({ browser }) => {
+    const { context, page, w } = await openApp(browser, scheme);
+    await openReview(page, "files");
+    // lib.rs carries the open thread on line 32.
+    await page.locator('[data-prr="review.files.file"]').filter({ hasText: "lib.rs" }).click();
+    await expect(page.locator('[data-prr="review.viewer.thread"]').first()).toBeVisible();
+    await expect(page.locator("diffs-container [data-line]").first()).toBeVisible();
+    await shot(page, `raycast-${scheme}-review`);
+    if (scheme === "light") {
+      await page.keyboard.press("i");
+      await expect(page.locator('[data-prr="review.files.file"]')).toHaveCount(2);
+      await shot(page, "raycast-light-review-interdiff");
+    }
+    expect(w.consoleErrors).toEqual([]);
+    await context.close();
+  });
+}
+
+test("@shots raycast light: review overview, conversation, checks", async ({ browser }) => {
+  const { context, page, w } = await openApp(browser, "light");
+  for (const tab of ["overview", "conversation", "checks"]) {
+    await openReview(page, tab);
+    await page.waitForTimeout(300);
+    await shot(page, `raycast-light-review-${tab}`);
+  }
+  expect(w.consoleErrors).toEqual([]);
+  await context.close();
+});
+
 test("@shots linear light and dark: inbox", async ({ browser }) => {
   for (const scheme of ["light", "dark"] as const) {
     const { context, page } = await openApp(browser, scheme);

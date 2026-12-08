@@ -1,0 +1,195 @@
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { FAKE_TOKEN, openApp, origin, type Watch } from "./support";
+
+// Review screen against the fake GitHub: sandbox #1 (12 files) and #2 (5,000-line file, 3 of 3,200 files).
+// Viewed state in the fake is shared by the whole run, so the viewed test puts it back.
+test.describe.configure({ mode: "serial" });
+
+const key = (n: number) => encodeURIComponent(`github:github.com/ianwijma/prr-sandbox#${n}`);
+
+let context: BrowserContext;
+let page: Page;
+let w: Watch;
+
+test.beforeAll(async ({ browser }) => {
+  ({ context, page, w } = await openApp(browser));
+  const api = (method: "POST" | "PUT", url: string, data: unknown) =>
+    page.request.fetch(`${origin()}${url}`, { method, data, headers: { Origin: origin() } });
+  // The flow spec already did this when it ran first; doing it again keeps this file runnable alone.
+  expect((await api("POST", "/api/accounts/github", { token: FAKE_TOKEN })).ok()).toBe(true);
+  expect(
+    (await api("PUT", "/api/watched-repos", { repos: [{ owner: "ianwijma", name: "prr-sandbox" }, { owner: "acme", name: "widgets" }] })).ok(),
+  ).toBe(true);
+});
+test.afterAll(async () => {
+  await context.close();
+});
+
+const q = (hook: string) => page.locator(`[data-prr="${hook}"]`);
+const rows = () => page.locator("diffs-container [data-line]");
+const treeNames = () => q("review.files.file.name").allInnerTexts();
+const tree = (name: string) => q("review.files.file").filter({ has: page.locator('[data-prr="review.files.file.name"]', { hasText: new RegExp(`^${name}$`) }) });
+const openPr = async (n: number, tab = "files") => {
+  await page.goto(`/pr/${key(n)}?tab=${tab}`);
+  await expect(q("review.header.title")).toBeVisible();
+};
+
+test("Enter on an inbox row opens the review screen and the diff renders", async () => {
+  await page.goto("/inbox");
+  await page.locator('[data-prr="app.sidebar.item"]').filter({ hasText: "Watched" }).first().click();
+  // Sort and filter are saved by the flow spec, so pick the row by its title, not by position.
+  const row = page.locator('[data-prr="inbox.list.row"]').filter({ hasText: "Threads: inline review conversation" });
+  await expect(row).toBeVisible();
+  await row.click();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/pr\/github%3Agithub\.com%2Fianwijma%2Fprr-sandbox%232/);
+  await expect(q("review.header.title")).toContainText("Threads");
+  await expect(q("review.viewer.file-header.path")).toHaveText("crates/big/src/table.rs");
+  await expect(rows().first()).toBeVisible();
+});
+
+test("large file: under 200 row elements and a paging notice; truncated file shows a notice", async () => {
+  await openPr(2);
+  await expect(rows().first()).toBeVisible();
+  const n = await rows().count();
+  expect(n).toBeGreaterThan(0);
+  expect(n).toBeLessThan(200);
+  await expect(q("review.viewer.paging-notice")).toContainText("3 of 3,200 files shown");
+  await tree("huge.json").click();
+  await expect(q("review.viewer.notice")).toContainText("Diff too large to show here");
+});
+
+test("reload of a review URL keeps working (encoded key with dots)", async () => {
+  await openPr(1);
+  await page.reload();
+  await expect(q("review.header.title")).toBeVisible();
+  await expect(q("review.tabs.tab").filter({ hasText: "Files" })).toHaveAttribute("aria-current", "true");
+});
+
+test("sandbox #1 files: tree, hidden noise, highlighted rows inside the shadow root", async () => {
+  await openPr(1);
+  await expect(q("review.files.file")).toHaveCount(8);
+  await expect(q("review.files.notice")).toContainText("4 generated and lock files hidden (12 files in total)");
+  await expect(rows().first()).toBeVisible();
+  // Syntax highlighting: more than one text colour among the tokens of the first rows.
+  const colours = await page.evaluate(() => {
+    const host = document.querySelector("diffs-container");
+    const spans = [...(host?.shadowRoot?.querySelectorAll("[data-line] span") ?? [])].slice(0, 200);
+    return new Set(spans.map((s) => getComputedStyle(s).color)).size;
+  });
+  expect(colours).toBeGreaterThan(2);
+  // h reveals the noise group.
+  await page.keyboard.press("h");
+  await expect(q("review.files.file")).toHaveCount(12);
+  await page.keyboard.press("h");
+  await expect(q("review.files.file")).toHaveCount(8);
+});
+
+test("u switches to split and the setting is kept", async () => {
+  await openPr(1);
+  await expect(rows().first()).toBeVisible();
+  const unified = await page.locator("diffs-container pre[data-diff-type], diffs-container pre").first().getAttribute("data-diff-type");
+  await page.keyboard.press("u");
+  await expect(q("review.viewer.toolbar.layout").locator('[data-selected]')).toHaveText("Split");
+  await expect.poll(() => page.locator("diffs-container pre").first().getAttribute("data-diff-type")).not.toBe(unified);
+  await page.reload();
+  await expect(q("review.viewer.toolbar.layout").locator('[data-selected]')).toHaveText("Split");
+  await page.keyboard.press("u");
+  await expect(q("review.viewer.toolbar.layout").locator('[data-selected]')).toHaveText("Unified");
+});
+
+test("threads: inline open thread at its line, multi-line, resolved collapsed, outdated listed above", async () => {
+  await openPr(1);
+  await tree("lib.rs").click();
+  const thread = q("review.viewer.thread");
+  await expect(thread).toHaveCount(1);
+  await expect(thread).toContainText("Should this be configurable?");
+  await expect(thread).toContainText("Open thread");
+  await tree("sync.rs").click();
+  await expect(q("review.viewer.thread")).toContainText("bob");
+  await tree("decisions.md").click();
+  const resolved = q("review.viewer.thread");
+  await expect(resolved).toHaveAttribute("data-state", "resolved");
+  await expect(resolved.locator('[data-prr="review.viewer.thread.toggle"]')).toContainText("Show");
+  await tree("InboxPage.tsx").click();
+  await expect(q("review.viewer.outdated")).toContainText("outdated · originally line 64");
+});
+
+test("w hides the whitespace-only file's changes", async () => {
+  await openPr(1);
+  await tree("paths.rs").click();
+  await expect(rows().first()).toBeVisible();
+  await page.keyboard.press("w");
+  await expect(q("review.viewer.toolbar").getByText("Whitespace hidden")).toBeVisible();
+  // The file becomes noise while whitespace is hidden: 7 files left in the tree.
+  await expect(q("review.files.file")).toHaveCount(7);
+  await page.keyboard.press("w");
+  await expect(q("review.files.file")).toHaveCount(8);
+});
+
+test("i shows only the 2 files changed since my review", async () => {
+  await openPr(1);
+  await page.keyboard.press("i");
+  await expect(q("review.files.file")).toHaveCount(2);
+  expect((await treeNames()).sort()).toEqual(["Row.tsx", "sync.rs"]);
+  await expect(q("review.viewer.toolbar.range")).toContainText("Since my review");
+  await page.keyboard.press("i");
+  await expect(q("review.files.file")).toHaveCount(8);
+});
+
+test("v marks the file viewed and jumps on; the check toggles it back", async () => {
+  await openPr(1);
+  const progress = q("review.tabs.progress");
+  await expect(progress).toContainText("Viewed 1 of 8");
+  const firstPath = await q("review.viewer.file-header.path").innerText();
+  await page.keyboard.press("v");
+  await expect(progress).toContainText("Viewed 2 of 8");
+  await expect(q("review.viewer.file-header.path")).not.toHaveText(firstPath);
+  // Reload: the fake keeps viewed state.
+  await page.reload();
+  await expect(q("review.tabs.progress")).toContainText("Viewed 2 of 8");
+  // Put it back for the rest of the run.
+  const name = firstPath.split("/").pop() ?? "";
+  await tree(name).locator('[data-prr="review.files.file.viewed"]').click();
+  await expect(q("review.tabs.progress")).toContainText("Viewed 1 of 8");
+});
+
+test("the dismissed file shows as not viewed with a note", async () => {
+  await openPr(1);
+  await expect(tree("lib.rs").locator('[data-prr="review.files.file.note"]')).toHaveText("changed");
+});
+
+test("Overview: description markdown, linked issue, empty AI boxes", async () => {
+  await openPr(1, "overview");
+  await expect(q("review.overview.description.markdown")).toContainText("Shows the header, the file tree and the diff of a pull request.");
+  await expect(q("review.overview.description.markdown").locator("script, iframe")).toHaveCount(0);
+  await expect(q("review.overview.issue.item")).toContainText("#7");
+  await expect(q("review.overview.issue.item")).toContainText("Show viewed state in the file tree");
+});
+
+test("Conversation: timeline with reviews, comments and threads; actions disabled", async () => {
+  await openPr(1, "conversation");
+  await expect(q("review.conversation.header.count")).toContainText("9");
+  await expect(q("review.conversation.body")).toContainText("Could you split the lockfile change out?");
+  await expect(q("review.conversation.body")).toContainText("Should this be configurable?");
+  await expect(q("review.conversation.body")).toContainText("originally line 64");
+  await page.keyboard.press("2");
+  await expect(page).toHaveURL(/tab=files/);
+});
+
+test("Checks: failing first, then pending, then the rest; counts and test evidence", async () => {
+  await openPr(1, "checks");
+  const states = await q("review.checks.table.row").evaluateAll((els) => els.map((e) => e.getAttribute("data-state")));
+  expect(states).toHaveLength(7);
+  expect(states[0]).toBe("fail");
+  expect(states[1]).toBe("pending");
+  expect(states.slice(2)).not.toContain("fail");
+  expect(states.slice(2)).not.toContain("pending");
+  await expect(q("review.checks.summary")).toContainText("1 failed");
+  await expect(q("review.evidence")).toContainText("No test changes");
+});
+
+test("no console errors and no foreign requests", () => {
+  expect(w.consoleErrors).toEqual([]);
+  expect(w.foreignRequests).toEqual([]);
+});

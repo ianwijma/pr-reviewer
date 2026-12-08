@@ -19,6 +19,11 @@ describe("patch helpers", () => {
     expect(out.endsWith("\n")).toBe(true);
   });
 
+  it("turns an empty line inside a hunk into a blank context line", () => {
+    const out = toGitPatch({ path: "a.ts", status: "modified", patch: ["@@ -1,3 +1,4 @@", " a", "", "+b", " c", ""].join("\n") });
+    expect(out.endsWith("@@ -1,3 +1,4 @@\n a\n \n+b\n c\n")).toBe(true);
+  });
+
   it("marks added, removed and renamed files", () => {
     expect(toGitPatch({ path: "n.ts", status: "added", patch })).toContain("new file mode");
     expect(toGitPatch({ path: "n.ts", status: "added", patch })).toContain("--- /dev/null");
