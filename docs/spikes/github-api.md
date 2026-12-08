@@ -82,6 +82,8 @@ Consequence: inbox sections are far below 1,000 for one reviewer, but a very bus
 
 Source: docs.github.com "Permissions required for fine-grained personal access tokens", "Managing your personal access tokens", "Setting a personal access token policy for your organization". The fetched page excerpt was incomplete past ~20k characters, so rows marked ? need re-check.
 
+M1: `prr doctor` runs the six checks when `PRR_LIVE_GITHUB_TOKEN` is set; live run pending Ian's token (decision 83).
+
 | prr action | Endpoint | Fine-grained permission | Status |
 | --- | --- | --- | --- |
 | list PRs | `GET /repos/.../pulls` | Pull requests: read | listed |
