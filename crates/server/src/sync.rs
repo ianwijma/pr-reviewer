@@ -615,6 +615,36 @@ mod tests {
                 failed_watched: vec![],
             })
         }
+        async fn get_pr(
+            &self,
+            _pr: &prr_core::model::PrRef,
+        ) -> ForgeResult<prr_core::model::PrDetail> {
+            Err(ForgeError::Offline)
+        }
+        async fn list_files(
+            &self,
+            _pr: &prr_core::model::PrRef,
+            _head_sha: &str,
+        ) -> ForgeResult<Vec<prr_core::model::FileDiff>> {
+            Err(ForgeError::Offline)
+        }
+        async fn compare(
+            &self,
+            _pr: &prr_core::model::PrRef,
+            _from_sha: &str,
+            _to_sha: &str,
+        ) -> ForgeResult<(Vec<prr_core::model::FileDiff>, String)> {
+            Err(ForgeError::Offline)
+        }
+        async fn set_viewed(
+            &self,
+            _pr: &prr_core::model::PrRef,
+            _pr_node_id: &str,
+            _path: &str,
+            _viewed: bool,
+        ) -> ForgeResult<prr_core::model::ViewedState> {
+            Err(ForgeError::Offline)
+        }
         fn budget(&self) -> Option<RateBudget> {
             None
         }

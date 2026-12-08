@@ -15,6 +15,10 @@ export const baseSettings: Settings = {
   theme: "raycast",
   modes: { raycast: "light", aqua: "dark" },
   sort: "newestActivity",
+  diffLayout: "unified",
+  diffContinuous: false,
+  hideNoise: true,
+  hideWhitespace: false,
 };
 
 export const baseState: AppState = {

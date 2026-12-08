@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use prr_core::model::{InboxSort, Settings, ThemeInfo, ThemeList, ThemeMode};
+use prr_core::model::{DiffLayout, InboxSort, Settings, ThemeInfo, ThemeList, ThemeMode};
 use prr_core::settings as store;
 
 use crate::assets::{self, IndexTheme};
@@ -59,6 +59,11 @@ pub(crate) fn to_wire(s: store::Settings) -> Settings {
             store::InboxSort::Size => InboxSort::Size,
             store::InboxSort::Repo => InboxSort::Repo,
         },
+        // Not persisted yet: the store gains these with the review screen.
+        diff_layout: DiffLayout::default(),
+        diff_continuous: false,
+        hide_noise: true,
+        hide_whitespace: false,
     }
 }
 

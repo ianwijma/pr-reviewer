@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use jiff::{SignedDuration, Timestamp};
 use prr_core::model::{
-    Forge, RateBudget, RepoGroup, RepoOption, Section, TokenKind, TokenTestResult,
+    FileDiff, Forge, PrDetail, PrRef, RateBudget, RepoGroup, RepoOption, Section, TokenKind,
+    TokenTestResult, ViewedState,
 };
 use prr_forge::{Caps, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, Viewer};
 use serde_json::{Value, json};
@@ -312,7 +313,42 @@ impl ForgeAdapter for GitHubAdapter {
         })
     }
 
+    async fn get_pr(&self, _pr: &PrRef) -> ForgeResult<PrDetail> {
+        Err(not_built())
+    }
+
+    async fn list_files(&self, _pr: &PrRef, _head_sha: &str) -> ForgeResult<Vec<FileDiff>> {
+        Err(not_built())
+    }
+
+    async fn compare(
+        &self,
+        _pr: &PrRef,
+        _from_sha: &str,
+        _to_sha: &str,
+    ) -> ForgeResult<(Vec<FileDiff>, String)> {
+        Err(not_built())
+    }
+
+    async fn set_viewed(
+        &self,
+        _pr: &PrRef,
+        _pr_node_id: &str,
+        _path: &str,
+        _viewed: bool,
+    ) -> ForgeResult<ViewedState> {
+        Err(not_built())
+    }
+
     fn budget(&self) -> Option<RateBudget> {
         self.client.budget()
+    }
+}
+
+/// Placeholder until the review read side lands (M2 T2).
+fn not_built() -> ForgeError {
+    ForgeError::Http {
+        status: 501,
+        message: "not built yet".into(),
     }
 }
