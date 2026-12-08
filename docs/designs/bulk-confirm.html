@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" data-prr-screen="bulk-confirm">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Bulk approve confirm (6 PRs)</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* bulk-confirm LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  body.ov .stage { padding-top: 90px; }
+  .dlg { width: 1180px; }
+  .dh { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .dh h2 { font-size: 15px; }
+  .db { padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
+  .lbl { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .tgt { border: 1px solid var(--border); }
+  table.t td { padding: 5px 8px; font-size: 12.5px; }
+  table.t th { padding: 4px 8px; }
+  table.t td.ttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .col { display: grid; gap: 12px; align-content: start; }
+  .exc { border: 1px solid var(--border); }
+  .exc > div { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+  .exc > div:last-child { border-bottom: 0; }
+  .box { padding: 7px 10px 10px; min-height: 64px; }
+  .df { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="ov" data-prr="app.body" data-screen="bulk-confirm">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<iframe class="bgapp" src="bulk.html" title="Bulk screen behind the dialog" tabindex="-1" data-prr="bulk-confirm.background"></iframe>
+<div class="scrim" data-ui="scrim" data-prr="bulk-confirm.scrim"></div>
+<div class="stage" data-prr="bulk-confirm.stage">
+  <div class="modal dlg" role="dialog" aria-label="Approve 6 pull requests" data-ui="dialog" data-prr="bulk-confirm.dialog">
+    <div class="dh" data-ui="dialog-header" data-prr="bulk-confirm.header"><h2 data-prr="bulk-confirm.header.title">Approve 6 pull requests</h2><span class="chip" data-ui="chip" data-prr="bulk-confirm.header.count">6 of 8 in the cluster</span><span class="spacer" style="flex:1" data-prr="bulk-confirm.header.spacer"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-confirm.header.forge-gh">GH</span><span data-text="secondary" data-prr="bulk-confirm.header.gh-count">4</span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="bulk-confirm.header.forge-bb">BB</span><span data-text="secondary" data-prr="bulk-confirm.header.bb-count">2</span></div>
+    <div class="db" data-prr="bulk-confirm.body">
+      <div data-prr="bulk-confirm.targets">
+        <div class="lbl" data-text="tertiary" data-prr="bulk-confirm.targets.label">Will be approved (6) · cluster "Bump lodash 4.17.x → 4.17.21"</div>
+        <div class="tgt" data-ui="list" data-prr="bulk-confirm.targets.list">
+          <table class="t" data-ui="table" data-prr="bulk-confirm.targets.table">
+            <thead data-prr="bulk-confirm.targets.table.head"><tr data-prr="bulk-confirm.targets.table.head.row"><th data-prr="bulk-confirm.targets.table.head.cell"></th><th data-prr="bulk-confirm.targets.table.head.cell">Pull request</th><th data-prr="bulk-confirm.targets.table.head.cell">Title</th><th data-prr="bulk-confirm.targets.table.head.cell">CI</th><th data-prr="bulk-confirm.targets.table.head.cell">Risk</th><th data-prr="bulk-confirm.targets.table.head.cell">Action</th><th data-prr="bulk-confirm.targets.table.head.cell">Note</th></tr></thead>
+            <tbody data-prr="bulk-confirm.targets.table.body">
+              <tr data-prr="bulk-confirm.targets.table.row"><td data-ui="cell" data-first data-prr="bulk-confirm.targets.table.cell"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-confirm.targets.table.forge">GH</span></td><td class="mono" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">acme/web #2301</td><td class="ttl" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">chore(deps): bump lodash from 4.17.15 to 4.17.21</td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="bulk-confirm.targets.table.ci">✓</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-confirm.targets.table.risk">Low</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell">Approve</td><td data-ui="cell" data-last data-text="tertiary" data-prr="bulk-confirm.targets.table.cell">–</td></tr>
+              <tr data-alt data-prr="bulk-confirm.targets.table.row"><td data-ui="cell" data-first data-prr="bulk-confirm.targets.table.cell"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-confirm.targets.table.forge">GH</span></td><td class="mono" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">acme/api #4409</td><td class="ttl" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">chore(deps): bump lodash from 4.17.20 to 4.17.21</td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="bulk-confirm.targets.table.ci">✓</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-confirm.targets.table.risk">Low</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell">Approve</td><td data-ui="cell" data-last data-text="tertiary" data-prr="bulk-confirm.targets.table.cell">–</td></tr>
+              <tr data-prr="bulk-confirm.targets.table.row"><td data-ui="cell" data-first data-prr="bulk-confirm.targets.table.cell"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="bulk-confirm.targets.table.forge">BB</span></td><td class="mono" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">payco/billing #899</td><td class="ttl" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">Bump lodash from 4.17.19 to 4.17.21</td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="bulk-confirm.targets.table.ci">✓</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-confirm.targets.table.risk">Low</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell">Approve</td><td data-ui="cell" data-last data-text="secondary" data-prr="bulk-confirm.targets.table.cell">+ note comment</td></tr>
+              <tr data-alt data-prr="bulk-confirm.targets.table.row"><td data-ui="cell" data-first data-prr="bulk-confirm.targets.table.cell"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-confirm.targets.table.forge">GH</span></td><td class="mono" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">acme/web-admin #771</td><td class="ttl" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">chore(deps): bump lodash from 4.17.20 to 4.17.21</td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="bulk-confirm.targets.table.ci">✓</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-confirm.targets.table.risk">Low</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell">Approve</td><td data-ui="cell" data-last data-text="tertiary" data-prr="bulk-confirm.targets.table.cell">–</td></tr>
+              <tr data-prr="bulk-confirm.targets.table.row"><td data-ui="cell" data-first data-prr="bulk-confirm.targets.table.cell"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-confirm.targets.table.forge">GH</span></td><td class="mono" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">acme/docs #310</td><td class="ttl" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">chore(deps): bump lodash from 4.17.20 to 4.17.21</td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="bulk-confirm.targets.table.ci">✓</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-confirm.targets.table.risk">Low</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell">Approve</td><td data-ui="cell" data-last data-text="tertiary" data-prr="bulk-confirm.targets.table.cell">–</td></tr>
+              <tr data-alt data-prr="bulk-confirm.targets.table.row"><td data-ui="cell" data-first data-prr="bulk-confirm.targets.table.cell"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="bulk-confirm.targets.table.forge">BB</span></td><td class="mono" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">payco/mobile #590</td><td class="ttl" data-ui="cell" data-prr="bulk-confirm.targets.table.cell">Bump lodash from 4.17.19 to 4.17.21</td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="bulk-confirm.targets.table.ci">✓</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-confirm.targets.table.risk">Low</span></td><td data-ui="cell" data-prr="bulk-confirm.targets.table.cell">Approve</td><td data-ui="cell" data-last data-text="secondary" data-prr="bulk-confirm.targets.table.cell">+ note comment</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="col" data-prr="bulk-confirm.side">
+        <div data-prr="bulk-confirm.excluded">
+          <div class="lbl" data-text="tertiary" data-prr="bulk-confirm.excluded.label">Left out (2) · cannot be forced in</div>
+          <div class="exc" data-ui="list" data-prr="bulk-confirm.excluded.list">
+            <div data-prr="bulk-confirm.excluded.item"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="bulk-confirm.excluded.item.forge">BB</span><span class="mono" data-prr="bulk-confirm.excluded.item.ref">payco/billing #897</span><span class="spacer" style="flex:1" data-prr="bulk-confirm.excluded.item.spacer"></span><span data-ui="status-text" data-tone="bad" data-prr="bulk-confirm.excluded.item.reason">CI failing</span></div>
+            <div data-prr="bulk-confirm.excluded.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-confirm.excluded.item.forge">GH</span><span class="mono" data-prr="bulk-confirm.excluded.item.ref">acme/infra #316</span><span class="spacer" style="flex:1" data-prr="bulk-confirm.excluded.item.spacer"></span><span data-ui="status-text" data-tone="bad" data-prr="bulk-confirm.excluded.item.reason">Deviates from its cluster</span></div>
+          </div>
+        </div>
+
+        <div data-prr="bulk-confirm.comment">
+          <div class="lbl" data-text="tertiary" data-prr="bulk-confirm.comment.label">Shared comment (optional)</div>
+          <div class="box" data-ui="field" data-prr="bulk-confirm.comment.input">Patch bump reviewed on a representative and 3 samples.
+            <div class="disclosure" data-prr="bulk-confirm.comment.input.disclosure">Posted with prr · AI-assisted review</div></div>
+        </div>
+
+        <div data-prr="bulk-confirm.posts">
+          <div class="lbl" data-text="tertiary" data-prr="bulk-confirm.posts.label">What will be posted</div>
+          <div class="exc" data-ui="list" data-prr="bulk-confirm.posts.list">
+            <div data-prr="bulk-confirm.posts.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-confirm.posts.item.forge">GH</span><span data-prr="bulk-confirm.posts.item.text">4 approvals, sent at a paced rate</span></div>
+            <div data-prr="bulk-confirm.posts.item"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="bulk-confirm.posts.item.forge">BB</span><span data-prr="bulk-confirm.posts.item.text">2 approvals, each followed by the same short note as a comment</span></div>
+          </div>
+        </div>
+
+        <div data-prr="bulk-confirm.typed">
+          <div data-text="secondary" style="font-size:12px" data-prr="bulk-confirm.typed.label">Above 10 PRs you must type <span class="mono" data-text="secondary" data-prr="bulk-confirm.typed.label.code">approve N</span>. Not needed for 6.</div>
+        </div>
+      </div>
+    </div>
+    <div class="df" data-ui="dialog-footer" data-prr="bulk-confirm.footer"><span data-text="secondary" style="font-size:12px" data-prr="bulk-confirm.footer.note">Run bulk-0007 · written to the audit log <span class="kbd" data-ui="keycap" data-prr="bulk-confirm.footer.note.key">g l</span></span><span class="spacer" style="flex:1" data-prr="bulk-confirm.footer.spacer"></span><button class="btn" data-ui="button" data-prr="bulk-confirm.footer.cancel">Cancel <span class="kbd" data-ui="keycap" data-prr="bulk-confirm.footer.cancel.key">Esc</span></button><button class="btn primary" data-ui="button" data-variant="primary" data-prr="bulk-confirm.footer.run">Approve 6 PRs <span class="kbd" data-ui="keycap" data-prr="bulk-confirm.footer.run.key">⌘↵</span></button></div>
+  </div>
+</div>
+</body>
+</html>

@@ -29,8 +29,8 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 23 | License: AGPL-3.0. | `docs/plan.md` |
 | 24 | On Bitbucket, "request changes" without text also posts the disclosure comment, same as approve. | `docs/plan.md` |
 | 25 | The build uses the real GitHub and Bitbucket logos, not text badges. | `docs/plan.md` |
-| 26 | Command palette and keyboard shortcut overview are two separate overlays. | `docs/designs/`, `docs/plan.md` (pending) |
-| 27 | Starting an AI review always asks for a confirm, also for one PR. | `docs/designs/`, `docs/plan.md` (pending) |
+| 26 | Command palette and keyboard shortcut overview are two separate overlays. | `docs/designs/`, `docs/plan.md` |
+| 27 | Starting an AI review always asks for a confirm, also for one PR. | `docs/designs/`, `docs/plan.md` |
 | 36 | All 11 styles are kept as built-in themes: Raycast, Linear, Gmail, Arc, Cursor, ChatGPT, Discord, Windows 95, Mac OS X Aqua (2001-2007 era), GNOME, KDE. | `docs/designs/themes/` |
 | 37 | Raycast direction: calmer. Keep the glossy panels and key caps; tone down or remove the red streaks. | `docs/designs/themes/raycast.css` (pending) |
 | 38 | Raycast is the default theme on first start. Liquid Glass is removed as default. | `docs/designs/themes/` (pending) |
@@ -42,8 +42,27 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 32 | Of the 8 styles Ian picked 7: Gmail, Raycast, Arc, Cursor, ChatGPT, Discord, Linear. The Liquid Glass style is dropped. The 7 get a couple of refinement rounds: closer to the real product, more polish and depth (typography, states), so each looks finished. More screens for them is welcome but not required. | `docs/designs/themes/` |
 | 33 | New styles to explore, each in light and dark: Windows 95 (retro, playful), old-school Apple, modern GNOME, modern KDE. | `docs/designs/themes/` |
 | 34 | Raycast is the in-depth style (Ian likes it). It gets themed properly on 8 to 10 screens. Goal: every element has a clear hook, THEMING.md is complete, and the custom CSS file is proven to work. | `docs/designs/` |
-| 35 | Multiple user themes: a themes folder where each dropped-in file becomes a theme named after the file (for example `twitch.css` gives a theme called Twitch). | `docs/designs/`, `docs/plan.md` (pending) |
+| 35 | Multiple user themes: a themes folder where each dropped-in file becomes a theme named after the file (for example `twitch.css` gives a theme called Twitch). | `docs/designs/`, `docs/plan.md` |
 | 30 | Styling is not locked on Liquid Glass. Ian wants to compare 8 styles on the inbox only (light and dark): Gmail, Liquid Glass without rounded corners and with proper dark colours, Raycast, Arc, Cursor, ChatGPT, Discord, plus one picked by the lead (Linear). His complaint about the current glass version: the dark mode colours. | `docs/designs/` |
-| 31 | The UI must be easy to style. Every element gets a clear, stable, easy to target hook that says where it is. Users can add their own custom style. A Markdown guide lets an AI agent create a style on request ("make it look like <site or app>"). | `docs/designs/`, `docs/plan.md` (pending) |
+| 31 | The UI must be easy to style. Every element gets a clear, stable, easy to target hook that says where it is. Users can add their own custom style. A Markdown guide lets an AI agent create a style on request ("make it look like <site or app>"). | `docs/designs/`, `docs/plan.md` |
 | 29 | Design styling target, refining decision 28: the newest Apple look with glossy glass (Liquid Glass, macOS 26 / iOS 26 era), not the older flat Mac look. The glass and gloss effect matters; real see-through is not required. Ian rejected round 3b as "old Mac". | `docs/designs/` |
 | 28 | Design: layout, spacing, density and buttons of the round 2 mockups are approved. The visual styling is not: it looks dated. Restyle with Apple's design as the example, without taking over Apple's large spacing. | `docs/designs/` |
+| 44 | Designs approved (2026-12-08, closes the old open question numbered 29, not decision 29). The design gate before M1 (decision 7) is met; M1 may start after M0. | `docs/open-questions.md` |
+| 45 | Test access: agents use the GitHub, Claude Code and Codex logins already set up on Ian's machine, and make a throwaway test repo under his GitHub account. Ian gives a Bitbucket token when M0 needs it. | `docs/plan.md` |
+| 46 | Delivery: one branch and PR per milestone, checked by a reviewer agent. The lead merges when checks and review pass and carries on; Ian gets a short report per milestone. | `docs/plan.md` |
+| 56 | Server language: the CLI and local API are built in Rust (axum), following the pattern of Ian's `visualize-prs` (`vpr`): one process, the web UI embedded in a single small binary. The UI stays React + TypeScript with the same theming. Reason: binary size (vpr is 3.3 to 3.7 MB; Node, Bun and Deno single binaries are about 100 MB). Replaces the TypeScript/Node/Hono server in plan section 5. | `docs/plan.md` |
+| 47 | Name and install: the command is `prr`. No npm package. Installed like vpr: install script, download or `cargo install`, with self-update from GitHub releases. M0 checks the name is free as a command and on crates.io. | `docs/plan.md` |
+| 48 | Repo layout: a Cargo workspace with several crates (core, forge clients, server, CLI) plus `web/` for the React + TypeScript UI (Vite, pnpm), embedded in the binary. TypeScript types are generated from the Rust types. | `docs/plan.md` |
+| 49 | CI runs unit and contract tests against fake Claude and Codex CLIs, on Linux and macOS. Tests with the real CLIs are run by hand before each milestone closes. | `docs/plan.md` |
+| 50 | Screens without a mockup are designed up front, before M1 starts, in the default theme (Raycast) only, light and dark. Not in the other themes. | `docs/designs/`, `docs/plan.md` |
+| 51 | The theme checker stays a repo tool until M10; M10 ships it as `prr theme check`. | `docs/plan.md` |
+| 52 | Sensitive paths: ship an editable default list (auth and permissions code, CI and deploy config, database migrations, secrets and env files, lockfiles). Users change it in Settings. | `docs/plan.md` |
+| 53 | The trademark review of the look-alike themes is dropped. The themes keep their names. If a company objects, that theme is removed. | `docs/plan.md` |
+| 54 | Inbox order in M1 to M5: newest activity first. Ranking by risk replaces it in M6. | `docs/plan.md` |
+| 55 | AI engine hand-over at a limit: a switch in Settings > AI, off by default. | `docs/plan.md` |
+| 57 | `prr theme check` (M10): contrast, states and hook coverage are built into the binary. The layout compare needs a browser and stays a repo tool. | `docs/plan.md` |
+| 58 | The audit log is an item in the top nav on every screen (shortcut `g l`). | `docs/designs/`, `docs/plan.md` |
+| 59 | Merge dialog for a PR that cannot be merged yet: the Merge button is disabled and the blocking reasons are listed. No auto-merge and no admin override in prr. | `docs/designs/`, `docs/plan.md` |
+| 60 | The mockups for the screens that had none (19 screens, default Raycast theme, light and dark) are approved (2026-12-08). The design gate of decision 50 is met. | `docs/designs/` |
+| 61 | The merge dialog keeps the "Add to the merge queue" switch (GitHub only), because some repos require the queue. This is not auto-merge in the sense of decision 59. | `docs/designs/merge.html`, `docs/plan.md` 2.4 and 3.5 |
+| 62 | Metrics export: the Export menu offers CSV and JSON. | `docs/designs/metrics.html`, `docs/plan.md` 2.10 and 3.11 |

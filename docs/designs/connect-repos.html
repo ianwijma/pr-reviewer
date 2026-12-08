@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en" data-prr-screen="connect-repos">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · First run · Pick repos</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* connect-repos LAYOUT only (first-run wizard, step 2 of 3). Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .wiz { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; margin: calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) calc(var(--app-inset, 8px) - var(--app-inset, 0px)); position: relative; z-index: 2; }
+  .steps { display: flex; gap: 0; padding: 10px 28px; border-bottom: 1px solid var(--border); }
+  .steps div { flex: 1; display: flex; align-items: center; gap: 8px; }
+  .steps .n { width: 20px; height: 20px; display: grid; place-items: center; font-weight: 700; font-size: 11px; flex: none; }
+  .steps .now { font-weight: 650; }
+  .wb { flex: 1; overflow: hidden; padding: 34px 28px 18px; display: flex; flex-direction: column; justify-content: flex-start; }
+  .wi { width: 100%; max-width: 1040px; margin: 0 auto; display: grid; gap: 14px; }
+  .wi h1 { font-size: 20px; }
+  .two { display: grid; grid-template-columns: 1.7fr 1fr; gap: var(--pane-gap, 14px); align-items: start; }
+  .card .cb { padding: 8px 14px 10px; gap: 0; }
+  .find { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 8px; }
+  .cbx { width: 16px; height: 16px; border: 1.5px solid transparent; display: grid; place-items: center; font-size: 10px; flex: none; }
+  .rr { display: flex; align-items: center; gap: 10px; padding: 5px 8px; margin: 0 -8px; }
+  .rr .nm { min-width: 190px; }
+  .rr .spacer { flex: 1; }
+  .tick { width: 18px; height: 18px; display: grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; }
+  .wf { display: flex; align-items: center; gap: 8px; padding: 10px 28px; border-top: 1px solid var(--border); }
+  .sum { display: grid; gap: 8px; }
+  .sum .row { display: flex; align-items: center; gap: 8px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="connect-repos">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect-repos.topbar.badge">First run</span>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status"><span data-text="secondary" data-prr="app.topbar.status.sync">Step 2 of 3</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span></div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <section class="wiz" aria-label="Set up prr" data-surface="panel" data-prr="connect-repos.panel">
+      <div class="steps" role="list" data-prr="connect-repos.steps">
+        <div class="done" role="listitem" data-state="done" data-prr="connect-repos.steps.step"><span class="n" data-prr="connect-repos.steps.step.number">✓</span><span data-prr="connect-repos.steps.step.label">Connect your forges</span></div>
+        <div class="now" role="listitem" data-state="current" data-current data-prr="connect-repos.steps.step"><span class="n" data-prr="connect-repos.steps.step.number">2</span><span data-prr="connect-repos.steps.step.label">Pick repos</span></div>
+        <div role="listitem" data-prr="connect-repos.steps.step"><span class="n" data-prr="connect-repos.steps.step.number">3</span><span data-prr="connect-repos.steps.step.label">Check AI engines</span></div>
+      </div>
+
+      <div class="wb" data-prr="connect-repos.body">
+        <div class="wi" data-prr="connect-repos.content">
+          <div data-prr="connect-repos.intro">
+            <h1 data-prr="connect-repos.intro.title">Pick the repos to watch</h1>
+            <div data-text="secondary" style="margin-top:3px;font-size:13px" data-prr="connect-repos.intro.text">prr only reads pull requests from the repos you tick. You can change this later in Settings.</div>
+          </div>
+
+          <div class="two" data-prr="connect-repos.layout">
+            <div class="card" data-ui="card" data-prr="connect-repos.list">
+              <div class="ch" data-ui="card-header" data-prr="connect-repos.list.header"><h2 data-prr="connect-repos.list.header.title">Repos your tokens can see</h2><span class="chip" data-ui="chip" data-prr="connect-repos.list.header.count">12</span><span class="spacer" data-prr="connect-repos.list.header.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="connect-repos.list.header.hint"><span class="kbd" data-ui="keycap" data-prr="connect-repos.list.header.hint.key">Space</span> tick</span></div>
+              <div class="cb" data-prr="connect-repos.list.body">
+                <div class="search find" data-ui="search" data-surface="well" data-prr="connect-repos.list.search"><span data-text="tertiary" data-prr="connect-repos.list.search.label">Search repos and workspaces…</span><span class="kbd" data-ui="keycap" data-prr="connect-repos.list.search.key">/</span></div>
+
+                <div class="sec-h" style="margin:4px 0 2px" data-text="tertiary" data-prr="connect-repos.group.title">Suggested · most recent activity</div>
+                <div class="rr" data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-checked data-prr="connect-repos.group.repo.checkbox">✓</span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect-repos.group.repo.forge">GH</span><span class="mono nm" data-prr="connect-repos.group.repo.name">acme/api</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">41 open PRs · active 12 min ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+                <div class="rr" data-alt data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-checked data-prr="connect-repos.group.repo.checkbox">✓</span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="connect-repos.group.repo.forge">BB</span><span class="mono nm" data-prr="connect-repos.group.repo.name">payco/billing</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">17 open PRs · active 1 h ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+                <div class="rr" data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-checked data-prr="connect-repos.group.repo.checkbox">✓</span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect-repos.group.repo.forge">GH</span><span class="mono nm" data-prr="connect-repos.group.repo.name">acme/web</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">34 open PRs · active 3 h ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+                <div class="rr" data-alt data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-checked data-prr="connect-repos.group.repo.checkbox">✓</span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="connect-repos.group.repo.forge">BB</span><span class="mono nm" data-prr="connect-repos.group.repo.name">payco/mobile</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">8 open PRs · active yesterday</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+
+                <div class="sec-h" style="margin:12px 0 2px" data-text="tertiary" data-prr="connect-repos.group.title">acme · GitHub organisation (4 more)</div>
+                <div class="rr" data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-checked data-prr="connect-repos.group.repo.checkbox">✓</span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect-repos.group.repo.forge">GH</span><span class="mono nm" data-prr="connect-repos.group.repo.name">acme/web-admin</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">7 open PRs · active 2 days ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+                <div class="rr" data-alt data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-checked data-prr="connect-repos.group.repo.checkbox">✓</span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect-repos.group.repo.forge">GH</span><span class="mono nm" data-prr="connect-repos.group.repo.name">acme/docs</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">3 open PRs · active 2 days ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+                <div class="rr" data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-checked data-prr="connect-repos.group.repo.checkbox">✓</span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect-repos.group.repo.forge">GH</span><span class="mono nm" data-prr="connect-repos.group.repo.name">acme/infra</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">12 open PRs · active 4 days ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+                <div class="rr" data-alt data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-prr="connect-repos.group.repo.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect-repos.group.repo.forge">GH</span><span class="mono nm" data-prr="connect-repos.group.repo.name">acme/design-system</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">0 open PRs · active 3 weeks ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+
+                <div class="sec-h" style="margin:12px 0 2px" data-text="tertiary" data-prr="connect-repos.group.title">ian-personal · GitHub account (2)</div>
+                <div class="rr" data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-prr="connect-repos.group.repo.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect-repos.group.repo.forge">GH</span><span class="mono nm" data-prr="connect-repos.group.repo.name">ian-personal/dotfiles</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">0 open PRs · active 2 months ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+                <div class="rr" data-alt data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-prr="connect-repos.group.repo.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect-repos.group.repo.forge">GH</span><span class="mono nm" data-prr="connect-repos.group.repo.name">ian-personal/prr-sandbox</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">1 open PR · active 6 days ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+
+                <div class="sec-h" style="margin:12px 0 2px" data-text="tertiary" data-prr="connect-repos.group.title">payco · Bitbucket workspace (2 more)</div>
+                <div class="rr" data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-prr="connect-repos.group.repo.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="connect-repos.group.repo.forge">BB</span><span class="mono nm" data-prr="connect-repos.group.repo.name">payco/ledger</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">1 open PR · active 5 days ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+                <div class="rr" data-alt data-prr="connect-repos.group.repo"><span class="cbx" data-ui="checkbox" data-prr="connect-repos.group.repo.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="connect-repos.group.repo.forge">BB</span><span class="mono nm" data-prr="connect-repos.group.repo.name">payco/docs</span><span data-text="secondary" data-prr="connect-repos.group.repo.meta">0 open PRs · active 2 months ago</span><span class="spacer" data-prr="connect-repos.group.repo.spacer"></span></div>
+              </div>
+            </div>
+
+            <div class="card" data-ui="card" data-prr="connect-repos.summary">
+              <div class="ch" data-ui="card-header" data-prr="connect-repos.summary.header"><h2 data-prr="connect-repos.summary.header.title">Your selection</h2></div>
+              <div class="cb" style="padding:12px 14px;gap:10px" data-prr="connect-repos.summary.body">
+                <div class="sum" data-prr="connect-repos.summary.list">
+                  <div class="row" data-prr="connect-repos.summary.row"><b data-prr="connect-repos.summary.row.value">7 repos</b><span data-text="secondary" data-prr="connect-repos.summary.row.label">selected</span></div>
+                  <div class="row" data-prr="connect-repos.summary.row"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect-repos.summary.row.forge">GH</span><span data-prr="connect-repos.summary.row.value">5 GitHub repos in the acme organisation</span></div>
+                  <div class="row" data-prr="connect-repos.summary.row"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="connect-repos.summary.row.forge">BB</span><span data-prr="connect-repos.summary.row.value">2 Bitbucket repos in 1 workspace</span></div>
+                  <div class="row" data-prr="connect-repos.summary.row"><span data-prr="connect-repos.summary.row.value">122 open PRs found</span></div>
+                </div>
+                <div data-text="secondary" style="font-size:12px" data-prr="connect-repos.summary.note">The first sync reads these PRs. Checkout paths, rules files and sensitive paths are set later in Settings under Repos and checkout.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wf" data-prr="connect-repos.footer">
+        <span class="spacer" style="flex:1" data-prr="connect-repos.footer.spacer"></span>
+        <button class="btn" data-ui="button" data-prr="connect-repos.footer.back">Back <span class="kbd" data-ui="keycap" data-prr="connect-repos.footer.back.key">Esc</span></button>
+        <button class="btn primary" data-ui="button" data-variant="primary" data-prr="connect-repos.footer.next">Next: check AI engines <span class="kbd" data-ui="keycap" data-prr="connect-repos.footer.next.key">⏎</span></button>
+      </div>
+    </section>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Tab</span><span data-prr="app.hintbar.item.label">next field</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Space</span><span data-prr="app.hintbar.item.label">tick repo</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⏎</span><span data-prr="app.hintbar.item.label">next step</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘↵</span><span data-prr="app.hintbar.item.label">finish</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-prr-screen="connect">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · First run · Connect</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* connect LAYOUT only (first-run wizard, step 1 of 3). Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .wiz { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; margin: calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) calc(var(--app-inset, 8px) - var(--app-inset, 0px)); position: relative; z-index: 2; }
+  .steps { display: flex; gap: 0; padding: 10px 28px; border-bottom: 1px solid var(--border); }
+  .steps div { flex: 1; display: flex; align-items: center; gap: 8px; }
+  .steps .n { width: 20px; height: 20px; display: grid; place-items: center; font-weight: 700; font-size: 11px; flex: none; }
+  .steps .now { font-weight: 650; }
+  .wb { flex: 1; overflow: hidden; padding: 34px 28px 18px; display: flex; flex-direction: column; justify-content: flex-start; }
+  .wi { width: 100%; max-width: 1040px; margin: 0 auto; display: grid; gap: 14px; }
+  .wi h1 { font-size: 20px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pane-gap, 14px); align-items: start; }
+  .card .cb { padding: 12px 14px; gap: 10px; }
+  .res { border: 1px solid transparent; padding: 8px 10px; display: grid; gap: 6px; font-size: 12.5px; }
+  .res .r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .wf { display: flex; align-items: center; gap: 8px; padding: 10px 28px; border-top: 1px solid var(--border); }
+  .tick { width: 18px; height: 18px; display: grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="connect">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect.topbar.badge">First run</span>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status"><span data-text="secondary" data-prr="app.topbar.status.sync">Step 1 of 3</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span></div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <section class="wiz" aria-label="Set up prr" data-surface="panel" data-prr="connect.panel">
+      <div class="steps" role="list" data-prr="connect.steps">
+        <div class="now" role="listitem" data-state="current" data-current data-prr="connect.steps.step"><span class="n" data-prr="connect.steps.step.number">1</span><span data-prr="connect.steps.step.label">Connect your forges</span></div>
+        <div role="listitem" data-prr="connect.steps.step"><span class="n" data-prr="connect.steps.step.number">2</span><span data-prr="connect.steps.step.label">Pick repos</span></div>
+        <div role="listitem" data-prr="connect.steps.step"><span class="n" data-prr="connect.steps.step.number">3</span><span data-prr="connect.steps.step.label">Check AI engines</span></div>
+      </div>
+
+      <div class="wb" data-prr="connect.body">
+        <div class="wi" data-prr="connect.content">
+          <div data-prr="connect.welcome">
+            <h1 data-prr="connect.welcome.title">Welcome to prr</h1>
+            <div data-text="secondary" style="margin-top:3px;font-size:13px" data-prr="connect.welcome.text">Review pull requests in bulk from GitHub and Bitbucket Cloud. Connect at least one forge to start. Tokens are kept in your OS keychain.</div>
+          </div>
+
+          <div class="two" data-prr="connect.forges">
+            <div class="card" data-ui="card" data-prr="connect.github">
+              <div class="ch" data-ui="card-header" data-prr="connect.github.header"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect.github.header.forge">GH</span><h2 data-prr="connect.github.header.title">GitHub</h2><span class="spacer" data-prr="connect.github.header.spacer"></span><span class="chip low" data-ui="chip" data-tone="low" data-prr="connect.github.header.status">Connected</span></div>
+              <div class="cb" data-prr="connect.github.body">
+                <div class="field" data-prr="connect.github.token"><label data-ui="field-label" data-prr="connect.github.token.label">Token (fine-grained or classic)</label>
+                  <div class="inp" data-ui="field" data-prr="connect.github.token.input"><span data-prr="connect.github.token.input.value">github_pat_••••••••••••••••••••</span><span class="spacer" data-prr="connect.github.token.input.spacer"></span><button class="btn sm" data-ui="button" data-size="sm" data-prr="connect.github.token.test">Test</button></div></div>
+                <div data-text="secondary" style="font-size:12px" data-prr="connect.github.help"><a href="#" data-ui="link" data-prr="connect.github.help.link">Create a token with these scopes ↗</a></div>
+                <div class="glob" data-prr="connect.github.needed"><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect.github.needed.scope">Pull requests: read and write</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect.github.needed.scope">Contents: read</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect.github.needed.scope">Checks: read</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect.github.needed.scope">Metadata: read</span></div>
+                <div class="res" data-ui="tile" data-prr="connect.github.result">
+                  <div class="r" data-prr="connect.github.result.row"><span class="tick" data-ui="tick" data-prr="connect.github.result.tick">✓</span><b data-prr="connect.github.result.login">ianwijma</b><span data-text="secondary" data-prr="connect.github.result.host">github.com · fine-grained token</span></div>
+                  <div class="r" data-prr="connect.github.result.scopes"><span data-text="secondary" data-prr="connect.github.result.scopes.label">Scopes found</span><span class="chip low" data-ui="chip" data-tone="low" data-prr="connect.github.result.scopes.item">Pull requests: R/W</span><span class="chip low" data-ui="chip" data-tone="low" data-prr="connect.github.result.scopes.item">Contents: R</span><span class="chip low" data-ui="chip" data-tone="low" data-prr="connect.github.result.scopes.item">Checks: R</span><span class="chip low" data-ui="chip" data-tone="low" data-prr="connect.github.result.scopes.item">Metadata: R</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" data-ui="card" data-prr="connect.bitbucket">
+              <div class="ch" data-ui="card-header" data-prr="connect.bitbucket.header"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="connect.bitbucket.header.forge">BB</span><h2 data-prr="connect.bitbucket.header.title">Bitbucket Cloud</h2><span class="spacer" data-prr="connect.bitbucket.header.spacer"></span><span class="chip high" data-ui="chip" data-tone="high" data-prr="connect.bitbucket.header.status">Scope missing</span></div>
+              <div class="cb" data-prr="connect.bitbucket.body">
+                <div class="field" data-prr="connect.bitbucket.email"><label data-ui="field-label" data-prr="connect.bitbucket.email.label">Atlassian email</label>
+                  <div class="inp" data-ui="field" data-prr="connect.bitbucket.email.input"><span data-prr="connect.bitbucket.email.input.value">ian@payco.example</span></div></div>
+                <div class="field" data-prr="connect.bitbucket.token"><label data-ui="field-label" data-prr="connect.bitbucket.token.label">API token</label>
+                  <div class="inp" data-ui="field" data-prr="connect.bitbucket.token.input"><span data-prr="connect.bitbucket.token.input.value">ATATT3x••••••••••••••••••••</span><span class="spacer" data-prr="connect.bitbucket.token.input.spacer"></span><button class="btn sm" data-ui="button" data-size="sm" data-prr="connect.bitbucket.token.test">Test</button></div></div>
+                <div data-text="secondary" style="font-size:12px" data-prr="connect.bitbucket.help"><a href="#" data-ui="link" data-prr="connect.bitbucket.help.link">Create an API token with these scopes ↗</a></div>
+                <div class="glob" data-prr="connect.bitbucket.needed"><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect.bitbucket.needed.scope">read:pullrequest</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect.bitbucket.needed.scope">write:pullrequest</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect.bitbucket.needed.scope">read:repository</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect.bitbucket.needed.scope">read:workspace</span></div>
+                <div class="res" data-ui="notice" data-tone="bad" data-prr="connect.bitbucket.result">
+                  <div class="r" data-prr="connect.bitbucket.result.row"><b data-prr="connect.bitbucket.result.login">ian@payco.example</b><span data-prr="connect.bitbucket.result.host">bitbucket.org · token works, one scope is missing</span></div>
+                  <div class="r" data-prr="connect.bitbucket.result.scopes"><span data-prr="connect.bitbucket.result.scopes.label">Scopes found</span><span class="chip low" data-ui="chip" data-tone="low" data-prr="connect.bitbucket.result.scopes.item">read:pullrequest</span><span class="chip low" data-ui="chip" data-tone="low" data-prr="connect.bitbucket.result.scopes.item">write:pullrequest</span><span class="chip low" data-ui="chip" data-tone="low" data-prr="connect.bitbucket.result.scopes.item">read:repository</span><span class="chip high" data-ui="chip" data-tone="high" data-prr="connect.bitbucket.result.scopes.item">missing: read:workspace</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" data-ui="card" data-prr="connect.storage">
+            <div class="ch" data-ui="card-header" data-prr="connect.storage.header"><h2 data-prr="connect.storage.header.title">Where tokens live</h2></div>
+            <div class="cb" data-prr="connect.storage.body"><div data-text="secondary" style="font-size:12.5px" data-prr="connect.storage.body.text">Tokens are kept in the OS keychain. They never reach the browser, the AI process or the logs. Posting needs a click from you every time. You can add or remove accounts later in Settings.</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wf" data-prr="connect.footer">
+        <button class="btn" data-ui="button" data-variant="text" data-prr="connect.footer.skip">Skip Bitbucket</button>
+        <span class="spacer" style="flex:1" data-prr="connect.footer.spacer"></span>
+        <button class="btn" data-ui="button" data-disabled aria-disabled="true" data-prr="connect.footer.back">Back</button>
+        <button class="btn primary" data-ui="button" data-variant="primary" data-prr="connect.footer.next">Next: pick repos <span class="kbd" data-ui="keycap" data-prr="connect.footer.next.key">⏎</span></button>
+      </div>
+    </section>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Tab</span><span data-prr="app.hintbar.item.label">next field</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⏎</span><span data-prr="app.hintbar.item.label">next step</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘↵</span><span data-prr="app.hintbar.item.label">finish</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>

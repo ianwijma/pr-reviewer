@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" data-prr-screen="merge">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Merge (GitHub, ready)</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* merge LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .dlg { width: 680px; }
+  .dh { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .dh h2 { font-size: 15px; }
+  .db { padding: 12px 16px; display: grid; gap: 12px; }
+  .lbl { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .strat { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .vo { padding: 7px 10px; display: flex; align-items: flex-start; gap: 10px; }
+  .vo .radio { width: 14px; height: 14px; border: 2px solid currentColor; margin-top: 3px; }
+  .vo b { display: block; font-weight: 600; }
+  .vo small { display: block; font-size: 12px; }
+  .vo .kbd { margin-left: auto; }
+  .inp { font-family: var(--font); font-size: 13px; padding: 6px 10px; }
+  .box { padding: 7px 10px; min-height: 84px; font-family: var(--mono); font-size: 12px; line-height: 1.55; white-space: pre-wrap; }
+  .opts { display: grid; gap: 2px; }
+  .opt { padding: 4px 0; }
+  .gate { border: 1px solid var(--border); }
+  .gate > div { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--border); }
+  .gate > div:last-child { border-bottom: 0; }
+  .df { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="ov" data-prr="app.body" data-screen="merge">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<iframe class="bgapp" src="inbox.html" title="Inbox behind the dialog" tabindex="-1" data-prr="merge.background"></iframe>
+<div class="scrim" data-ui="scrim" data-prr="merge.scrim"></div>
+<div class="stage" style="padding-top:44px" data-prr="merge.stage">
+  <div class="modal dlg" role="dialog" aria-label="Merge pull request" data-ui="dialog" data-prr="merge.dialog">
+    <div class="dh" data-ui="dialog-header" data-prr="merge.header"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="merge.header.forge">GH</span><h2 data-prr="merge.header.title">Merge · acme/web #2284</h2><span class="spacer" style="flex:1" data-prr="merge.header.spacer"></span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="merge.header.branches">fix/focus-trap → main</span></div>
+    <div class="db" data-prr="merge.body">
+      <div data-prr="merge.strategy">
+        <div class="lbl" data-text="tertiary" data-prr="merge.strategy.label">Merge strategy · allowed on this repo</div>
+        <div class="strat" role="radiogroup" aria-label="Merge strategy" data-prr="merge.strategy.options">
+          <div class="vo" role="radio" aria-checked="true" data-ui="option" data-selected data-prr="merge.strategy.option"><span class="radio" data-ui="radio" data-prr="merge.strategy.option.radio"></span><div data-prr="merge.strategy.option.text"><b data-prr="merge.strategy.option.name">Squash and merge</b><small data-text="secondary" data-prr="merge.strategy.option.hint">2 commits become one commit on main</small></div></div>
+          <div class="vo" role="radio" aria-checked="false" data-ui="option" data-prr="merge.strategy.option"><span class="radio" data-ui="radio" data-prr="merge.strategy.option.radio"></span><div data-prr="merge.strategy.option.text"><b data-prr="merge.strategy.option.name">Rebase and merge</b><small data-text="secondary" data-prr="merge.strategy.option.hint">Replays both commits on top of main</small></div></div>
+        </div>
+      </div>
+
+      <div data-prr="merge.message">
+        <div class="lbl" data-text="tertiary" data-prr="merge.message.label">Commit message · filled in for squash</div>
+        <div class="inp" data-ui="field" style="margin-bottom:6px" data-prr="merge.message.title">Fix focus trap in command dialog (#2284)</div>
+        <div class="box" data-ui="field" data-prr="merge.message.body">* Return focus to the trigger when the dialog closes
+* Stop Tab from leaving the dialog while it is open</div>
+      </div>
+
+      <div class="opts" data-prr="merge.options">
+        <div class="opt" data-prr="merge.options.option"><div class="d" data-prr="merge.options.option.text">Delete the source branch<small data-text="secondary" data-prr="merge.options.option.hint">Removes <span class="mono" data-prr="merge.options.option.code">fix/focus-trap</span> from the remote after the merge.</small></div><span class="toggle on" role="switch" aria-checked="true" data-ui="toggle" data-checked data-prr="merge.options.option.toggle"></span></div>
+        <div class="opt" data-prr="merge.options.option"><div class="d" data-prr="merge.options.option.text">Add to the merge queue<small data-text="secondary" data-prr="merge.options.option.hint">The merge queue is on for main. The queue merges it when its turn comes.</small></div><span class="toggle" role="switch" aria-checked="false" data-ui="toggle" data-prr="merge.options.option.toggle"></span></div>
+      </div>
+
+      <div data-prr="merge.gates">
+        <div class="lbl" data-text="tertiary" data-prr="merge.gates.label">Nothing is blocking this merge</div>
+        <div class="gate" data-ui="list" data-prr="merge.gates.list">
+          <div data-prr="merge.gates.item"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="merge.gates.item.icon">✓</span><span data-prr="merge.gates.item.text">Required checks: 3 of 3 passed</span><span class="spacer" style="flex:1" data-prr="merge.gates.item.spacer"></span><span data-text="secondary" data-prr="merge.gates.item.detail">last run 14 min ago</span></div>
+          <div data-prr="merge.gates.item"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="merge.gates.item.icon">✓</span><span data-prr="merge.gates.item.text">Approvals: 1 of 1 required</span><span class="spacer" style="flex:1" data-prr="merge.gates.item.spacer"></span><span data-text="secondary" data-prr="merge.gates.item.detail">s.amrani approved</span></div>
+          <div data-prr="merge.gates.item"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="merge.gates.item.icon">✓</span><span data-prr="merge.gates.item.text">No merge conflicts with main</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="df" data-ui="dialog-footer" data-prr="merge.footer"><span data-text="secondary" style="font-size:12px" data-prr="merge.footer.note">Merges this one PR only. Bulk merging does not exist.</span><span class="spacer" style="flex:1" data-prr="merge.footer.spacer"></span><button class="btn" data-ui="button" data-prr="merge.footer.cancel">Cancel <span class="kbd" data-ui="keycap" data-prr="merge.footer.cancel.key">Esc</span></button><button class="btn primary" data-ui="button" data-variant="primary" data-prr="merge.footer.merge">Squash and merge <span class="kbd" data-ui="keycap" data-prr="merge.footer.merge.key">⌘↵</span></button></div>
+  </div>
+</div>
+</body>
+</html>

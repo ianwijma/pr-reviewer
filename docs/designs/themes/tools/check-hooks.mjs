@@ -18,7 +18,7 @@
 //   1. Every element inside <body> has its own data-prr="<where>.<region>.<part>" (lowercase, dot path, digits and dashes allowed).
 //      Exempt: <script>, <style>, <noscript>, <br>, and the children of <svg>.
 //   2. The first segment is "app" (shell shared by all screens) or the screen name (review, chat, bulk, ...).
-//      The settings-* screens share the family "settings".
+//      The settings-* screens share the family "settings". The review-* screens (PR tabs) share the family "review".
 //   3. data-ui, when present, is one of the known component kinds below (incl. ai-badge, lights, decoration).
 //      data-surface, when present, is "panel" or "well".
 //   4. <html> has data-prr-screen="<screen>" and matches the file name.
@@ -33,7 +33,7 @@ import util from 'node:util';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const designs = path.resolve(here, '..', '..');
-const KINDS = new Set(['ai-badge', 'lights', 'decoration', 'avatar', 'banner', 'button', 'card', 'card-header', 'checkbox', 'chip', 'ci', 'code-block', 'dialog', 'dialog-footer', 'dialog-subbar', 'diff-mark', 'dot', 'draft', 'field', 'field-label', 'forge', 'inline-comment', 'inline-comment-footer', 'keycap', 'link', 'list', 'match', 'message', 'meter', 'nav-item', 'notice', 'option', 'palette-item', 'panel', 'progress', 'quote', 'radio', 'scrim', 'scroll', 'search', 'segmented', 'stat-add', 'stat-del', 'status-text', 'stepper', 'subbar', 'syn', 'tab', 'table', 'theme-card', 'segment', 'cell', 'progress-fill', 'gutter', 'dialog-header', 'panel-header', 'empty', 'skeleton', 'field-error', 'theme-swatch', 'tick', 'tile', 'toggle', 'warn-text']);
+const KINDS = new Set(['ai-badge', 'lights', 'decoration', 'avatar', 'banner', 'button', 'card', 'card-header', 'checkbox', 'chip', 'ci', 'code-block', 'dialog', 'dialog-footer', 'dialog-subbar', 'diff-mark', 'dot', 'draft', 'field', 'field-label', 'forge', 'inline-comment', 'inline-comment-footer', 'keycap', 'link', 'list', 'match', 'message', 'meter', 'nav-item', 'notice', 'option', 'palette-item', 'panel', 'progress', 'quote', 'radio', 'scrim', 'scroll', 'search', 'segmented', 'stat-add', 'stat-del', 'status-text', 'stepper', 'subbar', 'syn', 'tab', 'table', 'theme-card', 'segment', 'cell', 'progress-fill', 'gutter', 'dialog-header', 'panel-header', 'empty', 'skeleton', 'field-error', 'theme-swatch', 'tick', 'tile', 'toggle', 'warn-text', 'chart', 'chart-grid', 'chart-line', 'chart-dot']);
 
 function findPlaywright() {
   const tries = [];
@@ -120,7 +120,7 @@ for (const s of screens) {
     const problems = [];
     let total = 0, hooked = 0;
     const screen = document.documentElement.getAttribute('data-prr-screen');
-    const family = (screen || '').startsWith('settings-') ? 'settings' : screen;   // settings-ai, settings-repos, settings-appearance share the "settings." family
+    const family = (screen || '').startsWith('settings-') ? 'settings' : (screen || '').startsWith('review-') ? 'review' : screen;   // settings-* share the "settings." family, review-* (the PR tabs) share "review."
     for (const el of document.body.querySelectorAll('*')) {
       if (SKIP.has(el.tagName) || el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
       total++;

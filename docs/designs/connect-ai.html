@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en" data-prr-screen="connect-ai">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · First run · Check AI engines</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* connect-ai LAYOUT only (first-run wizard, step 3 of 3). Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .wiz { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; margin: calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) calc(var(--app-inset, 8px) - var(--app-inset, 0px)); position: relative; z-index: 2; }
+  .steps { display: flex; gap: 0; padding: 10px 28px; border-bottom: 1px solid var(--border); }
+  .steps div { flex: 1; display: flex; align-items: center; gap: 8px; }
+  .steps .n { width: 20px; height: 20px; display: grid; place-items: center; font-weight: 700; font-size: 11px; flex: none; }
+  .steps .now { font-weight: 650; }
+  .wb { flex: 1; overflow: hidden; padding: 34px 28px 18px; display: flex; flex-direction: column; justify-content: flex-start; }
+  .wi { width: 100%; max-width: 1040px; margin: 0 auto; display: grid; gap: 14px; }
+  .wi h1 { font-size: 20px; }
+  .two { display: grid; grid-template-columns: 1.4fr 1fr; gap: var(--pane-gap, 14px); align-items: start; }
+  .card .cb { padding: 12px 14px; gap: 10px; }
+  .eng { padding: 10px 12px; }
+  .eng .acts { display: flex; align-items: center; gap: 8px; }
+  .wf { display: flex; align-items: center; gap: 8px; padding: 10px 28px; border-top: 1px solid var(--border); }
+  .sum { display: grid; gap: 9px; }
+  .sum .row { display: flex; align-items: center; gap: 8px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="connect-ai">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect-ai.topbar.badge">First run</span>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status"><span data-text="secondary" data-prr="app.topbar.status.sync">Step 3 of 3</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span></div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <section class="wiz" aria-label="Set up prr" data-surface="panel" data-prr="connect-ai.panel">
+      <div class="steps" role="list" data-prr="connect-ai.steps">
+        <div class="done" role="listitem" data-state="done" data-prr="connect-ai.steps.step"><span class="n" data-prr="connect-ai.steps.step.number">✓</span><span data-prr="connect-ai.steps.step.label">Connect your forges</span></div>
+        <div class="done" role="listitem" data-state="done" data-prr="connect-ai.steps.step"><span class="n" data-prr="connect-ai.steps.step.number">✓</span><span data-prr="connect-ai.steps.step.label">Pick repos</span></div>
+        <div class="now" role="listitem" data-state="current" data-current data-prr="connect-ai.steps.step"><span class="n" data-prr="connect-ai.steps.step.number">3</span><span data-prr="connect-ai.steps.step.label">Check AI engines</span></div>
+      </div>
+
+      <div class="wb" data-prr="connect-ai.body">
+        <div class="wi" data-prr="connect-ai.content">
+          <div data-prr="connect-ai.intro">
+            <h1 data-prr="connect-ai.intro.title">Check your AI engines</h1>
+            <div data-text="secondary" style="margin-top:3px;font-size:13px" data-prr="connect-ai.intro.text">prr runs the Claude Code and Codex command line tools you already have, on your own login. The AI never posts, approves or merges, and it never starts by itself.</div>
+          </div>
+
+          <div class="two" data-prr="connect-ai.layout">
+            <div class="card" data-ui="card" data-prr="connect-ai.engines">
+              <div class="ch" data-ui="card-header" data-prr="connect-ai.engines.header"><h2 data-prr="connect-ai.engines.header.title">Engines found on this machine</h2></div>
+              <div class="cb" data-prr="connect-ai.engines.body">
+                <div class="eng" data-ui="tile" data-selected data-prr="connect-ai.engines.item"><span class="radio on" data-ui="radio" data-checked data-prr="connect-ai.engines.item.radio"></span><div style="flex:1" data-prr="connect-ai.engines.item.info"><b data-prr="connect-ai.engines.item.name">Claude Code</b> <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="connect-ai.engines.item.badge">default</span><div data-text="secondary" style="font-size:12px" data-prr="connect-ai.engines.item.detail">Installed · v2.1.4 · logged in · uses your own subscription</div></div><div class="acts" data-prr="connect-ai.engines.item.actions"><a href="#" data-ui="link" style="font-size:12px" data-prr="connect-ai.engines.item.docs">Install docs ↗</a><button class="btn sm" data-ui="button" data-size="sm" data-prr="connect-ai.engines.item.recheck">Re-check <span class="kbd" data-ui="keycap" data-prr="connect-ai.engines.item.recheck.key">r</span></button></div></div>
+                <div class="eng" data-ui="tile" data-prr="connect-ai.engines.item"><span class="radio" data-ui="radio" data-prr="connect-ai.engines.item.radio"></span><div style="flex:1" data-prr="connect-ai.engines.item.info"><b data-prr="connect-ai.engines.item.name">Codex</b><div data-text="secondary" style="font-size:12px" data-prr="connect-ai.engines.item.detail">Installed · v0.9.2 · <span data-ui="warn-text" style="color:var(--warn);font-weight:600" data-prr="connect-ai.engines.item.warning">not logged in</span> · run <span class="mono" data-prr="connect-ai.engines.item.code">codex login</span></div></div><div class="acts" data-prr="connect-ai.engines.item.actions"><a href="#" data-ui="link" style="font-size:12px" data-prr="connect-ai.engines.item.docs">Install docs ↗</a><button class="btn sm" data-ui="button" data-size="sm" data-prr="connect-ai.engines.item.recheck">Re-check <span class="kbd" data-ui="keycap" data-prr="connect-ai.engines.item.recheck.key">r</span></button></div></div>
+                <div class="field" data-prr="connect-ai.engines.select"><label data-ui="field-label" data-prr="connect-ai.engines.select.label">Engine used for AI reviews and chat</label>
+                  <div class="engsel" role="radiogroup" aria-label="AI engine" style="width:max-content" data-ui="segmented" data-prr="connect-ai.engines.select.options"><span class="on" role="radio" aria-checked="true" data-ui="segment" data-selected data-prr="connect-ai.engines.select.options.option">Claude Code</span><span role="radio" aria-checked="false" data-ui="segment" data-prr="connect-ai.engines.select.options.option">Codex</span></div></div>
+                <div data-text="secondary" style="font-size:12px" data-prr="connect-ai.engines.help">The engine you pick later in the inbox, in a PR or in chat is remembered and used next time.</div>
+              </div>
+            </div>
+
+            <div class="card" data-ui="card" data-prr="connect-ai.summary">
+              <div class="ch" data-ui="card-header" data-prr="connect-ai.summary.header"><h2 data-prr="connect-ai.summary.header.title">Ready to start</h2></div>
+              <div class="cb" data-prr="connect-ai.summary.body">
+                <div class="sum" data-prr="connect-ai.summary.list">
+                  <div class="row" data-prr="connect-ai.summary.row"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="connect-ai.summary.row.forge">GH</span><span data-prr="connect-ai.summary.row.text">ianwijma · connected</span></div>
+                  <div class="row" data-prr="connect-ai.summary.row"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="connect-ai.summary.row.forge">BB</span><span data-prr="connect-ai.summary.row.text">ian@payco.example · <span data-ui="warn-text" style="color:var(--warn);font-weight:600" data-prr="connect-ai.summary.row.warning">read:workspace missing</span></span></div>
+                  <div class="row" data-prr="connect-ai.summary.row"><span data-prr="connect-ai.summary.row.text">7 repos watched · 122 open PRs</span></div>
+                  <div class="row" data-prr="connect-ai.summary.row"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="connect-ai.summary.row.badge">AI</span><span data-prr="connect-ai.summary.row.text">Claude Code is the default engine</span></div>
+                </div>
+                <div data-text="secondary" style="font-size:12px" data-prr="connect-ai.summary.note">Finish opens the inbox and starts the first sync. You can change everything later in Settings.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wf" data-prr="connect-ai.footer">
+        <span class="spacer" style="flex:1" data-prr="connect-ai.footer.spacer"></span>
+        <button class="btn" data-ui="button" data-prr="connect-ai.footer.back">Back <span class="kbd" data-ui="keycap" data-prr="connect-ai.footer.back.key">Esc</span></button>
+        <button class="btn primary" data-ui="button" data-variant="primary" data-prr="connect-ai.footer.finish">Finish and open inbox <span class="kbd" data-ui="keycap" data-prr="connect-ai.footer.finish.key">⌘↵</span></button>
+      </div>
+    </section>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Tab</span><span data-prr="app.hintbar.item.label">next field</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">r</span><span data-prr="app.hintbar.item.label">re-check</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘↵</span><span data-prr="app.hintbar.item.label">finish</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Esc</span><span data-prr="app.hintbar.item.label">back</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>

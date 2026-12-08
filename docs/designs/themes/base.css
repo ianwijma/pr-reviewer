@@ -40,9 +40,34 @@ a:where([data-ui]) { color: inherit; }   /* beats the browser's own blue link co
 [data-ui="status-text"][data-tone="bad"]  { color: var(--bad); }
 [data-ui="status-text"][data-tone="warn"] { color: var(--warn); }
 [data-ui="warn-text"] { color: var(--warn); }
+/* text button: no box, link colour, underlined (secondary escape actions such as "Skip Bitbucket") */
+[data-ui="button"][data-variant="text"] { background: transparent; box-shadow: none; color: var(--link, var(--accent, LinkText)); text-decoration: underline; text-underline-offset: 3px; }
 [data-ui="chip"][data-tone="info"] { background: var(--accent-bg); color: var(--on-accent-bg, var(--text)); }
 [data-ui="banner"][data-tone="info"] { background: var(--accent-bg); color: var(--text); }
 [data-ui="banner"][data-tone="warn"] { background: var(--warn-bg); color: var(--text); }
+[data-ui="banner"][data-tone="bad"]  { background: var(--bad-bg); color: var(--text); }
+[data-ui="banner"][data-tone="muted"] { background: var(--surface-3); color: var(--text); }
+/* merge dialog: a row that blocks the merge is tinted red, with a solid bar on its left edge and a filled marker */
+[data-prr$="gates.item"][data-tone="bad"] { background: var(--bad-bg); box-shadow: inset 4px 0 0 var(--bad-fill, var(--bad)); }
+/* submit progress: a failed post is tinted red like a blocking row; a waiting post has a neutral marker */
+[data-prr="confirm-progress.list.item"][data-tone="bad"] { background: var(--bad-bg); box-shadow: inset 4px 0 0 var(--bad-fill, var(--bad)); }
+[data-prr="confirm-progress.list.item"][data-tone="bad"] [data-ui="tick"] { background: var(--bad); color: var(--on-bad-fill, #fff); }
+[data-prr="confirm-progress.list.item"][data-tone="muted"] [data-ui="tick"] { background: var(--surface-3); color: var(--text-2, var(--text)); }
+[data-prr$="gates.item"][data-tone="bad"] [data-ui="ci"] { background: var(--bad); color: var(--on-bad-fill, #fff); border-radius: 999px; width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; }
+/* charts (metrics): an <svg data-ui="chart"> sets the label colour; shapes read tokens only */
+[data-ui="chart"] { color: var(--text-3); }
+[data-ui="chart-grid"] { stroke: color-mix(in srgb, var(--text) 12%, transparent); }
+[data-ui="chart-line"] { stroke: var(--accent); }
+[data-ui="chart-line"][data-tone="muted"] { stroke: var(--text-3); }
+[data-ui="chart-dot"] { fill: color-mix(in srgb, var(--accent) 45%, transparent); stroke: var(--accent); }
+[data-ui="chart-dot"][data-tone="solid"] { fill: var(--accent); stroke: var(--card, var(--surface)); }
+/* wizard steps (connect, connect-repos, connect-ai): same look as the bulk steps */
+[data-prr$="steps"] { background: var(--surface); box-shadow: inset 0 -1px 0 var(--border); }
+[data-prr$="steps.step"] { color: var(--text-2); }
+[data-prr$="steps.step"][data-state="done"], [data-prr$="steps.step"][data-state="current"] { color: var(--text); }
+[data-prr$="steps.step.number"] { border-radius: 50%; background: var(--surface-3); }
+[data-prr$="steps.step"][data-state="done"] [data-prr$="step.number"] { background: var(--ok-solid, var(--ok)); color: var(--on-ok-solid, var(--on-ok, var(--surface))); }
+[data-prr$="steps.step"][data-state="current"] [data-prr$="step.number"] { background: var(--accent); color: var(--accent-fg); }
 /* small "AI" mark inside a button (e.g. Start AI review): follows the button's text colour, so it passes contrast on any fill */
 [data-ui="ai-badge"] { color: inherit; background: transparent; box-shadow: inset 0 0 0 1px currentColor; border-radius: var(--r-xs); }
 [data-ui="tick"] { border-radius: 50%; background: var(--ok-solid, var(--ok)); color: var(--on-ok-solid, var(--on-ok, var(--surface))); }
@@ -136,6 +161,10 @@ a:where([data-ui]) { color: inherit; }   /* beats the browser's own blue link co
 [data-prr="bulk.clusters.item.bar.segment"][data-tone="ok"]   { background: var(--ok-fill); }
 [data-prr="bulk.clusters.item.bar.segment"][data-tone="warn"] { background: var(--warn-fill); }
 [data-prr="bulk.clusters.item.bar.segment"][data-tone="bad"]  { background: var(--bad-fill); }
+/* result bar of a bulk run (bulk-run) and the stacked bars of metrics: same segments as the cluster bar */
+[data-prr="bulk-run.progress.bar"], [data-prr="metrics.precision.bar"] { border-radius: var(--r-xs); }
+[data-prr="bulk-run.progress.bar.segment"][data-tone="ok"]  { background: var(--ok-fill); }
+[data-prr="bulk-run.progress.bar.segment"][data-tone="bad"] { background: var(--bad-fill); }
 
 /* ---------- dialogs (confirm, ai-confirm, palette, shortcuts) ---------- */
 [data-ui="scrim"] { background: var(--scrim); backdrop-filter: var(--scrim-blur, blur(7px) saturate(115%)); -webkit-backdrop-filter: var(--scrim-blur, blur(7px) saturate(115%)); }
@@ -174,9 +203,9 @@ a:where([data-ui]) { color: inherit; }   /* beats the browser's own blue link co
 [data-prr="review.header"], [data-prr="chat.header"] { background: var(--surface); }
 [data-prr="review.header"] { color: var(--text); }
 [data-prr="review.header.meta-row"] { color: var(--text-2); }
-[data-prr="review.viewer"], [data-prr="chat.viewer"], [data-prr="review.findings"], [data-prr="bulk.confirm"] { background: var(--surface); }
+[data-prr="review.viewer"], [data-prr="chat.viewer"], [data-prr="review.findings"], [data-prr="bulk.confirm"], [data-prr="ai-jobs.panel"] { background: var(--surface); }
 [data-prr="review.viewer.toolbar"] { background: var(--surface); }
-[data-prr="review.files.group.step"] { border-radius: 50%; background: var(--accent-bg); color: var(--accent); }
+[data-prr="review.files.group.step"], [data-prr="review.overview.summary.concern.step"] { border-radius: 50%; background: var(--accent-bg); color: var(--accent); }
 [data-prr="review.files.group.note.text"] { color: var(--text-2); }
 [data-prr="review.findings.notice"] { border-radius: var(--r); }
 [data-prr="review.files.file"] { color: var(--text); border-radius: var(--r-pill); }
@@ -240,6 +269,11 @@ a:where([data-ui]) { color: inherit; }   /* beats the browser's own blue link co
 [data-prr="bulk.detail.members.table.row"][data-current] td:first-child { border-radius: var(--r) 0 0 var(--r); }
 [data-prr="bulk.detail.members.table.row"][data-current] td:last-child { border-radius: 0 var(--r) var(--r) 0; }
 [data-prr="bulk.detail.members.table.row"][data-held] td { background: color-mix(in srgb, var(--bad-bg) 55%, var(--surface)); }
+/* every other table (ai-jobs, audit, bulk-confirm, review-checks): current row = keyboard cursor, same look as the bulk members table */
+[data-ui="table"] tr[data-current] td { background: var(--accent-bg); }
+[data-ui="table"] tr[data-current] td:first-child { border-radius: var(--r) 0 0 var(--r); }
+[data-ui="table"] tr[data-current] td:last-child { border-radius: 0 var(--r) var(--r) 0; }
+[data-ui="table"] tr[data-held] td { background: color-mix(in srgb, var(--bad-bg) 55%, var(--surface)); }
 
 /* ---------- settings ---------- */
 [data-prr$="option.hint"] { color: var(--text-3); }
@@ -258,7 +292,7 @@ a:where([data-ui]) { color: inherit; }   /* beats the browser's own blue link co
   border-radius: 0 0 var(--r-lg) var(--r-lg);
   box-shadow: var(--file-header-shadow, inset 0 2px 0 var(--rim-hi), inset 1.5px 0 0 var(--rim-hi), inset 0 -2px 0 var(--edge-low), 0 0 0 1px var(--hairline), 0 10px 18px var(--drop));
 }
-[data-prr="chat.drawer"] { background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-card), 0 12px 32px var(--drop); }
+[data-prr="chat.drawer"], [data-prr="ai-jobs.drawer"] { background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-card), 0 12px 32px var(--drop); }
 [data-prr="chat.drawer.composer"] { background: transparent; }
 [data-prr="chat.drawer.composer"]::before { background: linear-gradient(180deg, transparent, var(--surface)); }
 [data-prr="chat.drawer.composer.input"] {

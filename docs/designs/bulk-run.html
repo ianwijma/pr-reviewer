@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en" data-prr-screen="bulk-run">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Bulk approve result (6 PRs, 1 failed)</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* bulk-run LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  body.ov .stage { padding-top: 90px; }
+  .dlg { width: 860px; }
+  .dh { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .dh h2 { font-size: 15px; }
+  .db { padding: 12px 16px; display: grid; gap: 10px; }
+  .bar { height: 6px; display: flex; overflow: hidden; }
+  .bar i { display: block; height: 100%; }
+  .prog { display: flex; align-items: center; gap: 12px; }
+  .prog .bar { flex: 1; }
+  .tgt { border: 1px solid var(--border); }
+  table.t td { padding: 5px 8px; font-size: 12.5px; }
+  table.t th { padding: 4px 8px; }
+  table.t td.ttl { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+  .res { display: inline-flex; align-items: center; gap: 8px; }
+  .fail { display: flex; align-items: center; gap: 10px; padding: 7px 10px; font-size: 12.5px; }
+  .fail b { white-space: nowrap; }
+  .df { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="ov" data-prr="app.body" data-screen="bulk-run">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<iframe class="bgapp" src="bulk.html" title="Bulk screen behind the dialog" tabindex="-1" data-prr="bulk-run.background"></iframe>
+<div class="scrim" data-ui="scrim" data-prr="bulk-run.scrim"></div>
+<div class="stage" data-prr="bulk-run.stage">
+  <div class="modal dlg" role="dialog" aria-label="Bulk approve result" data-ui="dialog" data-prr="bulk-run.dialog">
+    <div class="dh" data-ui="dialog-header" data-prr="bulk-run.header"><h2 data-prr="bulk-run.header.title">Approve 6 pull requests · finished</h2><span class="spacer" style="flex:1" data-prr="bulk-run.header.spacer"></span><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-run.header.done">5 posted</span><span class="chip high" data-ui="chip" data-tone="high" data-prr="bulk-run.header.failed">1 needs a retry</span></div>
+    <div class="db" data-prr="bulk-run.body">
+      <div class="prog" data-prr="bulk-run.progress"><div class="bar" role="progressbar" aria-valuenow="6" aria-valuemax="6" aria-label="6 of 6 processed" data-ui="meter" data-prr="bulk-run.progress.bar"><i style="width:83.33%" data-tone="ok" data-ui="progress-fill" data-prr="bulk-run.progress.bar.segment"></i><i style="width:16.67%" data-tone="bad" data-ui="progress-fill" data-prr="bulk-run.progress.bar.segment"></i></div><span data-text="secondary" style="font-size:12px" data-prr="bulk-run.progress.text">6 of 6 processed · 11 s</span></div>
+
+      <div class="fail" data-ui="notice" data-tone="bad" data-prr="bulk-run.failed"><b data-prr="bulk-run.failed.title">payco/mobile #590:</b><span data-prr="bulk-run.failed.text">approved, but the note comment failed (Bitbucket answered 429). Retry posts only the missing comment.</span><span class="spacer" style="flex:1" data-prr="bulk-run.failed.spacer"></span><button class="btn sm" data-ui="button" data-size="sm" data-prr="bulk-run.failed.retry">Retry <span class="kbd" data-ui="keycap" data-prr="bulk-run.failed.retry.key">r</span></button></div>
+
+      <div class="tgt" data-ui="list" data-prr="bulk-run.results">
+        <table class="t" data-ui="table" data-prr="bulk-run.results.table">
+          <thead data-prr="bulk-run.results.table.head"><tr data-prr="bulk-run.results.table.head.row"><th data-prr="bulk-run.results.table.head.cell"></th><th data-prr="bulk-run.results.table.head.cell">Pull request</th><th data-prr="bulk-run.results.table.head.cell">Title</th><th data-prr="bulk-run.results.table.head.cell">Result</th></tr></thead>
+          <tbody data-prr="bulk-run.results.table.body">
+            <tr data-prr="bulk-run.results.table.row"><td data-ui="cell" data-first data-prr="bulk-run.results.table.cell"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-run.results.table.forge">GH</span></td><td class="mono" data-ui="cell" data-prr="bulk-run.results.table.cell">acme/web #2301</td><td class="ttl" data-ui="cell" data-prr="bulk-run.results.table.cell">chore(deps): bump lodash from 4.17.15 to 4.17.21</td><td data-ui="cell" data-last data-prr="bulk-run.results.table.cell"><span class="res" data-prr="bulk-run.results.table.result"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-run.results.table.result.chip">Approved</span></span></td></tr>
+            <tr data-alt data-prr="bulk-run.results.table.row"><td data-ui="cell" data-first data-prr="bulk-run.results.table.cell"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-run.results.table.forge">GH</span></td><td class="mono" data-ui="cell" data-prr="bulk-run.results.table.cell">acme/api #4409</td><td class="ttl" data-ui="cell" data-prr="bulk-run.results.table.cell">chore(deps): bump lodash from 4.17.20 to 4.17.21</td><td data-ui="cell" data-last data-prr="bulk-run.results.table.cell"><span class="res" data-prr="bulk-run.results.table.result"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-run.results.table.result.chip">Approved</span></span></td></tr>
+            <tr data-prr="bulk-run.results.table.row"><td data-ui="cell" data-first data-prr="bulk-run.results.table.cell"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="bulk-run.results.table.forge">BB</span></td><td class="mono" data-ui="cell" data-prr="bulk-run.results.table.cell">payco/billing #899</td><td class="ttl" data-ui="cell" data-prr="bulk-run.results.table.cell">Bump lodash from 4.17.19 to 4.17.21</td><td data-ui="cell" data-last data-prr="bulk-run.results.table.cell"><span class="res" data-prr="bulk-run.results.table.result"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-run.results.table.result.chip">Approved</span><span data-text="secondary" data-prr="bulk-run.results.table.result.detail">+ note comment</span></span></td></tr>
+            <tr data-alt data-prr="bulk-run.results.table.row"><td data-ui="cell" data-first data-prr="bulk-run.results.table.cell"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-run.results.table.forge">GH</span></td><td class="mono" data-ui="cell" data-prr="bulk-run.results.table.cell">acme/web-admin #771</td><td class="ttl" data-ui="cell" data-prr="bulk-run.results.table.cell">chore(deps): bump lodash from 4.17.20 to 4.17.21</td><td data-ui="cell" data-last data-prr="bulk-run.results.table.cell"><span class="res" data-prr="bulk-run.results.table.result"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-run.results.table.result.chip">Approved</span></span></td></tr>
+            <tr data-prr="bulk-run.results.table.row"><td data-ui="cell" data-first data-prr="bulk-run.results.table.cell"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="bulk-run.results.table.forge">GH</span></td><td class="mono" data-ui="cell" data-prr="bulk-run.results.table.cell">acme/docs #310</td><td class="ttl" data-ui="cell" data-prr="bulk-run.results.table.cell">chore(deps): bump lodash from 4.17.20 to 4.17.21</td><td data-ui="cell" data-last data-prr="bulk-run.results.table.cell"><span class="res" data-prr="bulk-run.results.table.result"><span class="chip low" data-ui="chip" data-tone="low" data-prr="bulk-run.results.table.result.chip">Approved</span></span></td></tr>
+            <tr data-current data-alt data-prr="bulk-run.results.table.row"><td data-ui="cell" data-first data-prr="bulk-run.results.table.cell"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="bulk-run.results.table.forge">BB</span></td><td class="mono" data-ui="cell" data-prr="bulk-run.results.table.cell">payco/mobile #590</td><td class="ttl" data-ui="cell" data-prr="bulk-run.results.table.cell">Bump lodash from 4.17.19 to 4.17.21</td><td data-ui="cell" data-last data-prr="bulk-run.results.table.cell"><span class="res" data-prr="bulk-run.results.table.result"><span class="chip high" data-ui="chip" data-tone="high" data-prr="bulk-run.results.table.result.chip">Note failed</span><span data-text="secondary" data-prr="bulk-run.results.table.result.detail">approved · comment 429</span></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div data-text="secondary" style="font-size:12px" data-prr="bulk-run.held">Held back, as chosen: payco/billing #897 (CI failing) and acme/infra #316 (deviates from its cluster).</div>
+    </div>
+    <div class="df" data-ui="dialog-footer" data-prr="bulk-run.footer"><span data-text="secondary" style="font-size:12px" data-prr="bulk-run.footer.note">Run bulk-0007 · saved to the audit log</span><span class="spacer" style="flex:1" data-prr="bulk-run.footer.spacer"></span><button class="btn" data-ui="button" data-prr="bulk-run.footer.audit">Open audit entry <span class="kbd" data-ui="keycap" data-prr="bulk-run.footer.audit.key">g l</span></button><button class="btn primary" data-ui="button" data-variant="primary" data-prr="bulk-run.footer.close">Close <span class="kbd" data-ui="keycap" data-prr="bulk-run.footer.close.key">Esc</span></button></div>
+  </div>
+</div>
+</body>
+</html>

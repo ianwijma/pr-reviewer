@@ -35,6 +35,7 @@ Suffix selectors (`$=`) let one rule serve review **and** chat: `[data-prr$="dif
 | Containers | `card` `card-header` `panel` `panel-header` `tile` `theme-card` `theme-swatch` `list` `draft` `inline-comment` `inline-comment-footer` `subbar` `scroll` `table` `cell` |
 | Overlays | `dialog` `dialog-header` `dialog-footer` `dialog-subbar` `scrim` |
 | Feedback | `banner` `notice` `meter` `progress` `progress-fill` `empty` `skeleton` `field-error` |
+| Charts | `chart` (an `svg`), `chart-grid` (grid and axis lines), `chart-line` (a series; tone `muted` = secondary series), `chart-dot` (a point; tone `solid` = the latest point). Metrics screen. |
 | Diff | `gutter` (old number, new number and sign cells), `diff-mark` |
 | Slots | `lights` (top-bar window-dots slot), `decoration` (top-bar layer) |
 
@@ -83,10 +84,10 @@ A theme should target the kinds above instead; base keeps these for older themes
 | `data-ci` | `pass fail run` | rows, `ci` icons |
 | `data-kind` | sidebar items `view repo section`; avatar `bot`; diff lines and marks `add del context hunk` | items |
 | `data-status` | `added modified renamed` | review file status letters |
-| `data-state` | `done current` | bulk steps |
+| `data-state` | `done current` | bulk steps, connect wizard steps (`connect*.steps.step`) |
 | `data-syn` | `keyword string function comment` | `syn` tokens |
 | `data-size` | `sm` | buttons |
-| `data-variant` | button: `primary soft approve danger ghost ai` (none = default) | buttons |
+| `data-variant` | button: `primary soft approve danger ghost ai text` (none = default; `text` = a button that looks like an underlined link, e.g. "Skip Bitbucket") | buttons |
 | `data-tone` | see below | per kind |
 
 `data-tone` per kind:
@@ -97,9 +98,10 @@ A theme should target the kinds above instead; base keeps these for older themes
 | `dot` | `warn bad` |
 | `tile` | `warn` |
 | `notice`, `status-text` | `bad ok warn` |
-| `banner` | `info warn` |
+| `banner` | `info warn bad muted` |
 | `inline-comment` | `ai` |
 | bulk cluster bar segment (`progress-fill`) | `ok warn bad none` |
+| blocking row `merge-blocked.gates.item`; failed or waiting post `confirm-progress.list.item` | `bad` (red tint, 4px left bar, filled marker; uses `--bad` and `--on-bad-fill`); `muted` (waiting, neutral marker) |
 
 Which chip tone means what: `high/med/low` = risk, `ai` = AI content, `accent` = a count or selection hint, `outline` = neutral label ("Yours", "Built-in"), `filter` = a toggle-like filter, `info` = the "In use" chip, `warn` = an expiry or caution.
 
@@ -156,6 +158,13 @@ A second, shared kind next to `data-ui`. Base paints nothing from it; it lets on
 | dialogs | | `palette.*` `palette-theme.*` `shortcuts.*` `confirm.*` `ai-confirm.*`, each with `.scrim` `.stage` `.dialog` `.header` `.body` `.footer` |
 | settings | | `settings.content`; `settings.accounts.*` `settings.ai.*` `settings.repos.*` `settings.appearance.*` -> cards (`.header` `.body`), `.option` (`.text` `.hint` `.toggle` `.meter` `.value`), `.themes.item` (`.preview` `.name` `.source` `.mode` `.use`; a `theme-card`, not a `tile`) |
 | states | | `states.disabled` `states.empty` `states.loading` `states.error` `states.focus` `states.scrollbars`, each a `card` |
+| connect | | `connect`, `connect-repos`, `connect-ai` (first run, 3 steps): `.steps` `.step` (`.number` `.label`), forge cards, footer actions |
+| merge, bulk dialogs | | `merge`, `merge-blocked`, `bulk-confirm`, `bulk-run`: dialogs over the inbox (same pattern as `confirm`). `bulk-run.progress.bar.segment` takes `data-tone` `ok` / `bad`; tables use the generic `table` / `cell` rules (`tr[data-current]`, `tr[data-held]`) |
+| panels | | `ai-jobs` (`.panel` `.drawer`), `metrics` (cards, `.precision.bar`), `audit` (table), `banners` (banner list, stale marker) |
+| settings tabs | | `settings.review.*` `settings.keyboard.*` `settings.disclosure.*` `settings.data.*` |
+| PR review tabs | | `review-overview`, `review-conversation`, `review-checks` share the family `review.` with the Files tab (`review.header.*`, `review.tabs.*`, `review.drafts.*`); tab bodies are `review.overview.*`, `review.conversation.*` (timeline `event`, `thread`, `posted`), `review.checks.*` (`table`, `summary`), `review.evidence.*`. `check-hooks` maps `review-*` to `review.` |
+| submit progress | | `confirm-progress`: dialog over `review` (same pattern as `confirm`): `.summary.bar`, `.list.item` (`.icon` `.title` `.detail` `.state` `.retry`) |
+| top nav | | `app.topbar.nav.item` now has six items on every screen: Inbox, Bulk, AI jobs, Metrics, Audit log, Settings (decision 58) |
 
 This table is a map, not the truth. **The truth is `check-hooks --map <screen>`.**
 

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" data-prr-screen="settings-review">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Settings · Review</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="settings-review">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" data-prr="app.topbar.nav"><a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a><a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g b</span></a><a href="ai-jobs.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g j</span></a><a href="metrics.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g m</span></a><a href="audit.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Audit log</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g l</span></a><a href="settings.html" aria-current="page" data-prr="app.topbar.nav.item" data-ui="nav-item" data-current><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a></nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status"><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span></div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <aside class="side" aria-label="Settings sections" data-prr="app.sidebar">
+      <a href="settings.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Accounts</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">1</span></a>
+      <a href="settings-ai.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">AI engines</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">2</span></a>
+      <a href="settings-repos.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Repos and checkout</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">3</span></a>
+      <a href="settings-review.html" aria-current="true" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section" data-current><span data-prr="app.sidebar.item.label">Review</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">4</span></a>
+      <a href="settings-appearance.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Appearance</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">5</span></a>
+      <a href="settings-keyboard.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Keyboard</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">6</span></a>
+      <a href="settings-disclosure.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Disclosure</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">7</span></a>
+      <a href="settings-data.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Data</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">8</span></a>
+    </aside>
+
+    <div class="content" data-prr="settings.content">
+      <div class="card" data-ui="card" data-prr="settings.review.diff">
+        <div class="ch" data-ui="card-header" data-prr="settings.review.diff.header"><h2 data-prr="settings.review.diff.header.title">Diff</h2></div>
+        <div class="cb" data-prr="settings.review.diff.body">
+          <div class="field" data-prr="settings.review.diff.view"><label data-ui="field-label" data-prr="settings.review.diff.view.label">Default diff view</label>
+            <div class="seg" role="radiogroup" aria-label="Default diff view" style="width:max-content" data-ui="segmented" data-prr="settings.review.diff.view.options"><span class="on" role="radio" aria-checked="true" data-ui="segment" data-selected data-prr="settings.review.diff.view.options.option">Split</span><span role="radio" aria-checked="false" data-ui="segment" data-prr="settings.review.diff.view.options.option">Unified</span></div></div>
+          <div data-text="secondary" style="font-size:12.5px" data-prr="settings.review.diff.view.help">You can still switch per PR with <span class="kbd" data-ui="keycap" data-prr="settings.review.diff.view.help.key">u</span> in the review screen.</div>
+          <div class="field" data-prr="settings.review.diff.order"><label data-ui="field-label" data-prr="settings.review.diff.order.label">File order in the tree</label>
+            <div class="seg" role="radiogroup" aria-label="File order" style="width:max-content" data-ui="segmented" data-prr="settings.review.diff.order.options"><span class="on" role="radio" aria-checked="true" data-ui="segment" data-selected data-prr="settings.review.diff.order.options.option">By concern</span><span role="radio" aria-checked="false" data-ui="segment" data-prr="settings.review.diff.order.options.option">By folder</span></div></div>
+          <div data-text="secondary" style="font-size:12.5px" data-prr="settings.review.diff.order.help">By concern groups files by what the AI says they are for. Without an AI run, files are listed by folder.</div>
+        </div>
+      </div>
+
+      <div class="col" data-prr="settings.review.column">
+        <div class="card" data-ui="card" data-prr="settings.review.noise">
+          <div class="ch" data-ui="card-header" data-prr="settings.review.noise.header"><h2 data-prr="settings.review.noise.header.title">Hidden noise</h2></div>
+          <div class="cb" data-prr="settings.review.noise.body">
+            <div class="opt" data-prr="settings.review.noise.option"><div class="d" data-prr="settings.review.noise.option.text">Hide noise files by default<small data-text="secondary" data-prr="settings.review.noise.option.hint">Generated files are collapsed at the bottom of the file tree ("12 generated files hidden"). Toggle per PR with <span class="kbd" data-ui="keycap" data-prr="settings.review.noise.option.key">h</span>.</small></div><span class="toggle on" role="switch" aria-checked="true" data-ui="toggle" data-checked data-prr="settings.review.noise.option.toggle"></span></div>
+            <div class="field" data-prr="settings.review.noise.globs"><label data-ui="field-label" data-prr="settings.review.noise.globs.label">What counts as noise (default for every repo)</label><div class="glob" data-prr="settings.review.noise.globs.list"><span class="chip outline mono" data-ui="chip" data-tone="outline" data-prr="settings.review.noise.globs.item">*.lock</span><span class="chip outline mono" data-ui="chip" data-tone="outline" data-prr="settings.review.noise.globs.item">dist/**</span><span class="chip outline mono" data-ui="chip" data-tone="outline" data-prr="settings.review.noise.globs.item">*.snap</span></div></div>
+            <div data-text="secondary" style="font-size:12.5px" data-prr="settings.review.noise.help">Each repo can change its own noise globs under <a href="settings-repos.html" data-ui="link" data-prr="settings.review.noise.help.link">Repos and checkout</a>.</div>
+          </div>
+        </div>
+        <div class="card" data-ui="card" data-prr="settings.review.sampling">
+          <div class="ch" data-ui="card-header" data-prr="settings.review.sampling.header"><h2 data-prr="settings.review.sampling.header.title">Sampling</h2></div>
+          <div class="cb" data-prr="settings.review.sampling.body"><div data-text="secondary" style="font-size:12.5px" data-prr="settings.review.sampling.body.text">Sampling is not set here. You choose the sample size for each group of similar PRs on the <a href="bulk.html" data-ui="link" data-prr="settings.review.sampling.body.link">Bulk screen</a>. prr only suggests one.</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Tab</span> <span data-prr="app.hintbar.item.label">next field</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">1</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">8</span> <span data-prr="app.hintbar.item.label">section</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘↵</span> <span data-prr="app.hintbar.item.label">save</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Esc</span> <span data-prr="app.hintbar.item.label">back</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span> <span data-prr="app.hintbar.item.label">commands</span></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span> <span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>

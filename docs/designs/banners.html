@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en" data-prr-screen="banners">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Shared banners and stale marker</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* banners LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .content { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .bn { display: grid; gap: 4px; }
+  .bn .banner { border: 0; border-radius: 0; padding: 8px 12px; align-items: flex-start; }
+  .bn .banner .t { flex: 1; min-width: 0; line-height: 1.45; }
+  .bn .banner .t b { display: block; }
+  .bn .banner .acts { display: flex; align-items: center; gap: 8px; flex: none; }
+  .where { font-size: 12px; padding: 0 2px 6px; }
+  .pn { border: 1px solid transparent; }
+  .pn .ph { padding: 7px 12px; }
+  .pn .row { display: flex; align-items: center; gap: 10px; padding: 6px 12px; font-size: 13px; border-top: 1px solid var(--border); }
+  .pn .row .sp { flex: 1; }
+  .pn .row .mono { font-family: var(--mono); font-size: 12px; }
+  .stale-row { display: grid; gap: 6px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="banners">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" data-prr="app.topbar.nav"><a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a><a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g b</span></a><a href="ai-jobs.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g j</span></a><a href="metrics.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g m</span></a><a href="audit.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Audit log</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g l</span></a><a href="settings.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a></nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status"><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span></div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <div class="content" data-prr="banners.content">
+      <div class="col" data-prr="banners.column">
+        <div class="card" data-ui="card" data-prr="banners.list">
+          <div class="ch" data-ui="card-header" data-prr="banners.list.header"><h2 data-prr="banners.list.header.title">Banners</h2><span data-text="secondary" style="font-size:12px" data-prr="banners.list.header.note">Shown at the top of the screen they affect</span></div>
+          <div class="cb bn" data-prr="banners.list.body">
+            <div class="where" data-text="secondary" data-prr="banners.list.where">PR review, when this repo has no local checkout. Dismiss it per PR.</div>
+            <div class="banner info" data-ui="banner" data-tone="info" role="status" data-prr="banners.list.checkout"><div class="t" data-prr="banners.list.checkout.text"><b data-prr="banners.list.checkout.title">Reading from the API only</b>acme/api has no local checkout, so whole-file context and project tools are off.</div><div class="acts" data-prr="banners.list.checkout.actions"><button class="btn sm" data-ui="button" data-size="sm" aria-label="Dismiss for this PR" data-prr="banners.list.checkout.actions.dismiss">Dismiss</button><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="banners.list.checkout.actions.main">Set up checkout</button></div></div>
+
+            <div class="where" data-text="secondary" style="padding-top:8px" data-prr="banners.list.where">Any screen, while a forge has no calls left.</div>
+            <div class="banner warn" data-ui="banner" data-tone="warn" role="status" data-prr="banners.list.rate"><div class="t" data-prr="banners.list.rate.text"><b data-prr="banners.list.rate.title">Bitbucket rate limit used up. Resets at 14:32 (in 18 min).</b>Paused until then: background refresh and loading new diffs. Cached PRs stay readable.</div><div class="acts" data-prr="banners.list.rate.actions"><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="banners.list.rate.actions.main">See rate budget</button></div></div>
+
+            <div class="where" data-text="secondary" style="padding-top:8px" data-prr="banners.list.where">Any screen, when a forge refuses the token.</div>
+            <div class="banner bad" data-ui="banner" data-tone="bad" role="alert" data-prr="banners.list.token"><div class="t" data-prr="banners.list.token.text"><b data-prr="banners.list.token.title">GitHub token expired on 3 Dec</b>Nothing from github.com can sync or be posted until you replace it. Bitbucket is not affected.</div><div class="acts" data-prr="banners.list.token.actions"><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="banners.list.token.actions.main">Fix in Settings</button></div></div>
+
+            <div class="where" data-text="secondary" style="padding-top:8px" data-prr="banners.list.where">Where an AI run can start, when the engine cannot run.</div>
+            <div class="banner warn" data-ui="banner" data-tone="warn" role="status" data-prr="banners.list.engine"><div class="t" data-prr="banners.list.engine.text"><b data-prr="banners.list.engine.title">Claude Code is logged out</b>AI reviews and chat cannot start. Run <span class="mono" style="font-family:var(--mono)" data-prr="banners.list.engine.text.cmd">claude login</span> in a terminal, then check again.</div><div class="acts" data-prr="banners.list.engine.actions"><button class="btn sm" data-ui="button" data-size="sm" data-prr="banners.list.engine.actions.settings">AI engines</button><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="banners.list.engine.actions.main">Re-check</button></div></div>
+
+            <div class="where" data-text="secondary" style="padding-top:8px" data-prr="banners.list.where">AI jobs and chat, when an engine reports its usage limit.</div>
+            <div class="banner warn" data-ui="banner" data-tone="warn" role="status" data-prr="banners.list.limit"><div class="t" data-prr="banners.list.limit.text"><b data-prr="banners.list.limit.title">Claude Code hit its usage limit. Queue paused until 16:00 (in 1 h 12 min).</b>2 jobs are waiting in the queue. Running chats stopped.</div><div class="acts" data-prr="banners.list.limit.actions"><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="banners.list.limit.actions.main">Open AI jobs</button></div></div>
+
+            <div class="where" data-text="secondary" style="padding-top:8px" data-prr="banners.list.where">Any screen, when prr cannot reach the internet or a forge is down.</div>
+            <div class="banner muted" data-ui="banner" data-tone="muted" role="status" data-prr="banners.list.offline"><div class="t" data-prr="banners.list.offline.text"><b data-prr="banners.list.offline.title">Offline: github.com is not answering</b>Showing saved data from 14:02. prr tries again every 30 s. Posting is off until it is back.</div><div class="acts" data-prr="banners.list.offline.actions"><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="banners.list.offline.actions.main">Retry now</button></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col" data-prr="banners.column">
+        <div class="card" data-ui="card" data-prr="banners.stale">
+          <div class="ch" data-ui="card-header" data-prr="banners.stale.header"><h2 data-prr="banners.stale.header.title">Stale data marker</h2></div>
+          <div class="cb stale-row" data-prr="banners.stale.body">
+            <div data-text="secondary" style="font-size:12px" data-prr="banners.stale.where">A panel older than its refresh interval shows the marker in its header. The data stays visible.</div>
+            <div class="pn" data-ui="card" data-surface="well" data-prr="banners.stale.fresh">
+              <div class="ph" data-prr="banners.stale.fresh.header"><b data-prr="banners.stale.fresh.header.title">Review requested</b><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="banners.stale.fresh.header.count">23</span><span style="flex:1" data-prr="banners.stale.fresh.header.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="banners.stale.fresh.header.age">Synced 40 s ago</span></div>
+              <div class="row" data-prr="banners.stale.fresh.row"><span class="mono" data-prr="banners.stale.fresh.row.ref">acme/api #4412</span><span data-prr="banners.stale.fresh.row.title">Rework session refresh and token rotation</span></div>
+            </div>
+            <div class="pn" data-ui="card" data-surface="well" data-prr="banners.stale.old">
+              <div class="ph" data-prr="banners.stale.old.header"><b data-prr="banners.stale.old.header.title">Review requested</b><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="banners.stale.old.header.count">23</span><span style="flex:1" data-prr="banners.stale.old.header.spacer"></span><span class="chip warn" data-ui="chip" data-tone="warn" data-prr="banners.stale.old.header.stale">Stale · last synced 14 min ago</span><button class="btn sm" data-ui="button" data-size="sm" data-prr="banners.stale.old.header.refresh">Refresh</button></div>
+              <div class="row" data-prr="banners.stale.old.row"><span class="mono" data-prr="banners.stale.old.row.ref">acme/api #4412</span><span data-prr="banners.stale.old.row.title">Rework session refresh and token rotation</span></div>
+            </div>
+            <div class="pn" data-ui="card" data-surface="well" data-prr="banners.stale.failed">
+              <div class="ph" data-prr="banners.stale.failed.header"><b data-prr="banners.stale.failed.header.title">Open PRs, payco workspace</b><span style="flex:1" data-prr="banners.stale.failed.header.spacer"></span><span class="chip bad" data-ui="chip" data-tone="bad" data-prr="banners.stale.failed.header.stale">Stale · refresh failed 3 times</span><button class="btn sm" data-ui="button" data-size="sm" data-prr="banners.stale.failed.header.retry">Retry</button></div>
+              <div class="row" data-prr="banners.stale.failed.row"><span class="mono" data-prr="banners.stale.failed.row.ref">payco/mobile #590</span><span data-prr="banners.stale.failed.row.title">Bump lodash from 4.17.19 to 4.17.21</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">g r</span> <span data-prr="app.hintbar.item.label">refresh now</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Esc</span> <span data-prr="app.hintbar.item.label">back</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span> <span data-prr="app.hintbar.item.label">commands</span></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span> <span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>

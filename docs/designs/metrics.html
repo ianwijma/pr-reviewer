@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en" data-prr-screen="metrics">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Metrics</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* metrics LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .content { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: min-content; padding: 12px 18px; gap: var(--pane-gap, 12px); }
+  .bar4 { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+  .bar4 h1 { font-size: 15px; margin-right: 6px; }
+  .tl { border: 1px solid transparent; padding: 9px 12px; display: grid; gap: 1px; align-content: start; }
+  .tl .v { font-size: 22px; font-weight: var(--fw-heading); letter-spacing: var(--ls-heading); line-height: 1.25; }
+  .tl .s { font-size: 12px; }
+  .half { grid-column: span 2; }
+  .card .cb { padding: 8px 14px 10px; }
+  .chart { display: block; width: 100%; height: auto; }
+  .hint { font-size: 12px; }
+  .prec { display: grid; grid-template-columns: 92px 84px minmax(0, 1fr) 76px; gap: 4px 10px; align-items: center; font-size: 12.5px; }
+  .prec .eng { font-size: 11.5px; display: block; padding: 0; border: 0; white-space: nowrap; }   /* settings.css also has a .eng (engine tile): reset it here */
+  .prec .bar { height: 8px; overflow: hidden; display: flex; }
+  .prec .bar i { display: block; height: 100%; }
+  .prec .pct { text-align: right; font-variant-numeric: tabular-nums; }
+  .prec .cat { font-weight: var(--fw-semibold); grid-row: span 2; align-self: start; padding-top: 1px; }
+  .prec .gap { grid-column: 1 / -1; height: 4px; }
+  .rv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; }
+  .rv .big { font-size: 28px; font-weight: var(--fw-heading); letter-spacing: var(--ls-heading); line-height: 1.1; }
+  .rvl > div { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+  .rvl > div:last-child { border-bottom: 0; }
+  .rvl { border: 1px solid var(--border); margin-top: 8px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="metrics">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" aria-label="Main" data-prr="app.topbar.nav">
+      <a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a>
+      <a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g b</span></a>
+      <a href="ai-jobs.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g j</span></a>
+      <a href="metrics.html" aria-current="page" data-prr="app.topbar.nav.item" data-ui="nav-item" data-current><span data-prr="app.topbar.nav.item.label">Metrics</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g m</span></a>
+      <a href="audit.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Audit log</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g l</span></a>
+      <a href="settings.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a>
+    </nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status">
+      <span data-prr="app.topbar.status.github-rate"><i class="dot" data-ui="dot" data-prr="app.topbar.status.github-rate.dot"></i>GH 4,820 left</span>
+      <span data-prr="app.topbar.status.bitbucket-rate"><i class="dot warn" data-ui="dot" data-tone="warn" data-prr="app.topbar.status.bitbucket-rate.dot"></i>BB 310 / 1000 h</span>
+      <span data-prr="app.topbar.status.sync" data-text="secondary">Synced 40 s ago</span>
+      <span class="chip ai" data-ui="chip" data-tone="ai" data-prr="app.topbar.status.ai-jobs">AI 2 running</span>
+      <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span>
+    </div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <div class="content" data-prr="metrics.content">
+      <div class="bar4" data-prr="metrics.toolbar">
+        <h1 data-prr="metrics.toolbar.title">Metrics</h1>
+        <div class="seg" role="radiogroup" aria-label="Period" data-ui="segmented" data-prr="metrics.toolbar.period"><span role="radio" aria-checked="false" data-ui="segment" data-prr="metrics.toolbar.period.option">7 days</span><span class="on" role="radio" aria-checked="true" data-ui="segment" data-selected data-prr="metrics.toolbar.period.option">30 days</span><span role="radio" aria-checked="false" data-ui="segment" data-prr="metrics.toolbar.period.option">90 days</span></div>
+        <span class="kbd" data-ui="keycap" data-prr="metrics.toolbar.key">[</span><span class="kbd" data-ui="keycap" data-prr="metrics.toolbar.key">]</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="metrics.toolbar.forge">Forge: all ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="metrics.toolbar.repo">Repo: all 7 ▾</span>
+        <span class="spacer" style="flex:1" data-prr="metrics.toolbar.spacer"></span>
+        <span data-text="secondary" class="hint" data-prr="metrics.toolbar.range">Nov 8 – Dec 8, 2026 · local data only</span>
+        <button class="btn sm" data-ui="button" data-size="sm" aria-haspopup="menu" data-prr="metrics.toolbar.export">Export ▾</button>
+      </div>
+
+      <div class="tl" data-ui="tile" data-prr="metrics.tile"><span data-text="secondary" class="s" data-prr="metrics.tile.label">P75 time in review</span><span class="v" data-prr="metrics.tile.value">7 h 40 m</span><span data-text="secondary" class="s" data-prr="metrics.tile.delta">12% faster than the 30 days before</span></div>
+      <div class="tl" data-ui="tile" data-prr="metrics.tile"><span data-text="secondary" class="s" data-prr="metrics.tile.label">P75 time to first action</span><span class="v" data-prr="metrics.tile.value">2 h 05 m</span><span data-text="secondary" class="s" data-prr="metrics.tile.delta">8 min slower than the 30 days before</span></div>
+      <div class="tl" data-ui="tile" data-prr="metrics.tile"><span data-text="secondary" class="s" data-prr="metrics.tile.label">PRs reviewed</span><span class="v" data-prr="metrics.tile.value">143</span><span data-text="secondary" class="s" data-prr="metrics.tile.delta">96 GitHub · 47 Bitbucket</span></div>
+      <div class="tl" data-ui="tile" data-prr="metrics.tile"><span data-text="secondary" class="s" data-prr="metrics.tile.label">Median depth</span><span class="v" data-prr="metrics.tile.value">86%</span><span data-text="secondary" class="s" data-prr="metrics.tile.delta">of files viewed per PR</span></div>
+
+      <div class="card half" data-ui="card" data-prr="metrics.trend">
+        <div class="ch" data-ui="card-header" data-prr="metrics.trend.header"><h2 data-prr="metrics.trend.header.title">Time in review</h2><span class="spacer" data-prr="metrics.trend.header.spacer"></span><span data-text="secondary" class="hint" data-prr="metrics.trend.header.hint">hours from request to my last action</span></div>
+        <div class="cb" data-prr="metrics.trend.body">
+          <svg class="chart" viewBox="0 0 660 204" role="img" aria-label="P50 and P75 time in review per day over the last 30 days" data-ui="chart" data-prr="metrics.trend.chart">
+            <line data-ui="chart-grid" x1="44" x2="650" y1="176" y2="176"/><line data-ui="chart-grid" x1="44" x2="650" y1="135" y2="135"/><line data-ui="chart-grid" x1="44" x2="650" y1="94" y2="94"/><line data-ui="chart-grid" x1="44" x2="650" y1="53" y2="53"/><line data-ui="chart-grid" x1="44" x2="650" y1="12" y2="12"/>
+            <g fill="currentColor" font-size="11" text-anchor="end"><text x="36" y="180">0 h</text><text x="36" y="139">3 h</text><text x="36" y="98">6 h</text><text x="36" y="57">9 h</text><text x="36" y="16">12 h</text></g>
+            <g fill="currentColor" font-size="11"><text x="44" y="198">Nov 8</text><text x="217" y="198" text-anchor="middle">Nov 16</text><text x="390" y="198" text-anchor="middle">Nov 24</text><text x="563" y="198" text-anchor="middle">Dec 2</text><text x="650" y="198" text-anchor="end">Dec 8</text></g>
+            <polyline data-ui="chart-line" data-tone="muted" fill="none" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round" points="44,118.6 87.3,122.7 130.6,114.5 173.9,126.8 217.2,124.1 260.5,133.6 303.8,128.2 347.1,120 390.4,130.9 433.7,135 477,129.5 520.3,136.4 563.6,132.2 606.9,126.8 650.2,129.5"/>
+            <polyline data-ui="chart-line" fill="none" stroke-width="2.5" stroke-linejoin="round" points="44,51.6 87.3,61.2 130.6,54.3 173.9,72.1 217.2,63.9 260.5,79 303.8,68 347.1,55.7 390.4,77.6 433.7,81.7 477,73.5 520.3,85.8 563.6,79 606.9,68 650.2,71.1"/>
+            <circle data-ui="chart-dot" data-tone="solid" cx="650.2" cy="71.1" r="4.5" stroke-width="2"/>
+            <line data-ui="chart-line" x1="470" x2="494" y1="22" y2="22" stroke-width="2.5"/><text fill="currentColor" font-size="11" x="500" y="26">P75 · 7.7 h</text>
+            <line data-ui="chart-line" data-tone="muted" x1="566" x2="590" y1="22" y2="22" stroke-width="2" stroke-dasharray="5 4"/><text fill="currentColor" font-size="11" x="596" y="26">P50 · 3.4 h</text>
+          </svg>
+        </div>
+      </div>
+
+      <div class="card half" data-ui="card" data-prr="metrics.depth">
+        <div class="ch" data-ui="card-header" data-prr="metrics.depth.header"><h2 data-prr="metrics.depth.header.title">Depth vs speed</h2><span class="spacer" data-prr="metrics.depth.header.spacer"></span><span data-text="secondary" class="hint" data-prr="metrics.depth.header.hint">one dot per PR · shown for you, never as a warning</span></div>
+        <div class="cb" data-prr="metrics.depth.body">
+          <svg class="chart" viewBox="0 0 660 204" role="img" aria-label="Files viewed percentage against minutes spent, one dot per PR" data-ui="chart" data-prr="metrics.depth.chart">
+            <line data-ui="chart-grid" x1="44" x2="650" y1="176" y2="176"/><line data-ui="chart-grid" x1="44" x2="650" y1="135" y2="135"/><line data-ui="chart-grid" x1="44" x2="650" y1="94" y2="94"/><line data-ui="chart-grid" x1="44" x2="650" y1="53" y2="53"/><line data-ui="chart-grid" x1="44" x2="650" y1="12" y2="12"/>
+            <g fill="currentColor" font-size="11" text-anchor="end"><text x="36" y="180">0%</text><text x="36" y="139">25%</text><text x="36" y="98">50%</text><text x="36" y="57">75%</text><text x="36" y="16">100%</text></g>
+            <g fill="currentColor" font-size="11"><text x="44" y="198">0 min</text><text x="246" y="198" text-anchor="middle">20 min</text><text x="448" y="198" text-anchor="middle">40 min</text><text x="650" y="198" text-anchor="end">60 min</text></g>
+            <g>
+              <circle data-ui="chart-dot" cx="64.2" cy="143.2" r="4"/><circle data-ui="chart-dot" cx="54.1" cy="118.6" r="4"/><circle data-ui="chart-dot" cx="74.3" cy="110.4" r="4"/><circle data-ui="chart-dot" cx="94.5" cy="74.3" r="4"/><circle data-ui="chart-dot" cx="94.5" cy="102.2" r="4"/><circle data-ui="chart-dot" cx="84.4" cy="14" r="4"/>
+              <circle data-ui="chart-dot" cx="104.6" cy="14" r="4"/><circle data-ui="chart-dot" cx="114.7" cy="20.2" r="4"/><circle data-ui="chart-dot" cx="124.8" cy="36.6" r="4"/><circle data-ui="chart-dot" cx="134.9" cy="102.2" r="4"/><circle data-ui="chart-dot" cx="145" cy="14" r="4"/><circle data-ui="chart-dot" cx="155.1" cy="25.1" r="4"/>
+              <circle data-ui="chart-dot" cx="165.2" cy="14" r="4"/><circle data-ui="chart-dot" cx="175.3" cy="61.2" r="4"/><circle data-ui="chart-dot" cx="185.4" cy="31.7" r="4"/><circle data-ui="chart-dot" cx="195.5" cy="14" r="4"/><circle data-ui="chart-dot" cx="205.6" cy="85.8" r="4"/><circle data-ui="chart-dot" cx="215.7" cy="15.3" r="4"/>
+              <circle data-ui="chart-dot" cx="225.8" cy="20.2" r="4"/><circle data-ui="chart-dot" cx="235.9" cy="44.8" r="4"/><circle data-ui="chart-dot" cx="246" cy="14" r="4"/><circle data-ui="chart-dot" cx="256.1" cy="77.6" r="4"/><circle data-ui="chart-dot" cx="266.2" cy="28.4" r="4"/><circle data-ui="chart-dot" cx="276.3" cy="57.9" r="4"/>
+              <circle data-ui="chart-dot" cx="296.5" cy="14" r="4"/><circle data-ui="chart-dot" cx="306.6" cy="38.2" r="4"/><circle data-ui="chart-dot" cx="316.7" cy="14" r="4"/><circle data-ui="chart-dot" cx="326.8" cy="18.6" r="4"/><circle data-ui="chart-dot" cx="347" cy="14" r="4"/><circle data-ui="chart-dot" cx="367.2" cy="31.7" r="4"/>
+              <circle data-ui="chart-dot" cx="397.5" cy="25.1" r="4"/><circle data-ui="chart-dot" cx="427.8" cy="14" r="4"/><circle data-ui="chart-dot" cx="458.1" cy="35" r="4"/><circle data-ui="chart-dot" cx="488.4" cy="14" r="4"/><circle data-ui="chart-dot" cx="528.8" cy="21.8" r="4"/><circle data-ui="chart-dot" cx="569.2" cy="14" r="4"/><circle data-ui="chart-dot" cx="599.5" cy="28.4" r="4"/>
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <div class="card half" data-ui="card" data-prr="metrics.precision">
+        <div class="ch" data-ui="card-header" data-prr="metrics.precision.header"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="metrics.precision.header.badge">AI</span><h2 data-prr="metrics.precision.header.title">AI precision</h2><span class="spacer" data-prr="metrics.precision.header.spacer"></span><span data-text="secondary" class="hint" data-prr="metrics.precision.header.hint">findings I accepted, of all I decided on</span></div>
+        <div class="cb" data-prr="metrics.precision.body">
+          <div class="prec" data-prr="metrics.precision.rows">
+            <span class="cat" data-prr="metrics.precision.cat">Correctness</span><span class="eng" data-text="secondary" data-prr="metrics.precision.engine">Claude Code</span><span class="bar" data-ui="meter" data-prr="metrics.precision.bar"><i style="width:82%" data-ui="progress-fill" data-prr="metrics.precision.bar.fill"></i></span><span class="pct" data-prr="metrics.precision.value">82% <span data-text="tertiary" data-prr="metrics.precision.value.n">n 61</span></span>
+            <span class="eng" data-text="secondary" data-prr="metrics.precision.engine">Codex</span><span class="bar" data-ui="meter" data-prr="metrics.precision.bar"><i style="width:74%" data-ui="progress-fill" data-prr="metrics.precision.bar.fill"></i></span><span class="pct" data-prr="metrics.precision.value">74% <span data-text="tertiary" data-prr="metrics.precision.value.n">n 38</span></span>
+            <span class="gap" data-prr="metrics.precision.gap"></span>
+            <span class="cat" data-prr="metrics.precision.cat">Security</span><span class="eng" data-text="secondary" data-prr="metrics.precision.engine">Claude Code</span><span class="bar" data-ui="meter" data-prr="metrics.precision.bar"><i style="width:88%" data-ui="progress-fill" data-prr="metrics.precision.bar.fill"></i></span><span class="pct" data-prr="metrics.precision.value">88% <span data-text="tertiary" data-prr="metrics.precision.value.n">n 17</span></span>
+            <span class="eng" data-text="secondary" data-prr="metrics.precision.engine">Codex</span><span class="bar" data-ui="meter" data-prr="metrics.precision.bar"><i style="width:79%" data-ui="progress-fill" data-prr="metrics.precision.bar.fill"></i></span><span class="pct" data-prr="metrics.precision.value">79% <span data-text="tertiary" data-prr="metrics.precision.value.n">n 12</span></span>
+            <span class="gap" data-prr="metrics.precision.gap"></span>
+            <span class="cat" data-prr="metrics.precision.cat">Tests</span><span class="eng" data-text="secondary" data-prr="metrics.precision.engine">Claude Code</span><span class="bar" data-ui="meter" data-prr="metrics.precision.bar"><i style="width:71%" data-ui="progress-fill" data-prr="metrics.precision.bar.fill"></i></span><span class="pct" data-prr="metrics.precision.value">71% <span data-text="tertiary" data-prr="metrics.precision.value.n">n 44</span></span>
+            <span class="eng" data-text="secondary" data-prr="metrics.precision.engine">Codex</span><span class="bar" data-ui="meter" data-prr="metrics.precision.bar"><i style="width:66%" data-ui="progress-fill" data-prr="metrics.precision.bar.fill"></i></span><span class="pct" data-prr="metrics.precision.value">66% <span data-text="tertiary" data-prr="metrics.precision.value.n">n 29</span></span>
+            <span class="gap" data-prr="metrics.precision.gap"></span>
+            <span class="cat" data-prr="metrics.precision.cat">Performance</span><span class="eng" data-text="secondary" data-prr="metrics.precision.engine">Claude Code</span><span class="bar" data-ui="meter" data-prr="metrics.precision.bar"><i style="width:54%" data-ui="progress-fill" data-prr="metrics.precision.bar.fill"></i></span><span class="pct" data-prr="metrics.precision.value">54% <span data-text="tertiary" data-prr="metrics.precision.value.n">n 22</span></span>
+            <span class="eng" data-text="secondary" data-prr="metrics.precision.engine">Codex</span><span class="bar" data-ui="meter" data-prr="metrics.precision.bar"><i style="width:48%" data-ui="progress-fill" data-prr="metrics.precision.bar.fill"></i></span><span class="pct" data-prr="metrics.precision.value">48% <span data-text="tertiary" data-prr="metrics.precision.value.n">n 15</span></span>
+            <span class="gap" data-prr="metrics.precision.gap"></span>
+            <span class="cat" data-prr="metrics.precision.cat">Style</span><span class="eng" data-text="secondary" data-prr="metrics.precision.engine">Claude Code</span><span class="bar" data-ui="meter" data-prr="metrics.precision.bar"><i style="width:33%" data-ui="progress-fill" data-prr="metrics.precision.bar.fill"></i></span><span class="pct" data-prr="metrics.precision.value">33% <span data-text="tertiary" data-prr="metrics.precision.value.n">n 51</span></span>
+            <span class="eng" data-text="secondary" data-prr="metrics.precision.engine">Codex</span><span class="bar" data-ui="meter" data-prr="metrics.precision.bar"><i style="width:29%" data-ui="progress-fill" data-prr="metrics.precision.bar.fill"></i></span><span class="pct" data-prr="metrics.precision.value">29% <span data-text="tertiary" data-prr="metrics.precision.value.n">n 36</span></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card half" data-ui="card" data-prr="metrics.reverts">
+        <div class="ch" data-ui="card-header" data-prr="metrics.reverts.header"><h2 data-prr="metrics.reverts.header.title">Reverts after my approval</h2><span class="spacer" data-prr="metrics.reverts.header.spacer"></span><span data-text="secondary" class="hint" data-prr="metrics.reverts.header.hint">revert or fix-up PR within 14 days of the merge</span></div>
+        <div class="cb" data-prr="metrics.reverts.body">
+          <div class="rv" data-prr="metrics.reverts.summary"><span class="big" data-prr="metrics.reverts.summary.value">2 of 118</span><span data-text="secondary" data-prr="metrics.reverts.summary.text">merged PRs that I approved needed a revert or a fix-up PR in the 14 days after the merge (1.7%). 25 approved PRs are not merged yet.</span></div>
+          <div class="rvl" data-ui="list" data-prr="metrics.reverts.list">
+            <div data-prr="metrics.reverts.list.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="metrics.reverts.list.item.forge">GH</span><span class="mono" data-prr="metrics.reverts.list.item.ref">acme/api #4120</span><span data-prr="metrics.reverts.list.item.title">Cache session lookups per request</span><span class="spacer" style="flex:1" data-prr="metrics.reverts.list.item.spacer"></span><span class="chip high" data-ui="chip" data-tone="high" data-prr="metrics.reverts.list.item.kind">Reverted</span><span data-text="secondary" data-prr="metrics.reverts.list.item.when">#4151 · 9 days after</span></div>
+            <div data-prr="metrics.reverts.list.item"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="metrics.reverts.list.item.forge">BB</span><span class="mono" data-prr="metrics.reverts.list.item.ref">payco/billing #874</span><span data-prr="metrics.reverts.list.item.title">Prorate on plan change</span><span class="spacer" style="flex:1" data-prr="metrics.reverts.list.item.spacer"></span><span class="chip med" data-ui="chip" data-tone="med" data-prr="metrics.reverts.list.item.kind">Fix-up</span><span data-text="secondary" data-prr="metrics.reverts.list.item.when">#881 · 3 days after</span></div>
+          </div>
+          <div class="sec-h" data-text="tertiary" style="margin:14px 0 5px" data-prr="metrics.reverts.window-title">Still inside the 14-day window (4)</div>
+          <div class="rvl" style="margin-top:0" data-ui="list" data-prr="metrics.reverts.window">
+            <div data-prr="metrics.reverts.window.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="metrics.reverts.window.item.forge">GH</span><span class="mono" data-prr="metrics.reverts.window.item.ref">acme/api #4376</span><span data-prr="metrics.reverts.window.item.title">Move rate limiter to Redis</span><span class="spacer" style="flex:1" data-prr="metrics.reverts.window.item.spacer"></span><span data-text="secondary" data-prr="metrics.reverts.window.item.when">merged today · 14 days left</span></div>
+            <div data-prr="metrics.reverts.window.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="metrics.reverts.window.item.forge">GH</span><span class="mono" data-prr="metrics.reverts.window.item.ref">acme/api #4387</span><span data-prr="metrics.reverts.window.item.title">Cache user lookups per request</span><span class="spacer" style="flex:1" data-prr="metrics.reverts.window.item.spacer"></span><span data-text="secondary" data-prr="metrics.reverts.window.item.when">merged 2 days ago · 12 days left</span></div>
+            <div data-prr="metrics.reverts.window.item"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="metrics.reverts.window.item.forge">BB</span><span class="mono" data-prr="metrics.reverts.window.item.ref">payco/mobile #576</span><span data-prr="metrics.reverts.window.item.title">Fix crash on empty cart</span><span class="spacer" style="flex:1" data-prr="metrics.reverts.window.item.spacer"></span><span data-text="secondary" data-prr="metrics.reverts.window.item.when">merged 6 days ago · 8 days left</span></div>
+            <div data-prr="metrics.reverts.window.item"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="metrics.reverts.window.item.forge">GH</span><span class="mono" data-prr="metrics.reverts.window.item.ref">acme/web #2250</span><span data-prr="metrics.reverts.window.item.title">Add dark mode to the settings page</span><span class="spacer" style="flex:1" data-prr="metrics.reverts.window.item.spacer"></span><span data-text="secondary" data-prr="metrics.reverts.window.item.when">merged 9 days ago · 5 days left</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">[</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">]</span><span data-prr="app.hintbar.item.label">change period</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">g</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">i</span><span data-prr="app.hintbar.item.label">inbox</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span><span data-prr="app.hintbar.item.label">commands</span></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>
