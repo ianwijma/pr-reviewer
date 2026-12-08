@@ -194,6 +194,13 @@ impl Env {
         .await
     }
 
+    /// The stored token of the one account (either secret slot).
+    fn stored_token(&self) -> Option<String> {
+        ["github.com/ianwijma", "github.com/ianwijma#2"]
+            .iter()
+            .find_map(|k| self.store.get(k).unwrap())
+    }
+
     async fn events(&self) -> reqwest::Response {
         let r = self
             .req(reqwest::Method::GET, "/api/events")
@@ -281,6 +288,21 @@ impl Gh {
                     "login": "ianwijma", "id": 1_234_567,
                     "avatar_url": "https://avatars.githubusercontent.com/u/1234567?v=4"
                 }));
+            })
+            .await;
+        // The adapter asks for the viewer login once, before the first inbox query.
+        server
+            .mock_async(|when, then| {
+                when.method(Method::POST)
+                    .path("/graphql")
+                    .body_includes("query ViewerLogin");
+                then.status(200)
+                    .header("content-type", "application/json")
+                    .json_body(json!({"data": {
+                        "viewer": {"login": "ianwijma"},
+                        "rateLimit": {"cost": 1, "remaining": 4990, "limit": 5000,
+                                      "resetAt": "2099-01-01T00:00:00Z"}
+                    }}));
             })
             .await;
         Self { server }
@@ -450,16 +472,15 @@ async fn connect_watch_inbox() {
     assert_eq!(st["accounts"].as_array().unwrap().len(), 1);
     assert_eq!(st["accounts"][0]["tokenKind"], "fineGrained");
     assert_eq!(st["watchedRepoCount"], 1);
-    assert_eq!(
-        e.store.get("github.com/ianwijma").unwrap().as_deref(),
-        Some(FINE_GRAINED_TOKEN)
-    );
+    assert_eq!(e.stored_token().as_deref(), Some(FINE_GRAINED_TOKEN));
+    // The old secret is gone once the swap committed.
+    assert_eq!(e.store.get("github.com/ianwijma").unwrap(), None);
 
     // Delete removes the secret and the cache.
     let id = st["accounts"][0]["id"].as_i64().unwrap();
     assert_eq!(e.delete(&format!("/api/accounts/{id}")).await.0, 204);
     assert_eq!(e.delete(&format!("/api/accounts/{id}")).await.0, 404);
-    assert_eq!(e.store.get("github.com/ianwijma").unwrap(), None);
+    assert_eq!(e.stored_token(), None);
     let (_, inbox) = e.get("/api/inbox").await;
     assert_eq!(inbox["prs"], json!([]));
     assert!(inbox["syncedAt"].is_null());
@@ -642,6 +663,61 @@ async fn red_budget_pauses_polling_and_sync_triggers_a_cycle() {
 }
 
 #[tokio::test]
+async fn truncated_searches_reach_the_inbox_and_the_log() {
+    let gh = Gh::start().await;
+    let mut body = inbox_body(4985, |_| {});
+    body["data"]["reviewRequested"]["issueCount"] = json!(1500);
+    gh.inbox(body).await;
+    let e = start(&gh.url(), Duration::from_secs(3600)).await;
+    e.connect(CLASSIC_TOKEN).await;
+    let inbox = e.wait_synced().await;
+    assert_eq!(inbox["truncated"], json!(["reviewRequested"]));
+    assert!(
+        captured_logs().contains("inbox search results were truncated"),
+        "warn line missing"
+    );
+}
+
+#[tokio::test]
+async fn shutdown_ends_open_event_streams_within_the_deadline() {
+    let fake = FakeGitHub::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = prr_core::paths::Paths::new(dir.path());
+    let db = prr_core::db::Db::open_in_memory().await.unwrap();
+    let mut cfg = ServerConfig::new(0, SESSION.into(), Arc::new(NoAssets), paths, db);
+    cfg.secrets = Some(Box::new(SharedStore(Arc::new(MemoryStore::new()))));
+    cfg.github_api_url = Some(fake.base_url());
+    let (addr, handle) = serve(cfg, std::future::pending()).await.unwrap();
+    let c = Client::new();
+    let mut ev = c
+        .get(format!("http://{addr}/api/events"))
+        .header("cookie", format!("prr_session={SESSION}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ev.status().as_u16(), 200);
+
+    let r = c
+        .post(format!("http://{addr}/api/shutdown"))
+        .header("x-prr-token", SESSION)
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success());
+    // The server task ends, and the open stream ends with it.
+    tokio::time::timeout(Duration::from_secs(5), handle)
+        .await
+        .expect("server did not stop with an open SSE stream")
+        .unwrap()
+        .unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(2), async {
+        while ev.chunk().await.ok().flatten().is_some() {}
+    })
+    .await;
+    assert!(end.is_ok(), "event stream still open");
+}
+
+#[tokio::test]
 async fn green_budget_keeps_polling() {
     let gh = Gh::start().await;
     let inbox = gh.inbox(inbox_body(4900, |_| {})).await;
@@ -677,10 +753,7 @@ async fn token_never_in_bodies_or_logs() {
     let stream = serde_json::to_string(&seen).unwrap();
 
     // The token is stored, and only there.
-    assert_eq!(
-        e.store.get("github.com/ianwijma").unwrap().as_deref(),
-        Some(FINE_GRAINED_TOKEN)
-    );
+    assert_eq!(e.stored_token().as_deref(), Some(FINE_GRAINED_TOKEN));
     let bodies = e.bodies.lock().unwrap().join("\n");
     let logs = captured_logs();
     assert!(!logs.is_empty(), "log capture must work");

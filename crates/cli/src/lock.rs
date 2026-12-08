@@ -76,8 +76,27 @@ pub fn pid_alive(pid: u32) -> bool {
         return false;
     }
     // Signal 0 only checks existence. EPERM means it exists but is not ours.
+    // SAFETY: signal 0 sends nothing.
     let r = unsafe { libc::kill(pid, 0) };
-    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    let exists = r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+    exists && !is_zombie(pid)
+}
+
+/// An exited child that nobody has waited for yet still answers signal 0.
+#[cfg(target_os = "linux")]
+fn is_zombie(pid: i32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|s| {
+            s.rsplit_once(')')
+                .and_then(|(_, rest)| rest.trim_start().chars().next())
+        })
+        .is_some_and(|state| state == 'Z')
+}
+
+#[cfg(not(target_os = "linux"))]
+fn is_zombie(_pid: i32) -> bool {
+    false
 }
 
 #[cfg(test)]

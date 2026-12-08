@@ -41,6 +41,8 @@ pub struct AppState {
     pub paths: Arc<prr_core::paths::Paths>,
     /// Notified to start a graceful shutdown.
     pub shutdown: Arc<Notify>,
+    /// Turns `true` once shutdown has started. Long-lived streams end on it.
+    pub stopping: tokio::sync::watch::Receiver<bool>,
     /// Extension point for later tasks.
     pub ext: Arc<Extensions>,
     /// Where forge tokens live. Tokens never leave it except into an adapter.

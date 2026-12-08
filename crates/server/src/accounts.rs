@@ -115,13 +115,16 @@ pub async fn connect_github(
         }
     }
 
+    let old_github: Vec<&Account> = old.iter().filter(|a| a.forge == "github").collect();
+    // The new secret never overwrites the old one: while the swap is in flight the
+    // old account must keep a working token. Two slots alternate.
+    let keychain_ref = if old_github.iter().any(|a| a.keychain_ref == keychain_ref) {
+        format!("{keychain_ref}#2")
+    } else {
+        keychain_ref
+    };
+
     secrets.set(&keychain_ref, token)?;
-    for a in old.iter().filter(|a| a.forge == "github") {
-        db.delete_account(a.id).await?;
-        if a.keychain_ref != keychain_ref {
-            secrets.delete(&a.keychain_ref)?;
-        }
-    }
     let new = NewAccount {
         forge: "github".into(),
         host: GITHUB_HOST.into(),
@@ -131,17 +134,26 @@ pub async fn connect_github(
         keychain_ref: keychain_ref.clone(),
         created_at: Timestamp::now(),
     };
-    let inserted = db.insert_account(new.clone()).await;
-    let id = match inserted {
+    // One transaction: delete the old accounts, insert the new one with its repos.
+    let delete_ids = old_github.iter().map(|a| a.id).collect();
+    let id = match db
+        .replace_accounts(delete_ids, new.clone(), kept_repos)
+        .await
+    {
         Ok(id) => id,
         Err(e) => {
-            // Do not leave a token without an account.
+            // The old account and its secret are untouched. Drop the new secret.
             let _ = secrets.delete(&keychain_ref);
             return Err(e.into());
         }
     };
-    if !kept_repos.is_empty() {
-        db.replace_watched_repos(id, kept_repos).await?;
+    // Only after the commit: the old secrets are no longer referenced.
+    for a in &old_github {
+        if a.keychain_ref != keychain_ref
+            && let Err(e) = secrets.delete(&a.keychain_ref)
+        {
+            tracing::warn!("could not delete an old secret: {e}");
+        }
     }
     let account = Account {
         id,
@@ -168,4 +180,142 @@ pub async fn remove_account(
     db.delete_account(id).await?;
     secrets.delete(&a.keychain_ref)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prr_core::model::RateBudget;
+    use prr_core::model::RepoGroup;
+    use prr_core::secrets::MemoryStore;
+    use prr_forge::{Caps, ForgeResult, InboxPage, InboxQuery, Viewer};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Fake;
+
+    #[async_trait::async_trait]
+    impl ForgeAdapter for Fake {
+        fn forge(&self) -> Forge {
+            Forge::Github
+        }
+        fn caps(&self) -> Caps {
+            Caps::default()
+        }
+        async fn viewer(&self) -> ForgeResult<Viewer> {
+            Ok(Viewer {
+                login: "octo".into(),
+                id: "1".into(),
+                avatar_url: None,
+            })
+        }
+        async fn test_token(&self) -> ForgeResult<TokenTestResult> {
+            Ok(TokenTestResult {
+                login: "octo".into(),
+                token_kind: TokenKind::Classic,
+                scopes_found: vec![],
+                missing_scopes: vec![],
+                optional_scopes: vec![],
+                warnings: vec![],
+            })
+        }
+        async fn list_repos(&self) -> ForgeResult<Vec<RepoGroup>> {
+            Ok(vec![])
+        }
+        async fn list_inbox(&self, _q: InboxQuery) -> ForgeResult<InboxPage> {
+            unreachable!()
+        }
+        fn budget(&self) -> Option<RateBudget> {
+            None
+        }
+    }
+
+    /// Memory store that can be told to fail `set` or `delete`.
+    #[derive(Debug, Default)]
+    struct Flaky {
+        inner: MemoryStore,
+        fail_set: AtomicBool,
+        fail_delete: AtomicBool,
+    }
+
+    impl SecretStore for Flaky {
+        fn get(&self, key: &str) -> prr_core::secrets::SecretResult<Option<String>> {
+            self.inner.get(key)
+        }
+        fn set(&self, key: &str, value: &str) -> prr_core::secrets::SecretResult<()> {
+            if self.fail_set.load(Ordering::SeqCst) {
+                return Err(SecretError::Keyring("injected".into()));
+            }
+            self.inner.set(key, value)
+        }
+        fn delete(&self, key: &str) -> prr_core::secrets::SecretResult<()> {
+            if self.fail_delete.load(Ordering::SeqCst) {
+                return Err(SecretError::Keyring("injected".into()));
+            }
+            self.inner.delete(key)
+        }
+        fn kind(&self) -> prr_core::secrets::StoreKind {
+            prr_core::secrets::StoreKind::Memory
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_replace_keeps_old_account_and_secret() {
+        let db = Db::open_in_memory().await.unwrap();
+        let store = Flaky::default();
+        connect_github(&db, &store, &Fake, "ghp_FAKEold")
+            .await
+            .unwrap();
+        let before = db.list_accounts().await.unwrap();
+        assert_eq!(before.len(), 1);
+
+        store.fail_set.store(true, Ordering::SeqCst);
+        assert!(
+            connect_github(&db, &store, &Fake, "ghp_FAKEnew")
+                .await
+                .is_err()
+        );
+        let after = db.list_accounts().await.unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].id, before[0].id);
+        assert_eq!(
+            store.get(&after[0].keychain_ref).unwrap().as_deref(),
+            Some("ghp_FAKEold")
+        );
+    }
+
+    #[tokio::test]
+    async fn replace_swaps_slots_and_survives_a_failed_old_delete() {
+        let db = Db::open_in_memory().await.unwrap();
+        let store = Flaky::default();
+        connect_github(&db, &store, &Fake, "ghp_FAKEone")
+            .await
+            .unwrap();
+        let first = db.list_accounts().await.unwrap().remove(0);
+
+        // The old secret cannot be deleted: the replace still succeeds.
+        store.fail_delete.store(true, Ordering::SeqCst);
+        connect_github(&db, &store, &Fake, "ghp_FAKEtwo")
+            .await
+            .unwrap();
+        let second = db.list_accounts().await.unwrap();
+        assert_eq!(second.len(), 1);
+        assert_ne!(second[0].keychain_ref, first.keychain_ref);
+        assert_eq!(
+            store.get(&second[0].keychain_ref).unwrap().as_deref(),
+            Some("ghp_FAKEtwo")
+        );
+
+        // And again: back to the first slot.
+        store.fail_delete.store(false, Ordering::SeqCst);
+        connect_github(&db, &store, &Fake, "ghp_FAKEthree")
+            .await
+            .unwrap();
+        let third = db.list_accounts().await.unwrap();
+        assert_eq!(third[0].keychain_ref, first.keychain_ref);
+        assert_eq!(
+            store.get(&third[0].keychain_ref).unwrap().as_deref(),
+            Some("ghp_FAKEthree")
+        );
+        assert_eq!(store.get(&second[0].keychain_ref).unwrap(), None);
+    }
 }

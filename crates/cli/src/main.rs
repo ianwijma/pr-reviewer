@@ -6,7 +6,6 @@ mod live;
 mod lock;
 mod ui;
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -178,6 +177,13 @@ async fn stop() -> Result<()> {
         println!("prr is not running");
         return Ok(());
     };
+    // A pid alone proves nothing (it may have been reused). Signal it only when
+    // the lock's port answers as prr and accepts the lock's token.
+    if !is_our_server(&l).await {
+        lock::remove(&dir);
+        println!("removed a stale lock (no prr server answers on its port); nothing was stopped");
+        return Ok(());
+    }
     let posted = match http()?
         .post(format!("http://127.0.0.1:{}/api/shutdown", l.port))
         .header("x-prr-token", &l.token)
@@ -187,24 +193,47 @@ async fn stop() -> Result<()> {
         Ok(r) => r.status().is_success(),
         Err(_) => false,
     };
-    if !posted
-        && lock::pid_alive(l.pid)
-        && let Ok(pid) = i32::try_from(l.pid)
-    {
-        // SAFETY: plain signal send to a pid read from our own lock file.
+    if !posted && let Ok(pid) = i32::try_from(l.pid) {
+        // SAFETY: the pid was just confirmed to be the prr server of this lock.
         unsafe { libc::kill(pid, libc::SIGTERM) };
     }
-    wait_until_gone(&dir, l.pid).await;
+    if !wait_until_gone(&l).await {
+        anyhow::bail!(
+            "prr (pid {}) did not stop within {} s; the lock file is kept",
+            l.pid,
+            STOP_WAIT.as_secs()
+        );
+    }
     lock::remove(&dir);
     println!("prr stopped");
     Ok(())
 }
 
-/// The server removes its lock on exit; a dead pid also counts (crash, SIGKILL).
-async fn wait_until_gone(dir: &Path, pid: u32) {
-    for _ in 0..50 {
-        if lock::read(dir).is_none() || !lock::pid_alive(pid) {
-            return;
+/// The server's own graceful shutdown ends after 3 s at most.
+const STOP_WAIT: Duration = Duration::from_secs(8);
+
+/// The lock's port answers `/api/health` and accepts the lock's token.
+async fn is_our_server(l: &Lock) -> bool {
+    if !lock::pid_alive(l.pid) || !healthy(l.port).await {
+        return false;
+    }
+    let Ok(c) = http() else { return false };
+    c.get(format!("http://127.0.0.1:{}/api/state", l.port))
+        .header("cookie", format!("prr_session={}", l.token))
+        .send()
+        .await
+        .is_ok_and(|r| r.status().is_success())
+}
+
+/// Gone means: health no longer answers and the pid is gone.
+async fn wait_until_gone(l: &Lock) -> bool {
+    let deadline = tokio::time::Instant::now() + STOP_WAIT;
+    loop {
+        if !lock::pid_alive(l.pid) && !healthy(l.port).await {
+            return true;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return false;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }

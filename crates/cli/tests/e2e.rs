@@ -96,3 +96,58 @@ fn sigterm_removes_lock() {
     p.wait().unwrap();
     assert!(!dir.path().join("prr.lock").exists());
 }
+
+#[test]
+fn stop_works_with_an_open_event_stream() {
+    use std::io::{Read, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = prr(dir.path())
+        .arg("--no-open")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let url = first_line(&mut p);
+    let port = port_of(&url);
+    let token = url.rsplit("t=").next().unwrap().to_owned();
+
+    // A browser tab: an SSE connection that stays open.
+    let mut sse = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    sse.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        sse,
+        "GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: prr_session={token}\r\n\r\n"
+    )
+    .unwrap();
+    let mut head = [0u8; 12];
+    sse.read_exact(&mut head).unwrap();
+    assert!(head.starts_with(b"HTTP/1.1 200"));
+
+    let started = std::time::Instant::now();
+    let out = prr(dir.path()).arg("stop").output().unwrap();
+    assert!(out.status.success());
+    assert!(started.elapsed() < std::time::Duration::from_secs(7));
+    assert!(!dir.path().join("prr.lock").exists());
+    assert!(p.wait().unwrap().success());
+    drop(sse);
+}
+
+#[test]
+fn stop_does_not_signal_an_unrelated_process_behind_a_stale_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut other = Command::new("sleep").arg("30").spawn().unwrap();
+    std::fs::write(
+        dir.path().join("prr.lock"),
+        format!(r#"{{"port":1,"pid":{},"token":"old-FAKE"}}"#, other.id()),
+    )
+    .unwrap();
+
+    let out = prr(dir.path()).arg("stop").output().unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("stale"));
+    assert!(!dir.path().join("prr.lock").exists());
+    // Still running: try_wait gives None.
+    assert!(other.try_wait().unwrap().is_none());
+    other.kill().unwrap();
+    other.wait().unwrap();
+}

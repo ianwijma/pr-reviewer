@@ -315,10 +315,14 @@ async fn get_inbox(State(st): State<AppState>) -> ApiResult<Json<InboxResponse>>
     };
     let rows = st.db.list_pr_cache(account.id).await?;
     let locals = st.db.list_pr_local().await?;
+    let status = st.sync.status();
+    if !status.truncated.is_empty() {
+        tracing::warn!(queries = ?status.truncated, "inbox search results were truncated at 1000");
+    }
     Ok(Json(inbox::build(
         &rows,
         &locals,
-        &st.sync.status(),
+        &status,
         Timestamp::now(),
     )))
 }
@@ -370,6 +374,35 @@ async fn put_local(
 
 // ---- events ----
 
+/// `stream` until `stopping` turns true, the stream ends, or the client goes away.
+fn until_stopping<S>(
+    stream: S,
+    mut stopping: tokio::sync::watch::Receiver<bool>,
+) -> impl tokio_stream::Stream<Item = ServerEvent>
+where
+    S: tokio_stream::Stream<Item = ServerEvent> + Send + 'static,
+{
+    let (tx, rx) = tokio::sync::mpsc::channel(16);
+    tokio::spawn(async move {
+        let mut stream = Box::pin(stream);
+        loop {
+            tokio::select! {
+                () = async { let _ = stopping.wait_for(|v| *v).await; } => break,
+                () = tx.closed() => break,
+                ev = stream.next() => match ev {
+                    Some(ev) => {
+                        if tx.send(ev).await.is_err() {
+                            break;
+                        }
+                    }
+                    None => break,
+                },
+            }
+        }
+    });
+    tokio_stream::wrappers::ReceiverStream::new(rx)
+}
+
 async fn events(
     State(st): State<AppState>,
 ) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
@@ -392,7 +425,9 @@ async fn events(
         // Missed events: tell the client to reload.
         Err(_) => ServerEvent::InboxChanged,
     });
-    let stream = tokio_stream::iter(initial).chain(live).map(|ev| {
+    let events = tokio_stream::iter(initial).chain(live);
+    // End the stream when shutdown starts, or the graceful drain never finishes.
+    let stream = until_stopping(events, st.stopping.clone()).map(|ev| {
         let data = serde_json::to_string(&ev).unwrap_or_else(|_| "{}".to_owned());
         Ok(Event::default().data(data))
     });

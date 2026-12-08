@@ -258,6 +258,47 @@ impl Db {
         .await
     }
 
+    /// In one transaction: delete the accounts `delete_ids`, insert `a`, and give
+    /// it the watched `repos`. On any error nothing changes. Returns the new id.
+    pub async fn replace_accounts(
+        &self,
+        delete_ids: Vec<i64>,
+        a: NewAccount,
+        repos: Vec<NewWatchedRepo>,
+    ) -> DbResult<i64> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            for id in &delete_ids {
+                tx.execute("DELETE FROM account WHERE id = ?1", [id])?;
+            }
+            tx.execute(
+                "INSERT INTO account (forge, host, login, user_id, token_kind, keychain_ref, created_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    a.forge,
+                    a.host,
+                    a.login,
+                    a.user_id,
+                    a.token_kind,
+                    a.keychain_ref,
+                    ts_text(&a.created_at)
+                ],
+            )?;
+            let id = tx.last_insert_rowid();
+            for n in &repos {
+                tx.execute(
+                    "INSERT INTO watched_repo (account_id, owner, repo, enabled) \
+                     VALUES (?1, ?2, ?3, ?4) \
+                     ON CONFLICT (account_id, owner, repo) DO UPDATE SET enabled = excluded.enabled",
+                    params![id, n.owner, n.repo, n.enabled],
+                )?;
+            }
+            tx.commit()?;
+            Ok(id)
+        })
+        .await
+    }
+
     pub async fn list_accounts(&self) -> DbResult<Vec<Account>> {
         self.read(|c| {
             let mut st = c.prepare(
@@ -728,6 +769,49 @@ mod tests {
             db.get_setting("theme").await.unwrap(),
             Some(serde_json::json!({"a": [1, 2]}))
         );
+    }
+
+    #[tokio::test]
+    async fn replace_accounts_is_atomic() {
+        let db = Db::open_in_memory().await.unwrap();
+        let old = db.insert_account(new_account()).await.unwrap();
+        let repo = || NewWatchedRepo {
+            owner: "o".into(),
+            repo: "r".into(),
+            enabled: true,
+        };
+        // Injected failure: inserting watched repos aborts, after the old row was deleted.
+        db.write(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER boom BEFORE INSERT ON watched_repo \
+                 BEGIN SELECT RAISE(ABORT, 'injected'); END;",
+            )
+        })
+        .await
+        .unwrap();
+        let mut next = new_account();
+        next.keychain_ref = "github.com/octo#2".into();
+        assert!(
+            db.replace_accounts(vec![old], next.clone(), vec![repo()])
+                .await
+                .is_err()
+        );
+        let left = db.list_accounts().await.unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, old);
+        assert_eq!(left[0].keychain_ref, "github.com/octo");
+
+        db.write(|c| c.execute_batch("DROP TRIGGER boom"))
+            .await
+            .unwrap();
+        let id = db
+            .replace_accounts(vec![old], next, vec![repo()])
+            .await
+            .unwrap();
+        let now = db.list_accounts().await.unwrap();
+        assert_eq!(now.len(), 1);
+        assert_eq!(now[0].id, id);
+        assert_eq!(db.list_watched_repos(id).await.unwrap().len(), 1);
     }
 
     #[tokio::test]
