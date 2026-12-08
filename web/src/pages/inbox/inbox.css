@@ -4,7 +4,7 @@
    inbox screen (.cb, .row, .list, .content also exist on connect, settings and the palette).
    Left out on purpose: .prev, .find, .sumbox, .reasons, .actions, .airun (the preview pane, decision 74:
    the list takes the space the preview would use). Imported unlayered so it beats Tailwind's preflight. */
-:root { --cols: 18px 22px minmax(0, 1fr) 88px 70px 50px 16px 142px 28px 38px; }
+:root { --cols: 18px 22px minmax(0, 1fr) 88px 70px 50px 16px 142px 38px 38px; }
 [data-screen="inbox"] .side { width: 208px; margin-left: calc(var(--app-inset, 6px) - var(--app-inset, 0px)); padding: 10px 5px; }
 [data-screen="inbox"] .side a { gap: 6px; padding: 5px 6px; }
 [data-screen="inbox"] .nextup .kbd { flex: none; }
@@ -30,7 +30,7 @@
 [data-screen="inbox"] .row .who .avatar { margin-right: 5px; vertical-align: middle; margin-top: -2px; }
 [data-screen="inbox"] .row .sz { overflow: hidden; text-overflow: ellipsis; }
 [data-screen="inbox"] .cb { width: 14px; height: 14px; border: 1.5px solid transparent; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; }
-[data-screen="inbox"] .age { text-align: right; font-size: 12px; }
+[data-screen="inbox"] .age { text-align: right; font-size: 12px; white-space: nowrap; }
 [data-screen="inbox"] .colh { display: grid; grid-template-columns: var(--cols); gap: 6px; padding: 4px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; border-bottom: 1px solid var(--border); white-space: nowrap; }
 [data-screen="inbox"] .noai { font-size: 11.5px; border: 1px dashed transparent; padding: 1px 7px; }
 [data-screen="inbox"] .bulkbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; white-space: nowrap; overflow: hidden; }
