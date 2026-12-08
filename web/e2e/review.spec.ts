@@ -72,12 +72,18 @@ test("sandbox #1 files: tree, hidden noise, highlighted rows inside the shadow r
   await expect(q("review.files.notice")).toContainText("4 generated and lock files hidden (12 files in total)");
   await expect(rows().first()).toBeVisible();
   // Syntax highlighting: more than one text colour among the tokens of the first rows.
-  const colours = await page.evaluate(() => {
-    const host = document.querySelector("diffs-container");
-    const spans = [...(host?.shadowRoot?.querySelectorAll("[data-line] span") ?? [])].slice(0, 200);
-    return new Set(spans.map((s) => getComputedStyle(s).color)).size;
-  });
-  expect(colours).toBeGreaterThan(2);
+  // Shiki loads its grammar and theme asynchronously, so rows first appear plain: poll until tokens are coloured.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const host = document.querySelector("diffs-container");
+          const spans = [...(host?.shadowRoot?.querySelectorAll("[data-line] span") ?? [])].slice(0, 200);
+          return new Set(spans.map((s) => getComputedStyle(s).color)).size;
+        }),
+      { timeout: 10_000 },
+    )
+    .toBeGreaterThan(2);
   // h reveals the noise group.
   await page.keyboard.press("h");
   await expect(q("review.files.file")).toHaveCount(12);

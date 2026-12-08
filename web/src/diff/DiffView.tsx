@@ -6,7 +6,7 @@
 import { parsePatchFiles } from "@pierre/diffs";
 import { CodeView } from "@pierre/diffs/react";
 import type { CodeViewHandle, CodeViewItem, DiffLineAnnotation } from "@pierre/diffs/react";
-import { useCallback, useImperativeHandle, useMemo, useRef, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, type ReactNode, type Ref } from "react";
 import { langFor } from "./language";
 import { hunkStarts, toGitPatch, type DiffFile } from "./patch";
 import { useDiffThemeCss } from "./themeBridge";
@@ -151,14 +151,40 @@ export function DiffView({ files, layout, continuous, currentPath, annotations, 
     }
   }, [continuous, onVisibleFileChange]);
 
+  const hookRoot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = hookRoot.current;
+    if (!root) return;
+    const tag = () => tagLibraryDom(root);
+    tag();
+    const mo = new MutationObserver(tag);
+    mo.observe(root, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, []);
+
   return (
-    <CodeView<Meta>
-      ref={attach as never}
-      items={items}
-      options={options}
-      onScroll={onScroll}
-      style={{ height: "100%", overflow: "auto" }}
-      renderAnnotation={(...args) => args[0].metadata as ReactNode}
-    />
+    <div ref={hookRoot} style={{ height: "100%" }} data-prr="review.viewer.diff.view">
+      <CodeView<Meta>
+        ref={attach as never}
+        items={items}
+        options={options}
+        onScroll={onScroll}
+        style={{ height: "100%", overflow: "auto" }}
+        renderAnnotation={(...args) => args[0].metadata as ReactNode}
+      />
+    </div>
   );
+}
+
+/**
+ * The library builds its own scroll layers and one `diffs-container` per file with no hooks (B21).
+ * Give each a hook; elements that already carry one (our annotation nodes) are left alone.
+ */
+function tagLibraryDom(root: HTMLElement) {
+  for (const el of root.querySelectorAll("*")) {
+    if (el.hasAttribute("data-prr")) continue;
+    const tagName = el.tagName.toLowerCase();
+    if (tagName === "diffs-container") el.setAttribute("data-prr", "review.viewer.diff.file");
+    else if (tagName === "div") el.setAttribute("data-prr", "review.viewer.diff.layer");
+  }
 }
