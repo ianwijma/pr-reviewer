@@ -1,7 +1,7 @@
 # Plan: bulk PR review tool
 
 Date: 2026-12-07. Status: plan only, no code yet.
-Fixed input: `docs/decisions.md` (decisions 1-66). This plan does not reopen them.
+Fixed input: `docs/decisions.md` (decisions 1-85). This plan does not reopen them.
 Server language: Rust (decision 56). UI: React + TypeScript.
 Design base: the 11 themes and the theming system are locked (decision 42).
 Research input: `docs/research/01` to `04`.
@@ -263,7 +263,7 @@ Design rules for all screens:
 | `g l` | Go to Audit log |
 | `g s` | Go to Settings |
 | `g r` | Refresh now |
-| `Shift+T` | Cycle mode (light / dark / system). Picking a theme is in Settings or the palette |
+| `Shift+T` | Cycle mode (light / dark / system) of the current theme; mode is remembered per theme (decision 78). Picking a theme is in Settings or the palette |
 | `Esc` | Close dialog, drawer or clear selection |
 
 ### 3.1 First run: Connect
@@ -473,7 +473,7 @@ Tabs:
 - **Repos:** watched list, add/remove, checkout path per repo, per-repo rules file path, sensitive path globs (editable default list, decision 52), noise globs.
 - **AI:** engines status, engine selector (default Claude Code, last choice remembered), model per engine, max concurrent runs, verify pass on/off, switch "hand over to the other engine at a usage limit" (off by default, decision 55). No daily cap, no automatic runs.
 - **Review:** default diff view, file order, hide-noise defaults. Sampling is set per group, not here.
-- **Appearance:** theme picker (mockup `settings-appearance`: 11 built-in themes plus user themes), light / dark / system, font, font size, line height, diff theme.
+- **Appearance:** theme picker (mockup `settings-appearance`: 11 built-in themes plus user themes), light / dark / system remembered per theme (decision 78), font, font size, line height, diff theme.
 - **Keyboard:** list of shortcuts (read-only in v1).
 - **Disclosure:** preview of the note (fixed text "Posted with prr · AI-assisted review", not removable; decision 10).
 - **Data:** local DB size, clear cache, clear worktrees, export metrics.
@@ -603,10 +603,11 @@ Rules:
 ### 4.4 Auth per forge
 | Forge | v1 method | Scopes / notes |
 | --- | --- | --- |
-| GitHub | Fine-grained PAT (preferred) or classic PAT | Fine-grained: Pull requests R/W, Contents R, Metadata R, Checks R, Commit statuses R. Merge needs Contents W (it also lets the token push code): pending open question 67, not decided. One fine-grained token covers one owner (user or one org): several orgs need one token each, or a classic PAT. Not yet confirmed on fine-grained tokens: GraphQL search, GraphQL-only actions, check runs ([spikes/github-api](spikes/github-api.md)). Classic: `repo`. Org may require PAT approval or SSO authorization; `prr doctor` detects and explains |
+| GitHub | Fine-grained PAT (preferred) or classic PAT | Fine-grained: Pull requests R/W, Contents R, Metadata R, Checks R, Commit statuses R. Merge needs Contents W (it also lets the token push code): not asked by default; the connect screen lists it from M1 as an optional extra "for merging"; without it merge (M3) is disabled with an explanation (decision 67). One fine-grained token covers one owner (user or one org): several orgs need one token each, or a classic PAT. Not yet confirmed on fine-grained tokens: GraphQL search, GraphQL-only actions, check runs ([spikes/github-api](spikes/github-api.md)). Classic: `repo`. Org may require PAT approval or SSO authorization; `prr doctor` detects and explains |
 | Bitbucket Cloud | Atlassian API token, Basic auth with Atlassian email | `read:repository:bitbucket`, `read:pullrequest:bitbucket`, `write:pullrequest:bitbucket`, `read:workspace:bitbucket`, `read:user:bitbucket`. App passwords are dead (stopped 2026-06-09). Tokens live 1 to 365 days (default 1 year). The API cannot tell the expiry date: no warning; prr reports when the token stops working (decision 66). `Authorization: Bearer <token>` without email is documented (not tried). Create tokens with read and write scopes: whether read alone may comment is unclear |
 | Later | GitHub device flow, Bitbucket OAuth consumer | Avoids copy-paste; needs a registered app |
 
+- Config directory: `~/.config/prr` on Linux and macOS (decision 81).
 - Tokens live in the OS keychain. Fallback: file `~/.config/prr/tokens` with `0600` and a clear warning (Linux without a keyring).
 - Tokens never go to the browser, never to the AI process, never into logs.
 
@@ -781,10 +782,10 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 - Every element has a stable `data-prr` hook that says where it is. Hooks do not change between releases without a migration note.
 - Design tokens give most of the look. Hook rules cover the rest.
 - A theme never changes layout. It sets colour, surface, border, radius, shadow, font.
-- User themes: a CSS file dropped in `themes/` in the prr config directory (for example `~/.config/prr/themes/`). Global, not per repo (decision 43). The file name is the theme name.
+- User themes: a CSS file dropped in `themes/` in the prr config directory (`~/.config/prr/themes/`, on macOS too, decision 81). Global, not per repo (decision 43). The file name is the theme name.
 - Two layout tokens, set by a theme and applied by the structure layer: `--app-inset` (space from the window edge to every outer edge of the app) and `--pane-gap` (space between adjacent panes). Unset = classic layout. Set = uniform. Set both to float the panes evenly.
 - Theme tools: besides contrast, states, layout compare and hook coverage, a clipping check fails any text or control cut off by an ancestor (on by default, both modes, every screen). A theme that sets the two tokens must show no clipping at 0 to 12 px.
-- Theme picker: Settings > Appearance and the command palette. Light / dark / system is separate.
+- Theme picker: Settings > Appearance and the command palette. Light / dark / system is a separate choice, remembered per theme (decision 78).
 - The colour conventions are advice in the guide. Contrast and "never change layout" are hard rules, and the check tools enforce them.
 - An AI agent builds a theme from the guide (`THEMING.md`). Findings go back into the guide or the system.
 - When the structure changes, all 11 built-in themes are updated in the same change.
@@ -811,7 +812,7 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 | Routing and data | TanStack Router + TanStack Query | Typed routes, cache, background refresh, prefetch for "next PR" |
 | Virtual lists | TanStack Virtual | Inbox with thousands of rows and long diffs |
 | Diff viewer | `@pierre/diffs` + Shiki, wrapped behind our own `DiffView` (M0: answered, see [spikes/diff-viewer](spikes/diff-viewer.md)) | Line annotations fit AI findings and threads; virtualized (fallback `@git-diff-view/react`). Shiki trimmed with Vite aliases to a fixed set (28 languages, 2 themes: `dist` 11.8 MB to 3.5 MB); relies on 1.7.x internals, re-check on upgrade. Annotations are not windowed: render lazily |
-| Styling and themes | Tailwind CSS with CSS-variable design tokens; one plain CSS file per theme (section 4.10) | Light and dark from one token set; themes swap without touching layout |
+| Styling and themes | Tailwind CSS for layout, spacing and utilities; the mockup CSS stays for styling and theming (tokens, theme hooks, themed components), one plain CSS file per theme (section 4.10, decision 69). Theming must work exactly as in the mockups | Light and dark from one token set; themes swap without touching layout |
 | UI primitives | Radix UI | Accessible dialogs, menus, popovers |
 | Command palette | `cmdk` | Proven palette component |
 | Shortcuts | `tinykeys` + own scope manager | Small, supports chords like `g i` |
@@ -837,12 +838,12 @@ Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 6
 | # | Milestone | Usable result | Size |
 | --- | --- | --- | --- |
 | M0 | Spikes. **Done (2026-12-08): [docs/spikes/README.md](spikes/README.md), 75 items** (43 run, 27 docs, 5 unverified) | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib), the Rust picks (GitHub and Bitbucket clients, migrations crate, `keyring`, mock server, type generation, self-update crate, async `rusqlite`), crate licenses against AGPL-3.0, the packaging spike (`rust-embed` of Vite output, Rust-only CI) and the name check. Outcomes: `cargo install` dropped (decision 64), name `prr` kept (decision 63). Test access set up (decision 45) | M |
-| M1 | Skeleton + GitHub inbox | Rust workspace, `web/` UI embedded in one binary, CI (clippy, tests, Linux and macOS), generated types. `prr` opens UI; connect GitHub; unified inbox, newest activity first (decision 54), with sections, filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | L |
+| M1 | Skeleton + GitHub inbox | Rust workspace, `web/` UI embedded in one binary, CI (clippy, tests, Linux and macOS), generated types. `prr` opens UI; connect GitHub; unified inbox, newest activity first (decision 54), with all six sections working incl. Done and Snoozed (decision 71), filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | L |
 | M2 | GitHub PR read | Review screen: diff, file tree, native viewed, threads, checks, hide noise, interdiff | M |
 | M3 | GitHub write | Comments, replies, resolve, suggestions, draft batch, submit review, single-PR merge, close, disclosure note, audit log | M |
 | M4 | Bitbucket parity | BB auth, fan-out sync with budget, review screen, all BB actions, local viewed / tags / draft batch, tasks | L |
 | M5 | AI engines | Claude + Codex engines, API-only context, user-started AI review (selected or all in list), engine selector, findings in diff, accept/dismiss, chat, jobs panel | L |
-| M6 | Speed features | Risk score and risk-ranked inbox order (replaces newest-first, decision 54), next-reviewable queue, done/snooze, guided order, verify pass, review-summary draft | M |
+| M6 | Speed features | Risk score and risk-ranked inbox order (replaces newest-first, decision 54), next-reviewable queue, guided order (done/snooze already in M1, decision 71), verify pass, review-summary draft | M |
 | M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L |
 | M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M |
 | M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M |
@@ -856,10 +857,12 @@ Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 6
 | macOS: keyring, signing and notarization, a real self-update run | M10 |
 | Fine-grained GitHub PAT checks; SSO and PAT-approval org behaviour | M1 |
 | Claude usage-limit error shape; symlinks, MCP servers and hooks in the context dir | M5 |
-| Build times; `@pierre/diffs` on real diffs | M1 |
+| Build times | M1 |
+| `@pierre/diffs` on real diffs (decision 84) | M2 |
 
 Total: about 6-7 months for one developer; parallel work (UI vs adapters vs engines) after M1 can cut it. The Rust switch adds about 2 weeks (M0 and M1 grew one step each).
 Metric events are recorded from M2, so the metrics screen in M9 has data.
+UI for a later milestone is built early when it is cheap: a button without function, or an empty box where a larger piece will appear; it is filled in its own milestone (decision 85). M1 spec: [specs/m1-spec.md](specs/m1-spec.md).
 The screens that had no mockup are now designed and approved (decisions 44, 60), in the default theme (Raycast) only, light and dark (decision 50). Delivery is one branch and PR per milestone, checked by a reviewer agent (decision 46).
 
 ---
@@ -876,7 +879,7 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 | 6 | Bitbucket suggestions not in Cloud API | No one-click apply | Post as fenced code block labelled "Suggested change" |
 | 7 | GitHub org policies (PAT approval, SSO) block private repos | Can't read repos | `prr doctor` detects and explains what the org owner must do |
 | 8 | GitHub search limits and GraphQL point cost | Throttling | Measured: inbox 5 pts, detail 1 pt, 1,000-result cap, GraphQL search separate from the REST search bucket. Cache; budget-aware polling. M0: answered, see [spikes/github-api](spikes/github-api.md). |
-| 9 | Fine-grained PAT endpoint gaps (docs only; not tested with a real token) | Some actions fail | Merge needs Contents W (pending open question 67). Six items to test with a real fine-grained PAT (M1); classic PAT fallback. M0: see [spikes/github-api](spikes/github-api.md). |
+| 9 | Fine-grained PAT endpoint gaps (docs only; not tested with a real token) | Some actions fail | Merge needs Contents W, offered as an optional extra (decision 67). Six items to test with a real fine-grained PAT (M1; Ian provides the token, decision 83); classic PAT fallback. M0: see [spikes/github-api](spikes/github-api.md). |
 | 10 | Claude Code / Codex CLI flags change between versions | Engine breaks | Version detect, adapter per CLI, contract tests in CI against fake Claude and Codex CLIs (decision 49), real CLIs run by hand before each milestone closes, clear error |
 | 11 | Read-only enforcement in CLIs not as strict as hoped (confirmed real: both CLIs read outside the dir with the first-planned flags) | AI could read files outside the context dir | Claude: settings file and flags in 4.7, verified by running (relative, absolute and `~` paths blocked). Codex: permission profile plus `--ignore-user-config`, seen only through `codex sandbox`, not yet verified with `codex exec` (re-test after 2026-12-10, before M5). Symlinks, MCP and hooks untested. Context dir with no secrets; clean env; worktree hooks off. M0: answered, see [spikes/ai-cli](spikes/ai-cli.md). |
 | 12 | Subscription usage limits; terms for scripted CLI use on a personal subscription are unclear for both vendors (both steer automation to API keys) | Runs fail; a vendor may object to bulk use | Decision 65: go ahead. AI runs only when the user starts them, on their own CLI and login; prr runs the unmodified CLI and never touches tokens. The risk is accepted and recorded here and in the README. Respect limits, pause queue, conservative defaults. M0: see [spikes/ai-cli](spikes/ai-cli.md#a5-terms). |
@@ -884,7 +887,7 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 | 14 | AI false positives | Reviewers ignore AI | Verify pass, severity ranking, dismiss reasons, precision metric; alarm if dismissal > 70% |
 | 15 | Anchoring: reviewers only look where AI points | Missed severe bugs | Findings rail collapsible; files-viewed metric; AI never says "safe"; seeded-bug test later |
 | 16 | Bulk approve hides a bad PR | Quality loss | Equivalence check, per-group user-set sampling, sensitive paths always held, CI green required, no override, no bulk merge, audit log |
-| 17 | `@pierre/diffs` is young (React bindings, annotations and virtualization verified in a browser) | Rework of diff view | Wrap behind our own `DiffView` component; fallback `@git-diff-view/react`; Shiki trimmed with Vite aliases (relies on library internals). Left: real-world diffs (M1). M0: answered, see [spikes/diff-viewer](spikes/diff-viewer.md). |
+| 17 | `@pierre/diffs` is young (React bindings, annotations and virtualization verified in a browser) | Rework of diff view | Wrap behind our own `DiffView` component; fallback `@git-diff-view/react`; Shiki trimmed with Vite aliases (relies on library internals). Left: real-world diffs (M2, decision 84). M0: answered, see [spikes/diff-viewer](spikes/diff-viewer.md). |
 | 18 | Massive repos make checkout slow | Mode unusable | Sparse worktree, size threshold, API-only default, clean degrade |
 | 19 | Huge diffs truncated by forge | Incomplete review | GitHub: `.diff` fails above 300 files, files list stops at 3,000, per-file patch gone at 3,000 lines or 100-150 KB. Bitbucket: HTTP 555 on timeout, no size number. Per-file fetch, truncation notice, link to forge (4.5). M0: answered, see [spikes/github-api](spikes/github-api.md), [spikes/bitbucket-api](spikes/bitbucket-api.md). |
 | 20 | Disclosure footers add noise on Bitbucket (one per comment, plus one per approve or request changes) | Annoys colleagues | Short one-line note; batch fewer comments via summary |
@@ -947,6 +950,6 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 
 ## 9. Open questions
 
-All open questions are decided except one: GitHub "Contents: write" for merge is pending open question 67 (`docs/open-questions.md`). See decisions 1 to 66 in `docs/decisions.md`. The design gate before M1 is met (decision 44).
+All open questions are decided. See decisions 1 to 85 in `docs/decisions.md`. The design gate before M1 is met (decision 44).
 
 Nothing is open now. The name `prr` stays the working name.
