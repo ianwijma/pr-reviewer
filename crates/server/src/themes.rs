@@ -45,7 +45,7 @@ fn internal(e: impl std::fmt::Display) -> Response {
 
 // ---- settings ----
 
-fn to_wire(s: store::Settings) -> Settings {
+pub(crate) fn to_wire(s: store::Settings) -> Settings {
     Settings {
         theme: s.theme,
         modes: s

@@ -9,14 +9,22 @@ repository.workspace = true
 
 [dependencies]
 prr-core.workspace = true
+prr-forge.workspace = true
+prr-github.workspace = true
+async-trait.workspace = true
 axum.workspace = true
+jiff.workspace = true
 tokio.workspace = true
+tokio-stream.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
 
 [dev-dependencies]
+httpmock.workspace = true
+prr-testkit.workspace = true
 tower.workspace = true
 reqwest.workspace = true
 tempfile.workspace = true
+tracing-subscriber.workspace = true

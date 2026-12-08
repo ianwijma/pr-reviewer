@@ -234,6 +234,12 @@ impl Db {
         Ok(self.reader.call(f).await?)
     }
 
+    /// Applied migration version (`PRAGMA user_version`).
+    pub async fn schema_version(&self) -> DbResult<i64> {
+        self.read(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0)))
+            .await
+    }
+
     // accounts
 
     pub async fn insert_account(&self, a: NewAccount) -> DbResult<i64> {
@@ -335,6 +341,33 @@ impl Db {
                     params![
                         r.pr_key,
                         r.account_id,
+                        r.head_sha,
+                        r.summary_json,
+                        r.sections_json,
+                        ts_text(&r.fetched_at)
+                    ],
+                )?;
+            }
+            tx.commit()
+        })
+        .await
+    }
+
+    /// Make the cached set of `account_id` equal to `rows`, in one transaction.
+    pub async fn replace_pr_cache(&self, account_id: i64, rows: Vec<PrCacheRow>) -> DbResult<()> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            tx.execute("DELETE FROM pr_cache WHERE account_id = ?1", [account_id])?;
+            for r in &rows {
+                tx.execute(
+                    "INSERT INTO pr_cache (pr_key, account_id, head_sha, summary_json, sections_json, fetched_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+                     ON CONFLICT (pr_key) DO UPDATE SET account_id = excluded.account_id, \
+                       head_sha = excluded.head_sha, summary_json = excluded.summary_json, \
+                       sections_json = excluded.sections_json, fetched_at = excluded.fetched_at",
+                    params![
+                        r.pr_key,
+                        account_id,
                         r.head_sha,
                         r.summary_json,
                         r.sections_json,
@@ -611,6 +644,26 @@ mod tests {
         assert_eq!(list, vec![row("k1", "s9"), row("k2", "s2")]);
         assert_eq!(db.delete_pr_cache_by_account(a).await.unwrap(), 2);
         assert!(db.list_pr_cache(a).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn replace_pr_cache_swaps_the_set() {
+        let db = Db::open_in_memory().await.unwrap();
+        let a = db.insert_account(new_account()).await.unwrap();
+        let row = |key: &str, sha: &str| PrCacheRow {
+            pr_key: key.into(),
+            account_id: a,
+            head_sha: sha.into(),
+            summary_json: "{}".into(),
+            sections_json: "[]".into(),
+            fetched_at: ts("2026-02-03T04:05:06Z"),
+        };
+        db.replace_pr_cache(a, vec![row("k1", "s1"), row("k2", "s2")]).await.unwrap();
+        db.replace_pr_cache(a, vec![row("k2", "s3"), row("k3", "s4")]).await.unwrap();
+        assert_eq!(db.list_pr_cache(a).await.unwrap(), vec![row("k2", "s3"), row("k3", "s4")]);
+        db.replace_pr_cache(a, vec![]).await.unwrap();
+        assert!(db.list_pr_cache(a).await.unwrap().is_empty());
+        assert_eq!(db.schema_version().await.unwrap(), 1);
     }
 
     #[tokio::test]

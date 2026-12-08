@@ -1,5 +1,8 @@
 //! `prr` command line: start the server (and open the browser), stop it, small stubs.
 
+mod auth;
+mod doctor;
+mod live;
 mod lock;
 mod ui;
 
@@ -71,13 +74,17 @@ async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         None => start(cli.no_open).await,
         Some(Cmd::Stop) => stop().await,
-        Some(Cmd::Auth { .. }) => {
-            println!("prr auth add github: not yet implemented");
-            Ok(())
-        }
+        Some(Cmd::Auth {
+            command: AuthCmd::Add {
+                forge: Forge::Github,
+            },
+        }) => auth::add_github().await,
         Some(Cmd::Doctor) => {
-            println!("prr doctor: not yet implemented");
-            Ok(())
+            if doctor::run().await? {
+                Ok(())
+            } else {
+                std::process::exit(1)
+            }
         }
     }
 }

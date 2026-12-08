@@ -14,7 +14,10 @@ path = "src/main.rs"
 [dependencies]
 prr-server.workspace = true
 prr-core.workspace = true
+prr-forge.workspace = true
+prr-github.workspace = true
 clap.workspace = true
+rpassword.workspace = true
 rust-embed.workspace = true
 tokio.workspace = true
 reqwest.workspace = true
@@ -30,3 +33,4 @@ libc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+prr-testkit.workspace = true

@@ -1,13 +1,18 @@
 //! prr server: axum app, security guard, health and shutdown routes, static UI.
 
+pub mod accounts;
+pub mod api;
 pub mod assets;
+pub mod inbox;
 pub mod security;
 pub mod state;
+pub mod sync;
 pub mod themes;
 
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use axum::extract::State;
@@ -39,6 +44,14 @@ pub struct ServerConfig {
     pub init: Option<InitFn>,
     /// Extra routes from later tasks. They sit behind the same guard.
     pub routes: Router<AppState>,
+    /// Secret store. `None` selects one from `PRR_SECRETS` and the keychain status.
+    pub secrets: Option<Box<dyn prr_core::secrets::SecretStore>>,
+    /// GitHub API base URL. `None` reads env `PRR_GITHUB_API_URL`, else api.github.com.
+    pub github_api_url: Option<String>,
+    /// Replaces the GitHub adapter factory (tests).
+    pub adapters: Option<sync::AdapterFactory>,
+    /// Inbox poll interval.
+    pub poll_interval: Duration,
 }
 
 impl ServerConfig {
@@ -57,6 +70,10 @@ impl ServerConfig {
             db,
             init: None,
             routes: Router::new(),
+            secrets: None,
+            github_api_url: None,
+            adapters: None,
+            poll_interval: sync::DEFAULT_POLL_INTERVAL,
         }
     }
 }
@@ -67,6 +84,7 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .route("/api/health", get(health))
         .route("/api/shutdown", post(shutdown))
         .merge(themes::routes())
+        .merge(api::routes())
         .merge(extra)
         .fallback(themes::fallback)
         .layer(middleware::from_fn_with_state(state.clone(), security::guard))
@@ -98,6 +116,24 @@ pub async fn serve(
         .context("bind 127.0.0.1")?;
     let addr = listener.local_addr()?;
     let stop = Arc::new(Notify::new());
+    let (secrets, secret_warning): (Arc<dyn prr_core::secrets::SecretStore>, _) = match cfg.secrets
+    {
+        Some(s) => (Arc::from(s), None),
+        None => {
+            let sel = prr_core::secrets::select_store(&cfg.paths.tokens());
+            (Arc::from(sel.store), sel.warning.map(Arc::<str>::from))
+        }
+    };
+    let adapters = cfg.adapters.unwrap_or_else(|| {
+        sync::github_factory(cfg.github_api_url.or_else(sync::github_api_url_from_env))
+    });
+    let sync_ctx = sync::SyncCtx::new(cfg.poll_interval);
+    let scheduler = sync::spawn(
+        sync_ctx.clone(),
+        cfg.db.clone(),
+        secrets.clone(),
+        adapters.clone(),
+    );
     let state = AppState {
         port: addr.port(),
         token: cfg.token.into(),
@@ -106,13 +142,17 @@ pub async fn serve(
         paths: Arc::new(cfg.paths),
         shutdown: stop.clone(),
         ext: Arc::new(Extensions::default()),
+        secrets,
+        secret_warning,
+        adapters,
+        sync: sync_ctx,
     };
     if let Some(init) = cfg.init {
         init(&state);
     }
     let app = build_router(state, cfg.routes);
     let handle = tokio::spawn(async move {
-        axum::serve(listener, app)
+        let res = axum::serve(listener, app)
             .with_graceful_shutdown(async move {
                 tokio::select! {
                     () = shutdown => {}
@@ -120,7 +160,9 @@ pub async fn serve(
                 }
             })
             .await
-            .context("server")
+            .context("server");
+        scheduler.abort();
+        res
     });
     tracing::info!(port = addr.port(), "listening on 127.0.0.1");
     Ok((addr, handle))

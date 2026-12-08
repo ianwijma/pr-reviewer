@@ -96,13 +96,3 @@ fn sigterm_removes_lock() {
     p.wait().unwrap();
     assert!(!dir.path().join("prr.lock").exists());
 }
-
-#[test]
-fn stubs_print_not_implemented() {
-    let dir = tempfile::tempdir().unwrap();
-    for args in [&["doctor"][..], &["auth", "add", "github"][..]] {
-        let out = prr(dir.path()).args(args).output().unwrap();
-        assert!(out.status.success());
-        assert!(String::from_utf8(out.stdout).unwrap().contains("not yet implemented"));
-    }
-}
