@@ -16,6 +16,7 @@ docs/designs/screenshots/themes/*/logs/
 # Build output (spikes and later the app)
 target/
 dist/
+crates/cli/ui-dist/
 *.crate
 .env
 .env.*

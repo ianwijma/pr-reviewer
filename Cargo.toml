@@ -1,0 +1,72 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+repository = "https://github.com/ianwijma/pr-reviewer"
+
+# Every dependency any crate may need is declared here once, so crates only
+# write `name.workspace = true`. Unused entries cost nothing.
+[workspace.dependencies]
+# internal crates
+prr-core = { path = "crates/core" }
+prr-forge = { path = "crates/forge" }
+prr-github = { path = "crates/github" }
+prr-server = { path = "crates/server" }
+prr-testkit = { path = "crates/testkit" }
+
+# async, web
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+async-stream = "0.3"
+futures = "0.3"
+axum = { version = "0.8", features = ["macros"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "set-header"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+
+# data
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+jiff = { version = "0.2", features = ["serde"] }
+ts-rs = { version = "12", features = ["jiff-impl"] }
+
+# errors, logging
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# storage, secrets
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2.9"
+tokio-rusqlite = "0.10"
+keyring = "4.2"
+
+# CLI
+clap = { version = "4", features = ["derive"] }
+rpassword = "7"
+open = "5"
+libc = "0.2"
+
+# embedding
+rust-embed = { version = "8.14", features = ["mime-guess"] }
+mime_guess = "2"
+
+# crypto, encoding, randomness
+rand = "0.9"
+base64 = "0.22"
+sha2 = "0.10"
+
+# tests
+httpmock = "0.9"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+strip = true
