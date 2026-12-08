@@ -1,7 +1,7 @@
 # Plan: bulk PR review tool
 
 Date: 2026-12-07. Status: plan only, no code yet.
-Fixed input: `docs/decisions.md` (decisions 1-56). This plan does not reopen them.
+Fixed input: `docs/decisions.md` (decisions 1-62). This plan does not reopen them.
 Server language: Rust (decision 56). UI: React + TypeScript.
 Design base: the 11 themes and the theming system are locked (decision 42).
 Research input: `docs/research/01` to `04`.
@@ -512,7 +512,7 @@ Tabs:
  OS keychain (tokens)
 ```
 
-One process, one small binary (decision 56). The server, the CLI and the embedded UI ship together. The pattern follows `visualize-prs` (`vpr`).
+One process, one small binary (decision 56). The server, the CLI and the embedded UI ship together. `visualize-prs` (`vpr`) is the model for the single binary with embedded UI, release assets per target, install script and self-update. vpr is one crate with plain JS under `web/` (no Vite build, no workspace), so the build and embed setup is new here (M0 spike).
 
 **Repo layout (decision 48)**
 | Path | Holds |
@@ -539,7 +539,7 @@ One process, one small binary (decision 56). The server, the CLI and the embedde
 | `prr update` | Self-update from GitHub releases |
 | `prr theme check <file>` | Check a theme file: contrast, states and hook coverage, built into the binary. Ships in M10 (decisions 51, 57). The layout compare needs a browser and stays a repo tool |
 
-- Install like vpr (decision 47): install script, release download per target, or `cargo install`. No npm package.
+- Install like vpr (decision 47): install script, release download per target. `cargo install` only if the M0 packaging spike shows it can work. No npm package.
 - Run inside a git checkout: CLI records the repo remote, so checkout mode is offered for that repo.
 - One server per user. A lock file holds port and PID.
 
@@ -754,6 +754,7 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 | Switch | Loads the one chosen theme file last | No |
 
 - 11 built-in themes, each in light and dark: Raycast (default), Linear, Gmail, Arc, Cursor, ChatGPT, Discord, Windows 95, Mac OS X Aqua, GNOME, KDE.
+- The look-alike themes keep their names (decision 53). A theme is removed if its company objects.
 - Liquid Glass is not a target. It is only an archived layout reference in the mockups.
 - Every element has a stable `data-prr` hook that says where it is. Hooks do not change between releases without a migration note.
 - Design tokens give most of the look. Hook rules cover the rest.
@@ -777,8 +778,8 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 | Runtime | `tokio` | Standard async runtime for axum, child processes and timers |
 | Server | `axum` | Small, typed routes, built-in SSE; same as vpr |
 | Streaming to UI | Server-Sent Events (axum) | One-way streams for AI output and sync status; simpler than WebSockets |
-| UI embedding | `rust-embed` | UI files built by Vite are compiled into the binary; same as vpr |
-| DB | SQLite via `rusqlite` (bundled) + a migrations crate (for example `refinery`; **M0 verify**) | Local DB with no system SQLite needed; migrations run at start-up |
+| UI embedding | `rust-embed` | UI files built by Vite are compiled into the binary (setup is an M0 spike) |
+| DB | SQLite via `rusqlite` (bundled) + a migrations crate (for example `refinery`; **M0 verify**). `rusqlite` is blocking: **M0 verify** the async pattern (`spawn_blocking` or `tokio-rusqlite`) before M1 | Local DB with no system SQLite needed; migrations run at start-up |
 | GitHub client | `reqwest` + GraphQL and REST by hand, or `octocrab` (**M0 verify**: GraphQL cost, rate-limit headers, retry) | Needs rate-limit headers and GraphQL cost; pick the one that exposes them |
 | Bitbucket client | Typed `reqwest` client, generated or hand-written from the official swagger (**M0 verify**) | Typed client without a heavy SDK; younger Rust tooling, so checked first |
 | Validation | `serde` (+ `serde_json`) typed structs | Validates AI output and API input at the edge |
@@ -793,13 +794,13 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 | Shortcuts | `tinykeys` + own scope manager | Small, supports chords like `g i` |
 | Markdown | `react-markdown` + `rehype-sanitize` | Safe rendering of PR text |
 | Charts | Recharts | Enough for metrics, themeable |
-| Keychain | `keyring` crate (**M0 verify**: Linux Secret Service, macOS Keychain) | Maintained cross-platform keychain access |
+| Keychain | `keyring` crate (**M0 verify**: Linux Secret Service, macOS Keychain; 3.x needs the platform features enabled, else it silently uses a mock store, so test a real round trip) | Maintained cross-platform keychain access |
 | Git | system `git` via `tokio::process` | Worktrees and sparse checkout need real git |
 | Tests (server) | `cargo test`, recorded forge fixtures served by a mock HTTP server (for example `wiremock`; **M0 verify**), fake Claude and Codex CLIs | Offline forge mocks and contract tests without real logins |
 | Tests (UI) | Vitest, Playwright | Unit and end-to-end; unchanged |
 | CI | GitHub Actions: `cargo clippy`, `cargo test`, UI build and tests, Linux and macOS (decision 49) | Same shape as vpr |
 | Theme checks | Own scripts from `docs/designs/themes/tools/` (`check-theme`, `check-hooks`, `build-manifest`), run in CI. Repo tool until M10; then contrast, states and hook coverage ship inside the binary as `prr theme check` (decisions 51, 57). The layout compare needs a browser and stays a repo tool | Contrast (WCAG AA), states, layout compare (no moves, no clipping), hook coverage, theme list in sync |
-| Packaging | One binary per target as GitHub release assets, install script, `cargo install`, self-update from GitHub releases (decision 47) | Same as vpr; no npm package |
+| Packaging | One binary per target as GitHub release assets, install script, self-update from GitHub releases (decision 47); `cargo install` only if M0 shows it works | Release assets, install script and self-update follow vpr; no npm package |
 
 License check (decision 23, AGPL-3.0): the UI picks are MIT or Apache-2.0 (for example the Apache-2.0 diff library `@pierre/diffs`, Playwright). The Rust crates are mostly MIT or Apache-2.0, which is compatible with AGPL-3.0, but **M0 checks every crate license** (crate picks are unverified) and CI checks new dependencies (for example `cargo deny`). Confirm `@pierre/diffs` too, since it is young. The GitHub and Bitbucket logos are trademarks and are not covered by the AGPL; follow each brand guideline.
 
@@ -808,11 +809,11 @@ License check (decision 23, AGPL-3.0): the UI picks are MIT or Apache-2.0 (for e
 ## 6. Milestones (build order)
 
 Size for one developer: **S** ≈ 1 week, **M** ≈ 2 weeks, **L** ≈ 3-4 weeks.
-Before M1: designs from section 3 approved (decision 7). Met: decision 44.
+Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 60.
 
 | # | Milestone | Usable result | Size |
 | --- | --- | --- | --- |
-| M0 | Spikes | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib). Plus the Rust picks: GitHub client, Bitbucket client, migrations crate, `keyring`, mock server, TypeScript type generation (`ts-rs` or `specta`), crate licenses against AGPL-3.0, and the name `prr` free as a command and on crates.io (decision 47). Test access set up (decision 45) | M |
+| M0 | Spikes | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib). Plus the Rust picks: GitHub client, Bitbucket client, migrations crate, `keyring`, mock server, TypeScript type generation (`ts-rs` or `specta`), crate licenses against AGPL-3.0, and the name `prr` free as a command and on crates.io (decision 47). Also: self-update crate pick; async pattern for `rusqlite` (`spawn_blocking` or `tokio-rusqlite`); `keyring` with platform features on (no mock store). Packaging spike: how Vite `web/dist` is embedded with `rust-embed` in a Cargo workspace; how Rust-only CI jobs (clippy, test) compile when `web/dist` is absent; whether `cargo install` from crates.io can work at all (UI outside the crate folder, several workspace crates to publish) or is dropped for install script + downloads; name check for every crate that would be published. M0 decides the outcome. Test access set up (decision 45) | M |
 | M1 | Skeleton + GitHub inbox | Rust workspace, `web/` UI embedded in one binary, CI (clippy, tests, Linux and macOS), generated types. `prr` opens UI; connect GitHub; unified inbox, newest activity first (decision 54), with sections, filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | L |
 | M2 | GitHub PR read | Review screen: diff, file tree, native viewed, threads, checks, hide noise, interdiff | M |
 | M3 | GitHub write | Comments, replies, resolve, suggestions, draft batch, submit review, single-PR merge, close, disclosure note, audit log | M |
@@ -822,11 +823,11 @@ Before M1: designs from section 3 approved (decision 7). Met: decision 44.
 | M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L |
 | M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M |
 | M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M |
-| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, `cargo install`, self-update; decision 47), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M |
+| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update, `cargo install` if M0 allows; decision 47), macOS signing check (risk 37), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M |
 
 Total: about 6-7 months for one developer; parallel work (UI vs adapters vs engines) after M1 can cut it. The Rust switch adds about 2 weeks (M0 and M1 grew one step each).
 Metric events are recorded from M2, so the metrics screen in M9 has data.
-Screens that have no mockup yet are designed before M1 starts, in the default theme (Raycast) only, light and dark (decision 50). Delivery is one branch and PR per milestone, checked by a reviewer agent (decision 46).
+The screens that had no mockup are now designed and approved (decisions 44, 60), in the default theme (Raycast) only, light and dark (decision 50). Delivery is one branch and PR per milestone, checked by a reviewer agent (decision 46).
 
 ---
 
@@ -859,16 +860,19 @@ Screens that have no mockup yet are designed before M1 starts, in the default th
 | 23 | Local server attacked by a web page | Token misuse | Host/Origin checks, session cookie, localhost bind |
 | 24 | A dependency license conflicts with AGPL-3.0 | Cannot ship | UI picks are MIT or Apache-2.0 (compatible); Rust crate licenses **unverified**: check in M0 and in CI for new deps |
 | 25 | Forge logos are trademarks, not AGPL | Brand misuse | Use official logo files unmodified, follow brand guidelines, keep them out of the AGPL grant |
-| 26 | Two toolchains (Rust and Node/pnpm for the UI) in one build | Slow or fragile setup and CI | Cargo workspace builds `web/` first and embeds it (as vpr does); one CI job per toolchain; documented in contributing |
+| 26 | Two toolchains (Rust and Node/pnpm for the UI) in one build | Slow or fragile setup and CI | Cargo workspace builds `web/` first and embeds it (setup unproven, M0 packaging spike); one CI job per toolchain; documented in contributing |
 | 27 | Eleven themes drift when the structure or a hook changes | Broken or half-updated themes | Hooks are stable; a system change updates all built-in themes in the same change and adds a migration note; theme checks in CI |
 | 28 | A user or AI-made theme breaks layout or contrast | Unreadable UI | Hard rules (contrast, no layout change) checked by the theme tools; a broken user theme can be switched off in the picker |
 | 29 | Theme work is large (11 themes, light and dark, every screen) | Schedule slip | Shared tokens and base skin do most of the work; Raycast first; findings feed the guide so later themes go faster |
 | 30 | TypeScript types generated from Rust drift or the generator is limited (`ts-rs` or `specta` **unverified**) | UI and server disagree | M0 spike; generate in the build; CI fails if generated files are out of date |
 | 31 | Rust forge client libraries are younger than the TypeScript ones (GitHub, Bitbucket; rate-limit and GraphQL cost support **unverified**) | More hand-written client code | M0 spike; thin own wrapper over `reqwest` behind the adapter trait; recorded fixtures |
-| 32 | Rust build times and cross-target release builds (Linux, macOS) | Slow CI and slow dev loop | Thin LTO only for releases, cached CI builds, build per target in the release workflow as vpr does |
+| 32 | Rust build times and cross-target release builds (Linux, macOS) | Slow CI and slow dev loop | Thin LTO only for releases, cached CI builds, build per target in the release workflow |
 | 33 | Crate to replace the old TypeScript pieces is missing or unmaintained (keychain, migrations, mock server) | Rework | M0 picks and checks each; each sits behind a small own interface |
 | 34 | Test access: agents need real logins and a test repo | Tests blocked | Agents use the GitHub, Claude Code and Codex logins already on Ian's machine and a throwaway test repo under his GitHub account; he gives a Bitbucket token when M0 needs it (decision 45) |
 | 35 | Without real CLIs in CI, fake CLIs drift from the real ones | Engine breaks unseen | Real-CLI runs by hand before each milestone closes; contract tests pinned to recorded output (decision 49) |
+| 36 | Self-update crate not chosen yet | Update path unproven | M0 verify item: pick and test the crate against GitHub releases |
+| 37 | An unsigned macOS binary may trigger keychain access prompts after every update | Annoying prompts, user distrust | M10 looks at signing (and notarization) |
+| 38 | `cargo install` may not work (UI outside the crate folder, several crates to publish) | No crates.io install | M0 packaging spike; fallback is install script + downloads |
 
 ---
 
@@ -910,6 +914,6 @@ Screens that have no mockup yet are designed before M1 starts, in the default th
 
 ## 9. Open questions
 
-All open questions are decided. See decisions 1 to 56 in `docs/decisions.md`. The design gate before M1 is met (decision 44).
+All open questions are decided. See decisions 1 to 62 in `docs/decisions.md`. The design gate before M1 is met (decision 44).
 
 Nothing is open now. The name `prr` stays the working name.
