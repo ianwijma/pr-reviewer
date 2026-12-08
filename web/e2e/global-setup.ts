@@ -34,17 +34,25 @@ function firstLine(child: ChildProcess, what: string): Promise<string> {
 export default async function globalSetup(): Promise<() => Promise<void>> {
   const prrBin = binary("PRR_BIN", "prr");
   const fakeBin = binary("FAKE_GITHUB_BIN", "fake-github");
-  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), "prr-e2e-"));
+  // Screenshot runs show the themes folder path on screen, so give the server a throwaway HOME and let it
+  // pick `$HOME/.config/prr` itself: the path then ends in the familiar `/.config/prr/themes`.
+  const shots = !!process.env.SHOTS;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), shots ? "prr-shots-" : "prr-e2e-"));
+  const configDir = shots ? path.join(root, ".config", "prr") : root;
 
   const fake = spawn(fakeBin, [], { stdio: ["ignore", "pipe", "inherit"] });
   const fakeUrl = await firstLine(fake, "fake-github");
 
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
-    PRR_CONFIG_DIR: configDir,
+    ...(shots ? { HOME: root } : { PRR_CONFIG_DIR: configDir }),
     PRR_SECRETS: "file",
     PRR_GITHUB_API_URL: fakeUrl,
   };
+  if (shots) {
+    delete env.PRR_CONFIG_DIR;
+    delete env.XDG_CONFIG_HOME;
+  }
   const prr = spawn(prrBin, ["--no-open"], { env, stdio: ["ignore", "pipe", "inherit"] });
   let appUrl: string;
   try {
@@ -62,6 +70,6 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     spawnSync(prrBin, ["stop"], { env, stdio: "ignore" });
     prr.kill();
     fake.kill();
-    fs.rmSync(configDir, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
   };
 }

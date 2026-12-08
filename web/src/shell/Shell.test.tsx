@@ -33,7 +33,11 @@ describe("shell", () => {
       "Settings g s",
     ]);
     expect(items[0]).toHaveAttribute("aria-current", "page");
-    expect(document.querySelector('[data-prr="app.topbar.status.ai-jobs"]')).toHaveAttribute("data-disabled");
+    // A status pill like the mockup (ai tone, not the flat disabled look); it is not a control.
+    const aiJobs = document.querySelector('[data-prr="app.topbar.status.ai-jobs"]');
+    expect(aiJobs).toHaveAttribute("data-tone", "ai");
+    expect(aiJobs).not.toHaveAttribute("data-disabled");
+    expect(aiJobs).not.toHaveAttribute("role", "button");
     expect(document.querySelector('[data-prr="app.topbar.status.theme-toggle.key"]')?.textContent).toBe("⇧T");
   });
 

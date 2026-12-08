@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAddGithubAccount, useAppState, useRemoveAccount, useTestGithubToken } from "../../api/hooks";
 import type { AccountView } from "../../generated/AccountView";
 import type { TokenTestResult } from "../../generated/TokenTestResult";
+import { SecretStoreNotice } from "../../shell/SecretStoreNotice";
 
 const KIND_LABEL = { classic: "Classic token", fineGrained: "Fine-grained token" } as const;
 
@@ -142,6 +143,7 @@ export function AccountsTab() {
             <h2 data-prr="settings.accounts.storage.header.title">Where tokens live</h2>
           </div>
           <div className="cb" data-prr="settings.accounts.storage.body">
+            <SecretStoreNotice prr="settings.accounts.storage.warning" />
             <div data-text="secondary" style={{ fontSize: 12.5 }} data-prr="settings.accounts.storage.body.text">
               {store === "keychain"
                 ? "Tokens are kept in the OS keychain. They never reach the browser, the AI process or the logs."

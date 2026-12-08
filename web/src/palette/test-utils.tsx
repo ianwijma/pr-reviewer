@@ -4,6 +4,7 @@ import { render } from "@testing-library/react";
 import { vi } from "vitest";
 import { LiveStore } from "../api/events";
 import { App } from "../App";
+import type { AppState } from "../generated/AppState";
 import type { InboxResponse } from "../generated/InboxResponse";
 import type { PrSummary } from "../generated/PrSummary";
 import type { RepoGroup } from "../generated/RepoGroup";
@@ -73,7 +74,7 @@ export interface Rendered {
 
 /** Like renderApp, but also answers /api/themes, /api/github/repos and the inbox with data. */
 export function renderWithData(
-  opts: { path?: string; inbox?: InboxResponse; watched?: Array<{ owner: string; name: string }> } = {},
+  opts: { path?: string; inbox?: InboxResponse; state?: AppState; watched?: Array<{ owner: string; name: string }> } = {},
 ): Rendered {
   const calls: Rendered["calls"] = [];
   FakeEventSource.instances = [];
@@ -85,7 +86,7 @@ export function renderWithData(
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method, path, body });
       let data: unknown = {};
-      if (method === "GET" && path === "/api/state") data = baseState;
+      if (method === "GET" && path === "/api/state") data = opts.state ?? baseState;
       else if (method === "GET" && path === "/api/inbox") data = opts.inbox ?? inboxWithPrs;
       else if (method === "GET" && path === "/api/watched-repos") {
         const fromInbox = Object.keys((opts.inbox ?? inboxWithPrs).repoCounts).map((full) => {

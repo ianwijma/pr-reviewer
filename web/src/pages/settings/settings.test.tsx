@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shortcuts } from "../../keys/registry";
 import { uiStore } from "../../keys/ui";
 import { renderWithData } from "../../palette/test-utils";
+import type { AppState } from "../../generated/AppState";
+import { baseState } from "../../test/harness";
 import { expectAllHooked } from "../../test/hooks";
 import { SETTINGS_TABS } from "./tabs";
 
@@ -18,7 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(tab: string, extra: { watched?: Array<{ owner: string; name: string }> } = {}) {
+async function open(tab: string, extra: { watched?: Array<{ owner: string; name: string }>; state?: AppState } = {}) {
   const r = renderWithData({ path: `/settings/${tab}`, ...extra });
   await waitFor(() => expect(document.querySelector(`[data-prr="settings.content"][data-tab="${tab}"]`)).not.toBeNull());
   return r;
@@ -85,6 +87,21 @@ describe("settings", () => {
     expect(screen.getByRole("button", { name: "Add account" })).toBeDisabled();
     expect(screen.getByText("Bitbucket Cloud")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace token" })).toBeDisabled();
+  });
+
+  it("Accounts shows the file-fallback warning only when tokens are in a file", async () => {
+    await open("accounts");
+    await screen.findByText("octo");
+    expect(document.querySelector('[data-prr="settings.accounts.storage.warning"]')).toBeNull();
+    cleanup();
+    await open("accounts", { state: { ...baseState, secretStore: "file", secretWarning: "No keychain found. Tokens are in tokens.json." } });
+    const warn = await waitFor(() => {
+      const el = document.querySelector('[data-prr="settings.accounts.storage.warning"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(warn).toHaveAttribute("data-tone", "warn");
+    expect(warn.textContent).toMatch(/Tokens are in tokens\.json/);
   });
 
   it("Repos lists watched repos and removes one", async () => {

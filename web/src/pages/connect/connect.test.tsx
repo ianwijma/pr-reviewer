@@ -104,6 +104,24 @@ describe("connect step 1", () => {
     expectAllHooked(panel());
   });
 
+  it("says OS keychain for the keychain, and warns about the file fallback", async () => {
+    setup();
+    await screen.findByLabelText(/^Token/);
+    expect(document.querySelector("[data-prr='connect.storage.body.text']")?.textContent).toMatch(/OS keychain/);
+    expect(document.querySelector("[data-prr='connect.storage.warning']")).toBeNull();
+    cleanup();
+    setup({ state: { ...noAccountState, secretStore: "file", secretWarning: "No keychain found. Tokens go to a file." } });
+    const warn = await waitFor(() => {
+      const el = document.querySelector("[data-prr='connect.storage.warning']");
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(warn).toHaveAttribute("data-tone", "warn");
+    expect(warn.textContent).toMatch(/Tokens go to a file/);
+    expect(document.querySelector("[data-prr='connect.storage.body.text']")?.textContent).not.toMatch(/OS keychain/);
+    expectAllHooked(panel());
+  });
+
   it("Bitbucket card is disabled and shows the real logo", async () => {
     setup();
     await screen.findByLabelText(/^Token/);

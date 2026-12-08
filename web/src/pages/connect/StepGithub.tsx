@@ -1,5 +1,6 @@
 import { useTestGithubToken } from "../../api/hooks";
 import type { TokenTestResult } from "../../generated/TokenTestResult";
+import { SecretStoreNotice, useTokensInFile } from "../../shell/SecretStoreNotice";
 import { ForgeBadge } from "./ForgeBadge";
 
 const P = "connect";
@@ -72,6 +73,7 @@ export function StepGithub({
   saveError?: string;
 }) {
   const test = useTestGithubToken();
+  const inFile = useTokensInFile();
   const canTest = token.trim() !== "" && !test.isPending;
   return (
     <div className="wi" data-prr={`${P}.content`}>
@@ -189,8 +191,9 @@ export function StepGithub({
           <h2 data-prr={`${P}.storage.header.title`}>Where tokens live</h2>
         </div>
         <div className="cb" data-prr={`${P}.storage.body`}>
+          <SecretStoreNotice prr={`${P}.storage.warning`} />
           <div data-text="secondary" style={{ fontSize: 12.5 }} data-prr={`${P}.storage.body.text`}>
-            Tokens are kept in the OS keychain. They never reach the browser, the AI process or the logs. Posting needs a click from you every time. You can add or remove accounts later in Settings.
+            {inFile ? "Tokens are kept in a protected file in the config folder." : "Tokens are kept in the OS keychain."} They never reach the browser, the AI process or the logs. Posting needs a click from you every time. You can add or remove accounts later in Settings.
           </div>
         </div>
       </div>

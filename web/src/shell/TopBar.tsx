@@ -83,7 +83,7 @@ export function TopBar() {
       <div className="status" data-prr="app.topbar.status">
         {budget && <BudgetStatus budget={budget} now={now} />}
         <span data-prr="app.topbar.status.sync" data-text="secondary" data-syncing={live.syncing ? "" : undefined}>{syncText}</span>
-        <span className="chip ai" data-ui="chip" data-tone="ai" data-disabled="" aria-disabled="true" data-prr="app.topbar.status.ai-jobs">AI jobs</span>
+        <span className="chip ai" data-ui="chip" data-tone="ai" data-prr="app.topbar.status.ai-jobs">AI jobs</span>
         <span
           className="chip filter cursor-pointer"
           data-ui="chip"

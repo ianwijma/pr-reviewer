@@ -182,6 +182,8 @@ export function Toolbar({
         </span>
       )}
       <span className="spacer flex-1" data-prr="inbox.toolbar.spacer" />
+      {/* One block: when the toolbar wraps, Group by and Sort move together and the sort control stays beside "Sort". */}
+      <div className="flex items-center gap-1.5 flex-none ml-auto" data-prr="inbox.toolbar.view">
       <span data-text="secondary" data-prr="inbox.toolbar.group-label">Group by</span>
       <span className="chip acc" data-ui="chip" data-tone="accent" data-disabled="" aria-disabled="true" data-prr="inbox.toolbar.group-value">Cluster ▾</span>
       <span className="chip acc" data-ui="chip" data-tone="accent" data-disabled="" aria-disabled="true" data-prr="inbox.toolbar.group-value">Risk ▾</span>
@@ -216,6 +218,7 @@ export function Toolbar({
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
+      </div>
     </div>
   );
 }

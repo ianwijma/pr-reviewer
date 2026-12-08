@@ -31,6 +31,7 @@ interface Opts {
   prs?: PrSummary[];
   syncedAt?: string | null;
   inboxStatus?: number;
+  truncated?: string[];
 }
 
 function renderInbox(opts: Opts & { path?: string } = {}) {
@@ -59,7 +60,7 @@ function renderInbox(opts: Opts & { path?: string } = {}) {
             sectionCounts: {},
             repoCounts: {},
             budget: null,
-            truncated: [],
+            truncated: opts.truncated ?? [],
             ...(opts.syncedAt === null ? {} : { syncedAt: opts.syncedAt ?? fresh() }),
           };
           data = res;
@@ -256,6 +257,21 @@ describe("toolbar", () => {
     renderInbox({ prs: three(), syncedAt: new Date(Date.now() - 5 * 60_000).toISOString() });
     await screen.findByText("Newest activity");
     expect(document.querySelector('[data-prr="inbox.toolbar.stale"]')?.textContent).toMatch(/Stale: synced 5 min ago/);
+  });
+
+  it("warns which searches were cut at 1,000 results", async () => {
+    renderInbox({ prs: three(), truncated: ["reviewRequested", "watched"] });
+    await screen.findByText("Newest activity");
+    const banner = document.querySelector('[data-prr="inbox.truncated"]');
+    expect(banner).toHaveAttribute("data-ui", "banner");
+    expect(banner?.textContent).toMatch(/Review requested and Watched repos searches were cut off/);
+    expectAllHooked(banner as Element);
+  });
+
+  it("no truncation warning when nothing was cut", async () => {
+    renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    expect(document.querySelector('[data-prr="inbox.truncated"]')).toBeNull();
   });
 
   it("no stale marker for a fresh sync", async () => {

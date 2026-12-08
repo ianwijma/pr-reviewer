@@ -14,6 +14,20 @@ export const SECTIONS: ReadonlyArray<{ id: Section; label: string }> = [
   { id: "snoozed", label: "Snoozed" },
 ];
 
+const SEARCH_LABEL: Record<string, string> = {
+  reviewRequested: "Review requested",
+  authored: "Mine",
+  reviewedBy: "Reviewed by me",
+  watched: "Watched repos",
+};
+
+/** "The Review requested and Watched repos searches were" for InboxResponse.truncated. */
+export function truncatedNames(names: ReadonlyArray<string>): string {
+  const labels = names.map((n) => SEARCH_LABEL[n] ?? n);
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}` : (labels[0] ?? "");
+  return labels.length > 1 ? `The ${list} searches were` : `The ${list} search was`;
+}
+
 export const SORTS: ReadonlyArray<{ id: InboxSort; label: string }> = [
   { id: "newestActivity", label: "Newest activity" },
   { id: "oldest", label: "Oldest" },

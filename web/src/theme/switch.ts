@@ -47,6 +47,17 @@ export function modeFor(modes: Record<string, Mode> | undefined, themeId: string
   return m === "light" || m === "dark" || m === "system" ? m : "system";
 }
 
+/**
+ * The theme link must be the last stylesheet in <head> (THEMING.md). The build moves it there; this covers
+ * `vite dev`, where style tags are injected after load. A no-op when it is already last.
+ */
+export function keepThemeLast(): void {
+  const link = document.getElementById(LINK_ID);
+  if (link && link.parentElement === document.head && document.head.lastElementChild !== link) {
+    document.head.appendChild(link);
+  }
+}
+
 /** Point the single theme link at themeHref and set or clear data-theme. */
 export function applyTheme(href: string, mode: Mode): void {
   let link = document.getElementById(LINK_ID) as HTMLLinkElement | null;

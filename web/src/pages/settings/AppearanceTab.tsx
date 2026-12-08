@@ -24,12 +24,51 @@ function previewDoc(href: string, mode: Mode): string {
   return `<!doctype html><html${attr}><head><meta charset="utf-8">${sheets}<link rel="stylesheet" href="${abs}"></head>
 <body data-prr="app.body"><div data-prr="app.backdrop" aria-hidden="true"></div>
 <div class="app" data-prr="app.shell" data-screen="inbox">
-<header class="topbar" data-prr="app.topbar"><div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
-<nav class="nav" data-prr="app.topbar.nav"><a data-ui="nav-item" data-current data-prr="app.topbar.nav.item">Inbox</a><a data-ui="nav-item" data-prr="app.topbar.nav.item">Bulk</a><a data-ui="nav-item" data-prr="app.topbar.nav.item">Settings</a></nav></header>
-<div class="main" data-prr="app.main"><aside class="side" data-prr="app.sidebar"><a data-ui="nav-item" data-kind="section" data-current data-prr="app.sidebar.item">Review requested</a><a data-ui="nav-item" data-kind="section" data-prr="app.sidebar.item">Mine</a></aside>
-<div class="content" data-prr="settings.content"><div class="card" data-ui="card" data-prr="preview.card"><div class="ch" data-ui="card-header" data-prr="preview.card.header"><h2 data-prr="preview.card.title">Fix flaky retry</h2><span class="chip low" data-ui="chip" data-tone="low" data-prr="preview.card.chip">CI passing</span></div>
-<div class="cb" data-prr="preview.card.body"><span data-text="secondary" data-prr="preview.card.text">acme/api #4412</span><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="preview.card.button">Open</button></div></div></div></div></div></body></html>`;
+<header class="topbar" data-prr="app.topbar"><span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span><span data-prr="app.topbar.decoration" aria-hidden="true"></span><div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+<nav class="nav" data-prr="app.topbar.nav"><a data-ui="nav-item" data-current data-prr="app.topbar.nav.item">Inbox</a><a data-ui="nav-item" data-prr="app.topbar.nav.item">Bulk</a><a data-ui="nav-item" data-prr="app.topbar.nav.item">AI jobs</a><a data-ui="nav-item" data-prr="app.topbar.nav.item">Settings</a></nav>
+<div class="spacer" data-prr="app.topbar.spacer"></div><div class="status" data-prr="app.topbar.status"><span data-prr="app.topbar.status.github-rate"><i class="dot" data-ui="dot" data-prr="app.topbar.status.github-rate.dot"></i>GH 4,820 left</span><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="app.topbar.status.ai-jobs">AI jobs</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle">Theme</span></div></header>
+<div class="main" data-prr="app.main"><aside class="side" data-prr="app.sidebar">${PREVIEW_SIDE}</aside>
+<div class="content" data-prr="inbox.content"><section class="center" data-prr="inbox.center">
+<div class="toolbar" data-prr="inbox.toolbar"><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">Repo ▾</span><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">CI ▾</span><span class="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.toolbar.filter">Author: alice ▾</span><span class="spacer" data-prr="inbox.toolbar.spacer"></span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.toolbar.sort-value">Newest activity ▾</span></div>
+<div class="list" data-ui="scroll" data-prr="inbox.list"><div class="colh" data-prr="inbox.list.header"><span></span><span></span><span>Pull request</span><span>Author</span><span>Size</span><span>Risk</span><span>CI</span><span>AI review · me</span><span style="text-align:right">Age</span><span></span></div>${PREVIEW_ROWS}</div>
+<div class="card" data-ui="card" style="margin:8px 6px;padding:8px 10px;display:flex;gap:6px;justify-content:flex-end" data-prr="inbox.bulkbar"><button class="btn sm" data-ui="button" data-size="sm" data-prr="inbox.bulkbar.action">Snooze</button><button class="btn sm" data-ui="button" data-size="sm" data-prr="inbox.bulkbar.action">Done</button><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="inbox.bulkbar.action">Approve…</button></div>
+</section></div></div></div></body></html>`;
 }
+
+/** Fake inbox content for the theme frames: enough surfaces, chips and an accent row to read a theme at a glance. */
+const PREVIEW_SIDE = [
+  ["Review requested", "23", true],
+  ["Changes since my review", "4", false],
+  ["Mine", "6", false],
+  ["Watched", "122", false],
+  ["Snoozed", "9", false],
+]
+  .map(
+    ([label, n, cur]) =>
+      `<a data-ui="nav-item" data-kind="view"${cur ? " data-current" : ""} data-prr="app.sidebar.item"><span data-prr="app.sidebar.item.label">${label}</span> <span class="n" data-prr="app.sidebar.item.count">${n}</span></a>`,
+  )
+  .join("");
+
+const PREVIEW_ROWS = [0, 1, 2]
+  .flatMap((round) =>
+    (
+  [
+    ["acme/api #4412", "Rework session refresh and token rotation", "MV", "m.vries", "+412", "−187", "high", "High", "pass", "✓", "3 findings", "3 d", true],
+    ["payco/billing #902", "Add proration to plan downgrade", "JK", "j.kuiper", "+244", "−61", "high", "High", "run", "●", "2 findings", "1 d", false],
+    ["acme/infra #318", "Open port 5432 on staging", "SA", "s.amrani", "+9", "−2", "med", "Med", "pass", "✓", "1 finding", "5 h", false],
+    ["acme/web #2290", "Checkout: split address form", "LD", "l.dekker", "+301", "−144", "low", "Low", "fail", "✕", "3 findings", "2 d", false],
+    ["acme/docs #77", "Fix broken links in the guide", "NB", "n.bos", "+12", "−12", "low", "Low", "pass", "✓", "no findings", "4 d", false],
+    ["acme/web #2288", "Bump reviewdog to v0.20", "RB", "renovate", "+8", "−8", "low", "Low", "pass", "✓", "no findings", "6 d", false],
+  ] as const
+).map((r) => [...r, round] as const),
+  )
+  .map(
+  ([repo, title, ini, who, add, del, tone, risk, ci, glyph, ai, age, first, round]) => {
+    const cur = first && round === 0;
+    return `<div class="row${cur ? " cur" : ""}"${cur ? " data-current" : ""} data-ci="${ci}" data-prr="inbox.list.row"><span class="cb" data-ui="checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh">GH</span><div class="title"><span class="ttl"><span class="repo">${repo}</span><b>${title}</b></span></div><div class="who"><span class="avatar" data-ui="avatar">${ini}</span><span>${who}</span></div><div class="sz"><span class="add" data-ui="stat-add">${add}</span> <span class="del" data-ui="stat-del">${del}</span></div><span class="chip ${tone}" data-ui="chip" data-tone="${tone}">${risk}</span><span class="ci ${ci}" data-ui="ci" data-ci="${ci}">${glyph}</span><div><span class="chip ai" data-ui="chip" data-tone="ai">${ai}</span></div><span class="age">${age}</span><span class="age mini">💬 2</span></div>`;
+  },
+  )
+  .join("");
 
 export function AppearanceTab() {
   const themes = useThemes();

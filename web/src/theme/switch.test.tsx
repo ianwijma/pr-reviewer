@@ -5,6 +5,7 @@ import {
   ThemeProvider,
   applyTheme,
   builtinThemes,
+  keepThemeLast,
   modeFor,
   nextMode,
   themeHref,
@@ -33,6 +34,19 @@ describe("applyTheme", () => {
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
     applyTheme("/themes/aqua.css", "system");
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  });
+});
+
+describe("keepThemeLast", () => {
+  it("moves the theme link behind later stylesheets", () => {
+    applyTheme("/themes/aqua.css", "system");
+    const style = document.createElement("style");
+    style.id = "late";
+    document.head.appendChild(style);
+    expect(document.head.lastElementChild?.id).toBe("late");
+    keepThemeLast();
+    expect(document.head.lastElementChild?.id).toBe("prr-theme");
+    style.remove();
   });
 });
 

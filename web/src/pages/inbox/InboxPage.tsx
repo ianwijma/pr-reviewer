@@ -26,6 +26,7 @@ import {
   repoCounts,
   sectionCounts,
   snoozeChoices,
+  truncatedNames,
   visiblePrs,
   type Filters,
 } from "./model";
@@ -190,6 +191,17 @@ export function InboxPage() {
       />
       <div className="content" data-prr="inbox.content">
         <section className="center" aria-label="Pull requests" data-prr="inbox.center">
+          {data && data.truncated.length > 0 && (
+            <div className="banner warn" data-ui="banner" data-tone="warn" role="status" data-prr="inbox.truncated">
+              <div className="t flex-1 min-w-0" data-prr="inbox.truncated.text">
+                <b className="block" data-prr="inbox.truncated.title">Some results are missing</b>
+                <span data-prr="inbox.truncated.body">
+                  GitHub returns at most 1,000 pull requests per search. {truncatedNames(data.truncated)} cut off, so some pull
+                  requests are not listed.
+                </span>
+              </div>
+            </div>
+          )}
           <Toolbar
             filters={filters}
             setFilters={(f) => {
