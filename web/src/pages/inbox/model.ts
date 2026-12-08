@@ -1,0 +1,196 @@
+import type { CiState } from "../../generated/CiState";
+import type { InboxSort } from "../../generated/InboxSort";
+import type { LocalUpdate } from "../../generated/LocalUpdate";
+import type { PrSummary } from "../../generated/PrSummary";
+import type { Section } from "../../generated/Section";
+
+/** Sidebar order; keys `1`-`6` jump to the same index (decision 71). */
+export const SECTIONS: ReadonlyArray<{ id: Section; label: string }> = [
+  { id: "reviewRequested", label: "Review requested" },
+  { id: "changesSinceReview", label: "Changes since my review" },
+  { id: "mine", label: "Mine" },
+  { id: "watched", label: "Watched" },
+  { id: "done", label: "Done" },
+  { id: "snoozed", label: "Snoozed" },
+];
+
+export const SORTS: ReadonlyArray<{ id: InboxSort; label: string }> = [
+  { id: "newestActivity", label: "Newest activity" },
+  { id: "oldest", label: "Oldest" },
+  { id: "size", label: "Size" },
+  { id: "repo", label: "Repo" },
+];
+
+export type SizeBucket = "S" | "M" | "L" | "XL";
+export type AgeBucket = "day" | "week" | "older";
+export type Tri = "any" | "only" | "hide";
+
+export interface Filters {
+  repo: string | null;
+  author: string | null;
+  bot: Tri;
+  size: SizeBucket | null;
+  ci: CiState | null;
+  draft: Tri;
+  age: AgeBucket | null;
+  search: string;
+}
+
+export const NO_FILTERS: Filters = {
+  repo: null,
+  author: null,
+  bot: "any",
+  size: null,
+  ci: null,
+  draft: "any",
+  age: null,
+  search: "",
+};
+
+const DAY = 86_400_000;
+
+export const linesChanged = (pr: PrSummary): number => pr.additions + pr.deletions;
+
+/** S < 50, M < 250, L < 1000, XL otherwise (lines changed). */
+export function sizeBucket(pr: PrSummary): SizeBucket {
+  const n = linesChanged(pr);
+  if (n < 50) return "S";
+  if (n < 250) return "M";
+  if (n < 1000) return "L";
+  return "XL";
+}
+
+/** < 1 day, < 1 week, older; measured from creation. */
+export function ageBucket(pr: PrSummary, now: number): AgeBucket {
+  const age = now - Date.parse(pr.createdAt);
+  if (age < DAY) return "day";
+  if (age < 7 * DAY) return "week";
+  return "older";
+}
+
+export function filtersActive(f: Filters): boolean {
+  return (Object.keys(NO_FILTERS) as Array<keyof Filters>).some((k) => f[k] !== NO_FILTERS[k]);
+}
+
+function matchesSearch(pr: PrSummary, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const hay = `${pr.title} ${pr.repo} ${pr.author.login} #${pr.ref.number} ${pr.repo}#${pr.ref.number}`.toLowerCase();
+  return q.split(/\s+/).every((word) => hay.includes(word));
+}
+
+const triOk = (mode: Tri, value: boolean) => mode === "any" || (mode === "only" ? value : !value);
+
+/** Filters and search only; the section is chosen separately (`inSection`). */
+export function filterPrs(prs: ReadonlyArray<PrSummary>, f: Filters, now: number): PrSummary[] {
+  return prs.filter(
+    (pr) =>
+      (f.repo === null || pr.repo === f.repo) &&
+      (f.author === null || pr.author.login === f.author) &&
+      triOk(f.bot, pr.author.isBot) &&
+      (f.size === null || sizeBucket(pr) === f.size) &&
+      (f.ci === null || pr.ciState === f.ci) &&
+      triOk(f.draft, pr.draft) &&
+      (f.age === null || ageBucket(pr, now) === f.age) &&
+      matchesSearch(pr, f.search),
+  );
+}
+
+export const inSection = (prs: ReadonlyArray<PrSummary>, section: Section): PrSummary[] =>
+  prs.filter((pr) => pr.sections.includes(section));
+
+const time = (iso: string) => {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? 0 : t;
+};
+
+/** Newest activity (default): updatedAt desc. Oldest: createdAt asc. Size: lines desc. Repo: name asc, then newest. */
+export function sortPrs(prs: ReadonlyArray<PrSummary>, sort: InboxSort): PrSummary[] {
+  const newest = (a: PrSummary, b: PrSummary) => time(b.updatedAt) - time(a.updatedAt);
+  const cmp: Record<InboxSort, (a: PrSummary, b: PrSummary) => number> = {
+    newestActivity: newest,
+    oldest: (a, b) => time(a.createdAt) - time(b.createdAt),
+    size: (a, b) => linesChanged(b) - linesChanged(a),
+    repo: (a, b) => a.repo.localeCompare(b.repo) || newest(a, b),
+  };
+  const by = cmp[sort] ?? newest;
+  return [...prs].sort((a, b) => by(a, b) || newest(a, b) || a.prKey.localeCompare(b.prKey));
+}
+
+export function sectionCounts(prs: ReadonlyArray<PrSummary>): Record<Section, number> {
+  const out = Object.fromEntries(SECTIONS.map((s) => [s.id, 0])) as Record<Section, number>;
+  for (const pr of prs) for (const s of new Set(pr.sections)) out[s] += 1;
+  return out;
+}
+
+/** Open PR counts per `owner/name`, over the PRs given (callers pass the active section). */
+export function repoCounts(prs: ReadonlyArray<PrSummary>): Array<{ repo: string; count: number }> {
+  const map = new Map<string, number>();
+  for (const pr of prs) map.set(pr.repo, (map.get(pr.repo) ?? 0) + 1);
+  return [...map.entries()].map(([repo, count]) => ({ repo, count })).sort((a, b) => a.repo.localeCompare(b.repo));
+}
+
+export function authorOptions(prs: ReadonlyArray<PrSummary>): string[] {
+  return [...new Set(prs.map((p) => p.author.login))].sort((a, b) => a.localeCompare(b));
+}
+
+/** The list the page shows: section, then filters and search, then sort. */
+export function visiblePrs(
+  prs: ReadonlyArray<PrSummary>,
+  section: Section,
+  f: Filters,
+  sort: InboxSort,
+  now: number,
+): PrSummary[] {
+  return sortPrs(filterPrs(inSection(prs, section), f, now), sort);
+}
+
+/** Optimistic local effect of a done / snooze call, until the refetch confirms it. */
+export function applyLocal(prs: ReadonlyArray<PrSummary>, prKey: string, body: LocalUpdate): PrSummary[] {
+  return prs.map((pr) => {
+    if (pr.prKey !== prKey) return pr;
+    let sections = pr.sections;
+    if (body.done === true) sections = ["done"];
+    else if (body.done === false) sections = sections.filter((s) => s !== "done");
+    if (body.snooze) sections = ["snoozed"];
+    else if (body.snooze === null) sections = sections.filter((s) => s !== "snoozed");
+    return { ...pr, sections };
+  });
+}
+
+export interface SnoozeChoice {
+  id: "hour" | "tomorrow" | "monday" | "update";
+  label: string;
+  body: LocalUpdate;
+}
+
+/** Local 09:00 on the given day offset. */
+function at9(now: Date, addDays: number): Date {
+  const d = new Date(now);
+  d.setDate(d.getDate() + addDays);
+  d.setHours(9, 0, 0, 0);
+  return d;
+}
+
+export function snoozeChoices(now: Date): SnoozeChoice[] {
+  const untilMonday = ((8 - now.getDay()) % 7) || 7; // strictly after today
+  return [
+    { id: "hour", label: "1 hour", body: { snooze: { until: new Date(now.getTime() + 3_600_000).toISOString() } } },
+    { id: "tomorrow", label: "Tomorrow 9:00", body: { snooze: { until: at9(now, 1).toISOString() } } },
+    { id: "monday", label: "Next Monday 9:00", body: { snooze: { until: at9(now, untilMonday).toISOString() } } },
+    { id: "update", label: "Until the PR updates", body: { snooze: { untilUpdate: true } } },
+  ];
+}
+
+/** "12 m", "5 h", "3 d". */
+export function shortAge(iso: string, now: number): string {
+  const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+  if (m < 60) return `${m} m`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} h`;
+  return `${Math.round(h / 24)} d`;
+}
+
+/** Stale when the last sync is older than two poll intervals (2 x 60 s). */
+export const STALE_AFTER_MS = 2 * 60_000;
+export const isStale = (syncedAtMs: number, now: number): boolean => now - syncedAtMs > STALE_AFTER_MS;

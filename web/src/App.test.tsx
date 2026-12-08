@@ -10,7 +10,7 @@ afterEach(() => {
 describe("App", () => {
   it("renders the shell with the app hooks", async () => {
     renderApp({ path: "/inbox" });
-    expect(await screen.findByText("Inbox", { selector: "[data-prr='inbox.placeholder']" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Pull requests", { selector: "[data-prr='inbox.center']" })).toBeInTheDocument();
     expect(document.querySelector('[data-prr="app.shell"]')).toHaveAttribute("data-screen", "inbox");
   });
 });

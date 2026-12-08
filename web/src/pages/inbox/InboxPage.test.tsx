@@ -1,0 +1,419 @@
+import { QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { LiveStore } from "../../api/events";
+import { App } from "../../App";
+import type { InboxResponse } from "../../generated/InboxResponse";
+import type { LocalUpdate } from "../../generated/LocalUpdate";
+import type { PrSummary } from "../../generated/PrSummary";
+import { uiStore } from "../../keys/ui";
+import { makeRouter } from "../../router";
+import { baseSettings, baseState, FakeEventSource } from "../../test/harness";
+import { expectAllHooked } from "../../test/hooks";
+import { applyLocal, sectionCounts } from "./model";
+import { HOUR, makePr } from "./testkit";
+
+beforeAll(() => {
+  // jsdom has no layout: give every element a size so the virtual list renders rows.
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
+});
+
+const press = (key: string, target: Element = document.body) => {
+  const code = key.length === 1 && /[a-z]/i.test(key) ? `Key${key.toUpperCase()}` : key;
+  fireEvent.keyDown(target, { key, code });
+};
+
+const fresh = () => new Date().toISOString();
+
+interface Opts {
+  prs?: PrSummary[];
+  syncedAt?: string | null;
+  inboxStatus?: number;
+}
+
+function renderInbox(opts: Opts = {}) {
+  const db = { prs: opts.prs ?? [] };
+  const calls: Array<{ method: string; path: string; body: unknown }> = [];
+  FakeEventSource.instances = [];
+  vi.stubGlobal("EventSource", FakeEventSource);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method, path, body });
+      let data: unknown = {};
+      let status = 200;
+      if (method === "GET" && path === "/api/state") data = baseState;
+      else if (method === "GET" && path === "/api/settings") data = baseSettings;
+      else if (method === "PUT" && path === "/api/settings") data = body;
+      else if (method === "GET" && path === "/api/inbox") {
+        if (opts.inboxStatus) {
+          status = opts.inboxStatus;
+          data = { message: "boom" };
+        } else {
+          const res: InboxResponse = {
+            prs: db.prs,
+            sectionCounts: {},
+            repoCounts: {},
+            budget: null,
+            truncated: [],
+            ...(opts.syncedAt === null ? {} : { syncedAt: opts.syncedAt ?? fresh() }),
+          };
+          data = res;
+        }
+      } else if (method === "PUT" && path.endsWith("/local")) {
+        const key = decodeURIComponent(path.slice("/api/prs/".length, -"/local".length));
+        db.prs = applyLocal(db.prs, key, body as LocalUpdate);
+      }
+      return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+    }),
+  );
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = makeRouter(createMemoryHistory({ initialEntries: ["/inbox"] }));
+  const utils = render(<App router={router} queryClient={queryClient} live={new LiveStore()} />);
+  return { calls, utils, db };
+}
+
+const rowEls = () => Array.from(document.querySelectorAll<HTMLElement>('[data-prr="inbox.list.row"]'));
+const rowTitles = () => rowEls().map((r) => r.querySelector('[data-prr="inbox.list.row.title.text"]')?.textContent);
+const focusedTitle = () =>
+  document.querySelector('[data-prr="inbox.list.row"][data-current] [data-prr="inbox.list.row.title.text"]')?.textContent;
+const sidebarItem = (label: string) =>
+  Array.from(document.querySelectorAll<HTMLElement>('[data-prr="app.sidebar.item"]')).find(
+    (a) => a.querySelector('[data-prr="app.sidebar.item.label"]')?.textContent === label,
+  )!;
+
+const three = () => [
+  makePr(1, { title: "Oldest activity", updatedAt: new Date(Date.now() - 9 * HOUR).toISOString() }),
+  makePr(2, { title: "Newest activity", updatedAt: new Date(Date.now() - 1 * HOUR).toISOString() }),
+  makePr(3, { title: "Middle activity", updatedAt: new Date(Date.now() - 5 * HOUR).toISOString() }),
+];
+
+beforeEach(() => {
+  document.documentElement.setAttribute("data-prr-theme", "raycast");
+  document.documentElement.removeAttribute("data-theme");
+  vi.spyOn(window, "open").mockImplementation(() => null);
+});
+
+afterEach(() => {
+  cleanup();
+  while (uiStore.closeTop());
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("inbox rows and list", () => {
+  it("renders a row per PR in newest-activity order with the mockup fields", async () => {
+    renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    expect(rowTitles()).toEqual(["Newest activity", "Middle activity", "Oldest activity"]);
+    const first = rowEls()[0]!;
+    const q = (s: string) => first.querySelector(`[data-prr="inbox.list.row.${s}"]`);
+    expect(q("title.repo")?.textContent).toBe("acme/web #2");
+    expect(q("forge.logo")).not.toBeNull();
+    expect(q("author.name")?.textContent).toBe("octo");
+    expect(q("size.added")?.textContent).toBe("+10");
+    expect(q("size.removed")?.textContent).toBe("−5");
+    expect(q("risk")?.textContent).toBe("—");
+    expect(q("ci")?.textContent).toBe("✓");
+    expect(q("ai.unreviewed")?.textContent).toBe("not reviewed by AI yet");
+    expect(q("comments")?.textContent).toBe("💬 3");
+    expect(q("checkbox")).toHaveAttribute("data-disabled");
+  });
+
+  it("marks bots with the bot avatar", async () => {
+    renderInbox({ prs: [makePr(1, { author: { login: "dependabot", isBot: true, avatarUrl: null } })] });
+    await screen.findByText("PR number 1");
+    expect(rowEls()[0]).toHaveAttribute("data-author-kind", "bot");
+    expect(rowEls()[0]!.querySelector('[data-ui="avatar"]')).toHaveAttribute("data-kind", "bot");
+  });
+
+  it("every rendered element has data-prr", async () => {
+    const { utils } = renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    expectAllHooked(utils.container);
+  });
+});
+
+describe("sidebar and sections", () => {
+  const mixed = () => [
+    makePr(1, { section: "reviewRequested", repo: "acme/web" }),
+    makePr(2, { section: "reviewRequested", repo: "acme/api" }),
+    makePr(3, { section: "mine", title: "My own", repo: "acme/web" }),
+    makePr(4, { section: "done", title: "Finished" }),
+    makePr(5, { section: "snoozed", title: "Sleeping" }),
+  ];
+
+  it("shows six sections with counts and the repo list with counts", async () => {
+    const prs = mixed();
+    renderInbox({ prs });
+    await screen.findByText("PR number 1");
+    const counts = sectionCounts(prs);
+    for (const [label, n] of [
+      ["Review requested", counts.reviewRequested],
+      ["Changes since my review", 0],
+      ["Mine", 1],
+      ["Watched", 0],
+      ["Done", 1],
+      ["Snoozed", 1],
+    ] as const) {
+      expect(sidebarItem(label).querySelector('[data-prr="app.sidebar.item.count"]')?.textContent).toBe(String(n));
+    }
+    expect(sidebarItem("acme/web").querySelector('[data-prr="app.sidebar.item.count"]')?.textContent).toBe("1");
+    expect(sidebarItem("Saved filters")).toHaveAttribute("data-disabled");
+    expect(sidebarItem("No repos yet")).toHaveAttribute("data-disabled");
+  });
+
+  it("keys 1-6 jump to the sections", async () => {
+    renderInbox({ prs: mixed() });
+    await screen.findByText("PR number 1");
+    press("3");
+    await waitFor(() => expect(rowTitles()).toEqual(["My own"]));
+    expect(sidebarItem("Mine")).toHaveAttribute("aria-current", "true");
+    press("5");
+    await waitFor(() => expect(rowTitles()).toEqual(["Finished"]));
+    press("6");
+    await waitFor(() => expect(rowTitles()).toEqual(["Sleeping"]));
+    press("1");
+    await waitFor(() => expect(rowTitles()).toEqual(["PR number 2", "PR number 1"]));
+  });
+
+  it("clicking a repo filters the list", async () => {
+    renderInbox({ prs: mixed() });
+    await screen.findByText("PR number 2");
+    fireEvent.click(sidebarItem("acme/api"));
+    await waitFor(() => expect(rowTitles()).toEqual(["PR number 2"]));
+    fireEvent.click(sidebarItem("acme/api"));
+    await waitFor(() => expect(rowTitles()).toHaveLength(2));
+  });
+});
+
+describe("toolbar", () => {
+  it("search field is focused by / and filters rows", async () => {
+    renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    press("/");
+    const input = document.querySelector<HTMLInputElement>('[data-prr-focus="search"]')!;
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: "middle" } });
+    await waitFor(() => expect(rowTitles()).toEqual(["Middle activity"]));
+  });
+
+  it("keys do not fire while typing in the search field", async () => {
+    const { calls } = renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    const input = document.querySelector<HTMLInputElement>('[data-prr-focus="search"]')!;
+    input.focus();
+    press("e", input);
+    press("j", input);
+    expect(calls.some((c) => c.method === "PUT" && c.path.endsWith("/local"))).toBe(false);
+  });
+
+  it("filters by size through the chip menu", async () => {
+    renderInbox({ prs: [makePr(1, { title: "Tiny" }), makePr(2, { title: "Huge", additions: 2000 })] });
+    await screen.findByText("Tiny");
+    fireEvent.click(screen.getByRole("button", { name: /^Size/ }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /^XL/ }));
+    await waitFor(() => expect(rowTitles()).toEqual(["Huge"]));
+  });
+
+  it("sort menu saves the choice in settings and re-orders", async () => {
+    const { calls } = renderInbox({
+      prs: [
+        makePr(1, { title: "Small", additions: 1, updatedAt: new Date(Date.now() - HOUR).toISOString() }),
+        makePr(2, { title: "Big", additions: 900, updatedAt: new Date(Date.now() - 5 * HOUR).toISOString() }),
+      ],
+    });
+    await screen.findByText("Small");
+    expect(rowTitles()).toEqual(["Small", "Big"]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Newest activity/ })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Newest activity/ }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Size" }));
+    await waitFor(() => expect(rowTitles()).toEqual(["Big", "Small"]));
+    const put = calls.find((c) => c.method === "PUT" && c.path === "/api/settings");
+    expect(put?.body).toMatchObject({ sort: "size", theme: "raycast" });
+  });
+
+  it("later filters, group-by and bulk controls are disabled", async () => {
+    renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    const chips = Array.from(document.querySelectorAll('[data-prr="inbox.toolbar.filter"]'));
+    for (const name of ["Forge", "Risk", "AI review", "Tag"]) {
+      expect(chips.find((c) => c.textContent?.startsWith(name))).toHaveAttribute("data-disabled");
+    }
+    for (const g of document.querySelectorAll('[data-prr="inbox.toolbar.group-value"]')) expect(g).toHaveAttribute("data-disabled");
+    const ai = document.querySelector('[data-prr="inbox.bulkbar.action.ai-review"]');
+    expect(ai).toBeDisabled();
+    document.querySelectorAll('[data-prr^="inbox.bulkbar.action."][data-ui="button"]').forEach((b) => expect(b).toBeDisabled());
+    expect(document.querySelector('[data-prr="inbox.nextup"]')).toHaveAttribute("data-disabled");
+    expect(document.querySelector('[data-prr="inbox.preview"]')).toBeNull();
+  });
+
+  it("shows the stale marker when the last sync is older than 2 minutes", async () => {
+    renderInbox({ prs: three(), syncedAt: new Date(Date.now() - 5 * 60_000).toISOString() });
+    await screen.findByText("Newest activity");
+    expect(document.querySelector('[data-prr="inbox.toolbar.stale"]')?.textContent).toMatch(/Stale: synced 5 min ago/);
+  });
+
+  it("no stale marker for a fresh sync", async () => {
+    renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    expect(document.querySelector('[data-prr="inbox.toolbar.stale"]')).toBeNull();
+  });
+});
+
+describe("keyboard", () => {
+  it("j and k move the focused row", async () => {
+    renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    expect(focusedTitle()).toBe("Newest activity");
+    press("j");
+    await waitFor(() => expect(focusedTitle()).toBe("Middle activity"));
+    press("j");
+    await waitFor(() => expect(focusedTitle()).toBe("Oldest activity"));
+    press("j");
+    await waitFor(() => expect(focusedTitle()).toBe("Oldest activity"));
+    press("k");
+    await waitFor(() => expect(focusedTitle()).toBe("Middle activity"));
+  });
+
+  it("Enter and o do nothing (decision 73), p is a no-op", async () => {
+    const { calls } = renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    const before = calls.length;
+    press("Enter");
+    press("o");
+    press("p");
+    expect(window.open).not.toHaveBeenCalled();
+    expect(calls.length).toBe(before);
+    expect(focusedTitle()).toBe("Newest activity");
+    expect(rowTitles()).toHaveLength(3);
+  });
+
+  it("f opens the focused PR in a new tab", async () => {
+    renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    press("j");
+    await waitFor(() => expect(focusedTitle()).toBe("Middle activity"));
+    press("f");
+    expect(window.open).toHaveBeenCalledWith("https://github.com/acme/web/pull/3", "_blank", "noopener,noreferrer");
+  });
+});
+
+describe("done and snooze", () => {
+  it("e marks the focused PR done: calls the API and moves it to Done", async () => {
+    const prs = three();
+    const { calls } = renderInbox({ prs });
+    await screen.findByText("Newest activity");
+    press("e");
+    await waitFor(() => expect(rowTitles()).toEqual(["Middle activity", "Oldest activity"]));
+    const put = calls.find((c) => c.method === "PUT" && c.path.endsWith("/local"));
+    expect(put?.path).toBe(`/api/prs/${encodeURIComponent(prs[1]!.prKey)}/local`);
+    expect(put?.body).toEqual({ done: true });
+    expect(sidebarItem("Done").querySelector('[data-prr="app.sidebar.item.count"]')?.textContent).toBe("1");
+    press("5");
+    await waitFor(() => expect(rowTitles()).toEqual(["Newest activity"]));
+  });
+
+  it("e in Done marks the PR undone", async () => {
+    const { calls } = renderInbox({ prs: [makePr(1, { section: "done", title: "Finished" })] });
+    await screen.findByText("Inbox zero");
+    press("5");
+    await screen.findByText("Finished");
+    press("e");
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && JSON.stringify(c.body) === '{"done":false}')).toBe(true));
+    await waitFor(() => expect(rowTitles()).toEqual([]));
+  });
+
+  it("s opens the snooze picker with four choices; picking one calls the API and moves the row", async () => {
+    const prs = three();
+    const { calls } = renderInbox({ prs });
+    await screen.findByText("Newest activity");
+    press("s");
+    const picker = await screen.findByLabelText("Snooze");
+    expect(within(picker).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "1 hour",
+      "Tomorrow 9:00",
+      "Next Monday 9:00",
+      "Until the PR updates",
+    ]);
+    fireEvent.click(within(picker).getByRole("button", { name: "Until the PR updates" }));
+    await waitFor(() => expect(rowTitles()).toEqual(["Middle activity", "Oldest activity"]));
+    const put = calls.find((c) => c.method === "PUT" && c.path.endsWith("/local"));
+    expect(put?.body).toEqual({ snooze: { untilUpdate: true } });
+    await waitFor(() => expect(screen.queryByLabelText("Snooze")).toBeNull());
+    press("6");
+    await waitFor(() => expect(rowTitles()).toEqual(["Newest activity"]));
+  });
+
+  it("a timed snooze sends an ISO time", async () => {
+    const { calls } = renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    press("s");
+    fireEvent.click(await screen.findByRole("button", { name: "1 hour" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path.endsWith("/local"))).toBe(true));
+    const body = calls.find((c) => c.method === "PUT" && c.path.endsWith("/local"))!.body as LocalUpdate;
+    expect(Date.parse(body.snooze!.until!)).toBeGreaterThan(Date.now());
+  });
+
+  it("j does not move the focus while the picker is open", async () => {
+    renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    press("s");
+    await screen.findByLabelText("Snooze");
+    press("j");
+    expect(focusedTitle()).toBe("Newest activity");
+  });
+
+  it("in Snoozed the picker offers Unsnooze", async () => {
+    const { calls } = renderInbox({ prs: [makePr(1, { section: "snoozed", title: "Sleeping" })] });
+    await waitFor(() => expect(sidebarItem("Snoozed").querySelector('[data-prr="app.sidebar.item.count"]')?.textContent).toBe("1"));
+    press("6");
+    await screen.findByText("Sleeping");
+    press("s");
+    const picker = await screen.findByLabelText("Snooze");
+    expect(within(picker).getAllByRole("button").map((b) => b.textContent)).toEqual(["Unsnooze"]);
+    fireEvent.click(within(picker).getByRole("button", { name: "Unsnooze" }));
+    await waitFor(() => expect(rowTitles()).toEqual([]));
+    expect(calls.find((c) => c.method === "PUT" && c.path.endsWith("/local"))?.body).toEqual({ snooze: null });
+  });
+});
+
+describe("states", () => {
+  it("shows skeleton rows before the first sync", async () => {
+    renderInbox({ prs: [], syncedAt: null });
+    const sk = await screen.findByLabelText("Loading pull requests");
+    expect(sk.querySelectorAll('[data-ui="skeleton"]').length).toBeGreaterThan(2);
+    expect(rowEls()).toHaveLength(0);
+  });
+
+  it("shows Inbox zero for an empty section after a sync", async () => {
+    renderInbox({ prs: [] });
+    expect(await screen.findByText("Inbox zero")).toBeInTheDocument();
+    expect(screen.getByText("Nothing needs your review right now.")).toBeInTheDocument();
+  });
+
+  it("shows No matches when filters hide everything", async () => {
+    renderInbox({ prs: three() });
+    await screen.findByText("Newest activity");
+    fireEvent.change(document.querySelector('[data-prr-focus="search"]')!, { target: { value: "zzz" } });
+    expect(await screen.findByText("No matches")).toBeInTheDocument();
+  });
+
+  it("shows an error with Retry when the inbox cannot load", async () => {
+    renderInbox({ inboxStatus: 500 });
+    const err = await screen.findByRole("alert");
+    expect(err).toHaveTextContent("Could not load the inbox.");
+    expect(err).toHaveTextContent("boom");
+    expect(within(err).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  it("states carry data-prr on every element", async () => {
+    const { utils } = renderInbox({ prs: [], syncedAt: null });
+    await screen.findByLabelText("Loading pull requests");
+    expectAllHooked(utils.container);
+  });
+});
