@@ -31,20 +31,6 @@ impl Lock {
     }
 }
 
-/// Config dir: `PRR_CONFIG_DIR`, else `$XDG_CONFIG_HOME/prr`, else `$HOME/.config/prr`.
-/// (A later task switches this to `prr_core::paths`.)
-pub fn config_dir() -> Result<PathBuf> {
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    if let Some(d) = env("PRR_CONFIG_DIR") {
-        return Ok(d);
-    }
-    if let Some(d) = env("XDG_CONFIG_HOME") {
-        return Ok(d.join("prr"));
-    }
-    let home = env("HOME").context("HOME is not set")?;
-    Ok(home.join(".config").join("prr"))
-}
-
 pub fn lock_path(dir: &Path) -> PathBuf {
     dir.join("prr.lock")
 }

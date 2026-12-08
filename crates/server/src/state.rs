@@ -34,6 +34,9 @@ pub struct AppState {
     /// Session token. Never log it.
     pub token: Arc<str>,
     pub assets: Arc<dyn AssetSource>,
+    pub db: prr_core::db::Db,
+    /// Config dir and the files in it.
+    pub paths: Arc<prr_core::paths::Paths>,
     /// Notified to start a graceful shutdown.
     pub shutdown: Arc<Notify>,
     /// Extension point for later tasks.

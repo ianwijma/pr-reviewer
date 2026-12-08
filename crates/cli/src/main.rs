@@ -128,7 +128,8 @@ async fn shutdown_signal() -> Result<impl std::future::Future<Output = ()> + Sen
 }
 
 async fn start(no_open: bool) -> Result<()> {
-    let dir = lock::config_dir()?;
+    let paths = prr_core::paths::Paths::from_env()?;
+    let dir = paths.dir().to_path_buf();
     if let Some(existing) = lock::read(&dir) {
         if lock::pid_alive(existing.pid) && healthy(existing.port).await {
             announce(&existing.url(), no_open);
@@ -137,9 +138,13 @@ async fn start(no_open: bool) -> Result<()> {
         tracing::info!("replacing stale lock file");
     }
 
+    paths.ensure()?;
+    let db = prr_core::db::Db::open(paths.db())
+        .await
+        .context("open database")?;
     let token = new_token();
     let signals = shutdown_signal().await?;
-    let cfg = prr_server::ServerConfig::new(0, token.clone(), Arc::new(ui::EmbeddedUi));
+    let cfg = prr_server::ServerConfig::new(0, token.clone(), Arc::new(ui::EmbeddedUi), paths, db);
     let (addr, handle) = prr_server::serve(cfg, signals).await?;
     let mine = Lock {
         port: addr.port(),
@@ -158,7 +163,7 @@ async fn start(no_open: bool) -> Result<()> {
 }
 
 async fn stop() -> Result<()> {
-    let dir = lock::config_dir()?;
+    let dir = prr_core::paths::config_dir()?;
     let Some(l) = lock::read(&dir) else {
         println!("prr is not running");
         return Ok(());

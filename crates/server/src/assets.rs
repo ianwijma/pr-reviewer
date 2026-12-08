@@ -1,6 +1,8 @@
 //! Static UI serving over an [`AssetSource`] (the cli crate implements it over `rust-embed`).
 
 use std::borrow::Cow;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use axum::Router;
@@ -32,10 +34,53 @@ pub fn static_router(assets: Arc<dyn AssetSource>) -> Router {
     Router::new().fallback(get(serve)).with_state(assets)
 }
 
+/// Theme values written into `index.html` at serve time (no flash on first paint).
+#[derive(Debug, Clone)]
+pub struct IndexTheme {
+    /// Theme id, e.g. `raycast` or `user:twitch.css`.
+    pub id: String,
+    /// `light` or `dark`; `None` for system mode (no `data-theme` attribute).
+    pub mode: Option<&'static str>,
+    /// Stylesheet URL for the `<link id="prr-theme">`.
+    pub href: String,
+}
+
+const PLACEHOLDER_ID: &str = "data-prr-theme=\"raycast\"";
+const PLACEHOLDER_HREF: &str = "href=\"/themes/raycast.css\"";
+
+/// Replace the known placeholders of `web/index.html`.
+pub fn patch_index(html: &str, t: &IndexTheme) -> String {
+    let attrs = match t.mode {
+        Some(m) => format!("data-prr-theme=\"{}\" data-theme=\"{m}\"", t.id),
+        None => format!("data-prr-theme=\"{}\"", t.id),
+    };
+    html.replacen(PLACEHOLDER_ID, &attrs, 1)
+        .replacen(PLACEHOLDER_HREF, &format!("href=\"{}\"", t.href), 1)
+}
+
+/// True when `path` is answered with `index.html` unless a real asset matches
+/// (the root, `/index.html`, and SPA routes without a file extension).
+pub fn wants_index(path: &str) -> bool {
+    let trimmed = path.trim_start_matches('/');
+    trimmed.is_empty()
+        || trimmed == INDEX
+        || !trimmed.rsplit('/').next().is_some_and(|s| s.contains('.'))
+}
+
 async fn serve(
     State(assets): State<Arc<dyn AssetSource>>,
     uri: Uri,
     headers: HeaderMap,
+) -> Response {
+    respond(assets.as_ref(), &uri, &headers, None)
+}
+
+/// Serve `uri` from `assets`; `theme` is applied to `index.html` responses.
+pub fn respond(
+    assets: &dyn AssetSource,
+    uri: &Uri,
+    headers: &HeaderMap,
+    theme: Option<&IndexTheme>,
 ) -> Response {
     let path = uri.path();
     if path == "/api" || path.starts_with("/api/") {
@@ -44,21 +89,37 @@ async fn serve(
     let trimmed = path.trim_start_matches('/');
     let wanted = if trimmed.is_empty() { INDEX } else { trimmed };
 
+    let finish = |name: &str, asset: Asset| match theme {
+        Some(t) if name == INDEX => asset_response(themed(asset, t), headers),
+        _ => asset_response(asset, headers),
+    };
     if let Some(asset) = assets.get(wanted) {
-        return asset_response(asset, &headers);
+        return finish(wanted, asset);
     }
     // A missing file (it has an extension) is a real 404; anything else is an SPA route.
     if wanted.rsplit('/').next().is_some_and(|s| s.contains('.')) && wanted != INDEX {
         return (StatusCode::NOT_FOUND, "not found\n").into_response();
     }
     match assets.get(INDEX) {
-        Some(asset) => asset_response(asset, &headers),
+        Some(asset) => finish(INDEX, asset),
         None => (
             StatusCode::NOT_FOUND,
             [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
             NO_UI,
         )
             .into_response(),
+    }
+}
+
+/// Rewrite `index.html`; the ETag now covers the result, so it changes with the theme.
+fn themed(asset: Asset, t: &IndexTheme) -> Asset {
+    let html = patch_index(&String::from_utf8_lossy(&asset.bytes), t);
+    let mut h = DefaultHasher::new();
+    html.hash(&mut h);
+    Asset {
+        etag: format!("{}-{:016x}", asset.etag.trim_matches('"'), h.finish()),
+        bytes: Cow::Owned(html.into_bytes()),
+        mime: asset.mime,
     }
 }
 

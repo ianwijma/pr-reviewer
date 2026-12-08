@@ -19,7 +19,9 @@ impl AssetSource for Fake {
 }
 
 async fn start() -> (SocketAddr, tokio::task::JoinHandle<anyhow::Result<()>>, Client) {
-    let cfg = ServerConfig::new(0, TOKEN.into(), Arc::new(Fake));
+    let db = prr_core::db::Db::open_in_memory().await.unwrap();
+    let paths = prr_core::paths::Paths::new(std::env::temp_dir().join("prr-security-test"));
+    let cfg = ServerConfig::new(0, TOKEN.into(), Arc::new(Fake), paths, db);
     let (addr, h) = serve(cfg, std::future::pending()).await.unwrap();
     let c = Client::builder().redirect(Policy::none()).build().unwrap();
     (addr, h, c)

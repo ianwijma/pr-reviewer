@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod security;
 pub mod state;
+pub mod themes;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -32,6 +33,8 @@ pub struct ServerConfig {
     /// Session token (32 random bytes, base64url).
     pub token: String,
     pub assets: Arc<dyn AssetSource>,
+    pub paths: prr_core::paths::Paths,
+    pub db: prr_core::db::Db,
     /// Called once with the state before serving, to fill [`AppState::ext`].
     pub init: Option<InitFn>,
     /// Extra routes from later tasks. They sit behind the same guard.
@@ -39,11 +42,19 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
-    pub fn new(port: u16, token: String, assets: Arc<dyn AssetSource>) -> Self {
+    pub fn new(
+        port: u16,
+        token: String,
+        assets: Arc<dyn AssetSource>,
+        paths: prr_core::paths::Paths,
+        db: prr_core::db::Db,
+    ) -> Self {
         Self {
             port,
             token,
             assets,
+            paths,
+            db,
             init: None,
             routes: Router::new(),
         }
@@ -55,8 +66,9 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
     Router::new()
         .route("/api/health", get(health))
         .route("/api/shutdown", post(shutdown))
+        .merge(themes::routes())
         .merge(extra)
-        .fallback_service(static_router(state.assets.clone()))
+        .fallback(themes::fallback)
         .layer(middleware::from_fn_with_state(state.clone(), security::guard))
         .with_state(state)
 }
@@ -90,6 +102,8 @@ pub async fn serve(
         port: addr.port(),
         token: cfg.token.into(),
         assets: cfg.assets,
+        db: cfg.db,
+        paths: Arc::new(cfg.paths),
         shutdown: stop.clone(),
         ext: Arc::new(Extensions::default()),
     };
