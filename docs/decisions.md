@@ -89,3 +89,4 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 83 | Ian creates a fine-grained token for `prr-sandbox` when asked, for the live token checks. | `docs/specs/m1-spec.md` |
 | 84 | "`@pierre/diffs` on real diffs" moves from M1 to M2. | `docs/plan.md`, `docs/specs/m1-spec.md` |
 | 85 | General rule (Ian, 2026-12-08): UI that needs a later milestone is still built now when it is cheap. A button gets no function yet; a larger piece gets an empty box where it will appear. It is filled in later. | `docs/plan.md`, `docs/specs/m1-spec.md` |
+| 86 | The live fine-grained token check (`prr doctor` with `PRR_LIVE_GITHUB_TOKEN`) is not part of finishing M1. Ian runs it himself on his own machine once all milestones are done (2026-12-08). Changes decision 83 on timing. | `docs/decisions.md` only; the M1 spec still lists it as "pending live token" |
