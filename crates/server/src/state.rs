@@ -1,0 +1,41 @@
+//! Shared app state. Later tasks add their parts (db, adapter, scheduler) through [`Extensions`].
+
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+use tokio::sync::Notify;
+
+use crate::assets::AssetSource;
+
+/// Type-keyed bag of shared values. Insert at startup, fetch with [`Extensions::get`].
+#[derive(Default)]
+pub struct Extensions(RwLock<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>);
+
+impl Extensions {
+    pub fn insert<T: Send + Sync + 'static>(&self, value: T) {
+        if let Ok(mut m) = self.0.write() {
+            m.insert(TypeId::of::<T>(), Arc::new(value));
+        }
+    }
+
+    pub fn get<T: Send + Sync + 'static>(&self) -> Option<Arc<T>> {
+        let m = self.0.read().ok()?;
+        let any = m.get(&TypeId::of::<T>())?.clone();
+        any.downcast::<T>().ok()
+    }
+}
+
+/// State handed to every handler. Cheap to clone.
+#[derive(Clone)]
+pub struct AppState {
+    /// The bound port (known after bind, used by the Host and Origin checks).
+    pub port: u16,
+    /// Session token. Never log it.
+    pub token: Arc<str>,
+    pub assets: Arc<dyn AssetSource>,
+    /// Notified to start a graceful shutdown.
+    pub shutdown: Arc<Notify>,
+    /// Extension point for later tasks.
+    pub ext: Arc<Extensions>,
+}

@@ -1,0 +1,126 @@
+//! Request guard: Host and Origin checks, session cookie, token exchange, response headers.
+
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+
+use crate::state::AppState;
+
+pub const COOKIE_NAME: &str = "prr_session";
+pub const TOKEN_HEADER: &str = "x-prr-token";
+
+pub const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'";
+
+/// Constant-time equality (length leaks, content does not).
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn forbidden() -> Response {
+    (StatusCode::FORBIDDEN, "forbidden\n").into_response()
+}
+
+fn host_ok(headers: &HeaderMap, port: u16) -> bool {
+    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
+}
+
+fn origin_ok(headers: &HeaderMap, port: u16) -> bool {
+    match headers.get(header::ORIGIN) {
+        None => true,
+        Some(v) => v.to_str().is_ok_and(|o| {
+            o == format!("http://127.0.0.1:{port}") || o == format!("http://localhost:{port}")
+        }),
+    }
+}
+
+/// True when the request carries the session cookie with the right token.
+pub fn has_valid_cookie(headers: &HeaderMap, token: &str) -> bool {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(';'))
+        .filter_map(|p| p.trim().split_once('='))
+        .any(|(k, v)| k == COOKIE_NAME && ct_eq(v.as_bytes(), token.as_bytes()))
+}
+
+/// True when the `x-prr-token` header carries the right token.
+pub fn has_valid_header(headers: &HeaderMap, token: &str) -> bool {
+    headers
+        .get(TOKEN_HEADER)
+        .is_some_and(|v| ct_eq(v.as_bytes(), token.as_bytes()))
+}
+
+fn query_token(query: &str) -> Option<&str> {
+    query.split('&').find_map(|p| p.strip_prefix("t="))
+}
+
+fn needs_cookie(path: &str) -> bool {
+    // `/api/shutdown` also accepts the header; its handler checks both.
+    if path == "/api/health" || path == "/api/shutdown" {
+        return false;
+    }
+    path == "/api" || path.starts_with("/api/") || path.starts_with("/themes/user/")
+}
+
+pub async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response {
+    let headers = req.headers();
+    if !host_ok(headers, st.port) || !origin_ok(headers, st.port) {
+        return forbidden();
+    }
+    let path = req.uri().path();
+
+    if req.method() == Method::GET
+        && path == "/"
+        && let Some(t) = req.uri().query().and_then(query_token)
+    {
+        if !ct_eq(t.as_bytes(), st.token.as_bytes()) {
+            return forbidden();
+        }
+        let cookie = format!(
+            "{COOKIE_NAME}={}; HttpOnly; SameSite=Strict; Path=/",
+            st.token
+        );
+        let mut res = Response::new(axum::body::Body::empty());
+        *res.status_mut() = StatusCode::SEE_OTHER;
+        if let Ok(v) = HeaderValue::from_str(&cookie) {
+            res.headers_mut().insert(header::SET_COOKIE, v);
+        }
+        res.headers_mut()
+            .insert(header::LOCATION, HeaderValue::from_static("/"));
+        return harden(res);
+    }
+
+    if needs_cookie(path) && !has_valid_cookie(headers, &st.token) {
+        return harden(forbidden());
+    }
+    harden(next.run(req).await)
+}
+
+/// Add the fixed security headers; CSP only on HTML.
+fn harden(mut res: Response) -> Response {
+    let h = res.headers_mut();
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    let is_html = h
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/html"));
+    if is_html {
+        h.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(CSP),
+        );
+    }
+    res
+}
