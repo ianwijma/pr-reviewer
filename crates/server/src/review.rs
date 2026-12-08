@@ -48,6 +48,8 @@ struct Inner {
     meta: HashMap<String, (u64, PrMeta)>,
     /// The adapter of the last token seen: keeps its viewer login and budget.
     adapter: Option<(String, Arc<dyn ForgeAdapter>)>,
+    /// The account everything above was learned with.
+    account_id: Option<i64>,
 }
 
 /// Evict the least recently used entry while `map` holds more than `max`.
@@ -74,6 +76,18 @@ pub struct ReviewCache {
 impl ReviewCache {
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Drop everything learned from another account (removed or replaced):
+    /// viewed state and review shas belong to its user.
+    fn bind_account(&self, account_id: i64) {
+        let mut g = self.lock();
+        if g.account_id != Some(account_id) {
+            g.files.clear();
+            g.meta.clear();
+            g.adapter = None;
+            g.account_id = Some(account_id);
+        }
     }
 
     fn get_files(&self, key: &FilesKey) -> Option<FilesResponse> {
@@ -177,6 +191,20 @@ async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
     if pr.host != account.host {
         return Err(not_found("no such pull request"));
     }
+    // Only repositories the account has connected (watched) or PRs its inbox holds.
+    let watched = st.db.list_watched_repos(account.id).await?;
+    let connected = watched.iter().any(|w| {
+        w.enabled
+            && w.owner.eq_ignore_ascii_case(&pr.owner)
+            && w.repo.eq_ignore_ascii_case(&pr.repo)
+    });
+    if !connected {
+        let cached = st.db.list_pr_cache(account.id).await?;
+        if !cached.iter().any(|r| r.pr_key == key) {
+            return Err(not_found("no such pull request"));
+        }
+    }
+    st.review.bind_account(account.id);
     let token = st
         .secrets
         .get(&account.keychain_ref)?
@@ -204,12 +232,35 @@ fn meta_of(d: &PrDetail) -> PrMeta {
     }
 }
 
+/// Publish what the review calls cost to the shared budget (status bar, sync pacing; spec 5.3).
+fn note_budget(st: &AppState, cx: &Ctx) {
+    if let Some(b) = cx.adapter.budget() {
+        st.sync.record_budget(b);
+    }
+}
+
+/// The detail with the B11 fallback: no review of the viewer on GitHub means the head the
+/// viewer last reviewed locally.
+async fn detail_of(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrDetail> {
+    let result = cx.adapter.get_pr(&cx.pr).await;
+    note_budget(st, cx);
+    let mut d = result.map_err(forge_error)?;
+    if d.my_last_review_sha.is_none() {
+        d.my_last_review_sha = st
+            .db
+            .get_pr_local(key)
+            .await?
+            .and_then(|l| l.last_reviewed_head_sha);
+    }
+    Ok(d)
+}
+
 /// Meta of the last detail call, or a fresh detail call when there is none.
 async fn meta(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrMeta> {
     if let Some(m) = st.review.get_meta(key) {
         return Ok(m);
     }
-    let d = cx.adapter.get_pr(&cx.pr).await.map_err(forge_error)?;
+    let d = detail_of(st, cx, key).await?;
     let m = meta_of(&d);
     st.review.put_meta(key, m.clone());
     Ok(m)
@@ -219,7 +270,7 @@ async fn meta(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrMeta> {
 
 async fn get_pr(State(st): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<PrDetail>> {
     let cx = context(&st, &key).await?;
-    let detail = cx.adapter.get_pr(&cx.pr).await.map_err(forge_error)?;
+    let detail = detail_of(&st, &cx, &key).await?;
     st.review.put_meta(&key, meta_of(&detail));
     st.db.touch_last_opened(&key, Timestamp::now()).await?;
     Ok(Json(detail))
@@ -254,11 +305,9 @@ async fn get_files(
     }
     let resp = match kind {
         DiffRangeKind::All => {
-            let files = cx
-                .adapter
-                .list_files(&cx.pr, &m.head_sha)
-                .await
-                .map_err(forge_error)?;
+            let listed = cx.adapter.list_files(&cx.pr, &m.head_sha).await;
+            note_budget(&st, &cx);
+            let files = listed.map_err(forge_error)?;
             FilesResponse {
                 shown: u32::try_from(files.len()).unwrap_or(u32::MAX),
                 files,
@@ -287,18 +336,16 @@ async fn get_files(
                     "no earlier review to compare with",
                 ));
             };
-            let (files, status) = cx
-                .adapter
-                .compare(&cx.pr, &from, &m.head_sha)
-                .await
-                .map_err(|e| match e {
-                    ForgeError::NotFound => ApiError::new(
-                        StatusCode::NOT_FOUND,
-                        "reviewCommitGone",
-                        "the commit of your last review no longer exists",
-                    ),
-                    other => other.into(),
-                })?;
+            let compared = cx.adapter.compare(&cx.pr, &from, &m.head_sha).await;
+            note_budget(&st, &cx);
+            let (files, status) = compared.map_err(|e| match e {
+                ForgeError::NotFound => ApiError::new(
+                    StatusCode::NOT_FOUND,
+                    "reviewCommitGone",
+                    "the commit of your last review no longer exists",
+                ),
+                other => other.into(),
+            })?;
             FilesResponse {
                 shown: u32::try_from(files.len()).unwrap_or(u32::MAX),
                 files,
@@ -338,11 +385,12 @@ async fn put_viewed(
     }
     let cx = context(&st, &key).await?;
     let m = meta(&st, &cx, &key).await?;
-    let state = cx
+    let result = cx
         .adapter
         .set_viewed(&cx.pr, &m.node_id, &body.path, body.viewed)
-        .await
-        .map_err(forge_error)?;
+        .await;
+    note_budget(&st, &cx);
+    let state = result.map_err(forge_error)?;
     st.review.set_viewed(&key, &body.path, state);
     Ok(Json(ViewedReply {
         path: body.path,
@@ -420,6 +468,28 @@ mod tests {
         assert!(c.get_files(&k(1)).is_none());
         assert!(c.get_files(&k(32)).is_some());
         assert_eq!(c.lock().files.len(), 32);
+    }
+
+    #[test]
+    fn another_account_starts_with_empty_caches() {
+        let c = ReviewCache::default();
+        let key: FilesKey = ("k".to_owned(), "h".to_owned(), DiffRangeKind::All);
+        c.bind_account(1);
+        c.put_files(key.clone(), resp("h"));
+        c.put_meta(
+            "k",
+            PrMeta {
+                head_sha: "h".into(),
+                node_id: "n".into(),
+                changed_files: 1,
+                my_last_review_sha: Some("old".into()),
+            },
+        );
+        c.bind_account(1);
+        assert!(c.get_files(&key).is_some() && c.get_meta("k").is_some());
+        c.bind_account(2);
+        assert!(c.get_files(&key).is_none());
+        assert!(c.get_meta("k").is_none());
     }
 
     #[test]

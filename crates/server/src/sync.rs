@@ -115,6 +115,12 @@ impl SyncCtx {
         self.lock().clone()
     }
 
+    /// Record the budget seen by another caller (the review routes) and tell the UI.
+    pub fn record_budget(&self, budget: RateBudget) {
+        self.lock().budget = Some(budget.clone());
+        self.emit(ServerEvent::Budget { budget });
+    }
+
     /// Forget everything learned from a removed account.
     pub fn reset(&self) {
         let had_banner = {
@@ -458,6 +464,15 @@ mod tests {
             reset_at: ts(reset),
             level: RateBudget::level_for(remaining, 5000),
         }
+    }
+
+    #[test]
+    fn review_calls_publish_their_budget() {
+        let ctx = SyncCtx::new(Duration::from_secs(60));
+        let mut rx = ctx.subscribe();
+        ctx.record_budget(budget(4000, "2026-12-08T11:00:00Z"));
+        assert_eq!(ctx.status().budget.unwrap().remaining, 4000);
+        assert!(matches!(rx.try_recv(), Ok(ServerEvent::Budget { .. })));
     }
 
     #[test]

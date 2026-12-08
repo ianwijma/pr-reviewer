@@ -3,6 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useLive } from "../api/events";
 import { useInbox } from "../api/hooks";
 import type { RateBudget } from "../generated/RateBudget";
+import { reviewPrKey } from "../keys/reviewKey";
 import { useUi, useUiStore } from "../keys/ui";
 import { useTheme } from "../theme/switch";
 import { clockTime, relativeAgo, relativeIn, useNow } from "./time";
@@ -62,6 +63,7 @@ export function TopBar() {
   const settingsScreen = pathname.startsWith("/settings");
   const inboxScreen =pathname.startsWith("/inbox");
   const reviewScreen = pathname.startsWith("/pr/");
+  const reviewKey = reviewPrKey(pathname);
 
   const budget = live.budget ?? inbox.data?.budget ?? null;
   const syncedAtMs = live.lastSyncAt ?? (inbox.data?.syncedAt ? Date.parse(inbox.data.syncedAt) : NaN);
@@ -117,7 +119,7 @@ export function TopBar() {
       </div>
       <nav className="nav" aria-label="Main" data-prr="app.topbar.nav">
         {NAV.map((n) => (
-          <Link key={n.to} to={n.to} data-prr="app.topbar.nav.item" data-ui="nav-item" data-current={pathname.startsWith(n.prefix) ? "" : undefined}>
+          <Link key={n.to} to={n.to} search={n.to === "/inbox" && reviewKey ? ({ focus: reviewKey } as never) : undefined} data-prr="app.topbar.nav.item" data-ui="nav-item" data-current={pathname.startsWith(n.prefix) ? "" : undefined}>
             <span data-prr="app.topbar.nav.item.label">{n.label}</span>{" "}
             <span className="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">{n.key}</span>
           </Link>

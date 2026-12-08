@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   createContext,
   useContext,
@@ -11,6 +11,7 @@ import {
 import { createKeybindingsHandler } from "tinykeys";
 import { useSync } from "../api/hooks";
 import { useTheme } from "../theme/switch";
+import { reviewPrKey } from "./reviewKey";
 import { shortcuts, type KeyContext, type ShortcutScope } from "./registry";
 import { isTypingTarget, ScopeManager } from "./scopes";
 import { UiContext, uiStore as defaultUiStore, type UiStore, useUi } from "./ui";
@@ -33,6 +34,7 @@ const bindingFor = (keys: string) => (keys === "?" ? "[Shift]+?" : keys);
  */
 export function KeysProvider({ children, ui = defaultUiStore }: { children?: ReactNode; ui?: UiStore }) {
   const navigate = useNavigate();
+  const router = useRouter();
   const theme = useTheme();
   const syncMutation = useSync();
   const uiStore = ui;
@@ -40,7 +42,11 @@ export function KeysProvider({ children, ui = defaultUiStore }: { children?: Rea
 
   const ctxRef = useRef<KeyContext>(null as unknown as KeyContext);
   ctxRef.current = {
-    navigate: (to) => void navigate({ to } as never),
+    navigate: (to) => {
+      // From the review screen, the Inbox shortcut keeps focus on that PR (B1), like `b`.
+      const focus = to === "/inbox" ? reviewPrKey(router.state.location.pathname) : undefined;
+      void navigate((focus ? { to, search: { focus } } : { to }) as never);
+    },
     sync: () => syncMutation.mutate(),
     cycleMode: theme.cycleMode,
     focusSearch: () => {

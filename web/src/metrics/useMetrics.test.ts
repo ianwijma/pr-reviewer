@@ -1,6 +1,27 @@
-import { describe, expect, it } from "vitest";
+import { renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
 import type { MetricEventIn } from "../generated/MetricEventIn";
-import { MetricsSession } from "./useMetrics";
+import { MetricsSession, useMetrics } from "./useMetrics";
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("useMetrics", () => {
+  it("flushes with keepalive when the tab becomes hidden, so close or reload keeps the focus event", () => {
+    const post = vi.spyOn(api, "postMetrics").mockResolvedValue(undefined as never);
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const { unmount } = renderHook(() => useMetrics("github:github.com/a/b#1"));
+    post.mockClear();
+    // Some visible time to report.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    const focus = post.mock.calls.find(([events]) => events.some((e) => e.kind === "focus"));
+    expect(focus).toBeDefined();
+    expect(focus?.[1]).toBe(true);
+    unmount();
+  });
+});
 
 function setup(active = true) {
   let t = Date.parse("2026-01-01T00:00:00Z");

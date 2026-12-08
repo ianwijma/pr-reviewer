@@ -130,6 +130,15 @@ export interface FilesTabProps {
   now: number;
 }
 
+const NOTICE_TITLE = {
+  binary: "Binary file not shown",
+  tooLarge: "Diff too large to show here",
+  noContent: "No content changes",
+} as const;
+
+/** GitHub lists at most this many files in a comparison (the range "since my review"). */
+const COMPARE_FILE_CAP = 300;
+
 function threadCounts(threads: Thread[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const t of threads) out[t.path] = (out[t.path] ?? 0) + 1;
@@ -139,14 +148,22 @@ function threadCounts(threads: Thread[]): Record<string, number> {
 export function FilesTab(p: FilesTabProps) {
   const [railOpen, setRailOpen] = useState(true);
   const cur = p.current;
+  const githubFilesUrl = `${p.detail.url}/files`;
   // Memoized: DiffView re-parses and re-versions its items whenever these identities change.
-  const diffFiles = useMemo<DiffFile[]>(
-    () =>
-      p.visible
-        .filter((f) => f.patch && !f.file.binary)
-        .map((f) => ({ path: f.file.path, patch: f.patch ?? "", status: f.file.status, oldPath: f.file.oldPath })),
-    [p.visible],
-  );
+  const diffFiles = useMemo<DiffFile[]>(() => {
+    const out: DiffFile[] = [];
+    for (const f of p.visible) {
+      const base = { path: f.file.path, status: f.file.status, oldPath: f.file.oldPath };
+      if (f.patch && !f.file.binary) {
+        out.push({ ...base, patch: f.patch });
+        continue;
+      }
+      // Continuous scroll lists a file without a text diff as a per-file notice (B15).
+      const n = p.continuous ? fileNotice(f.file) : null;
+      if (n) out.push({ ...base, patch: "", notice: { text: NOTICE_TITLE[n], href: n === "noContent" ? undefined : githubFilesUrl } });
+    }
+    return out;
+  }, [p.visible, p.continuous, githubFilesUrl]);
   const annotations = useMemo<DiffAnnotationInput[]>(
     () =>
       p.threads
@@ -156,7 +173,9 @@ export function FilesTab(p: FilesTabProps) {
   );
   const notice = cur ? fileNotice(cur.file) : null;
   const outdated = cur ? outdatedThreads(p.threads, cur.file.path) : [];
-  const githubFiles = `${p.detail.url}/files`;
+  const githubFiles = githubFilesUrl;
+  // Continuous scroll shows files without a text diff inside the list; one-file mode shows them as the body.
+  const perFile = p.continuous && diffFiles.length > 0;
   const empty = p.filesState === "ready" && p.prepared.length === 0;
   const allNoise = p.filesState === "ready" && p.prepared.length > 0 && p.visible.length === 0;
 
@@ -191,12 +210,10 @@ export function FilesTab(p: FilesTabProps) {
         <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={p.onNoise} data-prr="review.state.noise.action">Show them</button>
       </div>
     );
-  } else if (cur && notice) {
+  } else if (!perFile && cur && notice) {
     body = (
       <div className="emp" data-ui="empty" data-prr="review.viewer.notice">
-        <b data-prr="review.viewer.notice.title">
-          {notice === "binary" ? "Binary file not shown" : notice === "tooLarge" ? "Diff too large to show here" : "No content changes"}
-        </b>
+        <b data-prr="review.viewer.notice.title">{NOTICE_TITLE[notice]}</b>
         <span data-prr="review.viewer.notice.hint">
           {notice === "tooLarge" ? "GitHub did not return a patch for this file." : notice === "binary" ? "There is no text diff for this file." : "The file was renamed or its mode changed."}
         </span>
@@ -207,7 +224,7 @@ export function FilesTab(p: FilesTabProps) {
         )}
       </div>
     );
-  } else if (cur && !cur.patch) {
+  } else if (!perFile && cur && !cur.patch) {
     body = (
       <div className="emp" data-ui="empty" data-prr="review.viewer.notice">
         <b data-prr="review.viewer.notice.title">Only whitespace changes</b>
@@ -291,6 +308,13 @@ export function FilesTab(p: FilesTabProps) {
             <Notice prr="review.viewer.paging-notice" tone="warn">
               {p.shown.toLocaleString("en-US")} of {p.changedFiles.toLocaleString("en-US")} files shown.{" "}
               <a href={githubFiles} target="_blank" rel="noopener noreferrer" data-ui="link" data-prr="review.viewer.paging-notice.link">Open on GitHub ↗</a>
+            </Notice>
+          )}
+          {p.rangeKind === "sinceReview" && p.shown >= COMPARE_FILE_CAP && (
+            <Notice prr="review.viewer.compare-notice" tone="warn">
+              {p.shown.toLocaleString("en-US")} of at most {Math.max(p.changedFiles, p.shown).toLocaleString("en-US")} files shown: GitHub lists
+              at most {COMPARE_FILE_CAP} files in a comparison.{" "}
+              <a href={githubFiles} target="_blank" rel="noopener noreferrer" data-ui="link" data-prr="review.viewer.compare-notice.link">Open on GitHub ↗</a>
             </Notice>
           )}
 

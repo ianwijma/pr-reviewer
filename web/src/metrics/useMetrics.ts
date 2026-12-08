@@ -88,7 +88,7 @@ export function useMetrics(prKey: string): { fileView: (path: string) => void } 
     s.start();
     const onVisibility = () => {
       s.update();
-      if (document.visibilityState === "hidden") s.flush();
+      if (document.visibilityState === "hidden") s.flush(true);
     };
     const onFocusChange = () => s.update();
     const onHide = () => s.flush(true);

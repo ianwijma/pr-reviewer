@@ -115,6 +115,19 @@ impl Env {
             .post("/api/accounts/github", &json!({ "token": CLASSIC_TOKEN }))
             .await;
         assert_eq!(s, 200, "{v}");
+        // The sandbox repository is a connected one; others are not (spec 5.5).
+        let account = self.db.list_accounts().await.unwrap().remove(0);
+        self.db
+            .replace_watched_repos(
+                account.id,
+                vec![prr_core::db::NewWatchedRepo {
+                    owner: "ianwijma".into(),
+                    repo: "prr-sandbox".into(),
+                    enabled: true,
+                }],
+            )
+            .await
+            .unwrap();
     }
 
     async fn files(&self, key: &str, range: &str) -> (u16, Value) {
@@ -192,6 +205,18 @@ async fn bad_keys_and_unknown_prs_are_404() {
             .await;
         assert_eq!(s, 404, "{key} viewed");
     }
+}
+
+#[tokio::test]
+async fn a_repo_the_account_has_not_connected_is_404() {
+    let (_fake, env) = ready().await;
+    // Not watched, not in the inbox cache: 404 even though the token could see it on GitHub.
+    let key = "github:github.com/ianwijma/prr-unwatched#1";
+    let (s, v) = env.get(&format!("/api/prs/{}", enc(key))).await;
+    assert_eq!(s, 404, "{v}");
+    assert_eq!(v["code"], "notFound");
+    let (s, _) = env.files(key, "all").await;
+    assert_eq!(s, 404);
 }
 
 #[tokio::test]

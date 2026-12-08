@@ -171,6 +171,23 @@ export function DiffView({ files, layout, continuous, currentPath, annotations, 
         onScroll={onScroll}
         style={{ height: "100%", overflow: "auto" }}
         renderAnnotation={(...args) => args[0].metadata as ReactNode}
+        renderHeaderMetadata={(item) => {
+          const n = files.find((f) => f.path === item.id)?.notice;
+          if (!n) return null;
+          return (
+            <span data-text="secondary" data-prr="review.viewer.diff.file-notice">
+              {n.text}
+              {n.href && (
+                <>
+                  {" "}
+                  <a href={n.href} target="_blank" rel="noopener noreferrer" data-ui="link" data-prr="review.viewer.diff.file-notice.link">
+                    Open on GitHub ↗
+                  </a>
+                </>
+              )}
+            </span>
+          );
+        }}
       />
     </div>
   );

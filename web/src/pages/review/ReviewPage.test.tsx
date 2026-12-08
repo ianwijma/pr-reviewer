@@ -146,6 +146,9 @@ interface Opts {
   settings?: Partial<Settings>;
   path?: string;
   inboxPrs?: ReturnType<typeof makePr>[];
+  /** Override the paging numbers of the files response. */
+  shown?: number;
+  changedFiles?: number;
 }
 
 function renderReview(opts: Opts = {}) {
@@ -181,8 +184,8 @@ function renderReview(opts: Opts = {}) {
           const range = new URL(path, "http://x").searchParams.get("range") ?? "all";
           const res: FilesResponse = {
             files: fileList,
-            changedFiles: fileList.length,
-            shown: fileList.length,
+            changedFiles: opts.changedFiles ?? fileList.length,
+            shown: opts.shown ?? fileList.length,
             headSha: "head111",
             range: { kind: range as "all" },
           };
@@ -367,11 +370,33 @@ describe("states", () => {
     expect(q("review.state.error.action")[0]).toBeInTheDocument();
   });
 
+  // A newer PR sits above PR 7, so a reset focus (row 0) is told apart from a kept one.
+  const newer = makePr(8, { title: "Newer PR", updatedAt: new Date(Date.parse("2026-12-08T12:00:00Z") - 60_000).toISOString() });
+  const focusedKey = () => q("inbox.list.row").find((e) => e.hasAttribute("data-current"))?.getAttribute("data-key");
+
   it("b goes back to the inbox with the PR focused", async () => {
-    const { router } = renderReview({ prStatus: 404 });
+    const { router } = renderReview({ prStatus: 404, inboxPrs: [newer, PR] });
     await waitFor(() => expect(q("review.state.not-found").length).toBe(1));
     press("b");
     await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+    await waitFor(() => expect(focusedKey()).toBe(KEY));
+  });
+
+  it("g i goes back to the inbox with the PR focused", async () => {
+    const { router } = renderReview({ prStatus: 404, inboxPrs: [newer, PR] });
+    await waitFor(() => expect(q("review.state.not-found").length).toBe(1));
+    press("g");
+    press("i");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+    await waitFor(() => expect(focusedKey()).toBe(KEY));
+  });
+
+  it("the Inbox nav link goes back with the PR focused", async () => {
+    const { router } = renderReview({ prStatus: 404, inboxPrs: [newer, PR] });
+    await waitFor(() => expect(q("review.state.not-found").length).toBe(1));
+    fireEvent.click(q("app.topbar.nav.item")[0]!);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+    await waitFor(() => expect(focusedKey()).toBe(KEY));
   });
 
   it("shows an empty state when the PR has no files", async () => {
@@ -392,6 +417,45 @@ describe("states", () => {
     await loaded();
     await waitFor(() => expect(q("review.viewer.notice").length).toBe(1));
     expect(q("review.viewer.notice.title")[0]?.textContent?.toLowerCase()).toContain("binary");
+  });
+});
+
+describe("continuous scroll and paging", () => {
+  it("lists a binary and a too-large file as per-file notices in the scroll", async () => {
+    renderReview({
+      settings: { diffContinuous: true },
+      files: [
+        file("src/app.ts"),
+        file("logo.png", { binary: true, patch: undefined, additions: 0, deletions: 0 }),
+        file("data/huge.json", { patch: undefined, truncated: true, additions: 0, deletions: 4000 }),
+      ],
+    });
+    await loaded();
+    await waitFor(() => expect(lastDiff().continuous).toBe(true));
+    const byPath = new Map(lastDiff().files.map((f) => [f.path, f]));
+    expect(Array.from(byPath.keys()).sort()).toEqual(["data/huge.json", "logo.png", "src/app.ts"]);
+    expect(byPath.get("logo.png")?.notice?.text).toBe("Binary file not shown");
+    expect(byPath.get("data/huge.json")?.notice?.text).toBe("Diff too large to show here");
+    expect(byPath.get("data/huge.json")?.notice?.href).toBe(`${PR.url}/files`);
+    expect(byPath.get("src/app.ts")?.notice).toBeUndefined();
+    // The list stays; no whole-view replacement notice.
+    expect(q("review.viewer.notice")).toHaveLength(0);
+  });
+
+  it("selecting a binary file in one-file mode still shows the notice as the body", async () => {
+    renderReview({ files: [file("logo.png", { binary: true, patch: undefined, additions: 0, deletions: 0 })] });
+    await loaded();
+    await waitFor(() => expect(q("review.viewer.notice")).toHaveLength(1));
+  });
+
+  it("says N of M when a comparison hits GitHub's 300 file cap", async () => {
+    renderReview({ detail: { myLastReviewSha: "old2222" }, shown: 300, changedFiles: 320 });
+    await loaded();
+    await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
+    expect(q("review.viewer.compare-notice")).toHaveLength(0);
+    press("i");
+    await waitFor(() => expect(q("review.viewer.compare-notice")).toHaveLength(1));
+    expect(q("review.viewer.compare-notice")[0]?.textContent).toContain("300 of at most 320 files shown");
   });
 });
 
