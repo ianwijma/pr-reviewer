@@ -22,6 +22,16 @@
 //   3. data-ui, when present, is one of the known component kinds below (incl. ai-badge, lights, decoration).
 //      data-surface, when present, is "panel" or "well".
 //   4. <html> has data-prr-screen="<screen>" and matches the file name.
+//
+// Live app mode (decision 82): check the running app instead of a mockup.
+//   node check-hooks.mjs --url http://127.0.0.1:PORT/?t=<token> --screen connect [--wait <selector>] [--cookie name=value]
+//   --url <url>      load this page (the prr server exchanges ?t=<token> for a cookie and redirects; the redirect is followed
+//                    in the same browser context). Needs --screen. Mockup mode is unchanged when --url is absent.
+//   --screen <name>  the screen name for rule 2 (required with --url).
+//   --wait <selector>  wait until it exists before checking (default: the first [data-prr] element).
+//   --cookie name=value  set a cookie on the URL's origin before loading (repeatable).
+//   In app mode rule 2 also accepts the shared overlay prefixes palette. and shortcuts., and rule 4 only fails when the page
+//   sets data-prr-screen to something other than --screen (the attribute may be absent).
 // Setup is the same as check-theme.mjs (playwright-core + Chromium; see that file).
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -74,21 +84,49 @@ if (outOpt) {
     console[k] = (...a) => { orig(...a); fs.appendFileSync(outFile, util.format(...a) + '\n'); };
   }
 }
-const all = fs.readdirSync(designs).filter(f => f.endsWith('.html')).map(f => f.replace(/\.html$/, ''));
-const only = args.filter(a => !a.startsWith('--')).flatMap(a => a.split(',')).filter(Boolean);
+// Options with a value: `--opt value` or `--opt=value`.
+function optValues(name) {
+  const v = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === name) { v.push(args[i + 1]); args.splice(i, 2); i--; }
+    else if (args[i].startsWith(name + '=')) { v.push(args[i].slice(name.length + 1)); args.splice(i, 1); i--; }
+  }
+  return v;
+}
+const urlOpt = optValues('--url').pop();
+const screenOpt = optValues('--screen').pop();
+const waitOpt = optValues('--wait').pop();
+const cookieOpts = optValues('--cookie');
+const appMode = !!urlOpt;
+if (appMode && !screenOpt) { console.error('check-hooks: --url needs --screen <name> (used for the screen-name rule)'); process.exit(2); }
+if (!appMode && (screenOpt || waitOpt || cookieOpts.length)) { console.error('check-hooks: --screen, --wait and --cookie only work with --url'); process.exit(2); }
+const APP_EXTRA = ['palette', 'shortcuts'];   // overlay prefixes the app shares across screens (app mode only)
+const all = appMode ? [screenOpt] : fs.readdirSync(designs).filter(f => f.endsWith('.html')).map(f => f.replace(/\.html$/, ''));
+const only = appMode ? [screenOpt] : args.filter(a => !a.startsWith('--')).flatMap(a => a.split(',')).filter(Boolean);
 const bad = only.filter(s => !all.includes(s));
 if (bad.length) { console.error('check-hooks: no such screen: ' + bad.join(', ') + '. Screens: ' + all.sort().join(', ')); process.exit(2); }
 const screens = (only.length ? only : all).sort();
 const chromium = findPlaywright();
 const browser = await chromium.launch({ executablePath: findChrome(chromium) });
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+if (appMode) {
+  const origin = new URL(urlOpt).origin;
+  const cookies = cookieOpts.map(c => { const i = c.indexOf('='); return { name: c.slice(0, i), value: c.slice(i + 1), url: origin }; });
+  if (cookies.length) await ctx.addCookies(cookies);
+}
+// Open a screen: the mockup file, or the live app URL (follows the ?t= redirect, then waits for the app to render).
+async function openScreen(page, s) {
+  if (!appMode) { await page.goto(pathToFileURL(path.join(designs, s + '.html')).href, { waitUntil: 'load' }); return; }
+  await page.goto(urlOpt, { waitUntil: 'load' });
+  try { await page.waitForSelector(waitOpt || '[data-prr]', { timeout: 15000 }); }
+  catch { console.error('check-hooks: timed out waiting for ' + (waitOpt || '[data-prr]') + ' at ' + page.url().replace(/([?&]t=)[^&#]*/, '$1***')); await browser.close(); process.exit(2); }
+}
 const STATE_ATTRS = ['data-current', 'data-selected', 'data-checked', 'data-disabled', 'data-ai', 'data-tone', 'data-variant', 'data-author', 'data-alt', 'data-surface'];
 if (mapMode) {
   for (const s of screens) {
-    const file = path.join(designs, s + '.html');
-    if (!fs.existsSync(file)) { console.error('no such screen: ' + s); process.exit(2); }
+    if (!appMode && !fs.existsSync(path.join(designs, s + '.html'))) { console.error('no such screen: ' + s); process.exit(2); }
     const page = await ctx.newPage();
-    await page.goto(pathToFileURL(file).href, { waitUntil: 'load' });
+    await openScreen(page, s);
     const lines = await page.evaluate((stateAttrs) => {
       const seen = new Map();
       for (const el of document.body.querySelectorAll('[data-prr]')) {
@@ -110,17 +148,19 @@ if (mapMode) {
 const rows = [];
 let failures = 0;
 for (const s of screens) {
-  const file = path.join(designs, s + '.html');
-  if (!fs.existsSync(file)) { console.error('no such screen: ' + s); process.exit(2); }
+  if (!appMode && !fs.existsSync(path.join(designs, s + '.html'))) { console.error('no such screen: ' + s); process.exit(2); }
   const page = await ctx.newPage();
-  await page.goto(pathToFileURL(file).href, { waitUntil: 'load' });
-  const r = await page.evaluate(({ kinds }) => {
+  await openScreen(page, s);
+  const r = await page.evaluate(({ kinds, app, want, extra }) => {
     const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'BR']);
     const re = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
     const problems = [];
     let total = 0, hooked = 0;
-    const screen = document.documentElement.getAttribute('data-prr-screen');
-    const family = (screen || '').startsWith('settings-') ? 'settings' : (screen || '').startsWith('review-') ? 'review' : screen;   // settings-* share the "settings." family, review-* (the PR tabs) share "review."
+    const attr = document.documentElement.getAttribute('data-prr-screen');
+    const screen = app && !attr ? want : attr;
+    const fam = (n) => (n || '').startsWith('settings-') ? 'settings' : (n || '').startsWith('review-') ? 'review' : n;   // settings-* share the "settings." family, review-* (the PR tabs) share "review."
+    const family = fam(screen);
+    const allowed = new Set(['app', screen, family, ...(app ? [want, fam(want), ...extra] : [])]);
     for (const el of document.body.querySelectorAll('*')) {
       if (SKIP.has(el.tagName) || el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
       total++;
@@ -129,14 +169,14 @@ for (const s of screens) {
       if (!h) { problems.push('missing data-prr: ' + desc); continue; }
       hooked++;
       if (!re.test(h)) problems.push('bad hook name "' + h + '": ' + desc);
-      else { const first = h.split('.')[0]; if (first !== 'app' && first !== screen && first !== family) problems.push('hook "' + h + '" must start with app. or ' + family + '.'); }
+      else { const first = h.split('.')[0]; if (!allowed.has(first)) problems.push('hook "' + h + '" must start with ' + [...allowed].filter(Boolean).join('. or ') + '.'); }
       const ui = el.getAttribute('data-ui');
       if (ui && !kinds.includes(ui)) problems.push('unknown data-ui "' + ui + '" on ' + h);
       const sf = el.getAttribute('data-surface');
       if (sf !== null && sf !== 'panel' && sf !== 'well') problems.push('data-surface "' + sf + '" on ' + h + ' must be panel or well');
     }
     return { total, hooked, screen, problems };
-  }, { kinds: [...KINDS] });
+  }, { kinds: [...KINDS], app: appMode, want: s, extra: APP_EXTRA });
   if (r.screen !== s) r.problems.unshift('<html data-prr-screen> is "' + r.screen + '", expected "' + s + '"');
   rows.push([s, r.total, r.hooked, r.problems.length]);
   failures += r.problems.length;
