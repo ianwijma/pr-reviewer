@@ -779,11 +779,11 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 | Server | `axum` | Small, typed routes, built-in SSE; same as vpr |
 | Streaming to UI | Server-Sent Events (axum) | One-way streams for AI output and sync status; simpler than WebSockets |
 | UI embedding | `rust-embed` | UI files built by Vite are compiled into the binary (setup is an M0 spike) |
-| DB | SQLite via `rusqlite` (bundled) + a migrations crate (for example `refinery`; **M0 verify**). `rusqlite` is blocking: **M0 verify** the async pattern (`spawn_blocking` or `tokio-rusqlite`) before M1 | Local DB with no system SQLite needed; migrations run at start-up |
-| GitHub client | `reqwest` + GraphQL and REST by hand, or `octocrab` (**M0 verify**: GraphQL cost, rate-limit headers, retry) | Needs rate-limit headers and GraphQL cost; pick the one that exposes them |
-| Bitbucket client | Typed `reqwest` client, generated or hand-written from the official swagger (**M0 verify**) | Typed client without a heavy SDK; younger Rust tooling, so checked first |
+| DB | SQLite via `rusqlite` (bundled) + a migrations crate (for example `refinery`). `rusqlite` is blocking, so it needs an async pattern (`spawn_blocking` or `tokio-rusqlite`). Both M0: answered, see [spikes/rust-stack](spikes/rust-stack.md) | Local DB with no system SQLite needed; migrations run at start-up |
+| GitHub client | `reqwest` + GraphQL and REST by hand, or `octocrab` (M0: answered, see [spikes/github-api](spikes/github-api.md)) | Needs rate-limit headers and GraphQL cost; pick the one that exposes them |
+| Bitbucket client | Typed `reqwest` client, generated or hand-written from the official swagger (M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md)) | Typed client without a heavy SDK; younger Rust tooling, so checked first |
 | Validation | `serde` (+ `serde_json`) typed structs | Validates AI output and API input at the edge |
-| Type sharing | TypeScript types generated from Rust with `ts-rs` or `specta` (**M0 verify**) | One source of truth for the unified PR model; CI fails on drift |
+| Type sharing | TypeScript types generated from Rust with `ts-rs` or `specta` (M0: answered, see [spikes/rust-stack](spikes/rust-stack.md)) | One source of truth for the unified PR model; CI fails on drift |
 | UI framework | React 19 + Vite (pnpm, in `web/`) | Largest ecosystem; diff libraries target React |
 | Routing and data | TanStack Router + TanStack Query | Typed routes, cache, background refresh, prefetch for "next PR" |
 | Virtual lists | TanStack Virtual | Inbox with thousands of rows and long diffs |
@@ -794,9 +794,9 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 | Shortcuts | `tinykeys` + own scope manager | Small, supports chords like `g i` |
 | Markdown | `react-markdown` + `rehype-sanitize` | Safe rendering of PR text |
 | Charts | Recharts | Enough for metrics, themeable |
-| Keychain | `keyring` crate (**M0 verify**: Linux Secret Service, macOS Keychain; 3.x needs the platform features enabled, else it silently uses a mock store, so test a real round trip) | Maintained cross-platform keychain access |
+| Keychain | `keyring` crate (M0: answered, see [spikes/rust-stack](spikes/rust-stack.md)) | Maintained cross-platform keychain access |
 | Git | system `git` via `tokio::process` | Worktrees and sparse checkout need real git |
-| Tests (server) | `cargo test`, recorded forge fixtures served by a mock HTTP server (for example `wiremock`; **M0 verify**), fake Claude and Codex CLIs | Offline forge mocks and contract tests without real logins |
+| Tests (server) | `cargo test`, recorded forge fixtures served by a mock HTTP server (for example `wiremock`; M0: answered, see [spikes/rust-stack](spikes/rust-stack.md)), fake Claude and Codex CLIs | Offline forge mocks and contract tests without real logins |
 | Tests (UI) | Vitest, Playwright | Unit and end-to-end; unchanged |
 | CI | GitHub Actions: `cargo clippy`, `cargo test`, UI build and tests, Linux and macOS (decision 49) | Same shape as vpr |
 | Theme checks | Own scripts from `docs/designs/themes/tools/` (`check-theme`, `check-hooks`, `build-manifest`), run in CI. Repo tool until M10; then contrast, states and hook coverage ship inside the binary as `prr theme check` (decisions 51, 57). The layout compare needs a browser and stays a repo tool | Contrast (WCAG AA), states, layout compare (no moves, no clipping), hook coverage, theme list in sync |
@@ -813,7 +813,7 @@ Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 6
 
 | # | Milestone | Usable result | Size |
 | --- | --- | --- | --- |
-| M0 | Spikes | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib). Plus the Rust picks: GitHub client, Bitbucket client, migrations crate, `keyring`, mock server, TypeScript type generation (`ts-rs` or `specta`), crate licenses against AGPL-3.0, and the name `prr` free as a command and on crates.io (decision 47). Also: self-update crate pick; async pattern for `rusqlite` (`spawn_blocking` or `tokio-rusqlite`); `keyring` with platform features on (no mock store). Packaging spike: how Vite `web/dist` is embedded with `rust-embed` in a Cargo workspace; how Rust-only CI jobs (clippy, test) compile when `web/dist` is absent; whether `cargo install` from crates.io can work at all (UI outside the crate folder, several workspace crates to publish) or is dropped for install script + downloads; name check for every crate that would be published. M0 decides the outcome. Test access set up (decision 45) | M |
+| M0 | Spikes | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib). Plus the Rust picks: GitHub client, Bitbucket client, migrations crate, `keyring`, mock server, TypeScript type generation (`ts-rs` or `specta`), crate licenses against AGPL-3.0, and the name `prr` free as a command and on crates.io (decision 47). Also: self-update crate pick; async pattern for `rusqlite` (`spawn_blocking` or `tokio-rusqlite`); `keyring` with platform features on (no mock store). Packaging spike: how Vite `web/dist` is embedded with `rust-embed` in a Cargo workspace; how Rust-only CI jobs (clippy, test) compile when `web/dist` is absent; whether `cargo install` from crates.io can work at all (UI outside the crate folder, several workspace crates to publish) or is dropped for install script + downloads; name check for every crate that would be published. M0 decides the outcome. Test access set up (decision 45) Answers: [docs/spikes/README.md](spikes/README.md). | M |
 | M1 | Skeleton + GitHub inbox | Rust workspace, `web/` UI embedded in one binary, CI (clippy, tests, Linux and macOS), generated types. `prr` opens UI; connect GitHub; unified inbox, newest activity first (decision 54), with sections, filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | L |
 | M2 | GitHub PR read | Review screen: diff, file tree, native viewed, threads, checks, hide noise, interdiff | M |
 | M3 | GitHub write | Comments, replies, resolve, suggestions, draft batch, submit review, single-PR merge, close, disclosure note, audit log | M |
@@ -835,44 +835,44 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 
 | # | Risk | Impact | Handling |
 | --- | --- | --- | --- |
-| 1 | Bitbucket API token Basic-auth format and exact scopes **unverified** | Can't connect BB | M0 spike against a real workspace; fallback OAuth consumer |
-| 2 | Bitbucket has no "review requested of me" feed; `q=` filter on reviewers **unverified** | BB inbox slow or incomplete | Fan out per watched repo; filter reviewers client-side if `q` fails; M0 spike |
+| 1 | Bitbucket API token Basic-auth format and exact scopes **unverified** | Can't connect BB | M0 spike against a real workspace; fallback OAuth consumer; M0: see [spikes/bitbucket-api](spikes/bitbucket-api.md). |
+| 2 | Bitbucket has no "review requested of me" feed; `q=` filter on reviewers **unverified** | BB inbox slow or incomplete | Fan out per watched repo; filter reviewers client-side if `q` fails; M0 spike; M0: see [spikes/bitbucket-api](spikes/bitbucket-api.md). |
 | 3 | Bitbucket 1,000 req/h limit with many repos | Stale inbox | Priority scheduler, lazy detail, `fields=`, adaptive polling, visible budget |
 | 4 | Bitbucket `pending` comments and batch submit not public | No native draft review | Local drafts, sequenced posting with resume on failure (decision 5) |
-| 5 | Bitbucket file-level comments, outdated flag, reopen, update branch **unverified** | Feature gaps | M0 checks; hide via `caps` if absent |
+| 5 | Bitbucket file-level comments, outdated flag, reopen, update branch **unverified** | Feature gaps | M0 checks; hide via `caps` if absent; M0: see [spikes/bitbucket-api](spikes/bitbucket-api.md). |
 | 6 | Bitbucket suggestions not in Cloud API | No one-click apply | Post as fenced code block labelled "Suggested change" |
 | 7 | GitHub org policies (PAT approval, SSO) block private repos | Can't read repos | `prr doctor` detects and explains what the org owner must do |
-| 8 | GitHub search limits and GraphQL point cost **unverified** | Throttling | Measure in M0; cache; budget-aware polling |
-| 9 | Fine-grained PAT endpoint gaps **unverified** | Some actions fail | Test each action in M0; classic PAT fallback |
+| 8 | GitHub search limits and GraphQL point cost **unverified** | Throttling | Measure in M0; cache; budget-aware polling; M0: see [spikes/github-api](spikes/github-api.md). |
+| 9 | Fine-grained PAT endpoint gaps **unverified** | Some actions fail | Test each action in M0; classic PAT fallback; M0: see [spikes/github-api](spikes/github-api.md). |
 | 10 | Claude Code / Codex CLI flags change between versions | Engine breaks | Version detect, adapter per CLI, contract tests in CI against fake Claude and Codex CLIs (decision 49), real CLIs run by hand before each milestone closes, clear error |
-| 11 | Read-only enforcement in CLIs not as strict as hoped | AI could run commands | M0 test with hostile prompts; context dir with no secrets; clean env; worktree hooks off |
-| 12 | Subscription usage limits or terms for scripted CLI use | Runs fail or terms issue | Respect limits, pause queue, conservative defaults; check each CLI's terms in M0 |
+| 11 | Read-only enforcement in CLIs not as strict as hoped | AI could run commands | M0 test with hostile prompts; context dir with no secrets; clean env; worktree hooks off; M0: see [spikes/ai-cli](spikes/ai-cli.md). |
+| 12 | Subscription usage limits or terms for scripted CLI use | Runs fail or terms issue | Respect limits, pause queue, conservative defaults; check each CLI's terms in M0; M0: see [spikes/ai-cli](spikes/ai-cli.md). |
 | 13 | Prompt injection in PR content | Misleading findings | Untrusted fencing, read-only tools, no action from output, human posts |
 | 14 | AI false positives | Reviewers ignore AI | Verify pass, severity ranking, dismiss reasons, precision metric; alarm if dismissal > 70% |
 | 15 | Anchoring: reviewers only look where AI points | Missed severe bugs | Findings rail collapsible; files-viewed metric; AI never says "safe"; seeded-bug test later |
 | 16 | Bulk approve hides a bad PR | Quality loss | Equivalence check, per-group user-set sampling, sensitive paths always held, CI green required, no override, no bulk merge, audit log |
-| 17 | `@pierre/diffs` young, React bindings **unverified** | Rework of diff view | M0 spike; wrap behind our own `DiffView` component; fallback `@git-diff-view/react` |
+| 17 | `@pierre/diffs` young, React bindings **unverified** | Rework of diff view | M0 spike; wrap behind our own `DiffView` component; fallback `@git-diff-view/react`; M0: see [spikes/diff-viewer](spikes/diff-viewer.md). |
 | 18 | Massive repos make checkout slow | Mode unusable | Sparse worktree, size threshold, API-only default, clean degrade |
-| 19 | Huge diffs truncated by forge (limits **unverified**) | Incomplete review | Per-file fetch, truncation notice, link to forge |
+| 19 | Huge diffs truncated by forge (limits **unverified**) | Incomplete review | Per-file fetch, truncation notice, link to forge; M0: see [spikes/github-api](spikes/github-api.md), [spikes/bitbucket-api](spikes/bitbucket-api.md). |
 | 20 | Disclosure footers add noise on Bitbucket (one per comment, plus one per approve or request changes) | Annoys colleagues | Short one-line note; batch fewer comments via summary |
 | 21 | Linux without a keyring | Token storage weaker | `0600` file fallback with warning |
 | 22 | Research items from 2026 arXiv and vendor claims **unverified** | Wrong feature bets | Measure our own metrics; features are low-risk even if gains are smaller |
 | 23 | Local server attacked by a web page | Token misuse | Host/Origin checks, session cookie, localhost bind |
-| 24 | A dependency license conflicts with AGPL-3.0 | Cannot ship | UI picks are MIT or Apache-2.0 (compatible); Rust crate licenses **unverified**: check in M0 and in CI for new deps |
+| 24 | A dependency license conflicts with AGPL-3.0 | Cannot ship | UI picks are MIT or Apache-2.0 (compatible); Rust crate licenses **unverified**: check in M0 and in CI for new deps; M0: see [spikes/licenses](spikes/licenses.md). |
 | 25 | Forge logos are trademarks, not AGPL | Brand misuse | Use official logo files unmodified, follow brand guidelines, keep them out of the AGPL grant |
-| 26 | Two toolchains (Rust and Node/pnpm for the UI) in one build | Slow or fragile setup and CI | Cargo workspace builds `web/` first and embeds it (setup unproven, M0 packaging spike); one CI job per toolchain; documented in contributing |
+| 26 | Two toolchains (Rust and Node/pnpm for the UI) in one build | Slow or fragile setup and CI | Cargo workspace builds `web/` first and embeds it (setup unproven, M0 packaging spike); one CI job per toolchain; documented in contributing; M0: see [spikes/packaging](spikes/packaging.md). |
 | 27 | Eleven themes drift when the structure or a hook changes | Broken or half-updated themes | Hooks are stable; a system change updates all built-in themes in the same change and adds a migration note; theme checks in CI |
 | 28 | A user or AI-made theme breaks layout or contrast | Unreadable UI | Hard rules (contrast, no layout change) checked by the theme tools; a broken user theme can be switched off in the picker |
 | 29 | Theme work is large (11 themes, light and dark, every screen) | Schedule slip | Shared tokens and base skin do most of the work; Raycast first; findings feed the guide so later themes go faster |
-| 30 | TypeScript types generated from Rust drift or the generator is limited (`ts-rs` or `specta` **unverified**) | UI and server disagree | M0 spike; generate in the build; CI fails if generated files are out of date |
-| 31 | Rust forge client libraries are younger than the TypeScript ones (GitHub, Bitbucket; rate-limit and GraphQL cost support **unverified**) | More hand-written client code | M0 spike; thin own wrapper over `reqwest` behind the adapter trait; recorded fixtures |
+| 30 | TypeScript types generated from Rust drift or the generator is limited (`ts-rs` or `specta` **unverified**) | UI and server disagree | M0 spike; generate in the build; CI fails if generated files are out of date; M0: see [spikes/rust-stack](spikes/rust-stack.md). |
+| 31 | Rust forge client libraries are younger than the TypeScript ones (GitHub, Bitbucket; rate-limit and GraphQL cost support **unverified**) | More hand-written client code | M0 spike; thin own wrapper over `reqwest` behind the adapter trait; recorded fixtures; M0: see [spikes/github-api](spikes/github-api.md), [spikes/bitbucket-api](spikes/bitbucket-api.md). |
 | 32 | Rust build times and cross-target release builds (Linux, macOS) | Slow CI and slow dev loop | Thin LTO only for releases, cached CI builds, build per target in the release workflow |
-| 33 | Crate to replace the old TypeScript pieces is missing or unmaintained (keychain, migrations, mock server) | Rework | M0 picks and checks each; each sits behind a small own interface |
+| 33 | Crate to replace the old TypeScript pieces is missing or unmaintained (keychain, migrations, mock server) | Rework | M0 picks and checks each; each sits behind a small own interface; M0: see [spikes/rust-stack](spikes/rust-stack.md). |
 | 34 | Test access: agents need real logins and a test repo | Tests blocked | Agents use the GitHub, Claude Code and Codex logins already on Ian's machine and a throwaway test repo under his GitHub account; he gives a Bitbucket token when M0 needs it (decision 45) |
 | 35 | Without real CLIs in CI, fake CLIs drift from the real ones | Engine breaks unseen | Real-CLI runs by hand before each milestone closes; contract tests pinned to recorded output (decision 49) |
-| 36 | Self-update crate not chosen yet | Update path unproven | M0 verify item: pick and test the crate against GitHub releases |
+| 36 | Self-update crate not chosen yet | Update path unproven | M0 verify item: pick and test the crate against GitHub releases; M0: see [spikes/rust-stack](spikes/rust-stack.md). |
 | 37 | An unsigned macOS binary may trigger keychain access prompts after every update | Annoying prompts, user distrust | M10 looks at signing (and notarization) |
-| 38 | `cargo install` may not work (UI outside the crate folder, several crates to publish) | No crates.io install | M0 packaging spike; fallback is install script + downloads |
+| 38 | `cargo install` may not work (UI outside the crate folder, several crates to publish) | No crates.io install | M0 packaging spike; fallback is install script + downloads; M0: see [spikes/packaging](spikes/packaging.md). |
 
 ---
 
