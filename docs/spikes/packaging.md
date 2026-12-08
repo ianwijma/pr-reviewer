@@ -89,6 +89,18 @@ Conclusion: **works with conditions** (C1 to C4). It costs: a publish pipeline f
 
 Not representative: no SQLite, TLS, reqwest, serde, tokio full. Re-measure in M1 once the real dependency set exists; the thin-LTO and per-target-cache decisions in risk 32 stand untested.
 
+### P4 re-measured in M1
+
+Real dependency set (axum, tokio, rusqlite, reqwest, serde, rust-embed with the built web UI). Linux, 16 cores, rustc 1.100.1, 2026-12-08.
+
+| Measure | Result |
+| --- | --- |
+| `target/release/prr` size | 16,463,472 bytes (about 15.7 MiB) |
+| Clean release build (`cargo build --release -p prr-cli`, fresh `CARGO_TARGET_DIR`, warm registry) | 21 s |
+| Incremental release build after touching `crates/cli/src/main.rs` | 7 s |
+
+The risk 32 worry (slow release builds) does not show up at this size on a 16 core machine. CI runners with fewer cores will be slower; re-check on the first CI run.
+
 ## Proposed plan wording
 
 ### Section 4.1 (after the paragraph "One process, one small binary")

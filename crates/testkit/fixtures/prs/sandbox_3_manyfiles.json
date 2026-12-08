@@ -1,0 +1,22 @@
+{
+  "id": "PR_kwDOSandbox0003",
+  "number": 3,
+  "url": "https://github.com/ianwijma/prr-sandbox/pull/3",
+  "title": "Many files: 3,100 added files",
+  "state": "OPEN",
+  "isDraft": true,
+  "createdAt": "2026-12-05T08:00:00Z",
+  "updatedAt": "2026-12-07T16:00:00Z",
+  "headRefOid": "3333333333333333333333333333333333333333",
+  "baseRefOid": "0000000000000000000000000000000000000000",
+  "additions": 3100,
+  "deletions": 0,
+  "changedFiles": 3100,
+  "totalCommentsCount": 0,
+  "reviewDecision": null,
+  "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
+  "author": { "login": "ianwijma", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/1234567?v=4" },
+  "labels": { "nodes": [] },
+  "latestReviews": { "nodes": [] },
+  "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "PENDING" } } } ] }
+}

@@ -1,0 +1,7 @@
+//! prr core: unified model types, paths, db, settings, secrets (filled in later tasks).
+
+pub mod db;
+pub mod model;
+pub mod paths;
+pub mod secrets;
+pub mod settings;

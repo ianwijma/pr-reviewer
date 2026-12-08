@@ -1,0 +1,349 @@
+/* prr BASE skin. Loaded before the active theme on every screen (see THEMING.md, "How it works").
+
+   What it is: a token-driven default skin for every hook that is not part of the inbox "core" set
+   (review, chat, bulk, palette, shortcuts, confirm, ai-confirm, settings, appearance). It reads ONLY tokens, so a theme
+   that sets the tokens (and nothing else) already gets a complete, readable app on every screen. A theme then
+   overrides the parts it wants to look different, with its own hook rules (same selectors, loaded later, same weight).
+
+   What it is not: a theme. It carries no look of its own. Every colour, radius and shadow is a var(--token) with a
+   fallback, so a token a theme forgot to define degrades to something readable instead of vanishing.
+   New tokens always carry a fallback equal to the value they replaced, so a theme that does not set them renders as before.
+   Theme authors never edit this file. If a rule here fights yours, repeat the selector in your theme (your file loads
+   later and wins on equal specificity) or add :not([data-x]) to raise it.
+
+   Order: 1) layout from prr.css + the page   2) this file   3) the theme (themes/active.css or the picked theme).
+
+   Notes on hooks and tokens
+   - data-author="me|ai" says who WROTE a content block (chat messages, findings, drafts, AI comments, AI summaries). It is a selector hook for themes:
+     base paints nothing from it except the existing [data-ui="message"] rules. Controls never carry it (buttons use data-variant="ai", chips data-tone="ai").
+   - data-surface="panel|well" is a second, shared kind next to data-ui: "panel" = floating / side framed region, "well" = search or input well. Base paints nothing from it.
+   - --on-sel sets only the selected element's OWN text colour. Children that have their own colour rules (keycaps, meta text, chips) keep them.
+   - [data-ui="gutter"] (diff numbers and signs) reads --gutter-text, and --gutter-text-on-tint for line numbers on add / del rows.
+   - [data-ui="progress-fill"] also sits on bulk cluster bar segments: style the plain fill with [data-ui="progress-fill"]:not([data-tone]).
+   - option.meter.fill ([data-prr$="option.meter.fill"]) is the settings meter fill, not a progress-fill.
+   - Token splits: --check-bg (checkbox fill) / --check-edge (checked border) / --radio-dot (checked radio ring + dot) / --seg-on-fg (selected segment text)
+     / --invalid-ring (invalid outline) / --topbar-lights-w (width of the empty top-bar lights slot). Each falls back to the value it replaced. */
+
+/* ---------- page, links, text ---------- */
+[data-prr="app.body"] { background: var(--bg, Canvas); color: var(--text, CanvasText); }
+/* Only a bare <a> is link-coloured. An <a> with its own data-ui kind (nav-item, sidebar item, tab ...) inherits its colour. :where() keeps the specificity of plain `a`. */
+a:where(:not([data-ui])) { color: var(--link, var(--accent, LinkText)); }
+a:where([data-ui]) { color: inherit; }   /* beats the browser's own blue link colour; zero specificity, so any theme rule wins */
+[data-ui="link"] { color: var(--link, var(--accent, LinkText)); }
+[data-text="secondary"] { color: var(--text-2); }
+[data-text="tertiary"]  { color: var(--text-3); }
+[data-prr$="disclosure"] { color: var(--text-3); }
+[data-prr="app.main"], [data-prr="settings.content"], [data-prr="bulk.detail"] { background: transparent; }
+
+/* ---------- shared widgets that the inbox theme rules do not cover ---------- */
+[data-ui="status-text"][data-tone="ok"]   { color: var(--ok); }
+[data-ui="status-text"][data-tone="bad"]  { color: var(--bad); }
+[data-ui="status-text"][data-tone="warn"] { color: var(--warn); }
+[data-ui="warn-text"] { color: var(--warn); }
+/* text button: no box, link colour, underlined (secondary escape actions such as "Skip Bitbucket") */
+[data-ui="button"][data-variant="text"] { background: transparent; box-shadow: none; color: var(--link, var(--accent, LinkText)); text-decoration: underline; text-underline-offset: 3px; }
+[data-ui="chip"][data-tone="info"] { background: var(--accent-bg); color: var(--on-accent-bg, var(--text)); }
+[data-ui="banner"][data-tone="info"] { background: var(--accent-bg); color: var(--text); }
+[data-ui="banner"][data-tone="warn"] { background: var(--warn-bg); color: var(--text); }
+[data-ui="banner"][data-tone="bad"]  { background: var(--bad-bg); color: var(--text); }
+[data-ui="banner"][data-tone="muted"] { background: var(--surface-3); color: var(--text); }
+/* merge dialog: a row that blocks the merge is tinted red, with a solid bar on its left edge and a filled marker */
+[data-prr$="gates.item"][data-tone="bad"] { background: var(--bad-bg); box-shadow: inset 4px 0 0 var(--bad-fill, var(--bad)); }
+/* submit progress: a failed post is tinted red like a blocking row; a waiting post has a neutral marker */
+[data-prr="confirm-progress.list.item"][data-tone="bad"] { background: var(--bad-bg); box-shadow: inset 4px 0 0 var(--bad-fill, var(--bad)); }
+[data-prr="confirm-progress.list.item"][data-tone="bad"] [data-ui="tick"] { background: var(--bad); color: var(--on-bad-fill, #fff); }
+[data-prr="confirm-progress.list.item"][data-tone="muted"] [data-ui="tick"] { background: var(--surface-3); color: var(--text-2, var(--text)); }
+[data-prr$="gates.item"][data-tone="bad"] [data-ui="ci"] { background: var(--bad); color: var(--on-bad-fill, #fff); border-radius: 999px; width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; }
+/* charts (metrics): an <svg data-ui="chart"> sets the label colour; shapes read tokens only */
+[data-ui="chart"] { color: var(--text-3); }
+[data-ui="chart-grid"] { stroke: color-mix(in srgb, var(--text) 12%, transparent); }
+[data-ui="chart-line"] { stroke: var(--accent); }
+[data-ui="chart-line"][data-tone="muted"] { stroke: var(--text-3); }
+[data-ui="chart-dot"] { fill: color-mix(in srgb, var(--accent) 45%, transparent); stroke: var(--accent); }
+[data-ui="chart-dot"][data-tone="solid"] { fill: var(--accent); stroke: var(--card, var(--surface)); }
+/* wizard steps (connect, connect-repos, connect-ai): same look as the bulk steps */
+[data-prr$="steps"] { background: var(--surface); box-shadow: inset 0 -1px 0 var(--border); }
+[data-prr$="steps.step"] { color: var(--text-2); }
+[data-prr$="steps.step"][data-state="done"], [data-prr$="steps.step"][data-state="current"] { color: var(--text); }
+[data-prr$="steps.step.number"] { border-radius: 50%; background: var(--surface-3); }
+[data-prr$="steps.step"][data-state="done"] [data-prr$="step.number"] { background: var(--ok-solid, var(--ok)); color: var(--on-ok-solid, var(--on-ok, var(--surface))); }
+[data-prr$="steps.step"][data-state="current"] [data-prr$="step.number"] { background: var(--accent); color: var(--accent-fg); }
+/* small "AI" mark inside a button (e.g. Start AI review): follows the button's text colour, so it passes contrast on any fill */
+[data-ui="ai-badge"] { color: inherit; background: transparent; box-shadow: inset 0 0 0 1px currentColor; border-radius: var(--r-xs); }
+[data-ui="tick"] { border-radius: 50%; background: var(--ok-solid, var(--ok)); color: var(--on-ok-solid, var(--on-ok, var(--surface))); }
+[data-ui="syn"][data-syn="keyword"]  { color: var(--syn-kw); }
+[data-ui="syn"][data-syn="string"]   { color: var(--syn-str); }
+[data-ui="syn"][data-syn="function"] { color: var(--syn-fn); }
+[data-ui="syn"][data-syn="comment"]  { color: var(--syn-cm); }
+[data-ui="search"] {
+  background: var(--field); border-radius: var(--r-pill); color: var(--text-3);
+  box-shadow: inset 0 1px 3px var(--edge-low), inset 0 0 0 1px var(--hairline);
+}
+[data-ui="checkbox"] { border-color: var(--ctl-edge, var(--border-strong)); border-radius: var(--r-xs); background: var(--surface); color: var(--check-fg, var(--accent-fg)); }
+/* --check-bg = checkbox fill only. --check-edge = its border when checked. */
+[data-ui="checkbox"][data-checked] { background: var(--check-bg, var(--accent)); border-color: var(--check-edge, var(--check-bg, var(--accent))); }
+
+/* ---------- scroll regions, focus ---------- */
+/* A theme that styles ::-webkit-scrollbar sets --scroll-color: auto; --scroll-width: auto (Chrome ignores those rules while scrollbar-color/width is set). */
+[data-ui="scroll"] { scrollbar-width: var(--scroll-width, thin); scrollbar-color: var(--scroll-color, var(--scroll-thumb, var(--border-strong)) var(--scroll-track, transparent)); }
+[data-prr="app.topbar.search"]:focus-within, [data-ui="search"]:focus-within { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: var(--focus-offset, 2px); }
+
+/* ---------- nav-like: tabs ---------- */
+[data-ui="tab"] { border-radius: var(--r-pill); color: var(--text-2); }
+[data-ui="tab"][data-current] { background: var(--sel-bg); color: var(--on-sel, var(--text)); border-bottom-color: transparent; box-shadow: inset 0 0 0 1px var(--sel-ring); }
+
+/* ---------- segmented controls (review toolbar, chat engine, settings, dialogs) ---------- */
+[data-ui="segmented"], [data-ui="stepper"] {
+  background: var(--track, var(--surface-3)); border-radius: var(--r-pill);
+  box-shadow: inset 0 1px 3px var(--edge-low), inset 0 0 0 1px var(--hairline);
+}
+[data-ui="segmented"] span { border-radius: var(--r-pill); color: var(--text-2); }
+[data-ui="segmented"] [data-selected] {
+  background: var(--seg-on, linear-gradient(180deg, var(--ctl-top), var(--ctl-bot)), var(--ctl-base));
+  color: var(--seg-on-fg, var(--text)); box-shadow: var(--ctl-shadow);
+}
+[data-ui="segmented"] [data-ui="keycap"] { background: transparent; color: inherit; }
+[data-ui="stepper"] > [data-prr$="minus"], [data-ui="stepper"] > [data-prr$="plus"] { background: transparent; }
+
+/* ---------- cards, tiles, fields ---------- */
+[data-ui="card"] { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow-card); }
+[data-ui="card-header"] { border-bottom-color: var(--border); background: transparent; }
+[data-ui="tile"] { background: var(--raised); border-color: transparent; border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="tile"][data-tone="warn"] { background: var(--warn-bg); border-color: var(--warn); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--warn) 70%, transparent); }
+[data-ui="tile"][data-selected] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+[data-ui="theme-card"] { background: var(--raised); border-color: transparent; border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="theme-card"][data-selected] { box-shadow: 0 0 0 2px var(--accent); }
+[data-ui="theme-swatch"] { background: var(--surface-3); border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--border); }
+[data-ui="field-label"] { color: var(--text-2); }
+[data-prr^="settings."][data-ui="field"] { color: var(--text-2); }
+[data-ui="field"], [data-prr="bulk.confirm.comment"] {
+  background: var(--field); border-radius: var(--r-md); color: var(--text);
+  box-shadow: inset 0 1px 2px var(--edge-low), inset 0 0 0 1px var(--ctl-edge, var(--border-strong));
+}
+[data-ui="notice"][data-tone="bad"] { background: var(--bad-bg); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 60%, transparent); }
+[data-ui="draft"] { border-color: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); border-radius: var(--r-md); background: var(--surface-2); color: var(--text); }
+[data-ui="list"] { border-radius: var(--r); }
+[data-ui="quote"] { background: var(--surface-2); border-radius: var(--r-sm); color: var(--text-2); }
+[data-ui="code-block"] { background: var(--code-bg, var(--field)); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--border); }
+[data-ui="subbar"] { background: var(--surface-2); }
+[data-prr="chat.drawer.context"] [data-ui="chip"]:not([data-never]), [data-prr="chat.drawer.engine-note"] [data-ui="chip"]:not([data-never]) { background: var(--surface); border-color: var(--border-strong); }
+[data-ui="inline-comment"] { background: var(--raised); border-color: transparent; border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="inline-comment"][data-tone="ai"] { background: var(--ai-bg); border-color: var(--ai-line, color-mix(in srgb, var(--ai) 45%, var(--border))); border-left-color: var(--ai); }
+[data-ui="inline-comment-footer"], [data-prr$="comment.footer"], [data-prr="review.viewer.thread.footer"] {
+  border-top-color: var(--border); border-radius: 0 0 var(--r-md) var(--r-md); background: var(--surface-2);
+}
+[data-ui="message"][data-author="me"] { background: var(--bubble-me-bg, var(--tint-fill)); color: var(--bubble-me-fg, var(--on-accent)); border-radius: var(--r-lg) var(--r-lg) var(--r-sm) var(--r-lg); box-shadow: var(--tint-shadow); }
+[data-ui="message"][data-author="ai"] { background: var(--bubble-ai-bg, var(--raised)); box-shadow: var(--shadow-card); border-radius: var(--r-lg) var(--r-lg) var(--r-lg) var(--r-sm); }
+[data-prr="chat.drawer.message.author"] { color: var(--ai); }
+[data-prr="chat.drawer.message.activity"] { color: var(--text-3); }
+[data-prr="chat.drawer.message.text.cursor"] { background: var(--ai); }
+[data-prr="chat.drawer.composer.footer"] { color: var(--text-2); }
+
+/* ---------- toggle, radio, meter, progress ---------- */
+[data-ui="toggle"] { background: var(--track-strong, var(--surface-3)); border-radius: var(--r-pill); box-shadow: inset 0 1px 3px var(--edge-low), inset 0 0 0 1px var(--hairline); }
+[data-ui="toggle"]::after { border-radius: 50%; background: var(--thumb, linear-gradient(180deg, #fff, #e8ebf4)); box-shadow: 0 1px 4px rgb(0 0 0 / .4), inset 0 1px 0 #fff; }
+[data-ui="toggle"][data-checked] { background: var(--toggle-on, var(--tint-fill)); box-shadow: inset 0 1px 2px rgb(0 0 0 / .25), 0 0 0 1px rgb(0 0 0 / .25); }
+[data-ui="toggle"][data-checked]::after { background: var(--thumb-on, var(--accent-fg)); }
+[data-ui="radio"] { border-radius: 50%; border-color: var(--ctl-edge, var(--border-strong)); }
+/* --radio-dot = the checked radio's ring and dot (also the option's selected ring). */
+[data-ui="radio"][data-checked] { border-color: var(--radio-dot, var(--check-bg, var(--accent))); box-shadow: inset 0 0 0 3px var(--raised), inset 0 0 0 8px var(--radio-dot, var(--check-bg, var(--accent))); }
+[data-ui="option"] { background: var(--surface); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--ctl-edge, var(--border-strong)); }
+[data-ui="option"][data-selected] { background: var(--sel-bg); color: var(--on-sel, var(--text)); box-shadow: inset 0 0 0 2px var(--radio-dot, var(--check-bg, var(--accent))); }
+[data-ui="option"] [data-ui="radio"] { border-radius: 50%; }
+[data-ui="option"][data-selected] [data-ui="radio"] { color: var(--radio-dot, var(--check-bg, var(--accent))); box-shadow: inset 0 0 0 3px var(--surface), inset 0 0 0 8px var(--radio-dot, var(--check-bg, var(--accent))); }
+[data-ui="meter"] { background: var(--surface-3); }
+[data-prr$="option.meter"] { border-radius: var(--r-pill); box-shadow: inset 0 1px 2px var(--edge-low); }
+[data-prr$="option.meter.fill"] { background: var(--accent); border-radius: var(--r-pill); }
+[data-ui="progress"] { background: var(--surface-3); border-radius: var(--r-xs); }
+[data-ui="progress"] > i { background: var(--accent-fill); }
+[data-prr="bulk.clusters.item.bar"] { border-radius: var(--r-xs); }
+[data-prr="bulk.clusters.item.bar.segment"][data-tone="none"] { background: var(--surface-3); }
+[data-prr="bulk.clusters.item.bar.segment"][data-tone="ok"]   { background: var(--ok-fill); }
+[data-prr="bulk.clusters.item.bar.segment"][data-tone="warn"] { background: var(--warn-fill); }
+[data-prr="bulk.clusters.item.bar.segment"][data-tone="bad"]  { background: var(--bad-fill); }
+/* result bar of a bulk run (bulk-run) and the stacked bars of metrics: same segments as the cluster bar */
+[data-prr="bulk-run.progress.bar"], [data-prr="metrics.precision.bar"] { border-radius: var(--r-xs); }
+[data-prr="bulk-run.progress.bar.segment"][data-tone="ok"]  { background: var(--ok-fill); }
+[data-prr="bulk-run.progress.bar.segment"][data-tone="bad"] { background: var(--bad-fill); }
+
+/* ---------- dialogs (confirm, ai-confirm, palette, shortcuts) ---------- */
+[data-ui="scrim"] { background: var(--scrim); backdrop-filter: var(--scrim-blur, blur(7px) saturate(115%)); -webkit-backdrop-filter: var(--scrim-blur, blur(7px) saturate(115%)); }
+[data-ui="dialog"] {
+  background: var(--dialog-bg, var(--gloss), var(--glass-strong)); backdrop-filter: var(--dialog-blur, saturate(160%) blur(40px)); -webkit-backdrop-filter: var(--dialog-blur, saturate(160%) blur(40px));
+  border-radius: var(--dialog-radius, var(--r-xl)); box-shadow: var(--shadow);
+}
+[data-ui="dialog-footer"], [data-ui="dialog-subbar"], [data-prr="palette.footer"], [data-prr="shortcuts.footer"] { background: var(--dialog-bar, var(--surface-2)); }
+[data-ui="dialog-subbar"], [data-prr="palette.footer"], [data-prr="shortcuts.footer"] { color: var(--text-2); }
+:where([data-ui="dialog"]) [data-ui="list"], :where([data-ui="dialog"]) [data-ui="draft"], :where([data-ui="dialog"]) [data-ui="field"],
+:where([data-ui="dialog"]) [data-ui="tile"], :where([data-ui="dialog"]) [data-ui="option"] { background: var(--surface); }
+:where([data-ui="dialog"]) [data-ui="option"][data-selected] { background: var(--sel-bg); }
+[data-prr="confirm.verdict.option.radio"] { border-radius: 50%; }
+[data-prr="ai-confirm.engine.label"], [data-prr="ai-confirm.prs.label"], [data-prr="confirm.drafts.label"],
+[data-prr="confirm.post-order.label"], [data-prr="confirm.summary.label"] { color: var(--text-3); }
+[data-prr="confirm.post-order.list"] { border-color: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); border-radius: var(--r-md); background: var(--surface); }
+[data-prr="confirm.post-order.list.step.number"] { background: var(--surface-3); border-radius: 50%; }
+[data-prr="confirm.post-order.list.step"][data-highlight] { background: var(--sel-bg); border-radius: var(--r-xs); }
+[data-prr="confirm.post-order.list.step"][data-highlight] [data-prr$="step.number"] { background: var(--accent-fill); color: var(--on-accent); }
+[data-prr="confirm.drafts.item.checkbox"] { background: var(--check-bg, var(--accent)); color: var(--check-fg, var(--accent-fg)); border-radius: var(--r-xs); }
+
+/* palette */
+[data-prr="palette.input.caret"] { background: var(--accent); }
+[data-prr="palette.group-title"] { color: var(--text-3); }
+[data-ui="palette-item"] { border-radius: var(--r-lg); }
+[data-ui="palette-item"][data-current] { background: var(--sel-bg); color: var(--on-sel, var(--text)); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-prr="palette.item.icon"] { color: var(--text-3); }
+[data-ui="palette-item"][data-current] [data-prr="palette.item.icon"] { color: var(--text-2); }
+[data-ui="match"] { background: transparent; color: var(--accent); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
+[data-ui="palette-item"][data-current] [data-ui="match"] { color: var(--text); text-decoration-thickness: auto; }
+/* shortcuts */
+[data-prr="shortcuts.group.title"] { color: var(--text-3); }
+[data-prr="shortcuts.group.row.joiner"] { color: var(--text-3); }
+
+/* ---------- review ---------- */
+[data-prr="review.header"], [data-prr="chat.header"] { background: var(--surface); }
+[data-prr="review.header"] { color: var(--text); }
+[data-prr="review.header.meta-row"] { color: var(--text-2); }
+[data-prr="review.viewer"], [data-prr="chat.viewer"], [data-prr="review.findings"], [data-prr="bulk.confirm"], [data-prr="ai-jobs.panel"] { background: var(--surface); }
+[data-prr="review.viewer.toolbar"] { background: var(--surface); }
+[data-prr="review.files.group.step"], [data-prr="review.overview.summary.concern.step"] { border-radius: 50%; background: var(--accent-bg); color: var(--accent); }
+[data-prr="review.files.group.note.text"] { color: var(--text-2); }
+[data-prr="review.findings.notice"] { border-radius: var(--r); }
+[data-prr="review.files.file"] { color: var(--text); border-radius: var(--r-pill); }
+[data-prr="review.files.file"][data-current] { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-prr="review.files.file.viewed"] { color: var(--ok); }
+[data-prr="review.files.file.ai-dot"] { border-radius: 2px; background: var(--ai); }
+[data-prr="review.files.file.ai-dot"][data-risk="high"] { background: var(--bad); box-shadow: 0 0 0 2px var(--on-dot-ring, light-dark(#fff, rgb(255 255 255 / .85))); }
+[data-status="modified"] { color: var(--warn); }
+[data-status="added"]    { color: var(--ok); }
+[data-status="renamed"]  { color: var(--accent); }
+[data-prr="review.files.notice"], [data-prr="review.files.filter"] { border-color: var(--border-strong); border-radius: var(--r-md); color: var(--text-2); }
+[data-prr="review.findings.item"][data-risk="high"] { border-left-color: var(--bad); }
+[data-prr="review.findings.item"][data-risk="med"]  { border-left-color: var(--warn); }
+[data-prr="review.findings.item"][data-current] { outline-color: var(--current-ring, var(--focus)); }
+
+/* diff (review + chat). Lines carry data-kind; numbers and signs sit in a gutter. */
+[data-prr$="diff.line"] { color: var(--text); }
+[data-prr$="diff.line.old-number"], [data-prr$="diff.line.new-number"] { color: var(--gutter-text, var(--text-3)); background: var(--gutter); }
+[data-prr$="diff.line.sign"] { color: var(--gutter-text, var(--text-3)); background: var(--gutter); }
+[data-prr$="diff.line"][data-kind="add"] { background: var(--diff-add); }
+[data-prr$="diff.line"][data-kind="add"] [data-prr$="diff.line.sign"] { color: var(--ok); }
+[data-prr$="diff.line"][data-kind="del"] { background: var(--diff-del); }
+[data-prr$="diff.line"][data-kind="del"] [data-prr$="diff.line.sign"] { color: var(--bad); }
+[data-prr$="diff.line"][data-kind="add"] [data-prr$="diff.line.old-number"], [data-prr$="diff.line"][data-kind="add"] [data-prr$="diff.line.new-number"], [data-prr$="diff.line"][data-kind="add"] [data-prr$="diff.line.sign"] { background: var(--gutter-add, color-mix(in srgb, var(--ok) 18%, var(--surface))); }
+[data-prr$="diff.line"][data-kind="del"] [data-prr$="diff.line.old-number"], [data-prr$="diff.line"][data-kind="del"] [data-prr$="diff.line.new-number"], [data-prr$="diff.line"][data-kind="del"] [data-prr$="diff.line.sign"] { background: var(--gutter-del, color-mix(in srgb, var(--bad) 18%, var(--surface))); }
+/* line numbers on tinted (add / del) rows: --gutter-text-on-tint (falls back to --gutter-text). The +/- sign keeps --ok / --bad. */
+:where([data-prr$="diff.line"][data-kind="add"], [data-prr$="diff.line"][data-kind="del"]) [data-prr$="diff.line.old-number"],
+:where([data-prr$="diff.line"][data-kind="add"], [data-prr$="diff.line"][data-kind="del"]) [data-prr$="diff.line.new-number"] { color: var(--gutter-text-on-tint, var(--gutter-text, var(--text-3))); }
+[data-prr$="diff.line"][data-kind="hunk"] { background: var(--diff-hunk); color: var(--text-2); }
+[data-prr$="diff.line"][data-kind="hunk"] [data-prr$="diff.line.old-number"], [data-prr$="diff.line"][data-kind="hunk"] [data-prr$="diff.line.new-number"], [data-prr$="diff.line"][data-kind="hunk"] [data-prr$="diff.line.sign"] { background: transparent; }
+[data-prr$="diff.line"][data-current] { box-shadow: inset 3px 0 0 var(--accent); }
+/* selection is a LAYER, not a replacement. --diff-sel fills CONTEXT lines only (and hunk rows); add / del lines keep their tint
+   (--diff-add / --diff-del) and get an overlay gradient --diff-sel-layer (a translucent colour) on top. Both get the inset bar --diff-sel-bar.
+   Gutter cells on selected add / del lines keep their gutter tint; on context lines they go transparent so the fill shows through. */
+[data-prr$="diff.line"][data-selected]:where(:not([data-kind="add"]):not([data-kind="del"])) { background: var(--diff-sel, color-mix(in srgb, var(--accent) 17%, var(--surface))); box-shadow: inset 3px 0 0 var(--diff-sel-bar, var(--accent)); }
+[data-prr$="diff.line"][data-selected]:where([data-kind="add"], [data-kind="del"]) {
+  background-image: linear-gradient(var(--diff-sel-layer, color-mix(in srgb, var(--accent) 6%, transparent)), var(--diff-sel-layer, color-mix(in srgb, var(--accent) 6%, transparent)));
+  box-shadow: inset 3px 0 0 var(--diff-sel-bar, var(--accent));
+}
+[data-prr$="diff.line"][data-selected]:where(:not([data-kind="add"]):not([data-kind="del"])) :is([data-prr$="diff.line.old-number"], [data-prr$="diff.line.new-number"], [data-prr$="diff.line.sign"]) { background: transparent; }
+[data-ui="diff-mark"] { color: inherit; }
+[data-ui="diff-mark"][data-kind="add"] { background: var(--diff-add-strong); }
+[data-ui="diff-mark"][data-kind="del"] { background: var(--diff-del-strong); }
+
+/* ---------- bulk ---------- */
+[data-prr="bulk.clusters.item"] { border-radius: var(--r-lg); border-bottom-color: transparent; }
+[data-prr="bulk.clusters.item"][data-current] { background: var(--sel-bg); color: var(--on-sel, var(--text)); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-prr="bulk.clusters.item.meta"], [data-prr="bulk.clusters.item.status"] { color: var(--text-2); }
+[data-prr="bulk.clusters.item.bar"] { background: var(--surface-3); }
+[data-prr="bulk.detail.header"] { background: var(--surface); }
+[data-prr="bulk.detail.steps"] { background: var(--surface); box-shadow: inset 0 -1px 0 var(--border); }
+[data-prr="bulk.detail.steps.step"] { color: var(--text-2); }
+[data-prr="bulk.detail.steps.step"][data-state="done"], [data-prr="bulk.detail.steps.step"][data-state="current"] { color: var(--text); }
+[data-prr="bulk.detail.steps.step.number"] { border-radius: 50%; background: var(--surface-3); }
+[data-prr="bulk.detail.steps.step"][data-state="done"] [data-prr$="step.number"] { background: var(--ok-solid, var(--ok)); color: var(--on-ok-solid, var(--on-ok, var(--surface))); }
+[data-prr="bulk.detail.steps.step"][data-state="current"] [data-prr$="step.number"] { background: var(--accent); color: var(--accent-fg); }
+[data-prr="bulk.confirm.section-title"] { color: var(--text-3); }
+[data-prr="bulk.confirm.targets"] { border-color: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); border-radius: var(--r-md); background: var(--surface-2); }
+[data-ui="table"] th, [data-prr="bulk.detail.members.table.head.cell"] { color: var(--text-3); background: transparent; }
+[data-prr="bulk.detail.members.table.row"][data-current] td { background: var(--accent-bg); }
+[data-prr="bulk.detail.members.table.row"][data-current] td:first-child { border-radius: var(--r) 0 0 var(--r); }
+[data-prr="bulk.detail.members.table.row"][data-current] td:last-child { border-radius: 0 var(--r) var(--r) 0; }
+[data-prr="bulk.detail.members.table.row"][data-held] td { background: color-mix(in srgb, var(--bad-bg) 55%, var(--surface)); }
+/* every other table (ai-jobs, audit, bulk-confirm, review-checks): current row = keyboard cursor, same look as the bulk members table */
+[data-ui="table"] tr[data-current] td { background: var(--accent-bg); }
+[data-ui="table"] tr[data-current] td:first-child { border-radius: var(--r) 0 0 var(--r); }
+[data-ui="table"] tr[data-current] td:last-child { border-radius: 0 var(--r) var(--r) 0; }
+[data-ui="table"] tr[data-held] td { background: color-mix(in srgb, var(--bad-bg) 55%, var(--surface)); }
+
+/* ---------- settings ---------- */
+[data-prr$="option.hint"] { color: var(--text-3); }
+
+/* ---------- floating glass panels (same recipe as the top bar and the sidebar) ---------- */
+[data-prr="review.files"], [data-prr="bulk.clusters"] {
+  background: var(--sidebar-fill, var(--glass-fill)); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  border-radius: var(--r-xl); box-shadow: var(--bar-shadow);
+}
+[data-prr="review.drafts"] {
+  background: var(--gloss), var(--glass-fill); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  border-radius: var(--r-xl); box-shadow: var(--glass-shadow);
+}
+[data-prr="review.viewer.file-header"], [data-prr="chat.file-header"] {
+  background: var(--gloss), var(--glass-fill); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+  box-shadow: var(--file-header-shadow, inset 0 2px 0 var(--rim-hi), inset 1.5px 0 0 var(--rim-hi), inset 0 -2px 0 var(--edge-low), 0 0 0 1px var(--hairline), 0 10px 18px var(--drop));
+}
+[data-prr="chat.drawer"], [data-prr="ai-jobs.drawer"] { background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-card), 0 12px 32px var(--drop); }
+[data-prr="chat.drawer.composer"] { background: transparent; }
+[data-prr="chat.drawer.composer"]::before { background: linear-gradient(180deg, transparent, var(--surface)); }
+[data-prr="chat.drawer.composer.input"] {
+  background: var(--composer-bg, var(--gloss), var(--glass-fill)); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+  border-radius: var(--r-pill); box-shadow: var(--glass-shadow); color: var(--text-2); outline-color: var(--focus);
+}
+[data-prr="chat.drawer.messages"] { background: transparent; }
+
+/* ---------- states: disabled, empty, loading, error, focus (see states.html) ---------- */
+/* Readable defaults for every theme. No opacity: dimmed text would fail contrast, so disabled = muted colour. */
+[data-disabled] { color: var(--disabled-fg, var(--text-3)); cursor: default; }
+[data-ui="button"][data-disabled]:not([data-never]):not([data-never]), [data-ui="field"][data-disabled]:not([data-never]), [data-ui="search"][data-disabled]:not([data-never]),
+[data-ui="chip"][data-disabled]:not([data-never]), [data-ui="option"][data-disabled]:not([data-never]), [data-ui="tab"][data-disabled]:not([data-never]),
+[data-ui="palette-item"][data-disabled]:not([data-never]), [data-ui="segmented"] [data-disabled]:not([data-never]) {
+  background: var(--disabled-bg, var(--surface-3)); background-image: none; color: var(--disabled-fg, var(--text-3)); box-shadow: none; filter: none; opacity: 1;
+}
+/* a disabled control ignores hover and press: same look, one notch more specific than a theme's :hover / :active rule */
+[data-ui="button"][data-disabled]:not([data-never]):is(:hover, :active), [data-ui="field"][data-disabled]:not([data-never]):is(:hover, :active),
+[data-ui="search"][data-disabled]:not([data-never]):is(:hover, :active), [data-ui="chip"][data-disabled]:not([data-never]):is(:hover, :active),
+[data-ui="option"][data-disabled]:not([data-never]):is(:hover, :active), [data-ui="tab"][data-disabled]:not([data-never]):is(:hover, :active),
+[data-ui="palette-item"][data-disabled]:not([data-never]):is(:hover, :active), [data-ui="segmented"] [data-disabled]:not([data-never]):is(:hover, :active) {
+  background: var(--disabled-bg, var(--surface-3)); background-image: none; color: var(--disabled-fg, var(--text-3)); box-shadow: none; filter: none; opacity: 1;
+}
+[data-ui="nav-item"][data-disabled]:not([data-never]):is(:hover, :active) { background: transparent; color: var(--disabled-fg, var(--text-3)); }
+[data-ui="checkbox"][data-disabled]:not([data-never]), [data-ui="radio"][data-disabled]:not([data-never]) {
+  background: var(--disabled-bg, var(--surface-3)); border-color: var(--disabled-fg, var(--text-3)); color: var(--disabled-fg, var(--text-3)); box-shadow: none; opacity: 1;
+}
+[data-ui="radio"][data-checked][data-disabled]:not([data-never]) { box-shadow: inset 0 0 0 3px var(--disabled-bg, var(--surface-3)), inset 0 0 0 8px var(--disabled-fg, var(--text-3)); }
+[data-ui="nav-item"][data-disabled]:not([data-never]) { background: transparent; color: var(--disabled-fg, var(--text-3)); }
+/* disabled toggle: flat track + flat thumb, checked or not, no glow. Tokens: --toggle-disabled-bg (track), --thumb-disabled (thumb).
+   Selector is two :not() deep (specificity 0,4,0) so it also beats a theme's plain [data-ui="toggle"][data-checked] rule and its :hover. */
+[data-ui="toggle"][data-disabled]:not([data-never]):not([data-never]) { background: var(--toggle-disabled-bg, var(--disabled-bg, var(--surface-3))); background-image: none; box-shadow: none; opacity: 1; filter: none; }
+[data-ui="toggle"][data-disabled]:not([data-never]):not([data-never])::after { background: var(--thumb-disabled, var(--disabled-fg, var(--text-3))); background-image: none; box-shadow: none; }
+[data-ui="empty"] { color: var(--text-2); }
+[data-ui="empty"] b, [data-ui="empty"] h3 { color: var(--text); }
+[data-ui="skeleton"] { background: var(--surface-3); border-radius: var(--r-sm); }
+[data-ui="field-error"] { color: var(--bad); }
+/* invalid ring is an outline, so a theme's field box-shadow cannot hide it. Colour: --invalid-ring. */
+[data-invalid] { outline: var(--focus-width, 2px) solid var(--invalid-ring, var(--bad)); outline-offset: 1px; }
+[data-focused] { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: var(--focus-offset, 2px); }
+/* The ring is an outline on the element itself, so it follows that element's border-radius. A plain row / block (no data-ui kind, so no kind rule gave it a radius)
+   would draw a square ring, so it gets the row radius (--r-row, then --r). :where() = zero specificity: any radius a theme sets on the element wins. */
+:where([data-focused], :focus-visible):where(:not([data-ui])) { border-radius: var(--r-row, var(--r, 0px)); }
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-ui="dialog"], [data-prr="review.files"], [data-prr="bulk.clusters"], [data-prr="review.drafts"],
+  [data-prr="review.viewer.file-header"], [data-prr="chat.file-header"], [data-prr="chat.drawer.composer.input"] {
+    backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--glass-solid);
+  }
+  [data-ui="scrim"] { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  [data-ui="dialog"], [data-prr="review.files"], [data-prr="bulk.clusters"], [data-prr="review.drafts"] { background: var(--glass-solid); box-shadow: 0 0 0 1.5px var(--text); }
+}

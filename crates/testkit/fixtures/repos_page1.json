@@ -1,0 +1,26 @@
+[
+  {
+    "id": 1001,
+    "name": "prr-sandbox",
+    "full_name": "ianwijma/prr-sandbox",
+    "private": true,
+    "owner": { "login": "ianwijma", "id": 1234567, "type": "User" },
+    "pushed_at": "2026-12-08T09:00:00Z"
+  },
+  {
+    "id": 1002,
+    "name": "dotfiles",
+    "full_name": "ianwijma/dotfiles",
+    "private": false,
+    "owner": { "login": "ianwijma", "id": 1234567, "type": "User" },
+    "pushed_at": "2026-12-05T09:00:00Z"
+  },
+  {
+    "id": 2001,
+    "name": "widgets",
+    "full_name": "acme/widgets",
+    "private": true,
+    "owner": { "login": "acme", "id": 777, "type": "Organization" },
+    "pushed_at": "2026-12-04T09:00:00Z"
+  }
+]

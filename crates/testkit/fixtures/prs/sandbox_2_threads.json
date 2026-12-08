@@ -1,0 +1,40 @@
+{
+  "id": "PR_kwDOSandbox0002",
+  "number": 2,
+  "url": "https://github.com/ianwijma/prr-sandbox/pull/2",
+  "title": "Threads: inline review conversation",
+  "state": "OPEN",
+  "isDraft": false,
+  "createdAt": "2026-12-06T12:00:00Z",
+  "updatedAt": "2026-12-08T09:15:00Z",
+  "headRefOid": "2222222222222222222222222222222222222bbb",
+  "baseRefOid": "0000000000000000000000000000000000000000",
+  "additions": 40,
+  "deletions": 6,
+  "changedFiles": 2,
+  "totalCommentsCount": 3,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
+  "author": { "login": "alice", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/2222?v=4" },
+  "labels": { "nodes": [ { "name": "needs-review", "color": "fbca04" } ] },
+  "latestReviews": {
+    "nodes": [
+      {
+        "author": { "login": "ianwijma" },
+        "state": "COMMENTED",
+        "commit": { "oid": "2222222222222222222222222222222222222aaa" },
+        "submittedAt": "2026-12-07T10:00:00Z"
+      }
+    ]
+  },
+  "myReviews": {
+    "nodes": [
+      {
+        "state": "COMMENTED",
+        "commit": { "oid": "2222222222222222222222222222222222222aaa" },
+        "submittedAt": "2026-12-07T10:00:00Z"
+      }
+    ]
+  },
+  "commits": { "nodes": [ { "commit": { "statusCheckRollup": null } } ] }
+}

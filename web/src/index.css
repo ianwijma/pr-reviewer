@@ -1,0 +1,13 @@
+/* Load order: Tailwind (layered), structure, base skin; the theme file is a <link id="prr-theme"> last in head.
+   The mockup CSS is imported unlayered on purpose: unlayered rules beat Tailwind's layered preflight and utilities,
+   so theming looks exactly as in the mockups (decision 69). */
+@import "tailwindcss";
+@import "./theme/structure/prr.css";
+@import "./theme/structure/settings.css";
+@import "./theme/base.css";
+
+/* The mockup chip kinds `.chip.outline` and `.chip.filter` share their class names with the Tailwind
+   utilities `outline` (1px outline) and `filter`. The theme paints these chips through data-tone, so the
+   utilities must not apply: no stray black ring, no filter. Keyboard focus keeps its ring. */
+.chip.outline:not(:focus-visible) { outline: 0; }
+.chip.filter { filter: none; }

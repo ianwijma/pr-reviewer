@@ -1,0 +1,7 @@
+{
+  "data": {
+    "viewer": { "login": "ianwijma" },
+    "rateLimit": { "cost": 1, "remaining": 4988, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
+    "search": { "issueCount": 6 }
+  }
+}

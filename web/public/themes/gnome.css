@@ -1,0 +1,538 @@
+/* @name GNOME
+   prr theme: GNOME / libadwaita (GNOME 45 to 48). Light + dark.
+
+   SOURCED (fetched from libadwaita src/stylesheet/_colors.scss, main):
+     window #fafafb / #222226, view #fff / #1d1d20, headerbar #fff / #2e2e32, sidebar #ebebed / #2e2e32,
+     secondary sidebar #f3f3f5 / #28282c, dialog #fafafb / #36363a, popover #fff / #36363a, card #fff / white 8%,
+     window fg RGB(0 0 6 / 80%) / white, destructive and error red_3 / red_4, success green_4 / green_5,
+     warning yellow_5 / #cd9309, card shadow recipe (0 0 0 1px, 0 1px 3px 1px, 0 2px 6px 2px).
+   SOURCED (fetched widgets/_buttons.scss, _switch.scss, _entries.scss, _lists.scss, _dialogs.scss):
+     buttons are font-weight bold, padding 5px 10px; switch = 14px trough with a 20px round slider, accent_bg when on;
+     entries and buttons share one tint background; boxed lists extend the card.
+   FROM MEMORY of the published GNOME palette (not re-fetched): blue_1..5, purple_1..5, green, yellow, red, orange steps.
+   ESTIMATED: alpha-over-colour mixes flattened to hex (cards in dark = white 8% over window), hover and pressed steps,
+     tints for rows and chips, every text colour nudged darker/lighter to reach 4.5:1 (libadwaita's own #3584e4 + white
+     is only 3.9:1, so the filled suggested-action uses blue_4 #1c71d8), syntax colours (GtkSourceView "Adwaita" scheme
+     was not fetched), radii for dialogs (18px) and sidebar rows.
+   Rule of thumb used: text and button fills must pass 4.5:1, pure decoration (switch track, progress fill, ring)
+     uses the real Adwaita blue #3584e4.
+   Only tokens and hooks. No layout. */
+
+:root {
+  color-scheme: light dark;
+
+  /* ---- page and surfaces ----
+     bg = window_bg. surface = view_bg (big content: lists, diff, chat). card/raised = card_bg (boxed lists, nested cards).
+     In dark, card = white 8% over window (#343437) and raised = white 8% over view (#2f2f32). */
+  --bg:        light-dark(#fafafb, #222226);
+  --wash-a:    transparent;
+  --wash-b:    transparent;
+  --wash-c:    transparent;
+  --surface:   light-dark(#ffffff, #1d1d20);
+  --surface-2: light-dark(#f4f4f6, #28282c);   /* secondary_sidebar_bg dark: sub-areas, cluster headers */
+  --surface-3: light-dark(#e4e4e8, #3c3c40);   /* neutral chips, avatars, off switch track */
+  --raised:    light-dark(#ffffff, #2f2f32);
+  --card:      light-dark(#ffffff, #343437);
+  --field:     light-dark(#eeeef0, #3a3a3e);   /* entry = 8 to 10% fg tint */
+
+  /* ---- chrome: header bar blends with window, sidebar uses sidebar_bg ---- */
+  --glass-fill:   light-dark(#fafafb, #222226);
+  --glass-strong: light-dark(#fafafb, #36363a);   /* dialog_bg */
+  --glass-solid:  light-dark(#fafafb, #36363a);
+  --gloss:        linear-gradient(transparent, transparent);
+  --sidebar-fill: light-dark(#ebebed, #2e2e32);
+  --blur:         none;
+  --rim-hi:       transparent;
+  --rim-lo:       transparent;
+  --edge-low:     light-dark(rgb(0 0 6 / .08), rgb(0 0 0 / .40));
+  --hairline:     light-dark(rgb(0 0 6 / .12), rgb(255 255 255 / .10));
+  --drop:         light-dark(rgb(0 0 6 / .16), rgb(0 0 0 / .50));
+  --bar-shadow:   none;
+  --glass-shadow: 0 0 0 1px var(--hairline), 0 2px 8px var(--drop);
+
+  /* ---- controls: flat libadwaita button = 8% fg tint, hover 12%, pressed 16% ---- */
+  --ctl-top:   light-dark(#ebebee, #404044);
+  --ctl-bot:   light-dark(#e1e1e5, #4a4a4f);   /* hover */
+  --ctl-base:  light-dark(#ebebee, #404044);
+  --ctl-shadow: none;
+  --tint-glow: transparent;
+  --tint-shadow: none;
+  --tint-fill: var(--accent-fill);
+  --ok-fill:   light-dark(#26a269, #2ec27e);
+  --warn-fill: light-dark(#e5a50a, #f5c211);
+  --bad-fill:  light-dark(#e01b24, #ed333b);
+  --track:        light-dark(#e2e2e6, #3a3a3e);
+  --track-strong: light-dark(#d3d3d9, #55555b);   /* switch off */
+  --thumb:        #ffffff;
+  --toggle-on:    #3584e4;                        /* decoration only: the real accent_bg_color */
+  --thumb-on:     #ffffff;
+  --seg-on:       light-dark(#ffffff, #56565b);   /* selected segment = raised pill */
+  --check-bg:     var(--accent-fill);
+  --check-fg:     #ffffff;
+  --ctl-edge:     var(--border-strong);
+  --ok-solid:     light-dark(#0f6e3f, #8ff0a4);
+  --on-ok-solid:  light-dark(#ffffff, #1d1d20);
+  --on-ok:        light-dark(#ffffff, #1d1d20);
+  --link:         var(--accent);
+  --on-sel:       var(--text);
+  --code-bg:      var(--field);
+  --composer-bg:  var(--field);
+  --bubble-me-bg: var(--accent-bg);               /* a tinted bubble, never a second solid blue next to Send */
+  --bubble-me-fg: var(--on-accent-bg);
+  --bubble-ai-bg: var(--raised);
+  --dialog-bg:    light-dark(#fafafb, #36363a);   /* dialog_bg_color */
+  --dialog-bar:   light-dark(#fafafb, #36363a);   /* AdwDialog has no footer strip: same colour as the dialog */
+  --dialog-blur:  none;
+  --scrim-blur:   none;
+  --file-header-shadow: inset 0 -1px 0 var(--border);
+  --disabled-fg:  light-dark(#6a6a72, #9c9ca4);   /* Adwaita dims to 50%; that fails 4.5:1, so mute the colour and keep >= 4.5 */
+  --disabled-bg:  light-dark(#efeff1, #2e2e32);
+
+  /* ---- lines ---- */
+  --border:        light-dark(rgb(0 0 6 / .10), rgb(255 255 255 / .09));
+  --border-strong: light-dark(rgb(0 0 6 / .26), rgb(255 255 255 / .28));
+
+  /* ---- text: window_fg 80% flattened; 3 levels ---- */
+  --text:   light-dark(#303036, #ffffff);
+  --text-2: light-dark(#4d4d54, #d6d6d8);
+  --text-3: light-dark(#5a5a64, #b2b2b8);
+
+  /* ---- accent: Adwaita blue ---- */
+  --accent:       light-dark(#1a5fb4, #78aeed);   /* accent_color: blue_5 / light blue */
+  --accent-fill:  light-dark(#1c71d8, #1c71d8);   /* blue_4: passes with white (3584e4 does not) */
+  --accent-fg:    light-dark(#ffffff, #0f2744);
+  --on-accent:    light-dark(#ffffff, #ffffff);
+  --accent-bg:    light-dark(#dbe7f8, #27405f);
+  --on-accent-bg: light-dark(#154a8c, #c4dcf8);
+  --sel-bg:       light-dark(#e1ebf9, #263a56);
+  --sel-ring:     light-dark(#3584e4, #3584e4);
+  --mark-fg:      #ffffff;
+
+  /* ---- focus: 2px accent ring drawn INSIDE (libadwaita: outline-offset -2px) ---- */
+  --focus:        light-dark(#3584e4, #78aeed);
+  --focus-width:  2px;
+  --focus-offset: -2px;
+
+  /* ---- pressed ---- */
+  --pressed-filter: none;
+  --pressed-shift:  0px;
+
+  /* ---- row states ---- */
+  --row-hover:    light-dark(#f3f3f5, #28282c);
+  --row-current:  light-dark(#d6e4f8, #2a4263);
+  --row-selected: light-dark(#e6eefa, #24364f);
+  --current-rule-w: 0px;
+
+  /* ---- status + AI (purple only as a marker) ---- */
+  --ok:    light-dark(#0f6e3f, #8ff0a4);  --ok-bg:   light-dark(#ddf3e7, #1f3b2c);
+  --warn:  light-dark(#7a5000, #f8e45c);  --warn-bg: light-dark(#fbf0cf, #403619);
+  --bad:   light-dark(#a8141e, #ff9d90);  --bad-bg:  light-dark(#fbe2e3, #4a2622);
+  --ai:    light-dark(#7a3592, #e6a0e7);  --ai-bg:   light-dark(#f6eef9, #2f2638);
+
+  /* ---- forge badges ---- */
+  --forge-gh-bg: light-dark(#241f31, #deddda);  --forge-gh-fg: light-dark(#ffffff, #241f31);
+  --forge-bb-bg: light-dark(#1c71d8, #99c1f1);  --forge-bb-fg: light-dark(#ffffff, #0f2744);
+
+  /* ---- diff + syntax ---- */
+  --diff-add: light-dark(#e1f4ea, #1e3a2b);  --diff-add-strong: light-dark(#a9e5c3, #2f6a49);
+  --diff-del: light-dark(#fce6e7, #4a2724);  --diff-del-strong: light-dark(#f4b4b8, #7d3a34);
+  --diff-hunk: light-dark(#eef2f9, #262a33);
+  --gutter: light-dark(rgb(0 0 6 / .035), rgb(255 255 255 / .04));
+  --diff-sel: light-dark(#dbe8fa, #25384f);
+  --ai-line: color-mix(in srgb, var(--ai) 30%, var(--border));
+  --current-ring: var(--focus);
+  --syn-kw: light-dark(#1a5fb4, #99c1f1);   --syn-str: light-dark(#0f6e3f, #8ff0a4);
+  --syn-fn: light-dark(#a24300, #ffbe6f);   --syn-cm: light-dark(#5e5c64, #aeaeb4);
+
+  /* ---- shadows: libadwaita card ---- */
+  --shadow-card: 0 0 0 1px light-dark(rgb(0 0 6 / .06), rgb(255 255 255 / .05)), 0 1px 3px 1px light-dark(rgb(0 0 6 / .07), rgb(0 0 0 / .22)), 0 2px 6px 2px light-dark(rgb(0 0 6 / .03), rgb(0 0 0 / .10));
+  --shadow:      0 0 0 1px light-dark(rgb(0 0 6 / .06), rgb(255 255 255 / .06)), 0 2px 8px 2px light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .40)), 0 8px 24px 4px light-dark(rgb(0 0 0 / .10), rgb(0 0 0 / .35));
+  --scrim:       light-dark(rgb(0 0 0 / .22), rgb(0 0 0 / .50));
+
+  /* ---- scrollbars: thin overlay style ---- */
+  --scroll-width: thin;
+  --scroll-thumb: light-dark(rgb(0 0 6 / .32), rgb(255 255 255 / .38));
+  --scroll-track: transparent;
+
+  /* ---- type: Adwaita Sans (48+), Cantarell (3 to 47) ---- */
+  --font: "Adwaita Sans", Cantarell, Inter, "Noto Sans", system-ui, "Segoe UI", sans-serif;
+  --mono: "Adwaita Mono", "Source Code Pro", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --fw-semibold: 700; --fw-heading: 700;   /* libadwaita: buttons and headings are bold; kept only because --compare still reports 0 */
+  /* weights and tracking stay at the structure defaults on purpose: check-theme --compare treats any text-width change
+     as a layout move. Real Adwaita buttons are bold (700) with tracking 0; semibold 600 + .01em is the closest zero-diff
+     match. See findings/gnome.md. */
+
+  /* ---- radii: entries/buttons 9, cards 12, dialogs 18, pills for chips and the suggested action ---- */
+  --r-xs: 4px; --r-sm: 6px; --r-row: 0px; --r: 9px; --r-md: 12px; --r-lg: 12px; --r-xl: 18px; --r-pill: 999px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* ===================================================================
+   APP SHELL
+   =================================================================== */
+[data-prr="app.body"] { background: var(--bg); color: var(--text); }
+[data-focused] { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
+
+/* header bar: blends with the window, one hairline below (AdwToolbarView flat style) */
+[data-prr="app.topbar"], [data-prr="app.hintbar"] { background: var(--glass-fill); box-shadow: none; border-radius: 0; color: var(--text-2); }
+[data-prr="app.topbar"]  { box-shadow: inset 0 -1px 0 var(--border); }
+[data-prr="app.hintbar"] { box-shadow: inset 0 1px 0 var(--border); }
+[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-md); background: var(--accent-fill); }
+[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
+[data-prr="app.topbar.brand.name"] { color: var(--text); }
+[data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: none; }
+[data-prr="app.topbar.search"]:focus-within { background: var(--field); }
+[data-prr="app.topbar.status"] { color: var(--text-2); }
+
+/* sidebar (sidebar_bg) */
+[data-prr="app.sidebar"] { background: var(--sidebar-fill); box-shadow: none; border-radius: var(--r-md); }
+[data-prr="app.sidebar.heading"] { color: var(--text-3); }
+[data-prr="app.sidebar.item"] { color: var(--text); }
+[data-prr="app.sidebar.item.count"] { color: var(--text-2); }
+[data-prr="app.sidebar.tip"] { color: var(--text-2); }
+[data-ui="nav-item"] { border-radius: var(--r); }
+[data-prr^="app.sidebar.item"][data-ui="nav-item"]:hover:not([data-current]) { background: light-dark(#e1e1e5, #3a3a3f); }
+[data-prr^="app.topbar.nav.item"]:hover:not([data-current]) { background: var(--ctl-top); }
+[data-ui="nav-item"]:active:not([data-current]) { background: light-dark(#d5d5da, #46464b); }
+[data-ui="nav-item"][data-current] { color: var(--text); background: var(--sel-bg); box-shadow: none; font-weight: var(--fw-heading); }
+[data-prr^="app.sidebar.item"][data-ui="nav-item"][data-current] { background: light-dark(#d3e2f7, #2f4a70); }
+[data-prr="app.topbar.nav.item"][data-current] { background: var(--sel-bg); }
+[data-prr="app.hintbar"] { color: var(--text-3); }
+
+/* ===================================================================
+   SHARED WIDGETS
+   =================================================================== */
+/* keycaps: libadwaita .keycap = rounded 6px key with a thicker bottom edge */
+[data-ui="keycap"] { color: var(--text); background: var(--surface); border-radius: var(--r-sm);
+  box-shadow: 0 0 0 1px light-dark(rgb(0 0 6 / .20), rgb(255 255 255 / .16)), inset 0 -2px 0 var(--border); }
+[data-prr="app.hintbar"] [data-ui="keycap"] { background: var(--surface); }
+[data-ui="button"] [data-ui="keycap"] { background: transparent; box-shadow: 0 0 0 1px currentColor; color: inherit; }
+[data-ui="segmented"] [data-ui="keycap"] { box-shadow: 0 0 0 1px var(--border-strong); }
+[data-prr="inbox.nextup"] [data-ui="keycap"], [data-ui="subbar"] [data-ui="keycap"] { background: var(--surface); }
+
+/* buttons: flat, no border, 9px; suggested-action = pill */
+[data-ui="button"] { background: var(--ctl-top); border-radius: var(--r); color: var(--text); box-shadow: none; }
+[data-ui="button"]:is(:not([data-variant]), [data-variant="approve"], [data-variant="ai"]):hover:not([data-disabled]) { background: var(--ctl-bot); }
+[data-ui="button"]:is(:not([data-variant]), [data-variant="approve"], [data-variant="ai"], [data-variant="ghost"]):active:not([data-disabled]) { background: light-dark(#d3d3d9, #56565b); }
+[data-ui="button"][data-variant="primary"] { background: var(--accent-fill); color: var(--on-accent); border-radius: var(--r-pill); }
+[data-ui="button"][data-variant="primary"]:hover:not([data-disabled]) { background: light-dark(#1a68c9, #1a68c9); }
+[data-ui="button"][data-variant="primary"]:active:not([data-disabled]) { background: light-dark(#1a5fb4, #1a5fb4); filter: none; }
+[data-ui="button"][data-variant="approve"] { background: var(--ctl-top); color: var(--text); }
+[data-ui="button"][data-variant="danger"] { background: var(--ctl-top); color: var(--bad); }
+[data-ui="button"][data-variant="danger"]:hover:not([data-disabled]) { background: light-dark(#f6d0d3, #5a2e2a); }
+[data-ui="button"][data-variant="danger"]:active:not([data-disabled]) { background: light-dark(#efbcc0, #693632); }
+[data-ui="button"][data-variant="danger"] [data-ui="keycap"] { color: var(--text-2); }
+[data-ui="button"][data-variant="soft"] { background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="button"][data-variant="soft"]:hover:not([data-disabled]) { background: light-dark(#cfdff6, #30507a); }
+[data-ui="button"][data-variant="soft"]:active:not([data-disabled]) { background: light-dark(#bed3f1, #386190); }
+[data-ui="button"][data-variant="ai"] { background: var(--ai-bg); color: var(--ai); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 40%, transparent); }   /* light AI tint + ring, never a solid fill */
+[data-ui="button"][data-variant="ai"]:hover:not([data-disabled]) { background: light-dark(#ecdcf3, #3b2d49); }
+[data-ui="button"][data-variant="ai"]:active:not([data-disabled]) { background: light-dark(#e2cbed, #46355a); }
+[data-ui="ai-badge"] { border-radius: var(--r-xs); }
+[data-ui="button"][data-variant="ghost"] { background: transparent; color: var(--text-2); }
+[data-ui="button"][data-variant="ghost"]:hover:not([data-disabled]) { background: var(--ctl-top); }
+/* flat header-bar buttons */
+[data-prr^="app.topbar"][data-ui="button"] { background: transparent; }
+[data-prr^="app.topbar"][data-ui="button"]:hover:not([data-disabled]) { background: var(--ctl-top); }
+
+/* chips: pills; tones are status tints */
+[data-ui="chip"] { border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); }
+[data-ui="chip"][data-tone="high"]    { background: var(--bad-bg);  color: var(--bad); }
+[data-ui="chip"][data-tone="med"]     { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="low"]     { background: var(--ok-bg);   color: var(--ok); }
+[data-ui="chip"][data-tone="warn"]    { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="ai"]      { background: var(--ai-bg);   color: var(--ai); }
+[data-ui="chip"][data-tone="accent"], [data-ui="chip"][data-tone="info"] { background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="chip"][data-tone="outline"] { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text-2); }
+[data-ui="chip"][data-tone="filter"]  { background: var(--ctl-top); box-shadow: none; }
+[data-ui="chip"][data-tone="filter"]:hover { background: var(--ctl-bot); }
+[data-ui="forge"] { border-radius: var(--r-sm); }
+[data-ui="forge"][data-forge="gh"] { background: var(--forge-gh-bg); color: var(--forge-gh-fg); }
+[data-ui="forge"][data-forge="bb"] { background: var(--forge-bb-bg); color: var(--forge-bb-fg); }
+[data-ui="ci"][data-ci="pass"] { color: var(--ok); }
+[data-ui="ci"][data-ci="fail"] { color: var(--bad); }
+[data-ui="ci"][data-ci="run"]  { color: var(--warn); }
+[data-ui="avatar"] { border-radius: 50%; background: var(--surface-3); color: var(--text); }
+[data-ui="avatar"][data-kind="bot"] { border-radius: var(--r-sm); background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="dot"] { border-radius: 50%; background: var(--ok-fill); }
+[data-ui="dot"][data-tone="warn"] { background: var(--warn-fill); }
+[data-ui="dot"][data-tone="bad"]  { background: var(--bad-fill); }
+[data-ui="stat-add"] { color: var(--ok); }
+[data-ui="stat-del"] { color: var(--bad); }
+[data-ui="nav-item"] { color: var(--text-2); }
+[data-prr^="app.sidebar.item"][data-ui="nav-item"] { color: var(--text); }
+
+/* checkbox: libadwaita check = rounded square; radio = circle. Colours come from --ctl-edge, --check-bg, --check-fg. */
+[data-ui="checkbox"]:hover:not([data-checked]):not([data-disabled]) { border-color: var(--accent); }
+
+/* switch: Adwaita pill, off track = 15% fg, white thumb with shadow; on colours come from --toggle-on / --thumb-on */
+[data-ui="toggle"] { border-radius: var(--r-pill); box-shadow: none; }
+[data-ui="toggle"]::after { box-shadow: 0 1px 3px rgb(0 0 0 / .35), 0 0 0 1px rgb(0 0 0 / .04); }
+[data-ui="toggle"][data-checked] { box-shadow: none; }
+
+/* segmented / stepper: linked toggle group, selected = raised pill (--seg-on) */
+[data-ui="segmented"], [data-ui="stepper"] { background: var(--track); border-radius: var(--r); box-shadow: none; }
+[data-ui="segment"] { border-radius: calc(var(--r) - 2px); color: var(--text-2); }
+[data-ui="segment"]:hover:not([data-selected]):not([data-disabled]) { background: light-dark(rgb(0 0 6 / .06), rgb(255 255 255 / .08)); color: var(--text); }
+[data-ui="segmented"] [data-selected] { color: var(--text);
+  box-shadow: 0 0 0 1px light-dark(rgb(0 0 6 / .05), rgb(0 0 0 / .20)), 0 1px 2px light-dark(rgb(0 0 6 / .18), rgb(0 0 0 / .35)); }
+[data-ui="stepper"] > [data-prr$="minus"], [data-ui="stepper"] > [data-prr$="plus"] { background: transparent; }
+[data-ui="stepper"] > [data-prr$="minus"]:hover, [data-ui="stepper"] > [data-prr$="plus"]:hover { background: var(--ctl-bot); }
+
+/* tabs: AdwViewSwitcher inline style, pill with tint */
+[data-ui="tab"] { border-radius: var(--r); color: var(--text-2); }
+[data-ui="tab"]:hover:not([data-current]) { background: var(--ctl-top); color: var(--text); }
+[data-ui="tab"][data-current] { background: var(--sel-bg); color: var(--text); box-shadow: none; font-weight: var(--fw-heading); }
+
+/* search field and entries: 10% fg tint, no border, accent ring on focus */
+[data-ui="search"] { background: var(--field); border-radius: var(--r); box-shadow: none; color: var(--text-3); }
+[data-ui="field"], [data-prr="bulk.confirm.comment"] { background: var(--field); border-radius: var(--r); color: var(--text); box-shadow: none; }
+[data-ui="field"]:focus-within, [data-ui="search"]:focus-within, [data-prr="bulk.confirm.comment"]:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+[data-ui="field-label"] { color: var(--text-2); font-weight: var(--fw-semibold); }
+[data-prr^="settings."][data-ui="field"] { color: var(--text-2); }
+[data-ui="code-block"] { border-radius: var(--r); box-shadow: none; }
+[data-ui="quote"] { background: var(--surface-2); border-radius: var(--r-sm); color: var(--text-2); }
+[data-ui="subbar"] { background: var(--surface-2); }
+
+/* cards = boxed lists, notices, banners */
+[data-ui="card"] { background: var(--card); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="card-header"] { background: transparent; border-bottom-color: var(--border); }
+[data-ui="tile"] { background: var(--card); border-color: transparent; border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="tile"][data-tone="warn"] { background: var(--warn-bg); border-color: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+[data-ui="tile"][data-selected] { border-color: transparent; box-shadow: 0 0 0 2px #3584e4; }
+[data-ui="option"] { background: var(--card); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="option"][data-selected] { background: var(--sel-bg); box-shadow: 0 0 0 2px #3584e4; color: var(--text); }
+[data-ui="theme-card"] { background: var(--card); border-color: transparent; border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="theme-card"][data-selected] { box-shadow: 0 0 0 2px #3584e4; }
+[data-ui="theme-swatch"] { background: var(--surface-3); border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--border); }
+[data-ui="notice"][data-tone="bad"] { background: var(--bad-bg); border-radius: var(--r-md); box-shadow: none; color: var(--text); }
+[data-ui="banner"][data-tone="info"] { background: var(--accent-bg); color: var(--text); }
+[data-ui="banner"][data-tone="warn"] { background: var(--warn-bg); color: var(--text); }
+[data-ui="draft"] { background: var(--surface-2); border-color: transparent; box-shadow: none; border-radius: var(--r-md); color: var(--text); }
+[data-ui="list"] { border-radius: var(--r-md); }
+[data-ui="tick"] { border-radius: 50%; }
+[data-ui="meter"] { background: var(--track); }
+[data-prr$="option.meter"] { border-radius: var(--r-pill); box-shadow: none; }
+[data-ui="progress"] { background: var(--track); border-radius: var(--r-pill); }
+[data-ui="progress-fill"] { background: #3584e4; border-radius: var(--r-pill); }   /* decoration: the real accent_bg_color */
+[data-ui="skeleton"] { background: var(--surface-3); border-radius: var(--r-pill); }
+[data-ui="empty"] { color: var(--text-2); }
+
+[data-text="secondary"] { color: var(--text-2); }
+[data-text="tertiary"]  { color: var(--text-3); }
+[data-prr$="disclosure"] { color: var(--text-3); }
+
+/* ===================================================================
+   INBOX
+   =================================================================== */
+[data-prr="inbox.center"] { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="inbox.toolbar"], [data-prr="inbox.list"], [data-prr="inbox.list.header"], [data-prr="inbox.preview"] { background: var(--surface); }
+[data-prr="inbox.preview"] { box-shadow: inset 1px 0 0 var(--border); }
+[data-prr="inbox.list.header"] { color: var(--text-3); }
+[data-prr="inbox.toolbar.group-label"], [data-prr="inbox.toolbar.sort-label"] { color: var(--text-3); }
+/* next reviewable: calm neutral band with one thin rule */
+[data-prr="inbox.nextup"] { background: var(--surface-2); box-shadow: inset 2px 0 0 #3584e4, inset 0 -1px 0 var(--border); color: var(--text); }
+[data-prr="inbox.list.cluster"], [data-prr="inbox.list.cluster-more"] { background: var(--surface-2); border-top-color: transparent; border-bottom-color: transparent; }
+[data-prr="inbox.list.cluster-more"] { color: var(--text-2); }
+[data-prr="inbox.list.cluster.meta"] { color: var(--text-2); }
+[data-prr="inbox.list.row"] { border-radius: var(--r-row); box-shadow: inset 0 -1px 0 var(--border); }
+[data-prr="inbox.list.row"]:hover { background: var(--row-hover); }
+[data-prr="inbox.list.row"]:active { background: var(--row-selected); }
+[data-prr="inbox.list.row"][data-selected] { background: var(--row-selected); }
+[data-prr="inbox.list.row"][data-current]  { background: var(--row-current); box-shadow: inset 0 0 0 2px var(--sel-ring); }
+[data-prr="inbox.list.row"][data-current]:hover { background: var(--row-current); }
+[data-prr="inbox.list.row"]:focus-visible { outline-offset: -2px; border-radius: 0; }
+[data-prr="inbox.list.row.checkbox"] { border-radius: var(--r-xs); }
+[data-prr="inbox.list.row.title.repo"], [data-prr="inbox.list.row.age"], [data-prr="inbox.list.row.comments"] { color: var(--text-3); }
+[data-prr="inbox.list.row.author"] { color: var(--text-2); }
+[data-prr="inbox.list.row.ai.unreviewed"] { box-shadow: inset 0 0 0 1px var(--border-strong); border-color: transparent; color: var(--text-2); }
+[data-prr="inbox.bulkbar"] { background: var(--card); box-shadow: var(--shadow-card), 0 4px 14px var(--drop); border-radius: var(--r-md); }
+[data-prr="inbox.bulkbar.engine"] { background: transparent; border-radius: var(--r); box-shadow: none; }
+[data-prr="inbox.preview.section-title"] { color: var(--text-3); }
+[data-prr="inbox.preview.reasons"] { color: var(--text-2); }
+[data-prr="inbox.preview.summary"], [data-prr="inbox.preview.airun"] { background: var(--ai-bg); border-radius: var(--r-md); box-shadow: none; color: var(--text); }
+[data-prr="inbox.preview.finding"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="inbox.preview.finding"][data-risk="high"] { border-left-color: var(--bad-fill); }
+[data-prr="inbox.preview.finding"][data-risk="med"]  { border-left-color: var(--warn-fill); }
+
+/* ===================================================================
+   REVIEW
+   =================================================================== */
+[data-prr="review.header"], [data-prr="chat.header"] { background: var(--surface); color: var(--text); }
+[data-prr="review.header.meta-row"] { color: var(--text-2); }
+[data-prr="review.tabs.progress.bar"] { background: var(--track); }
+/* file tree = sidebar */
+[data-prr="review.files"], [data-prr="bulk.clusters"] { background: var(--sidebar-fill); border-radius: var(--r-md); box-shadow: none; }
+[data-prr="review.files.group.step"] { background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-prr="review.files.group.note.text"], [data-prr="review.files.group.count"] { color: var(--text-2); }
+[data-prr="review.files.file"] { border-radius: var(--r); color: var(--text); }
+[data-prr="review.files.file"]:hover:not([data-current]) { background: light-dark(#e1e1e5, #3a3a3f); }
+[data-prr="review.files.file"][data-current] { background: light-dark(#d3e2f7, #2f4a70); box-shadow: none; font-weight: var(--fw-heading); }
+[data-prr="review.files.file.ai-dot"] { background: var(--ai); }
+[data-prr="review.files.notice"], [data-prr="review.files.filter"] { border-color: transparent; background: var(--field); border-radius: var(--r); color: var(--text-2); }
+[data-prr="review.files.filter"]:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* viewer */
+[data-prr="review.viewer"], [data-prr="chat.viewer"], [data-prr="review.findings"], [data-prr="bulk.confirm"], [data-prr="review.viewer.toolbar"] { background: var(--surface); }
+[data-prr="review.viewer.file-header"], [data-prr="chat.file-header"] { background: var(--surface-2); border-radius: var(--r-md) var(--r-md) 0 0; }   /* shadow: --file-header-shadow */
+[data-prr$="diff.line"] { color: var(--text); }
+[data-prr$="diff.line"][data-current] { box-shadow: inset 3px 0 0 #3584e4; }
+[data-prr$="diff.line"][data-selected] { box-shadow: inset 3px 0 0 #3584e4; }   /* fill: --diff-sel */
+[data-prr$="diff.line"][data-kind="hunk"] { background: var(--diff-hunk); color: var(--text-2); }
+[data-ui="diff-mark"][data-kind="add"] { background: var(--diff-add-strong); }
+[data-ui="diff-mark"][data-kind="del"] { background: var(--diff-del-strong); }
+/* comment threads and AI comments */
+[data-ui="inline-comment"] { background: var(--raised); border-color: transparent; border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="inline-comment"][data-tone="ai"] { background: var(--ai-bg); box-shadow: none; }   /* edge: --ai-line, left edge is --ai (BB-01) */
+[data-ui="inline-comment-footer"], [data-prr$="comment.footer"], [data-prr="review.viewer.thread.footer"] { background: transparent; border-top-color: var(--border); border-radius: 0 0 var(--r-md) var(--r-md); }
+[data-ui="inline-comment"][data-tone="ai"] [data-ui="inline-comment-footer"] { background: transparent; }
+/* findings + drafts tray (AdwActionBar feel) */
+[data-prr="review.findings.item"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="review.findings.item"][data-risk="high"] { border-left-color: var(--bad-fill); }
+[data-prr="review.findings.item"][data-risk="med"]  { border-left-color: var(--warn-fill); }
+[data-prr="review.findings.item"][data-current] { outline-width: 2px; outline-offset: -2px; }   /* colour: --current-ring */
+[data-ui="banner"][data-author="ai"], [data-ui="banner"][data-prr="review.findings.notice"] { background: var(--ai-bg); color: var(--text); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 30%, transparent); }
+[data-prr="review.drafts"] { background: var(--card); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="review.drafts.item"] { background: var(--surface-2); border-radius: var(--r-pill); box-shadow: none; }
+
+/* ===================================================================
+   CHAT
+   =================================================================== */
+[data-prr="chat.drawer"] { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow-card), 0 8px 24px var(--drop); }
+[data-ui="panel-header"] { background: transparent; }
+[data-prr="chat.drawer.context"], [data-prr="chat.drawer.engine-note"] { color: var(--text-2); }
+[data-prr="chat.drawer.context"] [data-ui="chip"], [data-prr="chat.drawer.engine-note"] [data-ui="chip"] { background: var(--surface-3); border-color: transparent; }
+[data-ui="message"][data-author="me"] { box-shadow: none; border-radius: var(--r-md) var(--r-md) var(--r-xs) var(--r-md); }
+[data-ui="message"][data-author="ai"] { color: var(--text); border-radius: var(--r-md) var(--r-md) var(--r-md) var(--r-xs); }
+[data-prr="chat.drawer.message.author"] { color: var(--ai); }
+[data-prr="chat.drawer.message.activity"] { color: var(--text-3); }
+[data-prr="chat.drawer.message.text.cursor"] { background: var(--ai); }
+[data-prr="chat.drawer.composer"]::before { background: linear-gradient(180deg, transparent, var(--surface)); }
+[data-prr="chat.drawer.composer.input"] { box-shadow: none; border-radius: var(--r); color: var(--text-2); }
+[data-prr="chat.drawer.composer.input"]:focus-within, [data-prr="chat.drawer.composer.input"]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+[data-prr="chat.drawer.composer.footer"] { color: var(--text-2); }
+
+/* ===================================================================
+   BULK
+   =================================================================== */
+[data-prr="bulk.clusters"] { background: var(--sidebar-fill); }
+[data-prr="bulk.clusters.item"] { border-radius: var(--r); border-bottom-color: transparent; }
+[data-prr="bulk.clusters.item"]:hover:not([data-current]) { background: light-dark(#e1e1e5, #3a3a3f); }
+[data-prr="bulk.clusters.item"][data-current] { background: light-dark(#d3e2f7, #2f4a70); box-shadow: none; }
+[data-prr="bulk.clusters.item.bar"] { background: var(--track); border-radius: var(--r-pill); }
+[data-prr="bulk.clusters.item.bar.segment"][data-tone="none"] { background: var(--track-strong); }
+[data-prr="bulk.clusters.item.meta"], [data-prr="bulk.clusters.item.status"] { color: var(--text-2); }
+[data-prr="bulk.detail.header"], [data-prr="bulk.detail.steps"] { background: var(--surface); }
+[data-prr="bulk.detail.steps.step.number"] { background: var(--surface-3); }
+[data-prr="bulk.detail.steps.step"][data-state="current"] [data-prr$="step.number"] { background: var(--accent-fill); color: var(--on-accent); }
+[data-prr="bulk.detail.summary"], [data-prr="bulk.detail.representative"], [data-prr="bulk.detail.sampling"], [data-prr="bulk.detail.members"] { background: var(--card); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="table"] th, [data-prr="bulk.detail.members.table.head.cell"] { color: var(--text-3); background: transparent; }
+[data-prr="bulk.detail.members.table.row"]:hover:not([data-current]):not([data-held]) [data-ui="cell"] { background: var(--row-hover); }
+[data-prr="bulk.detail.members.table.row"][data-current] [data-ui="cell"] { background: var(--row-current); }
+[data-prr="bulk.detail.members.table.row"][data-held] [data-ui="cell"] { background: color-mix(in srgb, var(--bad-bg) 70%, var(--card)); }
+[data-prr="bulk.detail.members.table.row"][data-current] [data-ui="cell"][data-first] { border-radius: var(--r) 0 0 var(--r); }
+[data-prr="bulk.detail.members.table.row"][data-current] [data-ui="cell"][data-last] { border-radius: 0 var(--r) var(--r) 0; }
+[data-prr="bulk.confirm.section-title"] { color: var(--text-3); }
+[data-prr="bulk.confirm.targets"] { background: var(--card); border-color: transparent; box-shadow: var(--shadow-card); border-radius: var(--r-md); }
+[data-prr="bulk.confirm.held"] { background: var(--bad-bg); border-radius: var(--r-md); color: var(--text); }
+
+/* ===================================================================
+   DIALOGS (AdwDialog): window-coloured sheet, 18px radius, cards inside
+   =================================================================== */
+[data-ui="dialog"] {
+  /* cards inside a dialog are lighter than the dialog sheet, so re-scope the surface tokens */
+  --surface: light-dark(#ffffff, #444448); --surface-2: light-dark(#f4f4f6, #3d3d41);
+  --field: light-dark(#eeeef0, #4c4c50); --card: var(--surface); --raised: var(--surface);
+  --ctl-top: light-dark(#ebebee, #4a4a4f); --ctl-bot: light-dark(#e1e1e5, #55555a);
+  --track: light-dark(#e2e2e6, #4a4a4f); --sel-bg: light-dark(#dbe7f8, #35517a);
+  --text-3: light-dark(#5a5a64, #c6c6cc); --text-2: light-dark(#4d4d54, #e2e2e4);
+  box-shadow: var(--shadow);   /* sheet colour, radius and blur come from --dialog-bg, --dialog-radius (= --r-xl), --dialog-blur */
+}
+[data-ui="dialog-footer"], [data-prr="palette.footer"], [data-prr="shortcuts.footer"] { background: var(--dialog-bar); box-shadow: inset 0 1px 0 var(--border); color: var(--text-2); }
+[data-ui="dialog-subbar"] { background: var(--dialog-bar); color: var(--text-2); box-shadow: inset 0 -1px 0 var(--border); }
+[data-ui="dialog-header"], [data-prr="palette.input"] { background: transparent; }
+[data-ui="dialog"] [data-ui="list"], [data-ui="dialog"] [data-ui="draft"], [data-ui="dialog"] [data-ui="field"],
+[data-ui="dialog"] [data-ui="tile"] { background: var(--surface); }
+[data-ui="dialog"] [data-ui="field"], [data-ui="dialog"] [data-prr="confirm.summary.input"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-prr="confirm.verdict.option.radio"] { border-radius: 50%; }
+[data-prr="ai-confirm.engine.label"], [data-prr="ai-confirm.prs.label"], [data-prr="confirm.drafts.label"],
+[data-prr="confirm.post-order.label"], [data-prr="confirm.summary.label"] { color: var(--text-3); }
+[data-prr="confirm.post-order.list"] { background: var(--surface); border-color: transparent; box-shadow: var(--shadow-card); border-radius: var(--r-md); }
+[data-prr="confirm.post-order.list.step.number"] { background: var(--surface-3); }
+[data-prr="confirm.post-order.list.step"][data-highlight] { background: var(--sel-bg); border-radius: var(--r-sm); }
+[data-prr="confirm.post-order.list.step"][data-highlight] [data-prr$="step.number"] { background: var(--accent-fill); color: var(--on-accent); }
+[data-prr="ai-confirm.notice"] { background: var(--accent-bg); color: var(--text); border-radius: var(--r-md); }
+[data-prr="ai-confirm.facts"], [data-prr="ai-confirm.prs.list"] { background: var(--surface); box-shadow: var(--shadow-card); border-color: transparent; border-radius: var(--r-md); }
+
+/* palette: search entry + result rows */
+[data-prr="palette.input.caret"] { background: var(--accent); }
+[data-prr="palette.group-title"] { color: var(--text-3); }
+[data-ui="palette-item"] { border-radius: var(--r); }
+[data-ui="palette-item"]:hover:not([data-current]) { background: var(--row-hover); }
+[data-ui="palette-item"][data-current] { background: var(--sel-bg); color: var(--text); box-shadow: none; }
+[data-prr="palette.item.icon"] { color: var(--text-3); }
+[data-ui="palette-item"][data-current] [data-prr="palette.item.icon"] { color: var(--text-2); }
+[data-ui="match"] { background: transparent; color: var(--accent); text-decoration: none; font-weight: var(--fw-heading); }
+[data-ui="palette-item"][data-current] [data-ui="match"] { color: var(--text); }
+[data-prr="palette.context"] { color: var(--text-2); }
+
+/* shortcuts window */
+[data-prr="shortcuts.group.title"] { color: var(--text-2); font-weight: var(--fw-heading); }
+[data-prr="shortcuts.group.row.joiner"] { color: var(--text-3); }
+[data-prr="shortcuts.group.row.label"] { color: var(--text); }
+
+/* ===================================================================
+   SETTINGS (AdwPreferencesPage): each card is a boxed list; rows divided by hairlines
+   =================================================================== */
+[data-prr="settings.content"] { background: transparent; }
+[data-prr$="option.hint"] { color: var(--text-3); }
+[data-prr^="settings."][data-prr$=".header"] { background: transparent; }
+[data-prr^="settings."][data-prr$=".header.title"] { font-weight: var(--fw-heading); }
+[data-prr="settings.ai.runs.option"]:not(:first-child), [data-prr="settings.ai.engine.item"]:not(:first-child) { box-shadow: inset 0 1px 0 var(--border); }
+/* rows nested inside a card: same family as the card, one step off, outlined like an Adwaita nested row */
+[data-prr="settings.ai.engine.item"], [data-prr="settings.accounts.connected.account"] { background: light-dark(#f7f7f9, #3d3d41); border-color: transparent; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--border); }
+[data-prr="settings.ai.engine.item"][data-selected], [data-prr="settings.ai.engine.item"][data-current] { box-shadow: inset 0 0 0 2px #3584e4; background: var(--sel-bg); }
+[data-prr="settings.ai.engine.item.badge"] { background: var(--accent-bg); color: var(--on-accent-bg); box-shadow: none; }
+[data-prr="settings.ai.engine.item.warning"] { color: var(--warn); }
+[data-prr="settings.ai.runs.notice"] { background: var(--accent-bg); color: var(--text); border-radius: var(--r-md); }
+[data-prr="settings.ai.engine.select.options"] { background: var(--track); }
+[data-prr="settings.accounts.connected.account"][data-tone="warn"], [data-prr="settings.accounts.connected.account"][data-state="expiring"] { background: var(--warn-bg); }
+[data-prr="settings.accounts.connected.account.scope"] { background: var(--surface-3); border-color: transparent; color: var(--text); border-radius: var(--r-pill); }
+[data-prr="settings.accounts.connected.account.token.input"], [data-prr="settings.accounts.add.token.input"], [data-prr="settings.accounts.add.label.input"] { background: var(--field); box-shadow: none; border-color: transparent; border-radius: var(--r); }
+[data-prr="settings.accounts.connected.account.token.input"]:focus-within, [data-prr="settings.accounts.add.token.input"]:focus-within, [data-prr="settings.accounts.add.label.input"]:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+[data-prr="settings.accounts.connected.account.status"] { background: var(--ok-bg); color: var(--ok); }
+[data-prr="settings.accounts.add.help"], [data-prr="settings.appearance.folder.help"], [data-prr="settings.appearance.guide.help"] { color: var(--text-2); }
+[data-prr="settings.appearance.folder.path"] { background: var(--field); border-color: transparent; border-radius: var(--r); box-shadow: none; }
+[data-prr="settings.appearance.themes.header.hint"] { color: var(--text-2); }
+[data-prr="settings.appearance.themes.grid"] { background: transparent; }
+
+/* ===================================================================
+   STATES (states.html): Adwaita status pages, error entries, overlay scrollbars
+   =================================================================== */
+/* empty = AdwStatusPage: muted, title in the heading weight */
+[data-ui="empty"] b, [data-ui="empty"] h3 { color: var(--text); }
+[data-ui="empty"] [data-ui="button"] { background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="empty"] [data-ui="button"][data-variant="ai"] { background: var(--ctl-top); color: var(--text); }
+/* error entry: libadwaita .error = 2px destructive ring, error text below */
+[data-ui="field"][data-invalid], [data-ui="search"][data-invalid] { box-shadow: inset 0 0 0 2px var(--bad-fill); }
+[data-ui="field-error"] { color: var(--bad); }
+[data-ui="banner"][data-tone="warn"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent); }
+/* loading: thin AdwProgressBar-like trough, quiet skeleton */
+[data-ui="status-text"] { color: var(--text-2); }
+/* focus: 2px accent ring inside, same on button, field and row */
+[data-ui="button"][data-focused], [data-ui="field"][data-focused] { outline-offset: -2px; }
+/* overlay scrollbars (libadwaita): 10px lane, round 4px thumb that darkens on hover, no arrows */
+:root { --scroll-color: auto; --scroll-width: auto; }
+[data-ui="scroll"]::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
+[data-ui="scroll"]::-webkit-scrollbar-track { background: transparent; }
+[data-ui="scroll"]::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 999px; border: 4px solid transparent; background-clip: padding-box; }
+[data-ui="scroll"]::-webkit-scrollbar-thumb:hover { background: light-dark(rgb(0 0 6 / .55), rgb(255 255 255 / .6)); background-clip: padding-box; }
+[data-ui="scroll"]::-webkit-scrollbar-button { width: 0; height: 0; display: none; }
+[data-ui="scroll"]::-webkit-scrollbar-corner { background: transparent; }
+
+/* ===================================================================
+   ACCESSIBILITY
+   =================================================================== */
+@media (prefers-contrast: more) {
+  :root { --border-strong: light-dark(rgb(0 0 6 / .6), rgb(255 255 255 / .6)); }
+}

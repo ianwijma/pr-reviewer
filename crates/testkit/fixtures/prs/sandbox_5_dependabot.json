@@ -1,0 +1,22 @@
+{
+  "id": "PR_kwDOSandbox0005",
+  "number": 5,
+  "url": "https://github.com/ianwijma/prr-sandbox/pull/5",
+  "title": "Bump lodash from 4.17.20 to 4.17.21",
+  "state": "OPEN",
+  "isDraft": false,
+  "createdAt": "2026-12-03T03:00:00Z",
+  "updatedAt": "2026-12-03T03:05:00Z",
+  "headRefOid": "5555555555555555555555555555555555555555",
+  "baseRefOid": "0000000000000000000000000000000000000000",
+  "additions": 4,
+  "deletions": 4,
+  "changedFiles": 2,
+  "totalCommentsCount": 0,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
+  "author": { "login": "dependabot[bot]", "__typename": "Bot", "avatarUrl": "https://avatars.githubusercontent.com/in/29110?v=4" },
+  "labels": { "nodes": [ { "name": "dependencies", "color": "0366d6" } ] },
+  "latestReviews": { "nodes": [] },
+  "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "SUCCESS" } } } ] }
+}

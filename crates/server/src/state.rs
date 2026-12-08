@@ -1,0 +1,56 @@
+//! Shared app state. Later tasks add their parts (db, adapter, scheduler) through [`Extensions`].
+
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+use prr_core::secrets::SecretStore;
+use tokio::sync::Notify;
+
+use crate::assets::AssetSource;
+use crate::sync::{AdapterFactory, SyncCtx};
+
+/// Type-keyed bag of shared values. Insert at startup, fetch with [`Extensions::get`].
+#[derive(Default)]
+pub struct Extensions(RwLock<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>);
+
+impl Extensions {
+    pub fn insert<T: Send + Sync + 'static>(&self, value: T) {
+        if let Ok(mut m) = self.0.write() {
+            m.insert(TypeId::of::<T>(), Arc::new(value));
+        }
+    }
+
+    pub fn get<T: Send + Sync + 'static>(&self) -> Option<Arc<T>> {
+        let m = self.0.read().ok()?;
+        let any = m.get(&TypeId::of::<T>())?.clone();
+        any.downcast::<T>().ok()
+    }
+}
+
+/// State handed to every handler. Cheap to clone.
+#[derive(Clone)]
+pub struct AppState {
+    /// The bound port (known after bind, used by the Host and Origin checks).
+    pub port: u16,
+    /// Session token. Never log it.
+    pub token: Arc<str>,
+    pub assets: Arc<dyn AssetSource>,
+    pub db: prr_core::db::Db,
+    /// Config dir and the files in it.
+    pub paths: Arc<prr_core::paths::Paths>,
+    /// Notified to start a graceful shutdown.
+    pub shutdown: Arc<Notify>,
+    /// Turns `true` once shutdown has started. Long-lived streams end on it.
+    pub stopping: tokio::sync::watch::Receiver<bool>,
+    /// Extension point for later tasks.
+    pub ext: Arc<Extensions>,
+    /// Where forge tokens live. Tokens never leave it except into an adapter.
+    pub secrets: Arc<dyn SecretStore>,
+    /// Shown in the UI when the file fallback was chosen without being asked for.
+    pub secret_warning: Option<Arc<str>>,
+    /// Builds a forge adapter from a token.
+    pub adapters: AdapterFactory,
+    /// Scheduler handle, event channel, latest budget and banner.
+    pub sync: Arc<SyncCtx>,
+}

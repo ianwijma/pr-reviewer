@@ -1,0 +1,451 @@
+/* @name Discord
+   prr theme: DISCORD. Layered greys (#1e1f22 / #2b2d31 / #313338 / #383a40 / #404249), blurple #5865F2 accent, pill selection
+   markers, status dots, rounded message-style blocks, cyan-blue AI content. Tokens + hooks only, no layout.
+   SOURCED (recalled from the Discord client variable set, as published in BetterDiscord / community variable references;
+   a live web fetch could not confirm them, see findings/discord.md): dark bg #313338 / #2b2d31 / #1e1f22, user panel #232428,
+   floating #111214, text #dbdee1, header #f2f3f5, interactive #b5bac1, muted #949ba4, brand #5865f2, hover brand #4752c4,
+   text-brand #949cf7, link #00a8fc, online #23a559, idle #f0b232, dnd #f23f43, scrollbar #1a1b1e on #2b2d31;
+   light bg #ffffff / #f2f3f5 / #e3e5e8 / #ebedef, text #313338, header #060607, interactive #4e5058, brand text #4752c4.
+   ESTIMATED: row hover/selected/current mixes, light hover fills, AI cyan-blue, tinted diff fills, "gg sans" fallback stack
+   (gg sans is not installed; Noto Sans / DejaVu Sans render). */
+
+:root {
+  color-scheme: light dark;
+
+  /* ---- page + surfaces: rail #1e1f22 / sidebar #2b2d31 / chat #313338 / raised #383a40 ---- */
+  --bg:        light-dark(#e3e5e8, #1e1f22);
+  --wash-a:    transparent;
+  --wash-b:    transparent;
+  --wash-c:    transparent;
+  --surface:   light-dark(#ffffff, #313338);
+  --surface-2: light-dark(#f2f3f5, #2b2d31);
+  --surface-3: light-dark(#e3e5e8, #404249);
+  --raised:    light-dark(#f2f3f5, #2b2d31);
+  --card:      light-dark(#f2f3f5, #2b2d31);
+  --field:     light-dark(#e3e5e8, #1e1f22);
+
+  /* ---- chrome material: flat, no blur ---- */
+  --glass-fill:   light-dark(#f2f3f5, #232428);
+  --glass-strong: light-dark(#ffffff, #313338);
+  --glass-solid:  light-dark(#f2f3f5, #232428);
+  --gloss:        linear-gradient(transparent, transparent);
+  --sidebar-fill: light-dark(#f2f3f5, #2b2d31);
+  --blur:         none;
+  --rim-hi:       transparent;
+  --rim-lo:       transparent;
+  --edge-low:     light-dark(rgb(6 6 7 / .08), rgb(0 0 0 / .30));
+  --hairline:     light-dark(rgb(6 6 7 / .10), rgb(0 0 0 / .30));
+  --drop:         light-dark(rgb(6 6 7 / .20), rgb(0 0 0 / .45));
+  /* Discord "elevation-low" header shadow and "elevation-high" floating shadow */
+  --bar-shadow:   0 1px 0 light-dark(rgb(6 6 7 / .10), rgb(4 4 5 / .20)), 0 1.5px 0 rgb(6 6 7 / .05), 0 2px 0 light-dark(rgb(6 6 7 / .03), rgb(4 4 5 / .05));
+  --glass-shadow: 0 0 0 1px light-dark(rgb(6 6 7 / .08), rgb(30 31 34 / .6)), 0 8px 16px light-dark(rgb(6 6 7 / .20), rgb(0 0 0 / .24));
+
+  /* ---- controls: secondary button is #4e5058 / #e3e5e8 ---- */
+  --ctl-top:   light-dark(#e3e5e8, #4e5058);
+  --ctl-bot:   light-dark(#d4d7dc, #6d6f78);   /* hover fill */
+  --ctl-base:  light-dark(#e3e5e8, #4e5058);
+  --ctl-shadow: none;
+  --tint-glow: transparent;
+  --tint-shadow: none;
+  --tint-fill: var(--accent-fill);
+  --ok-fill:   #23a559;
+  --warn-fill: #f0b232;
+  --bad-fill:  #f23f43;
+
+  --track:        light-dark(#d4d7dc, #1e1f22);
+  --track-strong: light-dark(#80848e, #80848e);
+  --thumb:        #ffffff;
+  --dialog-bar:   light-dark(#f2f3f5, #2b2d31);
+  --on-ok:        #ffffff;
+  --ok-solid:     #178043;
+  --on-ok-solid:  #ffffff;
+  --link:         light-dark(#0058c4, #00a8fc);
+  --ctl-edge:     var(--text-3);
+  --check-bg:     var(--accent-fill);
+  --check-fg:     #ffffff;
+  --seg-on:       light-dark(#ffffff, #4e5058);
+  --toggle-on:    var(--accent-fill);
+  --thumb-on:     #ffffff;
+  --bubble-me-bg: var(--surface-3);
+  --bubble-me-fg: var(--text);
+  --dialog-bg:    var(--glass-strong);
+  --dialog-radius: var(--r-md);
+  --dialog-blur:  none;
+  --scrim-blur:   none;
+  --composer-bg:  light-dark(#ebedef, #383a40);
+  --code-bg:      var(--field);
+  --file-header-shadow: var(--bar-shadow);
+  --ai-line:      var(--ai);
+  --current-ring: var(--accent-fill);
+  --gutter-text:  var(--text-2);
+  --diff-sel:     color-mix(in srgb, var(--accent-fill) 22%, var(--surface));
+  --on-sel:       var(--text);
+  --disabled-fg:  light-dark(#5c5e66, #949ba4);
+  --disabled-bg:  light-dark(#ebedef, #2b2d31);
+
+  --border:        light-dark(rgb(6 6 7 / .08), rgb(0 0 0 / .20));
+  --border-strong: light-dark(rgb(6 6 7 / .34), rgb(219 222 225 / .30));
+
+  --text:   light-dark(#060607, #f2f3f5);
+  --text-2: light-dark(#313338, #dbdee1);
+  --text-3: light-dark(#4e5058, #b5bac1);
+
+  /* ---- accent: blurple ---- */
+  --accent:       light-dark(#4752c4, #949cf7);
+  --accent-fill:  #5865f2;
+  --accent-fg:    light-dark(#ffffff, #1e1f22);
+  --on-accent:    #ffffff;
+  --accent-bg:    light-dark(#e0e3ff, #3a3f78);
+  --on-accent-bg: light-dark(#2d36a0, #e3e5ff);
+  --sel-bg:       light-dark(#d7d9dd, #404249);
+  --sel-ring:     #5865f2;
+  --focus:        light-dark(#0067e0, #00a8fc);
+  --mark-fg:      #ffffff;
+
+  --row-hover:    light-dark(#ebedef, #35373c);
+  --row-current:  light-dark(#e0e2e6, #404249);
+  --row-selected: light-dark(#e4e6fd, #383c59);   /* ticked rows: Discord "mention" blurple tint */
+
+  /* selection marker: the Discord pill, drawn by structure on [data-current] */
+  --current-rule-w: 4px;
+  --current-rule: var(--accent-fill);
+  --current-rule-inset: 22%;
+
+  --focus-width: 2px; --focus-offset: 1px;
+  --pressed-filter: brightness(.88);
+  --pressed-shift: 0px;
+  --ai-btn-bg: var(--ai-bg);  --ai-btn-fg: var(--ai);   /* tinted, not solid: the one solid button per view is the primary */
+  --scroll-width: thin;
+  --scroll-thumb: light-dark(#c1c3c9, #1a1b1e);
+  --scroll-track: light-dark(#f2f3f5, #2b2d31);
+
+  /* ---- status ---- */
+  --ok:    light-dark(#0b6b34, #57d28a);  --ok-bg:   light-dark(#d8f1e2, #1f3d2d);
+  --warn:  light-dark(#6e4a00, #f5c451);  --warn-bg: light-dark(#fbefcf, #473a1a);
+  --bad:   light-dark(#b01b1f, #ffa0a2);  --bad-bg:  light-dark(#fde4e4, #4a2427);
+  /* AI: one cyan-blue, never used for accent, selection or status */
+  --ai:    light-dark(#006585, #62d2f5);  --ai-bg:   light-dark(#d6f0f9, #1d3d4b);
+
+  --forge-gh-bg: light-dark(#313338, #f2f3f5);  --forge-gh-fg: light-dark(#ffffff, #1e1f22);
+  --forge-bb-bg: light-dark(#0052cc, #8ab4ff);  --forge-bb-fg: light-dark(#ffffff, #06163a);
+
+  --diff-add: light-dark(#dcf3e5, #2a4535);  --diff-add-strong: light-dark(#a9dfbf, #2f6a47);
+  --diff-del: light-dark(#fde4e4, #4a2f33);  --diff-del-strong: light-dark(#f4b4b6, #7d3b40);
+  --diff-hunk: light-dark(#e6e8ff, #2b2d4a);
+  --gutter: light-dark(rgb(6 6 7 / .05), rgb(30 31 34 / .35));
+  --syn-kw: light-dark(#a1239b, #f09ae8);  --syn-str: light-dark(#0a6b3d, #8fe0b0);
+  --syn-fn: light-dark(#4752c4, #a5acff);  --syn-cm: light-dark(#5c5e66, #bcc1c9);
+
+  --shadow-card: 0 1px 0 var(--hairline);
+  --shadow:      var(--glass-shadow);
+  --scrim:       rgb(0 0 0 / .70);
+
+  --font: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+  --mono: Consolas, "Andale Mono WT", "Andale Mono", "Lucida Console", "DejaVu Sans Mono", monospace;
+
+  --r-xs: 3px; --r-sm: 3px; --r-row: 4px; --r: 4px; --r-md: 8px; --r-lg: 8px; --r-xl: 8px; --r-pill: 999px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* ===== page ===== */
+[data-prr="app.body"] { background: var(--bg); color: var(--text); }
+:focus-visible, [data-focused] { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); border-radius: 4px; }
+
+/* ===== chrome ===== */
+[data-prr="app.topbar"], [data-prr="app.hintbar"] { background: var(--glass-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-md); color: var(--text-2); }
+[data-prr="app.sidebar"] { background: var(--sidebar-fill); box-shadow: none; border-radius: var(--r-md); }
+[data-prr="inbox.bulkbar"] { background: light-dark(#ffffff, #111214); color: var(--text); box-shadow: var(--glass-shadow); border-radius: var(--r-md); }
+[data-prr="app.topbar.brand.mark"] { border-radius: 50%; background: var(--tint-fill); }
+[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
+[data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: none; }
+[data-prr="app.topbar.search"]:focus-within { box-shadow: inset 0 0 0 2px var(--focus); outline: none; }
+[data-prr="app.topbar.status"] { color: var(--text-2); }
+[data-prr="app.topbar.status.queue"], [data-prr="app.topbar.status.prev"], [data-prr="app.topbar.status.next"],
+[data-prr="app.topbar.status.theme-toggle"], [data-prr="app.topbar.status.ai-jobs"], [data-prr="app.topbar.status.sync"] { border-radius: var(--r-pill); }
+[data-prr="app.topbar.status.ai-jobs"] { background: var(--ai-bg); color: var(--ai); box-shadow: none; }
+[data-prr="app.topbar.status.theme-toggle"] { background: var(--surface-3); color: var(--text); box-shadow: none; }
+[data-prr="app.hintbar.item.label"] { color: var(--text-2); }
+[data-prr="app.hintbar.note"] { color: var(--text-3); }
+/* the glow-less pill: marker is a rounded bar flush with the left edge */
+[data-current]::before { border-radius: 0 var(--r-pill) var(--r-pill) 0; }
+
+/* ===== nav: grey fill + blurple pill marker ===== */
+[data-ui="nav-item"] { border-radius: var(--r); color: var(--text-2); }
+[data-prr="app.topbar.nav.item"] { color: var(--text-2); }
+[data-prr="app.sidebar.item"] { color: var(--text-3); }
+[data-ui="nav-item"][data-current] { color: var(--text); background: var(--sel-bg); box-shadow: none; }
+[data-ui="nav-item"]:hover:not([data-current]) { background: var(--row-hover); color: var(--text); }
+[data-prr="app.sidebar.heading"] { color: var(--text-3); }
+[data-prr="app.sidebar.item.count"] { color: var(--text-2); }
+[data-prr="app.sidebar.tip"] { color: var(--text-3); }
+[data-prr="app.sidebar.item.forge"] { border-radius: var(--r-sm); }
+
+/* ===== widgets ===== */
+[data-ui="keycap"] { color: var(--text-3); background: var(--field); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border-strong); font-family: var(--mono); }
+[data-ui="button"] [data-ui="keycap"] { background: transparent; box-shadow: 0 0 0 1px currentColor; color: inherit; }
+[data-ui="button"] { background: var(--ctl-top); border-radius: var(--r); color: var(--text); box-shadow: var(--ctl-shadow); }
+[data-ui="button"][data-variant="primary"] { background: var(--tint-fill); color: var(--on-accent); }
+[data-ui="button"][data-variant="approve"] { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="button"][data-variant="danger"]  { background: light-dark(#e3e5e8, #383a40); color: light-dark(#98141a, var(--bad)); box-shadow: none; }
+[data-ui="button"][data-variant="danger"] [data-ui="keycap"] { color: light-dark(#98141a, var(--bad)); }
+[data-ui="button"][data-variant="soft"]    { background: var(--surface-3); color: var(--text); box-shadow: none; }
+[data-ui="button"][data-variant="ghost"]   { background: transparent; box-shadow: none; color: var(--text-2); }
+[data-ui="button"][data-variant="ai"]      { background: var(--ai-btn-bg); color: var(--ai-btn-fg); box-shadow: none; }
+[data-ui="button"][data-disabled] { cursor: not-allowed; }
+[data-ui="button"]:is(:not([data-variant]), [data-variant="soft"]):hover:not([data-disabled]) { background: var(--ctl-bot); color: var(--text); }
+[data-ui="button"][data-variant="approve"]:hover:not([data-disabled]) { background: var(--row-hover); }
+[data-ui="button"][data-variant="primary"]:hover:not([data-disabled]) { background: #4752c4; }
+[data-ui="button"][data-variant="ai"]:hover:not([data-disabled]) { background: color-mix(in srgb, var(--ai) 12%, var(--ai-bg)); }
+[data-ui="button"][data-variant="danger"]:hover:not([data-disabled]) { background: light-dark(#d4d7dc, #404249); }
+[data-ui="button"][data-variant="ghost"]:hover:not([data-disabled]) { background: var(--row-hover); color: var(--text); }
+[data-ui="button"]:active:not([data-disabled]) { filter: var(--pressed-filter); }
+[data-ui="button"][data-variant="ai"]:active:not([data-disabled]) { color: light-dark(#00485d, var(--ai-btn-fg)); }
+[data-ui="chip"] { border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); }
+[data-ui="chip"][data-tone="high"]    { background: var(--bad-bg);  color: var(--bad); }
+[data-ui="chip"][data-tone="med"]     { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="low"]     { background: var(--ok-bg);   color: var(--ok); }
+[data-ui="chip"][data-tone="ai"]      { background: var(--ai-bg);   color: var(--ai); }
+[data-ui="chip"][data-tone="accent"], [data-ui="chip"][data-tone="info"] { background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="chip"][data-tone="warn"]    { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="outline"] { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="chip"][data-tone="filter"]  { box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="chip"][data-tone="filter"]:hover { background: var(--row-hover); }
+[data-ui="forge"] { border-radius: var(--r-sm); }
+[data-ui="forge"][data-forge="gh"] { background: var(--forge-gh-bg); color: var(--forge-gh-fg); }
+[data-ui="forge"][data-forge="bb"] { background: var(--forge-bb-bg); color: var(--forge-bb-fg); }
+[data-ui="ci"][data-ci="pass"] { color: var(--ok); }
+[data-ui="ci"][data-ci="fail"] { color: var(--bad); }
+[data-ui="ci"][data-ci="run"]  { color: var(--warn); }
+[data-ui="avatar"] { border-radius: 50%; background: var(--surface-3); color: var(--text); }
+[data-ui="avatar"][data-kind="bot"] { border-radius: 50%; background: light-dark(#00698c, #08688a); color: #ffffff; }
+[data-ui="dot"] { border-radius: 50%; background: var(--ok-fill); box-shadow: 0 0 0 2px var(--glass-fill); }
+[data-ui="dot"][data-tone="warn"] { background: var(--warn-fill); }
+[data-ui="dot"][data-tone="bad"]  { background: var(--bad-fill); }
+[data-ui="stat-add"] { color: var(--ok); }
+[data-ui="stat-del"] { color: var(--bad); }
+[data-prr][data-prr$="members.table.action"] { color: light-dark(#0058c4, #5cc8ff); }
+[data-ui="banner"][data-tone="info"] { background: var(--ai-bg); color: var(--text); border-radius: var(--r-md); box-shadow: inset 4px 0 0 var(--ai); }
+[data-ui="banner"][data-tone="warn"] { background: var(--warn-bg); color: var(--text); border-radius: var(--r-md); box-shadow: inset 4px 0 0 var(--warn-fill); }
+[data-text="secondary"] { color: var(--text-2); }
+[data-text="tertiary"]  { color: var(--text-3); }
+
+/* ===== checkbox, radio, toggle, segmented, tabs ===== */
+[data-ui="checkbox"] { border-radius: var(--r-xs); background: transparent; }
+[data-ui="toggle"] { box-shadow: none; }
+[data-ui="toggle"]::after { box-shadow: 0 1px 2px rgb(0 0 0 / .35); }
+[data-ui="segmented"], [data-ui="stepper"] { background: var(--track); border-radius: var(--r-pill); box-shadow: none; }
+[data-ui="segment"] { color: var(--text-2); }
+[data-ui="segment"]:hover:not([data-selected], [data-disabled]) { color: var(--text); background: var(--row-hover); }
+[data-ui="segment"][data-selected] { color: var(--text); box-shadow: 0 1px 2px light-dark(rgb(6 6 7 / .25), rgb(0 0 0 / .35)); }
+[data-ui="stepper"] > [data-prr$="minus"], [data-ui="stepper"] > [data-prr$="plus"] { color: var(--text); }
+[data-ui="tab"] { border-radius: var(--r-pill); color: var(--text-2); }
+[data-ui="tab"]:hover:not([data-current]) { background: var(--row-hover); color: var(--text); }
+[data-ui="tab"][data-current] { background: var(--sel-bg); color: var(--text); box-shadow: none; }
+[data-ui="search"] { background: var(--field); border-radius: var(--r); box-shadow: none; color: var(--text-3); }
+
+/* ===== inbox ===== */
+[data-prr="inbox.center"] { background: var(--surface); border-radius: var(--r-md); box-shadow: none; }
+[data-prr="inbox.toolbar"], [data-prr="inbox.list"], [data-prr="inbox.list.header"] { background: var(--surface); }
+[data-prr="inbox.list.header"] { color: var(--text-3); }
+[data-prr="inbox.nextup"] { background: var(--surface-2); box-shadow: inset 0 -1px 0 var(--border-strong); }
+[data-prr="inbox.list.cluster"], [data-prr="inbox.list.cluster-more"] { background: var(--surface-2); border-top-color: transparent; border-bottom-color: transparent; }
+[data-prr="inbox.list.cluster"]:hover, [data-prr="inbox.list.cluster-more"]:hover { background: var(--row-hover); }
+[data-prr="inbox.list.cluster"][data-current] { background: var(--row-current); }
+[data-prr="inbox.list.cluster-more"] { color: var(--text-2); }
+[data-prr="inbox.list.row"] { border-radius: var(--r-row); box-shadow: none; }
+[data-prr="inbox.list.row"]:hover { background: var(--row-hover); }
+[data-prr="inbox.list.row"][data-selected] { background: var(--row-selected); }
+[data-prr="inbox.list.row"][data-current]  { background: var(--row-current); }
+[data-prr="inbox.list.row.checkbox"] { border-radius: var(--r-xs); background: transparent; }
+[data-prr="inbox.list.row.title.repo"] { color: var(--text-3); }
+[data-prr="inbox.list.row.author"] { color: var(--text-2); }
+[data-prr="inbox.list.row.age"], [data-prr="inbox.list.row.comments"] { color: var(--text-3); }
+[data-prr="inbox.list.row.ai.unreviewed"] { border-color: var(--border-strong); border-radius: var(--r-pill); color: var(--text-2); }
+[data-prr="inbox.bulkbar.engine"] { background: transparent; border-radius: var(--r); box-shadow: none; }
+
+/* preview */
+[data-prr="inbox.preview"] { background: var(--surface); }
+[data-prr="inbox.preview.section-title"] { color: var(--text-3); }
+[data-prr="inbox.preview.reasons"] { color: var(--text-2); }
+[data-prr="inbox.preview.summary"] { background: var(--ai-bg); border-radius: var(--r-md); color: var(--text); box-shadow: inset 4px 0 0 var(--ai); }
+[data-prr="inbox.preview.airun"], [data-prr="inbox.preview.finding"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="inbox.preview.airun"] { box-shadow: inset 4px 0 0 var(--ai); }
+[data-prr="inbox.preview.finding"][data-risk="high"] { border-left-color: var(--bad-fill); }
+[data-prr="inbox.preview.finding"][data-risk="med"]  { border-left-color: var(--warn-fill); }
+
+/* ===== review ===== */
+[data-prr="review.header"], [data-prr="chat.header"] { background: var(--surface); color: var(--text); }
+[data-prr="review.header.meta-row"] { color: var(--text-2); }
+[data-prr="review.header.ai-status"] { color: var(--ai); }
+[data-prr="review.tabs.progress.bar"] { background: var(--surface-3); border-radius: var(--r-pill); }
+[data-ui="progress-fill"] { background: var(--ok-fill); border-radius: var(--r-pill); }
+[data-prr="review.files"], [data-prr="bulk.clusters"] { background: var(--sidebar-fill); border-radius: var(--r-md); box-shadow: none; }
+[data-prr="review.files.group.step"] { background: var(--surface-3); color: var(--text); border-radius: 50%; }
+[data-prr="review.files.group.title"] { color: var(--text); }
+[data-prr="review.files.group.count"], [data-prr="review.files.group.note.text"] { color: var(--text-3); }
+[data-prr="review.files.file"] { color: var(--text-2); border-radius: var(--r); }
+[data-prr="review.files.file"]:hover { background: var(--row-hover); color: var(--text); }
+[data-prr="review.files.file"][data-current] { background: var(--sel-bg); color: var(--text); box-shadow: none; }
+[data-prr="review.files.file.ai-dot"] { background: var(--ai); border-radius: 50%; }
+[data-prr="review.files.file.ai-dot"][data-risk="high"] { background: var(--bad-fill); box-shadow: 0 0 0 2px var(--sidebar-fill); }
+[data-prr="review.files.file.viewed"] { color: var(--ok); }
+[data-status="modified"] { color: var(--warn); }
+[data-status="added"]    { color: var(--ok); }
+[data-status="renamed"]  { color: var(--text-2); }
+[data-prr="review.files.notice"], [data-prr="review.files.filter"] { border-color: var(--border-strong); border-radius: var(--r-md); color: var(--text-2); background: transparent; }
+
+[data-prr="review.viewer"], [data-prr="chat.viewer"], [data-prr="review.findings"], [data-prr="bulk.confirm"] { background: var(--surface); }
+[data-prr="review.viewer.toolbar"] { background: var(--surface); }
+[data-prr="review.viewer.file-header"], [data-prr="chat.file-header"] {
+  background: var(--surface-2); border-radius: 0; backdrop-filter: none; -webkit-backdrop-filter: none; color: var(--text);
+}
+[data-prr="review.viewer.file-header"] [data-prr$="path"], [data-prr="chat.file-header.path"] { font-family: var(--mono); }
+
+/* diff: tinted lines, a gutter one step darker like a code block in chat */
+[data-prr$="diff.line"] { color: var(--text); font-family: var(--mono); }
+[data-ui="gutter"] { background: var(--gutter); }
+[data-prr$="diff.line"][data-kind="hunk"] { background: var(--diff-hunk); color: var(--text-2); }
+[data-prr$="diff.line"][data-kind="add"] { background: var(--diff-add); }
+[data-prr$="diff.line"][data-kind="del"] { background: var(--diff-del); }
+[data-prr$="diff.line"][data-kind="add"] [data-prr$="diff.line.sign"] { color: var(--ok); }
+[data-prr$="diff.line"][data-kind="del"] [data-prr$="diff.line.sign"] { color: var(--bad); }
+[data-ui="diff-mark"][data-kind="add"] { background: var(--diff-add-strong); }
+[data-ui="diff-mark"][data-kind="del"] { background: var(--diff-del-strong); }
+[data-prr$="diff.line"][data-current] { box-shadow: inset 3px 0 0 var(--accent-fill); }
+[data-prr$="diff.line"][data-selected] { box-shadow: inset 3px 0 0 var(--accent-fill); }
+
+/* comment threads: Discord message blocks (rounded, raised, thread footer one step darker) */
+[data-ui="inline-comment"] { background: var(--raised); border-color: transparent; border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="inline-comment"][data-tone="ai"] { background: var(--ai-bg); box-shadow: inset 4px 0 0 var(--ai); }
+[data-ui="inline-comment-footer"], [data-prr$="comment.footer"], [data-prr="review.viewer.thread.footer"] { background: transparent; border-top-color: var(--border); }
+[data-prr="review.viewer.ai-comment"] { border-radius: var(--r-md); }
+[data-prr="review.viewer.thread"], [data-prr="review.viewer.posted"] { background: var(--raised); border-color: transparent; border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="review.viewer.posted"] { box-shadow: inset 4px 0 0 var(--border-strong); }
+
+/* findings + drafts */
+[data-prr="review.findings"] { box-shadow: -1px 0 0 var(--border); }
+[data-prr="review.findings.item"] { background: var(--raised); border-radius: var(--r-md); box-shadow: none; }
+[data-prr="review.findings.item"]:hover { background: var(--row-hover); }
+[data-prr="review.findings.item"][data-current] { background: var(--row-current); }
+[data-prr="review.findings.item"][data-risk="high"] { border-left-color: var(--bad-fill); }
+[data-prr="review.findings.item"][data-risk="med"]  { border-left-color: var(--warn-fill); }
+[data-prr="review.findings.item"][data-risk="low"]  { border-left-color: var(--ai); }
+[data-prr="review.findings.notice"] { background: var(--ai-bg); border-radius: var(--r-md); color: var(--text); }
+[data-prr="review.findings.rejected"], [data-prr="review.findings.footer"] { color: var(--text-3); }
+[data-prr="review.drafts"] { background: var(--glass-fill); border-radius: var(--r-md); box-shadow: var(--bar-shadow); backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-prr="review.drafts.item"] { background: var(--surface-3); border-radius: var(--r-pill); color: var(--text); box-shadow: none; }
+[data-prr="review.drafts.item"]:hover { background: var(--ctl-bot); }
+[data-prr="review.drafts.note"] { color: var(--text-3); }
+[data-ui="draft"] { background: var(--surface-3); border-color: transparent; box-shadow: none; border-radius: var(--r-pill); color: var(--text); }
+[data-ui="draft"][data-author="ai"] { background: var(--ai-bg); color: var(--text); }
+/* ===== chat: the Discord screen ===== */
+[data-prr="chat.drawer"] { background: var(--surface); border-radius: var(--r-md); box-shadow: -1px 0 0 var(--border); }
+[data-prr="chat.drawer.header"] { background: var(--surface); box-shadow: var(--bar-shadow); }
+[data-prr="chat.drawer.header.engine"] { background: var(--field); }
+[data-prr="chat.drawer.context"], [data-prr="chat.drawer.engine-note"] { background: var(--surface); color: var(--text-3); }
+[data-prr="chat.drawer.context"] [data-ui="chip"]:not([data-never]), [data-prr="chat.drawer.engine-note"] [data-ui="chip"]:not([data-never]) { background: var(--surface-3); color: var(--text); border-color: transparent; }
+[data-prr="chat.drawer.messages"] { background: transparent; }
+/* own message: neutral grey block (accent is reserved for selection and the one primary action); AI message: cyan-blue embed */
+[data-ui="message"] { border-radius: var(--r-md); box-shadow: none; }
+[data-ui="message"][data-author="me"] { border-radius: var(--r-md); box-shadow: none; }
+[data-ui="message"][data-author="ai"] { color: var(--text); border-radius: var(--r-md); box-shadow: inset 4px 0 0 var(--ai); }
+[data-prr="chat.drawer.message.author"] { color: var(--ai); }
+[data-prr="chat.drawer.message"][data-author="me"] [data-prr$="message.author"] { color: var(--text); }
+[data-prr="chat.drawer.message.activity"], [data-prr="chat.drawer.message.duration"] { color: var(--text-3); }
+[data-prr="chat.drawer.message.text.cursor"] { background: var(--ai); }
+[data-prr="chat.drawer.message.text.code-block"], [data-prr="chat.drawer.message.text.code"], [data-ui="code-block"] { border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--border); font-family: var(--mono); color: var(--text); }
+[data-prr="chat.drawer.message.text.code"], [data-prr="chat.drawer.message.text.list.item.code"] { background: var(--field); border-radius: var(--r-xs); }
+[data-prr="chat.drawer.message.text.actions.copy"], [data-prr="chat.drawer.message.text.actions.goto"] { background: var(--surface-3); border-radius: var(--r); color: var(--text); box-shadow: none; }
+[data-ui="button"][data-prr="chat.drawer.message.text.actions.draft"] { background: var(--accent-bg); border-radius: var(--r); color: var(--on-accent-bg); box-shadow: none; }
+[data-ui="button"][data-prr="chat.drawer.message.text.actions.draft"]:hover:not([data-disabled]) { background: color-mix(in srgb, var(--accent-fill) 30%, var(--accent-bg)); color: var(--on-accent-bg); }
+[data-prr="chat.drawer.message.text.disclosure"] { color: var(--text-3); }
+[data-prr="chat.drawer.composer"] { background: transparent; }
+[data-prr="chat.drawer.composer"]::before { background: linear-gradient(180deg, transparent, var(--surface)); }
+[data-prr="chat.drawer.composer.input"] { backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: var(--r-md); box-shadow: none; color: var(--text-2); outline-color: var(--focus); }
+[data-prr="chat.drawer.composer.suggestions.item"] { background: var(--surface-3); color: var(--text); border-radius: var(--r-pill); box-shadow: none; }
+[data-prr="chat.drawer.composer.suggestions.item"]:hover { background: var(--ctl-bot); }
+[data-prr="chat.drawer.composer.footer"], [data-prr="chat.drawer.composer.footer.usage"] { color: var(--text-3); }
+[data-prr="chat.drawer.composer.footer.send"] { background: var(--tint-fill); color: var(--on-accent); }
+[data-prr="chat.drawer.composer.footer.stop"] { background: transparent; color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+[data-prr="chat.header.mode"], [data-prr="chat.file-header.selection"] { background: var(--accent-bg); color: var(--on-accent-bg); }
+
+/* ===== bulk ===== */
+[data-prr="bulk.clusters.header"] { color: var(--text); }
+[data-prr="bulk.clusters.item"] { border-radius: var(--r-md); }
+[data-prr="bulk.clusters.item"]:hover { background: var(--row-hover); }
+[data-prr="bulk.clusters.item"][data-current] { background: var(--sel-bg); box-shadow: none; color: var(--text); }
+[data-prr="bulk.clusters.item.meta"], [data-prr="bulk.clusters.item.status"] { color: var(--text-2); }
+[data-prr="bulk.clusters.item.bar"] { background: var(--surface-3); }
+[data-prr="bulk.detail.header"], [data-prr="bulk.detail.steps"] { background: var(--surface); }
+[data-prr="bulk.detail.steps.step"][data-state="current"] [data-prr$="step.number"] { background: var(--accent-fill); color: #ffffff; }
+[data-prr="bulk.detail.representative"], [data-prr="bulk.detail.sampling"], [data-prr="bulk.detail.members.note"] { background: var(--raised); border-radius: var(--r-md); box-shadow: none; }
+[data-prr="bulk.detail.members.table.head.cell"] { color: var(--text-3); }
+[data-prr="bulk.detail.members.table.row"]:hover [data-ui="cell"] { background: var(--row-hover); }
+[data-prr="bulk.detail.members.table.row"][data-current] [data-ui="cell"] { background: var(--row-current); }
+[data-prr="bulk.detail.members.table.row"][data-current] [data-ui="cell"][data-first] { box-shadow: inset 4px 0 0 var(--accent-fill); }
+[data-prr="bulk.detail.members.table.row"][data-held] [data-ui="cell"] { background: color-mix(in srgb, var(--bad-fill) 14%, var(--surface)); }
+[data-prr="bulk.detail.members.table.equivalence"], [data-prr="bulk.detail.members.table.equivalence-note"], [data-prr="bulk.detail.members.table.ci-note"] { color: var(--text-3); }
+[data-prr="bulk.confirm"] { box-shadow: 0 -1px 0 var(--border); }
+[data-prr="bulk.confirm.targets"] { background: var(--raised); border-radius: var(--r-md); box-shadow: none; }
+[data-prr="bulk.confirm.held"] { background: var(--warn-bg); border-radius: var(--r-md); color: var(--text); }
+[data-prr="bulk.confirm.comment"] { background: var(--composer-bg); box-shadow: none; border-radius: var(--r-md); }
+
+/* ===== dialogs: palette, shortcuts, confirm, ai-confirm ===== */
+[data-ui="dialog"] { box-shadow: var(--shadow); }
+[data-ui="dialog-footer"], [data-prr="palette.footer"], [data-prr="shortcuts.footer"] { background: var(--dialog-bar); }
+[data-ui="dialog-subbar"] { background: var(--dialog-bar); color: var(--text-2); }
+[data-ui="dialog"] [data-ui="list"], [data-ui="dialog"] [data-ui="draft"], [data-ui="dialog"] [data-ui="tile"] { background: var(--surface-2); }
+[data-ui="dialog"] [data-ui="draft"][data-author="ai"] { background: var(--ai-bg); }
+[data-ui="dialog"] [data-ui="field"] { background: var(--field); }
+[data-ui="dialog"] [data-ui="draft"] { border-radius: var(--r-md); box-shadow: none; }
+[data-ui="option"] { background: var(--surface-2); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--border); }
+[data-ui="option"]:hover:not([data-selected]) { background: var(--row-hover); }
+[data-ui="option"][data-selected] { background: var(--sel-bg); box-shadow: inset 0 0 0 2px var(--accent-fill); }
+[data-ui="option"][data-selected] [data-ui="radio"] { box-shadow: inset 0 0 0 3px var(--sel-bg), inset 0 0 0 8px var(--accent-fill); border-color: var(--accent-fill); }
+[data-prr="confirm.footer.submit"], [data-prr="ai-confirm.footer.start"] { background: var(--tint-fill); color: var(--on-accent); }
+[data-prr="ai-confirm.header.badge"] { background: var(--ai-bg); color: var(--ai); }
+[data-prr="ai-confirm.notice"] { background: var(--ai-bg); border-radius: var(--r-md); box-shadow: inset 4px 0 0 var(--ai); color: var(--text); }
+[data-prr="ai-confirm.facts"] { background: var(--surface-2); border-radius: var(--r-md); }
+[data-prr="confirm.summary.draft-ai"] { color: var(--ai); }
+[data-prr="confirm.post-order.list"] { background: var(--surface-2); box-shadow: none; border-radius: var(--r-md); }
+[data-prr="confirm.post-order.list.step.number"] { background: var(--surface-3); color: var(--text); }
+[data-prr="confirm.post-order.list.step"][data-highlight] { background: var(--sel-bg); }
+[data-prr="confirm.post-order.list.step"][data-highlight] [data-prr$="step.number"] { background: var(--accent-fill); color: #ffffff; }
+[data-prr="confirm.drafts.label"], [data-prr="confirm.post-order.label"], [data-prr="confirm.summary.label"],
+[data-prr="ai-confirm.engine.label"], [data-prr="ai-confirm.prs.label"] { color: var(--text-3); }
+
+/* palette = Quick Switcher */
+[data-prr="palette.input"] { background: var(--field); border-radius: var(--r); }
+[data-prr="palette.input.caret"] { background: var(--accent-fill); }
+[data-ui="palette-item"] { border-radius: var(--r); }
+[data-ui="palette-item"]:hover:not([data-current]) { background: var(--row-hover); }
+[data-ui="palette-item"][data-current] { background: var(--sel-bg); box-shadow: none; color: var(--text); }
+[data-ui="match"] { color: var(--accent); text-decoration: none; }
+[data-ui="palette-item"][data-current] [data-ui="match"] { color: var(--text); }
+[data-prr="palette.group-title"], [data-prr="shortcuts.group.title"] { color: var(--text-3); }
+
+/* ===== settings ===== */
+[data-ui="card"] { background: var(--raised); border-radius: var(--r-md); box-shadow: none; }
+[data-ui="card-header"] { border-bottom-color: var(--border); }
+[data-ui="field"], [data-prr="bulk.confirm.comment"] { background: var(--field); border-radius: var(--r); box-shadow: none; color: var(--text); }
+[data-ui="field"]:focus-within { box-shadow: inset 0 0 0 2px var(--focus); }
+[data-ui="field-label"] { color: var(--text-3); }
+[data-ui="notice"][data-tone="bad"] { background: var(--bad-bg); border-radius: var(--r-md); box-shadow: inset 4px 0 0 var(--bad-fill); }
+[data-ui="tile"] { background: var(--raised); border-radius: var(--r-md); box-shadow: none; }
+[data-ui="tile"][data-selected] { box-shadow: inset 0 0 0 2px var(--accent-fill); border-color: transparent; }
+[data-ui="tile"][data-tone="warn"] { background: var(--warn-bg); border-color: transparent; box-shadow: inset 4px 0 0 var(--warn-fill); }
+[data-ui="theme-card"] { background: var(--raised); border-radius: var(--r-md); box-shadow: none; }
+[data-ui="theme-card"]:hover:not([data-selected]) { background: var(--row-hover); }
+[data-ui="theme-card"][data-selected] { box-shadow: inset 0 0 0 2px var(--accent-fill); }
+[data-ui="theme-swatch"] { background: var(--surface-3); border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--border); }
+[data-ui="quote"] { background: var(--field); border-radius: var(--r-sm); box-shadow: inset 3px 0 0 var(--border-strong); }
+[data-ui="meter"] { background: var(--surface-3); }
+[data-prr$="option.meter"] { background: var(--surface-3); border-radius: var(--r-pill); box-shadow: none; }
+[data-prr$="option.meter"] [data-ui="progress-fill"], [data-prr$="option.meter.fill"] { background: var(--accent-fill); border-radius: var(--r-pill); }
+[data-ui="progress"] { background: var(--surface-3); }
+[data-prr$="option.hint"] { color: var(--text-3); }
+[data-prr="settings.ai.engine.item.badge"] { background: var(--ai-bg); color: var(--ai); }
+[data-prr="settings.ai.engine.item.warning"] { color: var(--warn); }
+[data-ui="table"] th { color: var(--text-3); }
+[data-prr="settings.accounts.connected.account.scope"] { background: var(--surface-3); border-radius: var(--r-pill); color: var(--text); }

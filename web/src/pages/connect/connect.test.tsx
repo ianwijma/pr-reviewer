@@ -1,0 +1,203 @@
+import { QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LiveStore } from "../../api/events";
+import { App } from "../../App";
+import type { RepoGroup } from "../../generated/RepoGroup";
+import type { TokenTestResult } from "../../generated/TokenTestResult";
+import { makeRouter } from "../../router";
+import { FakeEventSource, baseSettings } from "../../test/harness";
+import { expectAllHooked } from "../../test/hooks";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const noAccountState = { accounts: [], watchedRepoCount: 0, settings: baseSettings, secretStore: "keychain" };
+
+const repoGroups: RepoGroup[] = [
+  {
+    owner: "acme",
+    repos: [
+      { owner: "acme", name: "api", private: true, suggested: true },
+      { owner: "acme", name: "web", private: false, suggested: false },
+      { owner: "acme", name: "docs", private: false, suggested: false },
+    ],
+  },
+  { owner: "ian", repos: [{ owner: "ian", name: "dotfiles", private: false, suggested: false }] },
+];
+
+const testResult: TokenTestResult = {
+  login: "octo",
+  tokenKind: "fineGrained",
+  scopesFound: ["Pull requests: R/W", "Contents: R"],
+  missingScopes: ["Checks: read"],
+  optionalScopes: ["Contents: write"],
+  warnings: ["Org needs SSO approval"],
+};
+
+function setup(
+  opts: { state?: unknown; repos?: RepoGroup[]; reposFail?: boolean; watched?: Array<{ owner: string; name: string; enabled: boolean }> } = {},
+) {
+  const calls: Array<{ method: string; path: string; body: unknown }> = [];
+  FakeEventSource.instances = [];
+  vi.stubGlobal("EventSource", FakeEventSource);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method, path, body });
+      let data: unknown = {};
+      let status = 200;
+      if (path === "/api/state") data = opts.state ?? noAccountState;
+      else if (path === "/api/inbox") data = { prs: [], sectionCounts: {}, repoCounts: {}, budget: null, truncated: [] };
+      else if (path === "/api/watched-repos" && method === "GET") data = opts.watched ?? [];
+      else if (path === "/api/accounts/github/test") data = testResult;
+      else if (path === "/api/accounts/github") data = { id: 1, forge: "github", host: "github.com", login: "octo", tokenKind: "fineGrained", createdAt: "x" };
+      else if (path === "/api/github/repos") {
+        if (opts.reposFail) {
+          status = 502;
+          data = { message: "GitHub unreachable" };
+        } else data = opts.repos ?? repoGroups;
+      }
+      return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+    }),
+  );
+  const router = makeRouter(createMemoryHistory({ initialEntries: ["/connect"] }));
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<App router={router} queryClient={queryClient} live={new LiveStore()} />);
+  return { calls, router };
+}
+
+const panel = () => document.querySelector(".wiz") as HTMLElement;
+
+async function toStep2(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(await screen.findByLabelText(/^Token/), "ghp_FAKE123");
+  await user.click(screen.getByRole("button", { name: /Next: pick repos/ }));
+  await screen.findByText("Pick the repos to watch");
+}
+
+describe("connect step 1", () => {
+  it("Test result shows login and missing scopes, Contents write is optional not missing", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+    const field = await screen.findByLabelText(/^Token/);
+    expect(field).toHaveAttribute("type", "password");
+    await user.type(field, "ghp_FAKE123");
+    await user.click(within(document.querySelector("[data-prr='connect.github']") as HTMLElement).getByRole("button", { name: "Test" }));
+    const result = await screen.findByText("octo", { selector: "[data-prr='connect.github.result.login']" });
+    expect(result).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/api/accounts/github/test")?.body).toEqual({ token: "ghp_FAKE123" });
+    const missing = document.querySelector("[data-prr='connect.github.result.missing']") as HTMLElement;
+    expect(within(missing).getByText("missing: Checks: read")).toHaveAttribute("data-tone", "high");
+    expect(missing.textContent).not.toMatch(/Contents: write/);
+    const optional = document.querySelector("[data-prr='connect.github.result.optional']") as HTMLElement;
+    expect(optional.textContent).toMatch(/Contents: write.*optional/);
+    expect(screen.getByText("Org needs SSO approval")).toBeInTheDocument();
+    expect(document.querySelector("[data-prr='connect.github.extra.scope']")?.textContent).toMatch(/Contents: write \(optional/);
+    expect(screen.getByRole("link", { name: /fine-grained/ })).toHaveAttribute("href", "https://github.com/settings/personal-access-tokens/new");
+    expect(screen.getByRole("link", { name: /classic/ })).toHaveAttribute("href", "https://github.com/settings/tokens/new?scopes=repo&description=prr");
+    expectAllHooked(panel());
+  });
+
+  it("says OS keychain for the keychain, and warns about the file fallback", async () => {
+    setup();
+    await screen.findByLabelText(/^Token/);
+    expect(document.querySelector("[data-prr='connect.storage.body.text']")?.textContent).toMatch(/OS keychain/);
+    expect(document.querySelector("[data-prr='connect.storage.warning']")).toBeNull();
+    cleanup();
+    setup({ state: { ...noAccountState, secretStore: "file", secretWarning: "No keychain found. Tokens go to a file." } });
+    const warn = await waitFor(() => {
+      const el = document.querySelector("[data-prr='connect.storage.warning']");
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(warn).toHaveAttribute("data-tone", "warn");
+    expect(warn.textContent).toMatch(/Tokens go to a file/);
+    expect(document.querySelector("[data-prr='connect.storage.body.text']")?.textContent).not.toMatch(/OS keychain/);
+    expectAllHooked(panel());
+  });
+
+  it("Bitbucket card is disabled and shows the real logo", async () => {
+    setup();
+    await screen.findByLabelText(/^Token/);
+    const card = document.querySelector("[data-prr='connect.bitbucket']") as HTMLElement;
+    expect(card).toHaveAttribute("aria-disabled", "true");
+    card.querySelectorAll("input, button").forEach((el) => expect(el).toBeDisabled());
+    expect(within(card).getByRole("img", { name: "Bitbucket" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "GitHub" })).toBeInTheDocument();
+  });
+
+  it("Next saves the token", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+    await toStep2(user);
+    expect(calls.find((c) => c.method === "POST" && c.path === "/api/accounts/github")?.body).toEqual({ token: "ghp_FAKE123" });
+  });
+});
+
+describe("connect step 2 and 3", () => {
+  it("search filters, suggested on top", async () => {
+    const user = userEvent.setup();
+    setup();
+    await toStep2(user);
+    const names = async () => [...document.querySelectorAll("[data-prr='connect-repos.group.repo.name']")].map((e) => e.textContent);
+    await screen.findByText("acme/api");
+    expect((await names())[0]).toBe("acme/api");
+    expect(await names()).toHaveLength(4);
+    await user.type(screen.getByLabelText("Search repos"), "dot");
+    expect(await names()).toEqual(["ian/dotfiles"]);
+    expectAllHooked(panel());
+  });
+
+  it("preselects the watched repos instead of the suggested ones", async () => {
+    const user = userEvent.setup();
+    setup({ watched: [{ owner: "ian", name: "dotfiles", enabled: true }] });
+    await toStep2(user);
+    await screen.findByText("ian/dotfiles");
+    const checked = () =>
+      [...document.querySelectorAll("[data-prr='connect-repos.group.repo'][aria-checked='true']")].map((e) => e.getAttribute("aria-label"));
+    await waitFor(() => expect(checked()).toEqual(["ian/dotfiles"]));
+  });
+
+  it("shows an error with retry when repos fail", async () => {
+    const user = userEvent.setup();
+    setup({ reposFail: true });
+    await toStep2(user);
+    expect(await screen.findByText(/GitHub unreachable/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expectAllHooked(panel());
+  });
+
+  it("step 3 is an empty box, Finish saves watched repos, syncs and opens the inbox", async () => {
+    const user = userEvent.setup();
+    const { calls, router } = setup();
+    await toStep2(user);
+    await user.click(await screen.findByRole("checkbox", { name: "acme/web" }));
+    await user.click(screen.getByRole("button", { name: /Next: check AI engines/ }));
+    expect(await screen.findByText("Comes in a later version", { selector: "[data-prr='connect-ai.engines.empty.title']" })).toBeInTheDocument();
+    expect(document.querySelector("[data-prr='connect-ai.steps.step']")).toHaveAttribute("data-state", "done");
+    expectAllHooked(panel());
+    await user.click(screen.getByRole("button", { name: /Finish and open inbox/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+    const put = calls.find((c) => c.method === "PUT" && c.path === "/api/watched-repos");
+    expect(put?.body).toEqual({ repos: [{ owner: "acme", name: "api" }, { owner: "acme", name: "web" }] });
+    const iPut = calls.indexOf(put!);
+    const iSync = calls.findIndex((c) => c.method === "POST" && c.path === "/api/sync");
+    expect(iSync).toBeGreaterThan(iPut);
+  });
+
+  it("Mod+Enter finishes from step 2", async () => {
+    const user = userEvent.setup();
+    const { router, calls } = setup();
+    await toStep2(user);
+    await screen.findByText("acme/api");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+    expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true);
+  });
+});

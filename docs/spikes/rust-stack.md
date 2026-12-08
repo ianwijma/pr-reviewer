@@ -184,6 +184,8 @@ Recommendation: `ts-rs`. Stable, smaller setup, per-type files that diff cleanly
 
 Plan section 5, Type sharing row (proposed): "TypeScript types generated from Rust with `ts-rs` 12 (`jiff-impl`, timestamps are `jiff::Timestamp`) into `web/src/generated/`; CI regenerates into a temp folder and `diff -r` fails on drift. Forge ids are opaque `String` on the wire (numeric ids stringified at the adapter edge); local counters that cross the wire are `i64` with `#[ts(type = "number")]` and must stay below 2^53."
 
+M1: ts-rs `i64` counters are checked in `prr-core` (`crates/core/src/model.rs`, test `counters_are_json_numbers`): counters with `#[ts(type = "number")]` serialize as JSON numbers and the generated TypeScript says `number`; forge ids stay `String`.
+
 ## R6 Self-update crate
 
 Spike: `spikes/self-update/` (compiles and configures; never downloads or replaces a binary).

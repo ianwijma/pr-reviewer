@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import {
+  NO_FILTERS,
+  applyLocal,
+  filterPrs,
+  isStale,
+  repoCounts,
+  sectionCounts,
+  shortAge,
+  snoozeChoices,
+  sortPrs,
+  visiblePrs,
+} from "./model";
+import { DAY_MS, HOUR, makePr, NOW } from "./testkit";
+
+const ago = (ms: number) => new Date(NOW - ms).toISOString();
+const keys = (prs: Array<{ ref: { number: number } }>) => prs.map((p) => p.ref.number);
+
+describe("sort", () => {
+  const prs = [
+    makePr(1, { updatedAt: ago(5 * HOUR), createdAt: ago(1 * DAY_MS), additions: 10, deletions: 0, repo: "b/zed" }),
+    makePr(2, { updatedAt: ago(1 * HOUR), createdAt: ago(9 * DAY_MS), additions: 500, deletions: 100, repo: "a/api" }),
+    makePr(3, { updatedAt: ago(3 * HOUR), createdAt: ago(5 * DAY_MS), additions: 40, deletions: 40, repo: "a/api" }),
+  ];
+  it("newest activity: updatedAt desc", () => expect(keys(sortPrs(prs, "newestActivity"))).toEqual([2, 3, 1]));
+  it("oldest: createdAt asc", () => expect(keys(sortPrs(prs, "oldest"))).toEqual([2, 3, 1]));
+  it("size: lines changed desc", () => expect(keys(sortPrs(prs, "size"))).toEqual([2, 3, 1]));
+  it("repo: name asc, then newest", () => expect(keys(sortPrs(prs, "repo"))).toEqual([2, 3, 1]));
+  it("each sort orders differently when the data differs", () => {
+    const p = [
+      makePr(1, { updatedAt: ago(1 * HOUR), createdAt: ago(1 * DAY_MS), additions: 5, repo: "z/z" }),
+      makePr(2, { updatedAt: ago(2 * HOUR), createdAt: ago(8 * DAY_MS), additions: 900, repo: "m/m" }),
+      makePr(3, { updatedAt: ago(3 * HOUR), createdAt: ago(4 * DAY_MS), additions: 100, repo: "a/a" }),
+    ];
+    expect(keys(sortPrs(p, "newestActivity"))).toEqual([1, 2, 3]);
+    expect(keys(sortPrs(p, "oldest"))).toEqual([2, 3, 1]);
+    expect(keys(sortPrs(p, "size"))).toEqual([2, 3, 1]);
+    expect(keys(sortPrs(p, "repo"))).toEqual([3, 2, 1]);
+  });
+  it("does not mutate the input", () => {
+    const copy = [...prs];
+    sortPrs(prs, "oldest");
+    expect(prs).toEqual(copy);
+  });
+});
+
+describe("filters", () => {
+  const prs = [
+    makePr(1, { repo: "acme/web", additions: 10, deletions: 10 }), // S
+    makePr(2, { repo: "acme/api", additions: 100, deletions: 100, author: { login: "dependabot", isBot: true, avatarUrl: null } }), // M
+    makePr(3, { additions: 500, deletions: 100, ciState: "failure", draft: true }), // L
+    makePr(4, { additions: 900, deletions: 100, createdAt: ago(10 * 60 * 1000) }), // XL, < 1 day
+    makePr(5, { createdAt: ago(30 * DAY_MS), author: { login: "zed", isBot: false, avatarUrl: null }, ciState: "pending" }),
+  ];
+  const run = (over: Partial<typeof NO_FILTERS>) => keys(filterPrs(prs, { ...NO_FILTERS, ...over }, NOW));
+
+  it("repo", () => expect(run({ repo: "acme/api" })).toEqual([2]));
+  it("author", () => expect(run({ author: "zed" })).toEqual([5]));
+  it("bot only / hide", () => {
+    expect(run({ bot: "only" })).toEqual([2]);
+    expect(run({ bot: "hide" })).toEqual([1, 3, 4, 5]);
+  });
+  it("size buckets S < 50, M < 250, L < 1000, XL", () => {
+    expect(run({ size: "S" })).toEqual([1, 5]);
+    expect(run({ size: "M" })).toEqual([2]);
+    expect(run({ size: "L" })).toEqual([3]);
+    expect(run({ size: "XL" })).toEqual([4]);
+  });
+  it("CI", () => {
+    expect(run({ ci: "failure" })).toEqual([3]);
+    expect(run({ ci: "pending" })).toEqual([5]);
+  });
+  it("draft only / hide", () => {
+    expect(run({ draft: "only" })).toEqual([3]);
+    expect(run({ draft: "hide" })).toEqual([1, 2, 4, 5]);
+  });
+  it("age < 1 day, < 1 week, older", () => {
+    expect(run({ age: "day" })).toEqual([4]);
+    expect(run({ age: "week" })).toEqual([1, 2, 3]);
+    expect(run({ age: "older" })).toEqual([5]);
+  });
+  it("search matches title, repo, author and number", () => {
+    expect(run({ search: "dependabot" })).toEqual([2]);
+    expect(run({ search: "#4" })).toEqual([4]);
+    expect(run({ search: "acme/api number" })).toEqual([2]);
+    expect(run({ search: "nope" })).toEqual([]);
+  });
+  it("combines filters", () => expect(run({ bot: "hide", size: "S" })).toEqual([1, 5]));
+});
+
+describe("sections", () => {
+  const prs = [
+    makePr(1, { section: "reviewRequested" }),
+    makePr(2, { section: "reviewRequested", sections: ["reviewRequested", "mine"] }),
+    makePr(3, { section: "done" }),
+    makePr(4, { section: "snoozed", repo: "acme/api" }),
+  ];
+  it("counts every section, zero included", () => {
+    expect(sectionCounts(prs)).toEqual({
+      reviewRequested: 2,
+      changesSinceReview: 0,
+      mine: 1,
+      watched: 0,
+      done: 1,
+      snoozed: 1,
+    });
+  });
+  it("visible list is the section only", () => {
+    expect(keys(visiblePrs(prs, "done", NO_FILTERS, "newestActivity", NOW))).toEqual([3]);
+  });
+  it("repo counts", () => {
+    expect(repoCounts(prs)).toEqual([
+      { repo: "acme/api", count: 1 },
+      { repo: "acme/web", count: 3 },
+    ]);
+  });
+});
+
+describe("local updates", () => {
+  const pr = makePr(1, { sections: ["reviewRequested"] });
+  it("done moves to Done, undone leaves it", () => {
+    const done = applyLocal([pr], pr.prKey, { done: true });
+    expect(done[0]?.sections).toEqual(["done"]);
+    expect(applyLocal(done, pr.prKey, { done: false })[0]?.sections).toEqual([]);
+  });
+  it("snooze moves to Snoozed, null clears", () => {
+    const s = applyLocal([pr], pr.prKey, { snooze: { untilUpdate: true } });
+    expect(s[0]?.sections).toEqual(["snoozed"]);
+    expect(applyLocal(s, pr.prKey, { snooze: null })[0]?.sections).toEqual([]);
+  });
+});
+
+describe("snooze choices", () => {
+  it("1 hour, tomorrow 9:00, next Monday 9:00, until update", () => {
+    const wed = new Date(2026, 11, 9, 15, 30); // Wed 9 Dec 2026
+    const c = snoozeChoices(wed);
+    expect(c.map((x) => x.id)).toEqual(["hour", "tomorrow", "monday", "update"]);
+    expect(Date.parse(c[0]!.body.snooze!.until!) - wed.getTime()).toBe(HOUR);
+    const tomorrow = new Date(c[1]!.body.snooze!.until!);
+    expect([tomorrow.getDate(), tomorrow.getHours(), tomorrow.getMinutes()]).toEqual([10, 9, 0]);
+    const monday = new Date(c[2]!.body.snooze!.until!);
+    expect([monday.getDay(), monday.getDate(), monday.getHours()]).toEqual([1, 14, 9]);
+    expect(c[3]!.body).toEqual({ snooze: { untilUpdate: true } });
+  });
+  it("on a Monday, next Monday is a week away", () => {
+    const mon = new Date(2026, 11, 7, 8, 0);
+    expect(new Date(snoozeChoices(mon)[2]!.body.snooze!.until!).getDate()).toBe(14);
+  });
+});
+
+describe("time helpers", () => {
+  it("stale after 2 x 60 s", () => {
+    expect(isStale(NOW - 119_000, NOW)).toBe(false);
+    expect(isStale(NOW - 121_000, NOW)).toBe(true);
+  });
+  it("short age", () => {
+    expect(shortAge(ago(12 * 60_000), NOW)).toBe("12 m");
+    expect(shortAge(ago(5 * HOUR), NOW)).toBe("5 h");
+    expect(shortAge(ago(3 * DAY_MS), NOW)).toBe("3 d");
+  });
+});

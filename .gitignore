@@ -16,6 +16,10 @@ docs/designs/screenshots/themes/*/logs/
 # Build output (spikes and later the app)
 target/
 dist/
+crates/cli/ui-dist/
+web/e2e/.shots/
+web/test-results/
+web/playwright-report/
 *.crate
 .env
 .env.*

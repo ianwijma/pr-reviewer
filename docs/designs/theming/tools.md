@@ -13,6 +13,7 @@ Once (Node 18+): `cd themes/tools && npm install && npx playwright-core install 
 ```sh
 node themes/tools/check-theme.mjs <theme.css> [screen|a,b|all] [outDir] [flags]
 node themes/tools/check-hooks.mjs [screen|a,b] [--quiet] [--map [screen]] [--out <file>]
+node themes/tools/check-hooks.mjs --url <app url> --screen <name> [--wait <selector>] [--cookie n=v] [--quiet] [--map]
 node themes/tools/build-manifest.mjs [--check | --write] [--out <file>]
 ```
 
@@ -112,11 +113,18 @@ Fails (exit 1) when any element on any screen has no `data-prr` hook, a bad `dat
 | `--quiet` | only the summary table |
 | `--map [screen]` | print the hook tree instead of checking: one line per unique hook with `data-ui` and the state attributes (`data-current/selected/checked/disabled/ai/tone/variant/author/alt`, `data-surface`) |
 | `--out <file>` | write everything printed to the file too |
+| `--url <url>` | **live app mode** (decision 82): check the running app instead of `D/<screen>.html`. Needs `--screen`. A URL with `?t=<token>` works: the server sets the cookie and redirects, and the redirect is followed in the same browser context. Works with `--map` and `--quiet` too |
+| `--screen <name>` | with `--url` (required): the screen name for the screen-name rule, e.g. `connect`, `inbox`, `settings` |
+| `--wait <selector>` | with `--url`: wait (15 s) for this selector before checking. Default: the first `[data-prr]` element. Exit 2 on timeout |
+| `--cookie name=value` | with `--url`: set a cookie on the URL's origin first (repeatable), for a URL without `?t=` |
 
 ```sh
 node themes/tools/check-hooks.mjs --quiet --out <scratch>/hooks.txt
 node themes/tools/check-hooks.mjs --map review,chat --out <scratch>/map.txt
+node themes/tools/check-hooks.mjs --url "http://127.0.0.1:<port>/?t=<token>" --screen connect --out <scratch>/app-connect.txt
 ```
+
+**App mode rules.** Same rules as the mockups, with two differences: the first hook segment may be `app`, the `--screen` name (or its family: `settings-*` gives `settings`, `review-*` gives `review`), or the shared overlay prefixes `palette` and `shortcuts`; and `<html data-prr-screen>` may be absent (it only fails when set to something other than `--screen`). The tool prints the token in no message. Each `--screen` run loads the URL once, so a screen that needs navigation or state must be reached by the URL itself (or `--cookie`), one run per screen.
 
 A theme never breaks `check-hooks`; it must stay clean.
 

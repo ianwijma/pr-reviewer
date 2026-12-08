@@ -1,0 +1,12 @@
+{
+  "data": {
+    "rateLimit": { "cost": 1, "remaining": 4989, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
+    "search": {
+      "nodes": [
+        { "repository": { "nameWithOwner": "acme/widgets" } },
+        { "repository": { "nameWithOwner": "ianwijma/prr-sandbox" } },
+        { "repository": { "nameWithOwner": "ianwijma/prr-sandbox" } }
+      ]
+    }
+  }
+}

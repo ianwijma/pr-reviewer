@@ -70,3 +70,23 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 64 | `cargo install` is dropped as an install route (it would need every workspace crate published). Install is by script or download, with self-update. Changes decision 47 on this point. | `docs/plan.md` |
 | 65 | AI CLI terms for scripted use on a personal subscription are unclear for both vendors. We go ahead: AI runs only when the user starts them, on their own CLI and login. The risk is recorded in the plan and the README. | `docs/plan.md` |
 | 66 | Bitbucket token expiry cannot be read from the API. prr gives no expiry warning; it reports the problem when the token stops working. | `docs/plan.md` |
+| 67 | "Contents: write" is not asked by default. The connect screen lists it from M1 as an optional extra "for merging". Without it, merge (M3) is disabled with an explanation. | `docs/plan.md`, `docs/specs/m1-spec.md` |
+| 68 | Crates: `prr-core`, `prr-forge`, `prr-github`, `prr-server`, `prr-cli` (binary `prr`), and dev-only `prr-testkit`. | `docs/specs/m1-spec.md` |
+| 69 | Styling: Tailwind for most things (layout, spacing, utilities); the mockup CSS stays for styling and theming (tokens, theme hooks, themed components). Theming is a core feature and must keep working exactly as in the mockups. | `docs/plan.md`, `docs/specs/m1-spec.md` |
+| 70 | UI for later milestones is shown in M1, disabled. See 85 for the general rule. | `docs/specs/m1-spec.md` |
+| 71 | M1 has all six inbox sections, working: Review requested, Changes since my review, Mine, Watched, Done, Snoozed. | `docs/plan.md`, `docs/specs/m1-spec.md` |
+| 72 | M1 filters: repo, author, bot, size, CI, draft, age. Sorts: newest activity, oldest, size, repo. | `docs/specs/m1-spec.md` |
+| 73 | Until the review view exists (M2), `Enter` and `o` on an inbox row do nothing. | `docs/specs/m1-spec.md` |
+| 74 | No inbox preview pane in M1. | `docs/specs/m1-spec.md` |
+| 75 | Connect step 3 (AI engine check) is shown in M1 as an empty step without function, filled in M5 (rule 85). | `docs/specs/m1-spec.md` |
+| 76 | M1 CLI: `prr`, `--no-open`, `stop`, `--version`, `auth add github`, `doctor`. | `docs/specs/m1-spec.md` |
+| 77 | One GitHub account in M1. An "add account" control is shown without function (rule 85). Lead's reading of rule 85, not asked separately. | `docs/specs/m1-spec.md` |
+| 78 | Light/dark mode is remembered per theme, not as one global setting. | `docs/plan.md`, `docs/specs/m1-spec.md` |
+| 79 | All 11 built-in themes are in the M1 picker; only Raycast is checked by hand in M1. | `docs/specs/m1-spec.md` |
+| 80 | A user theme is named by its file name only; no `@name` override. | `docs/specs/m1-spec.md` |
+| 81 | The config folder is `~/.config/prr` on macOS too. | `docs/plan.md`, `docs/specs/m1-spec.md` |
+| 82 | The theme hook checker gets a `--url` option and runs against the real app, also in CI. | `docs/specs/m1-spec.md` |
+| 83 | Ian creates a fine-grained token for `prr-sandbox` when asked, for the live token checks. | `docs/specs/m1-spec.md` |
+| 84 | "`@pierre/diffs` on real diffs" moves from M1 to M2. | `docs/plan.md`, `docs/specs/m1-spec.md` |
+| 85 | General rule (Ian, 2026-12-08): UI that needs a later milestone is still built now when it is cheap. A button gets no function yet; a larger piece gets an empty box where it will appear. It is filled in later. | `docs/plan.md`, `docs/specs/m1-spec.md` |
+| 86 | The live fine-grained token check (`prr doctor` with `PRR_LIVE_GITHUB_TOKEN`) is not part of finishing M1. Ian runs it himself on his own machine once all milestones are done (2026-12-08). Changes decision 83 on timing. | `docs/decisions.md` only; the M1 spec still lists it as "pending live token" |

@@ -1,0 +1,33 @@
+fragment PrSummary on PullRequest {
+  id
+  number
+  url
+  title
+  state
+  isDraft
+  createdAt
+  updatedAt
+  headRefOid
+  baseRefOid
+  additions
+  deletions
+  changedFiles
+  totalCommentsCount
+  reviewDecision
+  repository { nameWithOwner }
+  author { login __typename avatarUrl }
+  labels(first: 10) { nodes { name color } }
+  latestReviews(first: 10) {
+    nodes { author { login } state commit { oid } submittedAt }
+  }
+  myReviews: reviews(author: $viewerLogin, last: 1, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
+    nodes { state commit { oid } submittedAt }
+  }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+}
+
+fragment SearchPage on SearchResultItemConnection {
+  issueCount
+  pageInfo { hasNextPage endCursor }
+  nodes { ...PrSummary }
+}
