@@ -16,7 +16,8 @@ const MODES: ReadonlyArray<{ mode: Mode; label: string }> = [
 function previewDoc(href: string, mode: Mode): string {
   const sheets = Array.from(document.head.querySelectorAll('link[rel="stylesheet"], style'))
     .filter((el) => el.id !== "prr-theme")
-    .map((el) => el.outerHTML)
+    // The sandboxed frame has an opaque origin: a `crossorigin` stylesheet would need CORS headers and fail.
+    .map((el) => el.outerHTML.replace(/\scrossorigin(="[^"]*")?/g, ""))
     .join("");
   const attr = mode === "system" ? "" : ` data-theme="${mode}"`;
   const abs = new URL(href, document.baseURI).href;

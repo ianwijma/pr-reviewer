@@ -1,0 +1,54 @@
+import type { Browser, BrowserContext, Page } from "@playwright/test";
+
+export const appUrl = (): string => {
+  const u = process.env.PRR_E2E_URL;
+  if (!u) throw new Error("PRR_E2E_URL missing: global setup did not run");
+  return u;
+};
+export const origin = (): string => new URL(appUrl()).origin;
+export const configDir = (): string => process.env.PRR_E2E_CONFIG ?? "";
+
+/** Fake token that the fake GitHub accepts (classic, with scopes header). */
+export const FAKE_TOKEN = "ghp_FAKEclassic000000000000000000000000";
+
+const AVATAR_HOST = "avatars.githubusercontent.com";
+
+export interface Watch {
+  consoleErrors: string[];
+  foreignRequests: string[];
+}
+
+/** Collect console errors and requests to hosts other than the local server. Avatars are blocked. */
+export async function watch(context: BrowserContext): Promise<Watch> {
+  const w: Watch = { consoleErrors: [], foreignRequests: [] };
+  const local = new URL(appUrl()).host;
+  await context.route("**/*", (route) => {
+    const u = new URL(route.request().url());
+    if (u.protocol === "data:" || u.protocol === "blob:" || u.protocol === "about:") return route.continue();
+    if (u.host === local) return route.continue();
+    if (u.hostname === AVATAR_HOST) return route.abort();
+    w.foreignRequests.push(route.request().url());
+    return route.abort();
+  });
+  const hook = (page: Page) => {
+    page.on("console", (m) => {
+      if (m.type() !== "error") return;
+      // Playwright's own injected script is refused in the sandboxed theme preview frames. Not an app error.
+      if (/^Blocked script execution in 'about:srcdoc'/.test(m.text())) return;
+      w.consoleErrors.push(`${m.text()} (${m.location().url})`);
+    });
+    page.on("pageerror", (e) => w.consoleErrors.push(`pageerror: ${e.message}`));
+  };
+  context.pages().forEach(hook);
+  context.on("page", hook);
+  return w;
+}
+
+/** New context, open the app URL once: the server swaps ?t=<token> for a cookie. */
+export async function openApp(browser: Browser, colorScheme: "light" | "dark" = "light") {
+  const context = await browser.newContext({ baseURL: origin(), viewport: { width: 1440, height: 900 }, colorScheme });
+  const w = await watch(context);
+  const page = await context.newPage();
+  await page.goto(appUrl());
+  return { context, page, w };
+}

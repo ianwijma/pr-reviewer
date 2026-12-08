@@ -23,12 +23,9 @@ prr-testkit = { path = "crates/testkit" }
 # async, web
 tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
-async-stream = "0.3"
 async-trait = "0.1"
-futures = "0.3"
 axum = { version = "0.8", features = ["macros"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.6", features = ["trace", "set-header"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 
 # data
@@ -57,12 +54,10 @@ libc = "0.2"
 
 # embedding
 rust-embed = { version = "8.14", features = ["mime-guess"] }
-mime_guess = "2"
 
 # crypto, encoding, randomness
 rand = "0.9"
 base64 = "0.22"
-sha2 = "0.10"
 
 # tests
 httpmock = "0.9"

@@ -6,7 +6,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e": "playwright test",
+    "e2e:shots": "SHOTS=1 playwright test"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "1.3.4",
