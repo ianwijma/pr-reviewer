@@ -1,0 +1,33 @@
+/* Shared by settings*.html. LAYOUT only: colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+.content { flex: 1; min-width: 0; padding: 14px 18px; display: grid; grid-template-columns: 1fr 1fr; gap: var(--pane-gap, 14px); align-content: start; overflow: hidden; }
+.col { display: grid; gap: var(--pane-gap, 14px); align-content: start; min-width: 0; }
+.card { border: 1px solid transparent; }
+.card > .ch { padding: 9px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+.card > .ch h2 { font-size: 14px; }
+.card .cb { padding: 10px 14px; display: grid; gap: 8px; }
+.acct { border: 1px solid transparent; padding: 9px 10px; display: grid; gap: 6px; }
+.acct .r1 { display: flex; align-items: center; gap: 8px; }
+.acct .r2 { display: flex; gap: 5px; flex-wrap: wrap; }
+.field { display: grid; gap: 3px; }
+.field label { font-size: 12px; font-weight: 600; }
+.inp { padding: 5px 9px; font-family: var(--mono); font-size: 12px; display: flex; gap: 8px; align-items: center; }
+.inp .spacer { flex: 1; }
+.toggle { width: 34px; height: 20px; position: relative; flex: none; }
+.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; }
+.toggle.on::after { left: 16px; }
+.opt { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.opt .d { flex: 1; }
+.opt .d small { display: block; font-size: 12px; }
+.eng { border: 1px solid transparent; padding: 8px 10px; display: flex; gap: 10px; align-items: center; }
+.radio { width: 16px; height: 16px; border: 2px solid transparent; flex: none; }
+.ph { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.ph:last-child { border-bottom: 0; }
+.meter { height: 6px; overflow: hidden; width: 140px; }
+.meter i { display: block; height: 100%; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; overflow: visible; }
+.seg span { padding: 3px 12px; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.seg span.on { font-weight: 650; }
+.engsel { display: inline-flex; padding: 2px; gap: 2px; overflow: visible; }
+.engsel span { padding: 5px 14px; font-weight: 600; }
+.engsel span.on { font-weight: 650; }
+.glob { display: flex; flex-wrap: wrap; gap: 5px; }

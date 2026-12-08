@@ -24,6 +24,7 @@ prr-testkit = { path = "crates/testkit" }
 tokio = { version = "1", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 async-stream = "0.3"
+async-trait = "0.1"
 futures = "0.3"
 axum = { version = "0.8", features = ["macros"] }
 tower = { version = "0.5", features = ["util"] }

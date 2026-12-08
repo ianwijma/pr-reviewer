@@ -1,0 +1,517 @@
+/* @name KDE Plasma 6
+   prr theme: KDE Plasma 6, Breeze Light + Breeze Dark colour sets. Light and dark.
+
+   SOURCED (fetched from invent.kde.org KDE/breeze colors/BreezeLight.colors and BreezeDark.colors, 2026-12):
+     Window 239,240,241 / 32,35,38; View 255 / 20,22,24; View alt 247 / 29,31,34; Button 252 / 41,44,48;
+     Button alt (checked/pressed) 163,212,250 / 30,87,116; Header 222,224,226 / 41,44,48; Tooltip 247;
+     text 35,38,41 / 252; inactive text 112,125,138 / 161,169,177; Selection + focus + hover decoration 61,174,233 (#3daee9);
+     status Positive #27ae60, Negative #da4453, Neutral #f67400.
+   Also compared by eye with a Plasma 6 System Settings screenshot (Wikimedia Commons, Printers page, dark): sidebar in View
+   colour, tinted selected item with accent outline, 1px framed fields, flat Button-colour buttons, thin scrollbar.
+   ESTIMATED: frame alphas, hover/row tints, the AA-darkened status and text-3 tones, the AI purple family, zebra stripe,
+   Kate-style syntax colours (Kate Breeze palette from memory: keyword bold neutral, string green "Others", function/data-type blue).
+   White on #3daee9 is only 2.4:1, so solid accent fills carry dark text (#1b1e20 / #141618) and keep the real Plasma blue. */
+
+:root {
+  color-scheme: light dark;
+
+  /* private helper tokens (not part of the guide) */
+  --kde-blue:   #3daee9;                                   /* Selection / DecorationFocus / DecorationHover */
+  --hl-soft:    light-dark(rgb(61 174 233 / .55), rgb(61 174 233 / .45));   /* hover frame on rows */
+  --btn-checked: light-dark(#a3d4fa, #1e5774);             /* Button BackgroundAlternate: checked / pressed toolbutton */
+  --zebra:      light-dark(#f9fafa, #181a1c);              /* alternate row, a touch softer than View alternate */
+  --frame:      light-dark(rgb(35 38 41 / .30), rgb(252 252 252 / .22));   /* 1px control frame */
+
+  /* page + surfaces */
+  --bg:        light-dark(#eff0f1, #202326);   /* Window */
+  --wash-a:    transparent;
+  --wash-b:    transparent;
+  --wash-c:    transparent;
+  --surface:   light-dark(#ffffff, #141618);   /* View */
+  --surface-2: light-dark(#f7f7f7, #1d1f22);   /* View alternate */
+  --surface-3: light-dark(#e3e5e7, #292c30);   /* Window alternate / Header */
+  --raised:    light-dark(#ffffff, #1d1f22);
+  --card:      light-dark(#ffffff, #1a1c1f);
+  --field:     light-dark(#ffffff, #141618);   /* inputs use View */
+
+  /* chrome: Header colour set for toolbars, Window colour for sidebar and status bar. Flat, no blur. */
+  --glass-fill:   light-dark(#dee0e2, #292c30);   /* Header */
+  --glass-strong: light-dark(#eff0f1, #202326);   /* dialogs and floating bars use Window */
+  --glass-solid:  light-dark(#eff0f1, #202326);
+  --gloss:        linear-gradient(transparent, transparent);
+  --sidebar-fill: light-dark(#eff0f1, #202326);
+  --blur:         none;
+  --rim-hi:       transparent;
+  --rim-lo:       transparent;
+  --edge-low:     light-dark(rgb(35 38 41 / .12), rgb(0 0 0 / .45));
+  --hairline:     light-dark(rgb(35 38 41 / .25), rgb(252 252 252 / .18));
+  --drop:         light-dark(rgb(0 0 0 / .20), rgb(0 0 0 / .55));
+  --bar-shadow:   0 0 0 1px var(--hairline);
+  --glass-shadow: 0 0 0 1px var(--hairline), 0 2px 8px var(--drop);
+
+  /* controls: Breeze button = flat Button colour, 1px frame, accent frame on hover and focus */
+  --ctl-top:   light-dark(#fcfcfc, #292c30);   /* Button */
+  --ctl-bot:   light-dark(#eceeef, #31353a);
+  --ctl-base:  light-dark(#fcfcfc, #292c30);
+  --ctl-shadow: inset 0 0 0 1px var(--frame);
+  --tint-glow: transparent;
+  --tint-shadow: inset 0 0 0 1px light-dark(rgb(0 0 0 / .22), rgb(0 0 0 / .30));
+  --tint-fill: var(--accent-fill);
+  --ok-fill:   #27ae60;
+  --warn-fill: #f67400;
+  --bad-fill:  #da4453;
+
+  /* control extras */
+  --track:        light-dark(#e3e5e7, #292c30);
+  --track-strong: light-dark(#cfd3d7, #3a3f45);   /* switch off groove */
+  --thumb:        light-dark(#fcfcfc, #eff0f1);
+  --toggle-on:    var(--kde-blue);                /* switch on: Plasma blue groove, light handle */
+  --thumb-on:     var(--thumb);
+  --seg-on:       var(--btn-checked);             /* checked part of a button group = Button alternate */
+  --check-bg:     var(--field);                   /* Breeze checkbox: no fill, check mark in text colour */
+  --check-fg:     var(--text);
+  --ctl-edge:     var(--text-2);                  /* neutral frame of checkbox, radio, option */
+  --dialog-bar:   light-dark(#e6e8ea, #1b1e20);
+  --dialog-bg:    var(--bg);                      /* Breeze dialog = Window colour, flat */
+  --dialog-radius: var(--r-md);
+  --dialog-blur:  none;
+  --scrim-blur:   none;
+  --composer-bg:  var(--field);
+  --file-header-shadow: inset 0 -1px 0 var(--border-strong);
+  --ai-line:      color-mix(in srgb, var(--ai) 40%, var(--border));
+  --current-ring: var(--kde-blue);
+  --link:         var(--accent);
+  --on-sel:       var(--text);
+  --on-ok:        light-dark(#ffffff, #141618);
+  --ok-solid:     var(--ok);                      /* tick and done step: green fill, glyph via --on-ok-solid */
+  --on-ok-solid:  var(--on-ok);
+  --bubble-me-bg: var(--accent-bg);               /* tinted Plasma blue; Send stays the one solid control */
+  --bubble-me-fg: var(--on-accent-bg);
+  /* disabled: Breeze keeps the Button colour, greys the text and fades the frame (no opacity on text) */
+  --disabled-fg:  light-dark(#566370, #a1a9b1);
+  --disabled-bg:  light-dark(#f4f5f6, #25282b);
+  --focus-width: 2px; --focus-offset: -1px;
+  --current-rule-w: 0px;
+  --current-rule: var(--kde-blue);
+  --pressed-filter: none; --pressed-shift: 0px;
+  --ai-btn-bg: var(--ai-bg);  --ai-btn-fg: var(--ai);
+  --scroll-width: thin;
+  --scroll-thumb: light-dark(rgb(35 38 41 / .40), rgb(252 252 252 / .34));
+  --scroll-track: transparent;
+
+  /* lines */
+  --border:        light-dark(rgb(35 38 41 / .14), rgb(252 252 252 / .12));
+  --border-strong: light-dark(rgb(35 38 41 / .35), rgb(252 252 252 / .30));
+
+  /* text */
+  --text:   light-dark(#232629, #fcfcfc);        /* ForegroundNormal */
+  --text-2: light-dark(#3b4249, #dadde0);
+  --text-3: light-dark(#566370, #a1a9b1);        /* ForegroundInactive (light darkened from #707d8a for AA) */
+
+  /* accent: Plasma blue */
+  --accent:       light-dark(#176a9a, #3daee9);
+  --accent-fill:  #3daee9;                        /* Selection BackgroundNormal */
+  --accent-fg:    light-dark(#ffffff, #141618);
+  --on-accent:    light-dark(#1b1e20, #141618);   /* dark text on Plasma blue */
+  --accent-bg:    light-dark(#d3ebf9, #183f54);
+  --on-accent-bg: light-dark(#10506f, #fcfcfc);
+  --sel-bg:       light-dark(#cde9f8, #183f54);
+  --sel-ring:     #3daee9;
+  --focus:        #3daee9;
+  --mark-fg:      light-dark(#1b1e20, #141618);
+
+  /* row states: tinted fill + accent outline */
+  --row-hover:    light-dark(#e6f3fb, #17303d);
+  --row-current:  light-dark(#c9e6f7, #14323f);
+  --row-selected: light-dark(#e0f0fa, #162b36);
+
+  /* status: Breeze positive / neutral / negative; text tones darkened or lightened to pass 4.5:1 */
+  --ok:    light-dark(#176839, #3fc97d);  --ok-bg:   light-dark(#d9f2e3, #15301f);
+  --warn:  light-dark(#964500, #ff9340);  --warn-bg: light-dark(#fdebd3, #3a2410);
+  --bad:   light-dark(#b03745, #f58c97);  --bad-bg:  light-dark(#fbe3e6, #3d1c22);
+  --ai:    light-dark(#7a3d94, #d2a6e6);  --ai-bg:   light-dark(#f0e3f6, #2d2038);   /* Breeze "visited" purple family */
+
+  /* forge badges */
+  --forge-gh-bg: light-dark(#232629, #eff0f1);  --forge-gh-fg: light-dark(#fcfcfc, #232629);
+  --forge-bb-bg: light-dark(#1d6fa5, #3daee9);  --forge-bb-fg: light-dark(#ffffff, #141618);
+
+  /* diff + syntax (Kate / KDiff3 feel) */
+  --diff-add: light-dark(#dcf3e5, #12301d);  --diff-add-strong: light-dark(#a6e0bf, #1f6038);
+  --diff-del: light-dark(#fbe6e8, #3a1b21);  --diff-del-strong: light-dark(#f2b3ba, #722d34);
+  --diff-hunk: light-dark(#e3e5e7, #1d1f22);
+  --gutter: light-dark(#f1f2f3, #1b1d20);
+  --gutter-text: var(--text-3);
+  --gutter-add:  color-mix(in srgb, var(--ok-fill) 13%, var(--gutter));
+  --gutter-del:  color-mix(in srgb, var(--bad-fill) 13%, var(--gutter));
+  --diff-sel:    var(--sel-bg);
+  --syn-kw: light-dark(#1f1c1b, #e6e6e0);  --syn-str: light-dark(#006e28, #4fc778);
+  --syn-fn: light-dark(#0057ae, #6cb6ee);  --syn-cm: light-dark(#5b6168, #a1a9b1);
+
+  --shadow-card: 0 0 0 1px var(--hairline);
+  --shadow:      0 0 0 1px var(--hairline), 0 6px 22px var(--drop);
+  --scrim:       light-dark(rgb(0 0 0 / .22), rgb(0 0 0 / .50));
+
+  /* fonts: Plasma default is Noto Sans (UI) and Hack (monospace) */
+  --font: "Noto Sans", "Open Sans", system-ui, "Segoe UI", Roboto, sans-serif;
+  --mono: "Hack", "DejaVu Sans Mono", ui-monospace, "Noto Sans Mono", Menlo, Consolas, monospace;
+
+  /* radii: Breeze 4-5px */
+  --r-xs: 2px; --r-sm: 3px; --r-row: 4px; --r: 4px; --r-md: 5px; --r-lg: 5px; --r-xl: 5px; --r-pill: 4px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* ===================================================================
+   PAGE, FOCUS, CHROME
+   =================================================================== */
+[data-prr="app.body"] { background: var(--bg); color: var(--text); }
+/* Breeze focus: 2px accent frame hugging the control (drawn inside) */
+:focus-visible, [data-focused] { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-offset); }
+
+[data-prr="app.topbar"] { background: var(--glass-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-md); color: var(--text-2); }
+[data-prr="app.hintbar"] { background: var(--bg); box-shadow: var(--bar-shadow); border-radius: var(--r-md); color: var(--text-2); }
+[data-prr="app.sidebar"] { background: var(--sidebar-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-md); }
+/* System Settings: the page list sits in View colour */
+[data-prr="app.shell"][data-screen^="settings"] [data-prr="app.sidebar"] { background: var(--surface); }
+[data-prr="inbox.bulkbar"] { background: var(--glass-strong); box-shadow: var(--glass-shadow); border-radius: var(--r-md); }
+[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-md); background: var(--tint-fill); }
+[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
+[data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: var(--ctl-shadow); }
+[data-prr="app.topbar.search"]:hover { box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-prr="app.topbar.search"]:focus-within { box-shadow: inset 0 0 0 1px var(--kde-blue); outline: 2px solid var(--kde-blue); outline-offset: -1px; }
+[data-prr="app.topbar.status"] { color: var(--text-2); }
+
+/* nav items: highlighted = tinted fill + accent outline */
+[data-ui="nav-item"] { border-radius: var(--r); }
+[data-prr="app.topbar.nav.item"] { color: var(--text-2); }
+[data-prr="app.sidebar.item"] { color: var(--text); }
+[data-ui="nav-item"][data-current] { color: var(--text); background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-prr="app.sidebar.heading"] { color: var(--text-3); font-weight: 700; }
+[data-prr="app.sidebar.item.count"] { color: var(--text-2); }
+[data-prr="app.sidebar.tip"] { color: var(--text-3); }
+[data-ui="nav-item"]:hover:not([data-current]) { background: var(--row-hover); box-shadow: inset 0 0 0 1px var(--hl-soft); }
+[data-ui="nav-item"]:active:not([data-current]) { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+
+/* ===================================================================
+   WIDGETS
+   =================================================================== */
+[data-ui="keycap"] { color: var(--text); background: var(--ctl-top); border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--border-strong); }
+[data-ui="button"] [data-ui="keycap"] { background: transparent; box-shadow: 0 0 0 1px currentColor; color: inherit; }
+[data-ui="button"][data-variant="danger"] [data-ui="keycap"] { color: var(--text-2); }
+[data-prr="app.hintbar"] [data-ui="keycap"], [data-prr="inbox.nextup"] [data-ui="keycap"] { background: var(--field); }
+
+[data-ui="button"] { background: var(--ctl-top); border-radius: var(--r); color: var(--text); box-shadow: var(--ctl-shadow); }
+[data-ui="button"][data-variant="primary"] { background: var(--tint-fill); color: var(--on-accent); box-shadow: var(--tint-shadow); }
+[data-ui="button"][data-variant="approve"] { color: var(--text); }
+[data-ui="button"][data-variant="danger"]  { color: var(--bad); }
+[data-ui="button"][data-variant="soft"]    { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-ui="button"][data-variant="ghost"]   { background: transparent; box-shadow: none; color: var(--text-2); }
+/* AI: a purple tint and thin purple frame, never a fill */
+[data-ui="button"][data-variant="ai"]      { background: var(--ai-btn-bg); color: var(--ai-btn-fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 45%, transparent); }
+/* disabled: Button colour, greyed text, faded frame (repeat base's :not([data-never]) to win) */
+[data-ui="button"][data-disabled]:not([data-never]), [data-ui="search"][data-disabled]:not([data-never]), [data-ui="field"][data-disabled]:not([data-never]), [data-ui="chip"][data-disabled]:not([data-never]), [data-ui="option"][data-disabled]:not([data-never]), [data-ui="palette-item"][data-disabled]:not([data-never]) {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+[data-ui="button"][data-variant="primary"][data-disabled]:not([data-never]) { box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="tab"][data-disabled]:not([data-never]), [data-ui="segment"][data-disabled]:not([data-never]) { box-shadow: none; }
+
+/* hover: accent frame (Breeze highlights the frame, the fill stays) */
+[data-ui="button"]:is(:not([data-variant]), [data-variant="approve"], [data-variant="danger"]):hover:not([data-disabled]) { background: var(--ctl-top); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="button"][data-variant="soft"]:hover:not([data-disabled]) { background: var(--row-current); }
+[data-ui="button"][data-variant="primary"]:hover:not([data-disabled]) { filter: brightness(1.07); }
+[data-ui="button"][data-variant="ghost"]:hover:not([data-disabled]) { background: var(--row-hover); box-shadow: inset 0 0 0 1px var(--hl-soft); }
+[data-ui="button"][data-variant="ai"]:hover:not([data-disabled]) { background: var(--ai-btn-bg); box-shadow: inset 0 0 0 1px var(--ai); }
+/* pressed: Button alternate (light blue) with accent frame */
+[data-ui="button"]:is(:not([data-variant]), [data-variant="approve"], [data-variant="ghost"]):active:not([data-disabled]) { background: var(--btn-checked); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="button"][data-variant="danger"]:active:not([data-disabled]) { background: var(--ctl-bot); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="button"][data-variant="soft"]:active:not([data-disabled]) { background: var(--btn-checked); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="button"][data-variant="ai"]:active:not([data-disabled]) { background: var(--ai-bg); filter: brightness(.95); }
+[data-ui="button"][data-variant="primary"]:active:not([data-disabled]) { filter: brightness(.93); }
+
+[data-ui="chip"] { border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); }
+[data-ui="chip"][data-tone="high"]    { background: var(--bad-bg);  color: var(--bad); }
+[data-ui="chip"][data-tone="med"]     { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="low"]     { background: var(--ok-bg);   color: var(--ok); }
+[data-ui="chip"][data-tone="ai"]      { background: var(--ai-bg);   color: var(--ai); }
+[data-ui="chip"][data-tone="accent"]  { background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="chip"][data-tone="info"]    { background: var(--accent-bg); color: var(--on-accent-bg); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="chip"][data-tone="warn"]    { background: var(--warn-bg); color: var(--warn); }
+[data-ui="chip"][data-tone="outline"] { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="chip"][data-tone="filter"]  { background: var(--ctl-top); box-shadow: var(--ctl-shadow); }
+[data-ui="chip"][data-tone="filter"]:hover, [data-ui="chip"][data-tone="outline"]:hover { box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="forge"] { border-radius: var(--r-sm); }
+[data-ui="forge"][data-forge="gh"] { background: var(--forge-gh-bg); color: var(--forge-gh-fg); }
+[data-ui="forge"][data-forge="bb"] { background: var(--forge-bb-bg); color: var(--forge-bb-fg); }
+[data-ui="ci"][data-ci="pass"] { color: var(--ok); }
+[data-ui="ci"][data-ci="fail"] { color: var(--bad); }
+[data-ui="ci"][data-ci="run"]  { color: var(--warn); }
+[data-ui="avatar"] { border-radius: 50%; background: var(--surface-3); color: var(--text); }
+[data-ui="avatar"][data-kind="bot"] { border-radius: var(--r-sm); background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-ui="dot"] { border-radius: 50%; background: var(--ok-fill); }
+[data-ui="dot"][data-tone="warn"] { background: var(--warn-fill); }
+[data-ui="dot"][data-tone="bad"]  { background: var(--bad-fill); }
+[data-ui="stat-add"] { color: var(--ok); }
+[data-ui="stat-del"] { color: var(--bad); }
+[data-text="secondary"] { color: var(--text-2); }
+[data-text="tertiary"]  { color: var(--text-3); }
+[data-prr="inbox.list.row.ai.unreviewed"] { border-color: var(--border-strong); border-radius: var(--r); color: var(--text-2); }
+
+/* checkbox: Breeze = field colour, neutral frame, check mark in text colour; frame turns accent on hover */
+[data-ui="checkbox"], [data-prr="inbox.list.row.checkbox"], [data-prr="confirm.drafts.item.checkbox"] { border-radius: var(--r-xs); background: var(--field); }
+/* checked boxes keep the neutral frame (base paints the border with --check-bg, which is the field colour here) */
+[data-ui="checkbox"][data-checked]:not([data-disabled]), [data-prr="inbox.list.row.checkbox"][data-checked], [data-prr="confirm.drafts.item.checkbox"],
+[data-ui="radio"][data-checked]:not([data-disabled]), [data-ui="option"][data-selected] [data-ui="radio"] { border-color: var(--ctl-edge); }
+[data-ui="checkbox"]:hover:not([data-disabled]), [data-prr="inbox.list.row.checkbox"]:hover { border-color: var(--kde-blue); }
+/* radio: round frame, inner dot in the accent (--check-bg is the field colour here, so the dot is written by hand) */
+[data-ui="radio"] { background: var(--field); }
+[data-ui="radio"][data-checked] { box-shadow: inset 0 0 0 3px var(--field), inset 0 0 0 8px var(--accent); }
+[data-ui="option"][data-selected] [data-ui="radio"] { box-shadow: inset 0 0 0 3px var(--field), inset 0 0 0 8px var(--accent); }
+[data-ui="radio"]:hover:not([data-disabled]) { border-color: var(--kde-blue); }
+/* disabled box: faded ring, field fill */
+[data-ui="checkbox"][data-disabled]:not([data-never]), [data-ui="radio"][data-disabled]:not([data-never]) { border-color: var(--border-strong); color: var(--disabled-fg); }
+[data-ui="radio"][data-checked][data-disabled]:not([data-never]) { box-shadow: inset 0 0 0 3px var(--disabled-bg), inset 0 0 0 8px var(--disabled-fg); }
+/* switch: groove with frame, round handle; on = Plasma blue groove */
+[data-ui="toggle"] { background: var(--track-strong); box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="toggle"]::after { background: var(--thumb); box-shadow: 0 0 0 1px var(--border-strong), 0 1px 2px rgb(0 0 0 / .25); }
+/* disabled switch: flat pale groove, faded frame, pale handle (reads as off and unavailable, never as a dark enabled knob) */
+[data-ui="toggle"][data-disabled]:not([data-never]) { background: var(--disabled-bg); box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="toggle"][data-disabled]:not([data-never])::after { background: color-mix(in srgb, var(--text) 28%, var(--disabled-bg)); box-shadow: none; }
+[data-ui="toggle"][data-checked]:not([data-disabled]) { box-shadow: inset 0 0 0 1px light-dark(rgb(0 0 0 / .22), rgb(0 0 0 / .35)); }
+
+/* segmented control + stepper: one framed Button-colour group, checked part = Button alternate with accent frame */
+[data-ui="segmented"], [data-ui="stepper"] { background: var(--ctl-top); border-radius: var(--r); box-shadow: var(--ctl-shadow); }
+[data-ui="segment"] { border-radius: var(--r-sm); color: var(--text); }
+[data-ui="segment"][data-selected] { color: var(--text); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="segment"]:hover:not([data-selected], [data-disabled]) { background: var(--row-hover); }
+[data-ui="stepper"] > [data-prr$="minus"]:hover, [data-ui="stepper"] > [data-prr$="plus"]:hover { background: var(--row-hover); }
+
+/* tabs */
+[data-ui="tab"] { border-radius: var(--r); color: var(--text-2); }
+[data-ui="tab"][data-current] { background: var(--sel-bg); color: var(--text); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-ui="tab"]:hover:not([data-current]) { background: var(--row-hover); box-shadow: inset 0 0 0 1px var(--hl-soft); }
+
+/* progress, meters, sliders */
+[data-ui="progress"] { background: var(--surface-3); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--border); }
+[data-ui="progress-fill"] { background: var(--kde-blue); }
+[data-prr$="option.meter"] { background: var(--track-strong); border-radius: var(--r-pill); box-shadow: none; }
+[data-prr$="option.meter.fill"] { border-radius: var(--r-pill); }
+[data-prr="bulk.clusters.item.bar"] { background: var(--surface-3); border-radius: var(--r-xs); }
+
+/* banners and notices: Kirigami inline message = tint + 1px frame */
+[data-ui="banner"][data-tone="info"] { background: var(--accent-bg); color: var(--text); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px light-dark(rgb(61 174 233 / .7), rgb(61 174 233 / .6)); }
+[data-ui="banner"][data-author="ai"] { background: var(--ai-bg); color: var(--text); box-shadow: inset 3px 0 0 var(--ai), inset 0 0 0 1px var(--ai-line); }
+[data-ui="banner"][data-tone="warn"] { background: var(--warn-bg); color: var(--text); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn-fill) 70%, transparent); }
+[data-ui="notice"][data-tone="bad"] { background: var(--bad-bg); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad-fill) 65%, transparent); }
+[data-prr="review.findings.notice"], [data-prr="settings.ai.runs.notice"] { border-radius: var(--r-md); }
+[data-prr="settings.ai.runs.notice"] { background: var(--ai-bg); color: var(--text); box-shadow: inset 3px 0 0 var(--ai), inset 0 0 0 1px var(--ai-line); }
+
+/* cards: framed View-colour boxes with a ruled header (Kirigami card / System Settings group) */
+[data-ui="card"] { background: var(--card); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="card-header"] { border-bottom-color: var(--border-strong); background: var(--surface-2); border-radius: var(--r-md) var(--r-md) 0 0; }
+[data-ui="tile"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="tile"][data-tone="warn"] { background: var(--warn-bg); border-color: var(--warn-fill); box-shadow: none; }
+[data-ui="tile"][data-selected] { border-color: var(--kde-blue); box-shadow: inset 0 0 0 1px var(--kde-blue); background: var(--sel-bg); }
+[data-ui="theme-card"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-ui="theme-card"]:hover { box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="theme-card"][data-selected] { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="theme-swatch"] { background: var(--surface-3); border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="option"] { background: var(--surface); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--frame); }
+[data-ui="option"]:hover:not([data-selected]) { box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="option"][data-selected] { background: var(--sel-bg); color: var(--text); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+
+/* fields: View colour, 1px frame, accent frame on hover, accent ring on focus */
+[data-ui="field"], [data-prr="bulk.confirm.comment"], [data-prr="chat.drawer.composer.input"] {
+  background: var(--field); border-radius: var(--r); color: var(--text); box-shadow: var(--ctl-shadow);
+}
+[data-ui="field"]:hover, [data-prr="bulk.confirm.comment"]:hover { box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="field"]:focus-within, [data-prr="bulk.confirm.comment"]:focus-within { box-shadow: inset 0 0 0 1px var(--kde-blue); outline: 2px solid var(--kde-blue); outline-offset: -1px; }
+[data-ui="field-label"] { color: var(--text-2); }
+/* invalid: red frame (status colour, not a fill) */
+[data-ui="field"][data-invalid], [data-ui="field"][data-invalid]:hover { box-shadow: inset 0 0 0 1.5px var(--bad-fill); }
+[data-ui="field-error"] { color: var(--bad); }
+/* states: Breeze placeholder message = muted heading and hint; skeleton = flat alternate-colour bars */
+[data-prr^="states.empty."][data-prr$=".title"] { color: var(--text-2); }
+[data-prr^="states.empty."][data-prr$=".hint"] { color: var(--text-3); }
+[data-ui="skeleton"] { background: var(--surface-3); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--border); }
+[data-prr="states.loading.status"] { color: var(--text-2); }
+[data-prr^="settings.repos"][data-alt] { background: var(--zebra); }
+[data-ui="search"] { background: var(--field); border-radius: var(--r); box-shadow: var(--ctl-shadow); color: var(--text-3); }
+[data-ui="search"]:hover { box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-ui="search"]:focus-within { box-shadow: inset 0 0 0 1px var(--kde-blue); outline: 2px solid var(--kde-blue); outline-offset: -1px; }
+[data-ui="draft"] { box-shadow: inset 0 0 0 1px var(--frame); border-radius: var(--r-md); background: var(--surface); }
+[data-ui="code-block"] { background: var(--field); border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-ui="quote"] { background: var(--surface-2); border-radius: var(--r-sm); box-shadow: inset 3px 0 0 var(--border-strong); }
+[data-ui="subbar"] { background: var(--surface-2); }
+[data-ui="list"] { border-radius: var(--r); }
+
+/* ===================================================================
+   INBOX
+   =================================================================== */
+[data-prr="inbox.center"] { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="inbox.toolbar"], [data-prr="inbox.list"] { background: var(--surface); }
+[data-prr="inbox.toolbar"] { box-shadow: inset 0 -1px 0 var(--border-strong); }
+[data-prr="inbox.list.header"] { color: var(--text-3); background: var(--surface-2); box-shadow: inset 0 -1px 0 var(--border-strong); font-weight: 600; }
+/* next reviewable: calm neutral band, thin accent rule */
+[data-prr="inbox.nextup"] { background: var(--surface-3); box-shadow: inset 3px 0 0 var(--kde-blue); color: var(--text); }
+[data-prr="inbox.list.cluster"], [data-prr="inbox.list.cluster-more"] { background: var(--surface-2); border-top-color: transparent; border-bottom-color: transparent; }
+[data-prr="inbox.list.cluster"] { font-weight: 600; }
+[data-prr="inbox.list.cluster-more"] { color: var(--text-2); }
+[data-prr="inbox.list.row"] { border-radius: var(--r-row); box-shadow: inset 0 -1px 0 var(--border); }
+[data-prr="inbox.list.row"][data-alt]:not([data-current], [data-selected]) { background: var(--zebra); }
+[data-prr="inbox.list.row"]:hover { background: var(--row-hover); box-shadow: inset 0 0 0 1px var(--hl-soft); }
+[data-prr="inbox.list.row"][data-selected] { background: var(--row-selected); box-shadow: inset 0 -1px 0 var(--border); }
+[data-prr="inbox.list.row"][data-selected]:hover { box-shadow: inset 0 0 0 1px var(--hl-soft); }
+[data-prr="inbox.list.row"][data-current], [data-prr="inbox.list.row"][data-current]:hover { background: var(--row-current); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-prr="inbox.list.row"]:active { background: var(--row-current); }
+[data-prr="inbox.list.row"]:focus-visible { outline: 1px solid var(--kde-blue); outline-offset: -1px; }
+[data-prr="inbox.list.row.title.repo"] { color: var(--text-3); }
+[data-prr="inbox.list.row.author"] { color: var(--text-2); }
+[data-prr="inbox.list.row.age"], [data-prr="inbox.list.row.comments"] { color: var(--text-3); }
+[data-prr="inbox.bulkbar.engine"] { background: transparent; border-radius: var(--r); box-shadow: none; }
+
+[data-prr="inbox.preview"] { background: var(--surface); }
+[data-prr="inbox.preview.section-title"], [data-prr="app.sidebar.heading"] { color: var(--text-3); font-weight: 600; }
+[data-prr="inbox.preview.reasons"] { color: var(--text-2); }
+[data-prr="inbox.preview.summary"], [data-prr="inbox.preview.airun"] { background: var(--ai-bg); border-radius: var(--r-md); color: var(--text); box-shadow: inset 3px 0 0 var(--ai); }
+[data-prr="inbox.preview.finding"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="inbox.preview.finding"][data-risk="high"] { border-left-color: var(--bad-fill); }
+[data-prr="inbox.preview.finding"][data-risk="med"]  { border-left-color: var(--warn-fill); }
+
+/* ===================================================================
+   REVIEW: file tree (View colour), toolbar, Kate-style diff, threads, findings, draft tray
+   =================================================================== */
+[data-prr="review.header"], [data-prr="chat.header"] { background: var(--surface); color: var(--text); box-shadow: inset 0 -1px 0 var(--border); }
+[data-prr="review.header.meta-row"] { color: var(--text-2); }
+[data-prr="review.tabs"] { background: var(--surface); }
+[data-prr="review.files"], [data-prr="bulk.clusters"] { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: var(--r-md); box-shadow: var(--bar-shadow); }
+[data-prr="review.files.group.step"] { border-radius: 50%; background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-prr="review.files.group.note.text"] { color: var(--text-2); }
+[data-prr="review.files.file"] { color: var(--text); border-radius: var(--r-row); }
+[data-prr="review.files.file"]:hover:not([data-current]) { background: var(--row-hover); box-shadow: inset 0 0 0 1px var(--hl-soft); }
+[data-prr="review.files.file"][data-current] { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-prr="review.files.file.viewed"] { color: var(--ok); }
+[data-prr="review.files.file.ai-dot"] { border-radius: 2px; background: var(--ai); }
+[data-prr="review.files.file.ai-dot"][data-risk="high"] { background: var(--bad-fill); }
+[data-status="modified"] { color: var(--warn); }
+[data-status="added"]    { color: var(--ok); }
+[data-status="renamed"]  { color: var(--accent); }
+[data-prr="review.files.notice"], [data-prr="review.files.filter"] { border-color: var(--border-strong); border-radius: var(--r); color: var(--text-2); }
+[data-prr="review.files.filter"] { background: var(--field); }
+
+/* viewer: Window-colour toolbar over a View-colour editor, Header-colour tab strip for the file name */
+[data-prr="review.viewer"], [data-prr="chat.viewer"] { background: var(--surface); }
+[data-prr="review.viewer.toolbar"] { background: var(--bg); box-shadow: inset 0 -1px 0 var(--border-strong); }
+[data-prr="review.viewer.file-header"], [data-prr="chat.file-header"] {
+  background: var(--glass-fill); border-radius: 0;
+}
+[data-prr="chat.file-header"], [data-prr="review.viewer.file-header"] { color: var(--text); }
+
+[data-prr$="diff.line"] { color: var(--text); }
+[data-prr$="diff.line"][data-kind="add"] { background: var(--diff-add); }
+[data-prr$="diff.line"][data-kind="del"] { background: var(--diff-del); }
+[data-prr$="diff.line"][data-kind="hunk"] { background: var(--diff-hunk); color: var(--text-2); }
+[data-prr$="diff.line"][data-current], [data-prr$="diff.line"][data-selected] { box-shadow: inset 3px 0 0 var(--kde-blue); }
+[data-ui="diff-mark"][data-kind="add"] { background: var(--diff-add-strong); }
+[data-ui="diff-mark"][data-kind="del"] { background: var(--diff-del-strong); }
+[data-ui="syn"][data-syn="keyword"] { font-weight: 700; }
+[data-ui="syn"][data-syn="comment"] { font-style: italic; }
+
+/* threads: framed comment boxes; AI comments carry the purple marker only */
+[data-ui="inline-comment"] { background: var(--surface); border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--border-strong); }
+[data-ui="inline-comment"][data-tone="ai"] { background: var(--ai-bg); box-shadow: 0 0 0 1px var(--ai-line); }
+[data-ui="inline-comment-footer"], [data-prr$="comment.footer"], [data-prr="review.viewer.thread.footer"] { background: var(--surface-2); border-top-color: var(--border); border-radius: 0 0 var(--r-md) var(--r-md); }
+[data-ui="inline-comment"][data-tone="ai"] [data-ui="inline-comment-footer"] { background: transparent; }
+
+/* findings and draft tray */
+[data-prr="review.findings"] { background: var(--surface); }
+[data-prr="review.findings.item"] { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--shadow-card); }
+[data-prr="review.findings.item"][data-risk="high"] { border-left-color: var(--bad-fill); }
+[data-prr="review.findings.item"][data-risk="med"]  { border-left-color: var(--warn-fill); }
+[data-prr="review.findings.rejected"] { color: var(--text-2); }
+[data-prr="review.drafts"] { background: var(--glass-fill); backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: var(--r-md); box-shadow: var(--bar-shadow); }
+[data-prr="review.drafts.item"] { background: var(--field); border-radius: var(--r); box-shadow: var(--ctl-shadow); }
+
+/* ===================================================================
+   CHAT
+   =================================================================== */
+[data-prr="chat.drawer"] { background: var(--surface); border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--hairline), 0 6px 20px var(--drop); }
+[data-ui="panel-header"] { background: var(--glass-fill); box-shadow: inset 0 -1px 0 var(--border-strong); }
+[data-prr="chat.drawer.context"], [data-prr="chat.drawer.engine-note"] { background: var(--surface-2); }
+[data-prr="chat.drawer.messages"] { background: transparent; }
+/* bubbles: me = tinted Plasma blue (no solid fill, Send is the one solid control), AI = neutral with a purple edge */
+[data-ui="message"] { border-radius: var(--r-md); }
+[data-ui="message"][data-author="me"] { background: var(--accent-bg); color: var(--on-accent-bg); box-shadow: inset 0 0 0 1px light-dark(rgb(61 174 233 / .7), rgb(61 174 233 / .6)); border-radius: var(--r-md); }
+[data-ui="message"][data-author="ai"] { background: var(--raised); color: var(--text); box-shadow: inset 3px 0 0 var(--ai), 0 0 0 1px var(--border-strong); border-radius: var(--r-md); }
+[data-prr="chat.drawer.message.author"] { color: var(--ai); }
+[data-prr="chat.drawer.message.activity"], [data-prr="chat.drawer.message.duration"] { color: var(--text-3); }
+[data-prr="chat.drawer.message.text.cursor"] { background: var(--ai); }
+[data-prr="chat.drawer.message.text.code-block"] { background: var(--field); border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--border-strong); }
+[data-prr="chat.drawer.composer.input"] { color: var(--text-2); outline-color: var(--kde-blue); }
+[data-prr="chat.drawer.composer.input"]:focus-within, [data-prr="chat.drawer.composer.input"]:focus-visible { box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-prr="chat.drawer.composer.footer"] { color: var(--text-2); }
+[data-prr="chat.drawer.composer.suggestions.item"] { background: var(--ctl-top); border-radius: var(--r); box-shadow: var(--ctl-shadow); }
+[data-prr="chat.drawer.composer.suggestions.item"]:hover { box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-prr="chat.drawer.context"] [data-ui="chip"]:not([data-never]), [data-prr="chat.drawer.engine-note"] [data-ui="chip"]:not([data-never]) { background: var(--surface); border-color: var(--border-strong); }
+
+/* ===================================================================
+   BULK
+   =================================================================== */
+[data-prr="bulk.clusters.item"] { border-radius: var(--r-row); border-bottom-color: transparent; }
+[data-prr="bulk.clusters.item"]:hover:not([data-current]) { background: var(--row-hover); box-shadow: inset 0 0 0 1px var(--hl-soft); }
+[data-prr="bulk.clusters.item"][data-current] { background: var(--sel-bg); color: var(--text); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-prr="bulk.clusters.item.meta"], [data-prr="bulk.clusters.item.status"] { color: var(--text-2); }
+[data-prr="bulk.detail.header"], [data-prr="bulk.confirm"] { background: var(--surface); }
+[data-prr="bulk.detail.steps"] { background: var(--surface); box-shadow: inset 0 -1px 0 var(--border-strong); }
+[data-prr="bulk.detail.steps.step"][data-state="current"] [data-prr$="step.number"] { background: var(--kde-blue); color: var(--on-accent); }
+[data-prr="bulk.confirm.targets"] { background: var(--surface-2); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--frame); }
+[data-ui="table"] th, [data-prr="bulk.detail.members.table.head.cell"] { color: var(--text-2); background: var(--surface-2); font-weight: 600; }
+[data-prr="bulk.detail.members.table.row"][data-alt]:not([data-current], [data-held]) [data-ui="cell"] { background: var(--zebra); }
+[data-prr="bulk.detail.members.table.row"]:hover:not([data-current], [data-held]) [data-ui="cell"] { background: var(--row-hover); }
+[data-prr="bulk.detail.members.table.row"][data-current] [data-ui="cell"] { background: var(--row-current); }
+[data-prr="bulk.detail.members.table.row"][data-held] [data-ui="cell"] { background: color-mix(in srgb, var(--bad-bg) 60%, var(--surface)); }
+[data-prr="bulk.confirm.section-title"] { color: var(--text-3); font-weight: 600; }
+
+/* ===================================================================
+   DIALOGS: Breeze dialogs in Window colour, flat, no blur; KRunner palette
+   =================================================================== */
+[data-ui="dialog"] { box-shadow: var(--shadow); }
+[data-ui="dialog-footer"], [data-prr="palette.footer"], [data-prr="shortcuts.footer"] { background: var(--dialog-bar); box-shadow: inset 0 1px 0 var(--border); }
+[data-ui="dialog-subbar"] { background: var(--dialog-bar); box-shadow: inset 0 -1px 0 var(--border); }
+[data-ui="dialog"] [data-ui="list"], [data-ui="dialog"] [data-ui="draft"], [data-ui="dialog"] [data-ui="field"],
+[data-ui="dialog"] [data-ui="tile"], [data-ui="dialog"] [data-ui="option"]:not([data-selected], [data-disabled]) { background: var(--surface); }
+[data-ui="dialog-header"], [data-prr="palette.input"] { box-shadow: inset 0 -1px 0 var(--border-strong); }
+[data-prr="confirm.post-order.list"] { background: var(--surface); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--frame); }
+[data-prr="confirm.post-order.list.step.number"] { background: var(--surface-3); border-radius: 50%; }
+[data-prr="confirm.post-order.list.step"][data-highlight] { background: var(--sel-bg); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-prr="confirm.post-order.list.step"][data-highlight] [data-prr$="step.number"] { background: var(--kde-blue); color: var(--on-accent); }
+[data-prr="ai-confirm.notice"] { border-radius: var(--r-md); }
+[data-prr="ai-confirm.prs.list"] { background: var(--surface); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--frame); }
+
+/* palette = KRunner: big search field on top, results list, current result tinted with accent frame */
+[data-prr="palette.input"] { background: var(--field); box-shadow: inset 0 -1px 0 var(--border-strong); }
+[data-prr="palette.input.caret"] { background: var(--kde-blue); }
+[data-prr="palette.group-title"] { color: var(--text-3); font-weight: 700; }
+[data-ui="palette-item"] { border-radius: var(--r-md); }
+[data-ui="palette-item"]:hover:not([data-current]) { background: var(--row-hover); box-shadow: inset 0 0 0 1px var(--hl-soft); }
+[data-ui="palette-item"][data-current] { background: var(--sel-bg); color: var(--text); box-shadow: inset 0 0 0 1px var(--sel-ring); }
+[data-ui="match"] { background: transparent; color: var(--accent); font-weight: 700; text-decoration: none; }
+[data-ui="palette-item"][data-current] [data-ui="match"] { color: var(--text); }
+[data-prr="palette.item.icon"] { color: var(--text-3); }
+[data-ui="palette-item"][data-current] [data-prr="palette.item.icon"] { color: var(--text-2); }
+[data-prr="palette.context"] { background: var(--surface-2); }
+[data-prr="shortcuts.group.title"] { color: var(--text-3); font-weight: 700; }
+[data-prr="shortcuts.group.row.joiner"] { color: var(--text-3); }
+[data-prr="shortcuts.footer.close.label"] { color: var(--text); }   /* its box overlaps the neighbouring keycap frame pixels */
+[data-prr="shortcuts.group.row"]:hover { background: var(--row-hover); }
+
+/* ===================================================================
+   SETTINGS: System Settings pages
+   =================================================================== */
+[data-prr="settings.content"] { background: transparent; }
+[data-prr$="option.hint"] { color: var(--text-3); }
+[data-prr$="option.value"] { color: var(--text-2); }
+[data-prr="settings.ai.engine.item"] { background: var(--surface); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--frame); }
+[data-prr="settings.ai.engine.item"]:hover:not([data-selected]) { box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-prr="settings.ai.engine.item"][data-selected] { background: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--kde-blue); }
+[data-prr="settings.accounts.connected.account"] { border-radius: var(--r-md); }
+[data-prr="settings.appearance.folder.path"] { background: var(--field); border-radius: var(--r); box-shadow: var(--ctl-shadow); font-family: var(--mono); }
