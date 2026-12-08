@@ -24,7 +24,8 @@ const REQUIRED_CLASSIC_SCOPE: &str = "repo";
 
 const PROBE_QUERY: &str = "query Probe {\n  viewer { login }\n  rateLimit { cost remaining limit resetAt }\n  search(query: \"is:pr involves:@me\", type: ISSUE, first: 1) { issueCount }\n}";
 
-const VIEWER_QUERY: &str = "query ViewerLogin {\n  viewer { login }\n  rateLimit { cost remaining limit resetAt }\n}";
+const VIEWER_QUERY: &str =
+    "query ViewerLogin {\n  viewer { login }\n  rateLimit { cost remaining limit resetAt }\n}";
 
 #[derive(Debug, Clone)]
 pub struct GitHubAdapter {
@@ -283,9 +284,7 @@ impl ForgeAdapter for GitHubAdapter {
                 && section == Section::Watched
             {
                 for term in search.query.split(' ') {
-                    if let Some((o, r)) = term
-                        .strip_prefix("repo:")
-                        .and_then(|t| t.split_once('/'))
+                    if let Some((o, r)) = term.strip_prefix("repo:").and_then(|t| t.split_once('/'))
                     {
                         failed_watched.push((o.to_owned(), r.to_owned()));
                     }
