@@ -140,9 +140,12 @@ async fn themes_listing_with_user_dir() {
     let kde = themes.iter().find(|t| t["id"] == "kde").unwrap();
     assert_eq!(kde["name"], "KDE Plasma 6");
     assert_eq!(kde["builtin"], true);
-    assert_eq!(
-        v["userFolder"],
-        e.dir.path().join("themes").to_string_lossy().as_ref()
+    // Shown as `~/...` when under $HOME, else the full path.
+    let full = e.dir.path().join("themes").to_string_lossy().into_owned();
+    let shown = v["userFolder"].as_str().unwrap();
+    assert!(
+        shown == full || (shown.starts_with("~/") && full.ends_with(&shown[1..])),
+        "userFolder {shown} vs {full}"
     );
 
     // Rescanned on each request.

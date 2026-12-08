@@ -163,9 +163,42 @@ async fn list_themes(State(st): State<AppState>) -> Response {
     }));
     Json(ThemeList {
         themes,
-        user_folder: dir.to_string_lossy().into_owned(),
+        user_folder: display_path(&dir, std::env::var_os("HOME").as_deref().map(Path::new)),
     })
     .into_response()
+}
+
+/// Show a path under the home directory as `~/...` (display only).
+fn display_path(dir: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|h| dir.strip_prefix(h).ok()) {
+        Some(rest) if !rest.as_os_str().is_empty() => format!("~/{}", rest.to_string_lossy()),
+        _ => dir.to_string_lossy().into_owned(),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::items_after_test_module)]
+mod display_path_tests {
+    use super::display_path;
+    use std::path::Path;
+
+    #[test]
+    fn shortens_paths_under_home() {
+        let home = Path::new("/home/u");
+        assert_eq!(
+            display_path(Path::new("/home/u/.config/prr/themes"), Some(home)),
+            "~/.config/prr/themes"
+        );
+        assert_eq!(
+            display_path(Path::new("/srv/prr/themes"), Some(home)),
+            "/srv/prr/themes"
+        );
+        assert_eq!(
+            display_path(Path::new("/home/u2/x"), Some(home)),
+            "/home/u2/x"
+        );
+        assert_eq!(display_path(Path::new("/a/b"), None), "/a/b");
+    }
 }
 
 fn not_found() -> Response {
