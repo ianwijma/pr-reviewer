@@ -93,7 +93,7 @@ Done: row hidden from other sections and shown in Done while `head_sha == done_u
 - Budget: parse `X-RateLimit-*` and `rateLimit { cost remaining limit resetAt }`; keep the lowest `remaining` per reset window. Dot: green > 50%, amber 15-50%, red < 15% (thresholds of colour are a spec choice; the 15% pause is the plan's).
 - Errors: 401 gives `TokenInvalid`; 403/429 secondary: wait `retry-after`, else until reset, else 60 s, then back off with jitter; 5xx retry with jitter; `X-GitHub-SSO: required` gives `SsoRequired { url }`; `partial-results` gives a warning listing org ids; network error gives `Offline`.
 - Scheduler: inbox poll every 60 s, interval grows as budget falls, paused below 15%; `POST /api/sync` runs now. Results go to `pr_cache` and out via SSE.
-- Mapping to `PrSummary` (plan 4.3 fields) plus `url`, `repo` (`owner/name`), `sections[]`, `commentsCount`, `myState` (`new` / `reviewed` / `changed-since-review`), `ciState` from `statusCheckRollup.state` (`null` = none), `isBot` = author `__typename == "Bot"` or login ends `[bot]`.
+- Mapping to `PrSummary` (plan 4.3 fields) plus `url`, `repo` (`owner/name`), `sections[]`, `commentsCount`, `myState` (`new` / `reviewed` / `changedSinceReview`; all wire enums are camelCase), `ciState` from `statusCheckRollup.state` (`null` = none), `isBot` = author `__typename == "Bot"` or login ends `[bot]`.
 
 ### 5.4 HTTP API (JSON; all types from ts-rs)
 | Method | Path | Does |

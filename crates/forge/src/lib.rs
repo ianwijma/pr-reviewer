@@ -1,1 +1,146 @@
-//! prr forge layer: `ForgeAdapter` trait, `Caps`, `ForgeError`, `RateBudget` (filled in later tasks).
+//! prr forge layer: `ForgeAdapter` trait, `Caps`, `ForgeError`.
+//! M1 covers the read side needed for the inbox.
+
+use std::time::Duration;
+
+use jiff::Timestamp;
+use prr_core::model::{Forge, PrSummary, RateBudget, RepoGroup, TokenTestResult};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Capability flags (plan 4.3). The UI reads these and hides missing features.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Caps {
+    pub viewed_files: bool,
+    pub pending_review: bool,
+    pub suggestions: bool,
+    pub labels: bool,
+    pub reactions: bool,
+    pub tasks: bool,
+    pub reopen: bool,
+    pub file_comments: bool,
+    pub cross_repo_search: bool,
+    pub auto_merge: bool,
+    pub update_branch: bool,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ForgeError {
+    #[error("token invalid or revoked")]
+    TokenInvalid,
+    #[error("SSO authorization required: {url}")]
+    SsoRequired { url: String },
+    #[error("rate limited until {reset_at}")]
+    RateLimited { reset_at: Timestamp },
+    #[error("secondary rate limit (retry after {retry_after:?})")]
+    SecondaryLimit { retry_after: Option<Duration> },
+    #[error("offline")]
+    Offline,
+    #[error("not found")]
+    NotFound,
+    #[error("http {status}: {message}")]
+    Http { status: u16, message: String },
+    #[error("decode error: {0}")]
+    Decode(String),
+}
+
+pub type ForgeResult<T> = Result<T, ForgeError>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Viewer {
+    pub login: String,
+    /// Opaque forge id.
+    pub id: String,
+    pub avatar_url: Option<String>,
+}
+
+/// Inbox query. `watched` is a list of `(owner, repo)`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InboxQuery {
+    pub watched: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InboxPage {
+    pub prs: Vec<PrSummary>,
+    /// Names of searches cut at the forge's result limit.
+    pub truncated: Vec<String>,
+    pub budget: Option<RateBudget>,
+}
+
+/// One interface per forge. Usable as `Arc<dyn ForgeAdapter>`.
+#[async_trait::async_trait]
+pub trait ForgeAdapter: Send + Sync {
+    fn forge(&self) -> Forge;
+    fn caps(&self) -> Caps;
+    async fn viewer(&self) -> ForgeResult<Viewer>;
+    async fn test_token(&self) -> ForgeResult<TokenTestResult>;
+    async fn list_repos(&self) -> ForgeResult<Vec<RepoGroup>>;
+    async fn list_inbox(&self, q: InboxQuery) -> ForgeResult<InboxPage>;
+    /// Last known budget, if any request has run.
+    fn budget(&self) -> Option<RateBudget>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    struct Fake;
+
+    #[async_trait::async_trait]
+    impl ForgeAdapter for Fake {
+        fn forge(&self) -> Forge {
+            Forge::Github
+        }
+        fn caps(&self) -> Caps {
+            Caps {
+                labels: true,
+                ..Caps::default()
+            }
+        }
+        async fn viewer(&self) -> ForgeResult<Viewer> {
+            Ok(Viewer {
+                login: "me".into(),
+                id: "9007199254740993".into(),
+                avatar_url: None,
+            })
+        }
+        async fn test_token(&self) -> ForgeResult<TokenTestResult> {
+            Err(ForgeError::TokenInvalid)
+        }
+        async fn list_repos(&self) -> ForgeResult<Vec<RepoGroup>> {
+            Ok(vec![])
+        }
+        async fn list_inbox(&self, _q: InboxQuery) -> ForgeResult<InboxPage> {
+            Ok(InboxPage {
+                prs: vec![],
+                truncated: vec![],
+                budget: None,
+            })
+        }
+        fn budget(&self) -> Option<RateBudget> {
+            None
+        }
+    }
+
+    #[tokio::test]
+    async fn adapter_is_object_safe() {
+        let a: Arc<dyn ForgeAdapter> = Arc::new(Fake);
+        assert!(a.caps().labels);
+        let v = a.viewer().await.unwrap();
+        assert_eq!(serde_json::to_value(&v).unwrap()["id"], "9007199254740993");
+        assert!(matches!(a.test_token().await, Err(ForgeError::TokenInvalid)));
+    }
+
+    #[test]
+    fn caps_json_is_camel_case() {
+        let v = serde_json::to_value(Caps::default()).unwrap();
+        assert!(v.get("viewedFiles").is_some());
+        assert!(v.get("updateBranch").is_some());
+    }
+}
