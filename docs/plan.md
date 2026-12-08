@@ -1,7 +1,8 @@
 # Plan: bulk PR review tool
 
 Date: 2026-12-07. Status: plan only, no code yet.
-Fixed input: `docs/decisions.md` (decisions 1-43). This plan does not reopen them.
+Fixed input: `docs/decisions.md` (decisions 1-62). This plan does not reopen them.
+Server language: Rust (decision 56). UI: React + TypeScript.
 Design base: the 11 themes and the theming system are locked (decision 42).
 Research input: `docs/research/01` to `04`.
 Theming detail: `docs/designs/THEMING.md` and `docs/designs/theming/` (hooks, tokens, tools, tips). This plan only summarizes them.
@@ -15,7 +16,7 @@ Working product name and CLI command: **`prr`** (decision 9). This plan uses `pr
 ### What it is
 - One person reviews many PRs fast, without losing quality.
 - Works on **GitHub** and **Bitbucket Cloud**. Private repos first, public too.
-- A CLI (`prr`) starts a local server and opens a web UI on `localhost` (decision 2).
+- A CLI (`prr`), one small Rust binary with the web UI embedded, starts a local server and opens the UI on `localhost` (decisions 2, 56).
 - The forge is the source of truth. Local storage is small (decision 2).
 - AI runs through the user's own **Claude Code CLI** or **Codex CLI** (decision 4).
 - AI advises and drafts. The human posts. Every posted comment carries a disclosure note (decisions 8, 10).
@@ -23,7 +24,7 @@ Working product name and CLI command: **`prr`** (decision 9). This plan uses `pr
 - v1 runs on Linux and macOS; Windows through WSL (decision 19).
 
 ### Core loop
-1. Inbox shows all PRs that need me, across both forges, ranked by risk and age.
+1. Inbox shows all PRs that need me, across both forges, newest activity first (ranked by risk and age from M6, decision 54).
 2. I start an AI review on selected PRs, or on all PRs in a list. It never starts by itself (decision 14). It drafts findings.
 3. I open the next PR (one key), read a de-noised, guided diff with findings inline.
 4. I accept, edit or dismiss findings, add my own comments, then approve or request changes.
@@ -75,7 +76,7 @@ Priority: **M** = must (v1), **S** = should (v1 if time, else v1.1), **L** = lat
 | Sections: Review requested, Changes since my review, Mine, Watched repos, Done, Snoozed | M |
 | Custom sections from saved filters (gh-dash style) | S |
 | Filters: forge, repo, author, bot vs human, size, risk tier, CI state, draft, age, local tag | M |
-| Sort: risk + age (default), updated, size, oldest waiting | M |
+| Sort: newest activity first (default in M1 to M5); from M6 risk + age (default), updated, size, oldest waiting (decision 54) | M |
 | Row shows: forge icon, repo, title, author, size, risk tier, CI, review state, my state, AI state, age, comments count | M |
 | Preview pane: summary, risk reasons, top findings, checks, without opening the PR | M |
 | Risk score (heuristic) with tier Low / Medium / High and the reasons | M |
@@ -123,7 +124,7 @@ Priority: **M** = must (v1), **S** = should (v1 if time, else v1.1), **L** = lat
 | Edit and delete my own comments | M |
 | Add / remove reviewers | S |
 | Merge with strategy (shows only strategies the repo allows) | M |
-| GitHub auto-merge and merge queue | S |
+| GitHub merge queue: "Add to the merge queue" switch in the merge dialog, GitHub only, user-triggered (decision 61). Separate from decision 59: no auto-merge and no admin override, a PR that cannot be merged yet keeps the Merge button disabled | S |
 | Decline / close; reopen (GitHub only) | M |
 | Convert to draft / ready for review | S |
 | Edit title and description | S |
@@ -153,6 +154,7 @@ Priority: **M** = must (v1), **S** = should (v1 if time, else v1.1), **L** = lat
 | Cost and usage per run, concurrency cap (no daily cap) | M |
 | Cancel a running job | M |
 | Model choice per engine | S |
+| Hand-over to the other engine at a usage limit: a switch in Settings > AI, off by default (decision 55) | S |
 
 ### 2.6 Bulk methods
 | Feature | Prio |
@@ -160,6 +162,7 @@ Priority: **M** = must (v1), **S** = should (v1 if time, else v1.1), **L** = lat
 | Multi-select in inbox (range, all visible) | M |
 | Bulk actions: done, snooze, tag, run AI, approve, request changes, comment. No bulk merge (decision 12) | M |
 | Bulk approve safety checks (CI green, equivalent to representative, sample done, sensitive paths held). No override | M |
+| Sensitive paths: editable default list shipped (auth and permissions code, CI and deploy config, database migrations, secrets and env files, lockfiles); users change it in Settings (decision 52) | M |
 | Bulk confirm screen listing every PR, its CI, risk and what will happen | M |
 | Partial failure handling: per-PR result, retry failed | M |
 | Auto clusters: same bot or author, same title template, same file pattern, same normalized diff | S |
@@ -228,7 +231,7 @@ The 11 themes and the theming system are locked as the design base (decision 42)
 | AI precision: accepted vs dismissed findings, by category and engine | M |
 | Reverts or fix-up PRs within 14 days of a merge I approved | S |
 | Bulk audit: sample miss rate for clusters | S |
-| Export metrics as CSV | L |
+| Export metrics (Export menu: CSV or JSON, decision 62) | L |
 
 ---
 
@@ -243,6 +246,7 @@ Design rules for all screens:
 - Every screen is themable (section 4.10). Mockups exist for the theme picker (`settings-appearance`, `palette-theme`) and for shared states (`states`).
 - Colour conventions (decision 39): AI colour only on AI content, red never for selection, one main button per view, Approve neutral, AI buttons lightly tinted. Advice for themes, not hard rules.
 - Shortcut hints shown as small key caps next to buttons.
+- The top nav is identical on every screen: Inbox `g i`, Bulk `g b`, AI jobs `g j`, Metrics `g m`, Audit log `g l`, Settings `g s` (decision 58).
 
 `Mod` = `Cmd` on macOS, `Ctrl` elsewhere.
 
@@ -277,7 +281,7 @@ Layout: left sidebar (sections) | centre list | right preview pane (toggle).
 - Search/filter field, filter chips (forge, repo, author, risk, CI, size, bot, draft, tag).
 - Sync status: "Synced 40 s ago", per-forge rate budget dot (green / amber / red), click for details.
 - AI status: running jobs count.
-- Theme toggle, settings icon.
+- Theme toggle. The main nav (Inbox, Bulk, AI jobs, Metrics, Audit log, Settings) sits in the same bar on every screen (decision 58).
 
 **Left sidebar: sections**
 - Review requested (count), Changes since my review, Mine, Watched, Saved filters, Snoozed, Done.
@@ -407,8 +411,8 @@ Layout: header bar | tab strip | main area. Files tab main area = file tree (lef
 
 ### 3.5 Merge dialog
 - Strategy picker (only allowed ones), commit message (prefilled per strategy), delete source branch toggle.
-- Blocking items list (checks, approvals, conflicts). Merge disabled while blocked unless the forge allows admin override.
-- GitHub: auto-merge and merge-queue options if enabled.
+- Blocking items list (checks, approvals, conflicts), each blocking row clearly marked red. While anything blocks, the Merge button is disabled. No auto-merge and no admin override in prr (decision 59); resolve the items on the forge.
+- GitHub only: "Add to the merge queue" switch (decision 61), for repos that require the queue. The PR is only queued after you press the button; it is not auto-merge. It is separate from the "no auto-merge" rule of decision 59, which forbids merging by itself once checks pass.
 - **Keys:** `Mod+Enter` merge, `Esc` cancel.
 
 ### 3.6 Bulk / clusters screen
@@ -454,9 +458,11 @@ Layout: cluster list (left) | cluster detail (right).
 - Period picker (7 / 30 / 90 days), forge and repo filters.
 - Tiles: P75 time in review, P75 time to first action, PRs reviewed, median depth (files viewed %).
 - Charts: time in review over time (P50/P75 lines), depth vs speed scatter per PR (no warning zone), AI precision by category and engine (bars), reverts within 14 days after my approval.
+- **Export** (button with a menu, "Export ▾"): CSV or JSON, for the selected period and filters (decision 62).
 - **Keys:** `[`/`]` change period.
 
 ### 3.12 Audit log
+- Reached from the top nav (`g l`, decision 58).
 - Every write action done through the tool: time, forge, PR, action, bulk id, result, link.
 - Filter by action, bulk run, result.
 - **Keys:** `j`/`k`, `Enter` open PR, `/` filter.
@@ -464,8 +470,8 @@ Layout: cluster list (left) | cluster detail (right).
 ### 3.13 Settings
 Tabs:
 - **Accounts:** list, add, test, remove, scopes check, token expiry date (Bitbucket API tokens expire).
-- **Repos:** watched list, add/remove, checkout path per repo, per-repo rules file path, sensitive path globs, noise globs.
-- **AI:** engines status, engine selector (default Claude Code, last choice remembered), model per engine, max concurrent runs, verify pass on/off. No daily cap, no automatic runs.
+- **Repos:** watched list, add/remove, checkout path per repo, per-repo rules file path, sensitive path globs (editable default list, decision 52), noise globs.
+- **AI:** engines status, engine selector (default Claude Code, last choice remembered), model per engine, max concurrent runs, verify pass on/off, switch "hand over to the other engine at a usage limit" (off by default, decision 55). No daily cap, no automatic runs.
 - **Review:** default diff view, file order, hide-noise defaults. Sampling is set per group, not here.
 - **Appearance:** theme picker (mockup `settings-appearance`: 11 built-in themes plus user themes), light / dark / system, font, font size, line height, diff theme.
 - **Keyboard:** list of shortcuts (read-only in v1).
@@ -491,9 +497,9 @@ Tabs:
 
 ### 4.1 Overview
 ```
- browser (React UI)
+ browser (React UI, embedded in the binary)
      │  HTTP + SSE (127.0.0.1, session token)
- local server (Node, Hono)
+ `prr` binary: local server (Rust, axum)
      ├── forge layer ── GitHubAdapter (GraphQL + REST)
      │                └ BitbucketAdapter (REST 2.0)
      ├── sync scheduler + rate budget
@@ -506,6 +512,21 @@ Tabs:
  OS keychain (tokens)
 ```
 
+One process, one small binary (decision 56). The server, the CLI and the embedded UI ship together. `visualize-prs` (`vpr`) is the model for the single binary with embedded UI, release assets per target, install script and self-update. vpr is one crate with plain JS under `web/` (no Vite build, no workspace), so the build and embed setup is new here (M0 spike).
+
+**Repo layout (decision 48)**
+| Path | Holds |
+| --- | --- |
+| Cargo workspace (root) | Several crates, one build |
+| `core` crate | Unified PR model, risk, clusters, review service, SQLite |
+| forge crates | GitHub and Bitbucket clients behind the adapter trait |
+| `server` crate | axum routes, SSE, sync scheduler, AI engine layer |
+| `cli` crate | The `prr` binary: commands, self-update, embeds `web/dist` |
+| `web/` | React + TypeScript UI (Vite, pnpm). Built first, then embedded with `rust-embed` |
+
+- Exact crate names and split are set in M1.
+- TypeScript types for the API are generated from the Rust types (see section 5).
+
 ### 4.2 CLI
 | Command | Does |
 | --- | --- |
@@ -515,12 +536,17 @@ Tabs:
 | `prr doctor` | Check tokens, scopes, AI CLIs, keychain, DB |
 | `prr stop` | Stop running server |
 | `prr open <pr-url>` | Open a PR directly in the UI |
+| `prr update` | Self-update from GitHub releases |
+| `prr theme check <file>` | Check a theme file: contrast, states and hook coverage, built into the binary. Ships in M10 (decisions 51, 57). The layout compare needs a browser and stays a repo tool |
 
+- Install like vpr (decision 47): install script, release download per target. `cargo install` only if the M0 packaging spike shows it can work. No npm package.
 - Run inside a git checkout: CLI records the repo remote, so checkout mode is offered for that repo.
 - One server per user. A lock file holds port and PID.
 
 ### 4.3 Forge adapter layer
 One interface, two adapters, capability flags.
+
+Sketched in TypeScript for readability. In code it is a Rust trait; the types below are Rust structs with TypeScript types generated from them.
 
 ```ts
 interface ForgeAdapter {
@@ -558,7 +584,7 @@ Unified model (main types):
 Rules:
 - UI reads `caps` and hides or swaps features. It never calls a missing capability.
 - Gaps filled locally (decision 5): viewed files, labels/tags, draft batch on Bitbucket.
-- Bitbucket typed client generated from the official `swagger.json`.
+- Bitbucket typed client generated or hand-written from the official `swagger.json` (M0 picks which).
 
 ### 4.4 Auth per forge
 | Forge | v1 method | Scopes / notes |
@@ -621,10 +647,10 @@ Rule: **local** = things the forge lacks or that are personal; **cache** = copie
 | `setting` | local | key / value |
 
 - Prune: cache rows older than 7 days, AI runs for closed PRs after 30 days (keep counts for metrics), worktrees per setting.
-- Migrations versioned in code.
+- Migrations versioned in code and run at start-up.
 
 ### 4.7 AI engine layer
-One interface, two engines.
+One interface, two engines. In code it is a Rust trait; sketched in TypeScript for readability.
 
 ```ts
 interface ReviewEngine {
@@ -654,20 +680,20 @@ type EngineEvent =
 | Streaming | `--output-format stream-json --verbose` (JSON lines) | `--json` (JSON lines events) |
 | Read-only tools | `--allowedTools "Read,Grep,Glob"` and `--disallowedTools "Bash,Edit,Write,WebFetch,WebSearch"` | `--sandbox read-only`, no approvals |
 | Working dir | spawn with `cwd = workdir` | `-C workdir` (`--skip-git-repo-check` for context dir) |
-| Structured output | schema flag if available, else JSON block parsed and validated with zod | `--output-schema <file>` |
+| Structured output | schema flag if available, else JSON block parsed and validated with serde | `--output-schema <file>` |
 | Chat resume | `--resume <session_id>` | `codex exec resume <id>` |
 | Limits | `--max-turns`, our timeout | our timeout |
 | Usage | `result` event: usage, `total_cost_usd` | token usage events |
 
-- Spawned with `child_process.spawn`, clean env (only `PATH`, `HOME`, locale, CLI's own config vars). No forge tokens.
-- Output validated with zod. Invalid output: one retry with "fix your JSON", then fail the job.
+- Spawned with `tokio::process`, clean env (only `PATH`, `HOME`, locale, CLI's own config vars). No forge tokens.
+- Output parsed and validated with serde (typed structs, unknown shapes rejected). Invalid output: one retry with "fix your JSON", then fail the job.
 - Both CLIs use the user's own subscription login (decision 4). No API keys.
 
 **Cost and concurrency**
 - Global max concurrent runs: default 2. Per-engine cap: 2.
 - Queue priority: chat > open PR > preview/next > list-started AI review.
 - No daily cap and no automatic runs: every run is started by the user (decision 14).
-- Usage-limit errors from a CLI pause that engine's queue and show the banner; other engine can take over if the user allows.
+- Usage-limit errors from a CLI pause that engine's queue and show the banner. Hand-over to the other engine happens only if the switch in Settings > AI is on (off by default, decision 55).
 - Re-run only when `head_sha` changes; findings of old runs are kept and marked "outdated".
 - Large PRs: split into file groups (by concern) under a token budget; merge findings; summary run sees all groups' outputs.
 
@@ -707,7 +733,7 @@ type EngineEvent =
 | --- | --- |
 | Token theft | OS keychain; tokens stay in server process; never sent to browser, AI process or logs; redaction in error messages |
 | Other local sites calling our server (CSRF, DNS rebinding) | Bind `127.0.0.1` only; random port; random session token passed once in the opened URL, then an `HttpOnly SameSite=Strict` cookie; check `Host` and `Origin` on every request; no CORS |
-| Prompt injection from PR title, body, comments, code | PR content fenced and labelled untrusted in prompts; engine has read-only tools in a sandboxed dir; no network tools; no forge tokens in env; output is data (zod-validated JSON), never commands; AI output cannot trigger any action |
+| Prompt injection from PR title, body, comments, code | PR content fenced and labelled untrusted in prompts; engine has read-only tools in a sandboxed dir; no network tools; no forge tokens in env; output is data (serde-validated JSON), never commands; AI output cannot trigger any action |
 | AI posting by itself | No code path from engine output to a write call. All writes come from a UI action with a user gesture. Bulk writes need a confirm screen |
 | XSS from PR markdown | Render with a sanitizer (no raw HTML, safe links, no inline scripts); diff text always escaped |
 | Running untrusted code | Never build, test or run hooks. Worktrees created with hooks disabled (`core.hooksPath=/dev/null`) |
@@ -728,6 +754,7 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 | Switch | Loads the one chosen theme file last | No |
 
 - 11 built-in themes, each in light and dark: Raycast (default), Linear, Gmail, Arc, Cursor, ChatGPT, Discord, Windows 95, Mac OS X Aqua, GNOME, KDE.
+- The look-alike themes keep their names (decision 53). A theme is removed if its company objects.
 - Liquid Glass is not a target. It is only an archived layout reference in the mockups.
 - Every element has a stable `data-prr` hook that says where it is. Hooks do not change between releases without a migration note.
 - Design tokens give most of the look. Hook rules cover the rest.
@@ -746,15 +773,18 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 
 | Layer | Pick | Why (one line) |
 | --- | --- | --- |
-| Language | TypeScript everywhere | One language for CLI, server and UI; shared types for the unified PR model |
-| Runtime | Node.js 22 LTS | Stable, runs everywhere, good child-process and SQLite support |
-| Server | Hono | Small, fast, typed routes, built-in SSE helper |
-| Streaming to UI | Server-Sent Events | One-way streams for AI output and sync status; simpler than WebSockets |
-| DB | SQLite via `better-sqlite3` + Drizzle ORM | Fast sync local DB, typed schema and migrations |
-| GitHub client | `@octokit/graphql` + `@octokit/rest` + throttling and retry plugins | Official, handles rate-limit headers |
-| Bitbucket client | `openapi-typescript` + `openapi-fetch` from official swagger | Typed client without a heavy SDK |
-| Validation | zod | Validates AI output and API input at the edge |
-| UI framework | React 19 + Vite | Largest ecosystem; diff libraries target React |
+| Language (CLI + server) | Rust (stable), `clap` for the CLI, `anyhow` for errors | One small single binary (vpr is 3.3 to 3.7 MB; Node, Bun and Deno binaries are about 100 MB), decision 56 |
+| Language (UI) | TypeScript | Unchanged; the UI keeps the React ecosystem |
+| Runtime | `tokio` | Standard async runtime for axum, child processes and timers |
+| Server | `axum` | Small, typed routes, built-in SSE; same as vpr |
+| Streaming to UI | Server-Sent Events (axum) | One-way streams for AI output and sync status; simpler than WebSockets |
+| UI embedding | `rust-embed` | UI files built by Vite are compiled into the binary (setup is an M0 spike) |
+| DB | SQLite via `rusqlite` (bundled) + a migrations crate (for example `refinery`; **M0 verify**). `rusqlite` is blocking: **M0 verify** the async pattern (`spawn_blocking` or `tokio-rusqlite`) before M1 | Local DB with no system SQLite needed; migrations run at start-up |
+| GitHub client | `reqwest` + GraphQL and REST by hand, or `octocrab` (**M0 verify**: GraphQL cost, rate-limit headers, retry) | Needs rate-limit headers and GraphQL cost; pick the one that exposes them |
+| Bitbucket client | Typed `reqwest` client, generated or hand-written from the official swagger (**M0 verify**) | Typed client without a heavy SDK; younger Rust tooling, so checked first |
+| Validation | `serde` (+ `serde_json`) typed structs | Validates AI output and API input at the edge |
+| Type sharing | TypeScript types generated from Rust with `ts-rs` or `specta` (**M0 verify**) | One source of truth for the unified PR model; CI fails on drift |
+| UI framework | React 19 + Vite (pnpm, in `web/`) | Largest ecosystem; diff libraries target React |
 | Routing and data | TanStack Router + TanStack Query | Typed routes, cache, background refresh, prefetch for "next PR" |
 | Virtual lists | TanStack Virtual | Inbox with thousands of rows and long diffs |
 | Diff viewer | `@pierre/diffs` + Shiki | Line annotations fit AI findings and threads; virtualized (fallback `@git-diff-view/react`) |
@@ -764,37 +794,40 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 | Shortcuts | `tinykeys` + own scope manager | Small, supports chords like `g i` |
 | Markdown | `react-markdown` + `rehype-sanitize` | Safe rendering of PR text |
 | Charts | Recharts | Enough for metrics, themeable |
-| Keychain | `@napi-rs/keyring` | Maintained native keychain binding (keytar is archived) |
-| Git | system `git` via `execa` | Worktrees and sparse checkout need real git |
-| Tests | Vitest, Playwright, MSW with recorded forge fixtures | Unit, end-to-end and offline forge mocks |
-| Theme checks | Own scripts from `docs/designs/themes/tools/` (`check-theme`, `check-hooks`, `build-manifest`), run in CI | Contrast (WCAG AA), states, layout compare (no moves, no clipping), hook coverage, theme list in sync |
-| Packaging | npm package (`npx prr`), UI prebuilt into the package | Easy install for a dev team; binary later if needed |
+| Keychain | `keyring` crate (**M0 verify**: Linux Secret Service, macOS Keychain; 3.x needs the platform features enabled, else it silently uses a mock store, so test a real round trip) | Maintained cross-platform keychain access |
+| Git | system `git` via `tokio::process` | Worktrees and sparse checkout need real git |
+| Tests (server) | `cargo test`, recorded forge fixtures served by a mock HTTP server (for example `wiremock`; **M0 verify**), fake Claude and Codex CLIs | Offline forge mocks and contract tests without real logins |
+| Tests (UI) | Vitest, Playwright | Unit and end-to-end; unchanged |
+| CI | GitHub Actions: `cargo clippy`, `cargo test`, UI build and tests, Linux and macOS (decision 49) | Same shape as vpr |
+| Theme checks | Own scripts from `docs/designs/themes/tools/` (`check-theme`, `check-hooks`, `build-manifest`), run in CI. Repo tool until M10; then contrast, states and hook coverage ship inside the binary as `prr theme check` (decisions 51, 57). The layout compare needs a browser and stays a repo tool | Contrast (WCAG AA), states, layout compare (no moves, no clipping), hook coverage, theme list in sync |
+| Packaging | One binary per target as GitHub release assets, install script, self-update from GitHub releases (decision 47); `cargo install` only if M0 shows it works | Release assets, install script and self-update follow vpr; no npm package |
 
-License check (decision 23, AGPL-3.0): the picks above are MIT or Apache-2.0 (for example the Apache-2.0 diff library `@pierre/diffs`, Drizzle, Playwright). Both are compatible with AGPL-3.0, so no pick is flagged. Confirm each license in M0, since `@pierre/diffs` is young. The GitHub and Bitbucket logos are trademarks and are not covered by the AGPL; follow each brand guideline.
+License check (decision 23, AGPL-3.0): the UI picks are MIT or Apache-2.0 (for example the Apache-2.0 diff library `@pierre/diffs`, Playwright). The Rust crates are mostly MIT or Apache-2.0, which is compatible with AGPL-3.0, but **M0 checks every crate license** (crate picks are unverified) and CI checks new dependencies (for example `cargo deny`). Confirm `@pierre/diffs` too, since it is young. The GitHub and Bitbucket logos are trademarks and are not covered by the AGPL; follow each brand guideline.
 
 ---
 
 ## 6. Milestones (build order)
 
 Size for one developer: **S** ≈ 1 week, **M** ≈ 2 weeks, **L** ≈ 3-4 weeks.
-Before M1: designs from section 3 approved (decision 7).
+Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 60.
 
 | # | Milestone | Usable result | Size |
 | --- | --- | --- | --- |
-| M0 | Spikes | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib) | S |
-| M1 | Skeleton + GitHub inbox | `prr` opens UI; connect GitHub; unified inbox with sections, filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | M |
+| M0 | Spikes | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib). Plus the Rust picks: GitHub client, Bitbucket client, migrations crate, `keyring`, mock server, TypeScript type generation (`ts-rs` or `specta`), crate licenses against AGPL-3.0, and the name `prr` free as a command and on crates.io (decision 47). Also: self-update crate pick; async pattern for `rusqlite` (`spawn_blocking` or `tokio-rusqlite`); `keyring` with platform features on (no mock store). Packaging spike: how Vite `web/dist` is embedded with `rust-embed` in a Cargo workspace; how Rust-only CI jobs (clippy, test) compile when `web/dist` is absent; whether `cargo install` from crates.io can work at all (UI outside the crate folder, several workspace crates to publish) or is dropped for install script + downloads; name check for every crate that would be published. M0 decides the outcome. Test access set up (decision 45) | M |
+| M1 | Skeleton + GitHub inbox | Rust workspace, `web/` UI embedded in one binary, CI (clippy, tests, Linux and macOS), generated types. `prr` opens UI; connect GitHub; unified inbox, newest activity first (decision 54), with sections, filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | L |
 | M2 | GitHub PR read | Review screen: diff, file tree, native viewed, threads, checks, hide noise, interdiff | M |
 | M3 | GitHub write | Comments, replies, resolve, suggestions, draft batch, submit review, single-PR merge, close, disclosure note, audit log | M |
 | M4 | Bitbucket parity | BB auth, fan-out sync with budget, review screen, all BB actions, local viewed / tags / draft batch, tasks | L |
 | M5 | AI engines | Claude + Codex engines, API-only context, user-started AI review (selected or all in list), engine selector, findings in diff, accept/dismiss, chat, jobs panel | L |
-| M6 | Speed features | Risk score, next-reviewable queue, done/snooze, guided order, verify pass, review-summary draft | M |
+| M6 | Speed features | Risk score and risk-ranked inbox order (replaces newest-first, decision 54), next-reviewable queue, done/snooze, guided order, verify pass, review-summary draft | M |
 | M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L |
 | M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M |
 | M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M |
-| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging, docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, trademark review of the look-alike themes | M |
+| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update, `cargo install` if M0 allows; decision 47), macOS signing check (risk 37), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M |
 
-Total: about 6-7 months for one developer; parallel work (UI vs adapters vs engines) after M1 can cut it.
+Total: about 6-7 months for one developer; parallel work (UI vs adapters vs engines) after M1 can cut it. The Rust switch adds about 2 weeks (M0 and M1 grew one step each).
 Metric events are recorded from M2, so the metrics screen in M9 has data.
+The screens that had no mockup are now designed and approved (decisions 44, 60), in the default theme (Raycast) only, light and dark (decision 50). Delivery is one branch and PR per milestone, checked by a reviewer agent (decision 46).
 
 ---
 
@@ -811,7 +844,7 @@ Metric events are recorded from M2, so the metrics screen in M9 has data.
 | 7 | GitHub org policies (PAT approval, SSO) block private repos | Can't read repos | `prr doctor` detects and explains what the org owner must do |
 | 8 | GitHub search limits and GraphQL point cost **unverified** | Throttling | Measure in M0; cache; budget-aware polling |
 | 9 | Fine-grained PAT endpoint gaps **unverified** | Some actions fail | Test each action in M0; classic PAT fallback |
-| 10 | Claude Code / Codex CLI flags change between versions | Engine breaks | Version detect, adapter per CLI, contract tests in CI on pinned versions, clear error |
+| 10 | Claude Code / Codex CLI flags change between versions | Engine breaks | Version detect, adapter per CLI, contract tests in CI against fake Claude and Codex CLIs (decision 49), real CLIs run by hand before each milestone closes, clear error |
 | 11 | Read-only enforcement in CLIs not as strict as hoped | AI could run commands | M0 test with hostile prompts; context dir with no secrets; clean env; worktree hooks off |
 | 12 | Subscription usage limits or terms for scripted CLI use | Runs fail or terms issue | Respect limits, pause queue, conservative defaults; check each CLI's terms in M0 |
 | 13 | Prompt injection in PR content | Misleading findings | Untrusted fencing, read-only tools, no action from output, human posts |
@@ -825,12 +858,21 @@ Metric events are recorded from M2, so the metrics screen in M9 has data.
 | 21 | Linux without a keyring | Token storage weaker | `0600` file fallback with warning |
 | 22 | Research items from 2026 arXiv and vendor claims **unverified** | Wrong feature bets | Measure our own metrics; features are low-risk even if gains are smaller |
 | 23 | Local server attacked by a web page | Token misuse | Host/Origin checks, session cookie, localhost bind |
-| 24 | A dependency license conflicts with AGPL-3.0 | Cannot ship | All current picks are MIT or Apache-2.0 (compatible); check licenses in M0 and in CI for new deps |
+| 24 | A dependency license conflicts with AGPL-3.0 | Cannot ship | UI picks are MIT or Apache-2.0 (compatible); Rust crate licenses **unverified**: check in M0 and in CI for new deps |
 | 25 | Forge logos are trademarks, not AGPL | Brand misuse | Use official logo files unmodified, follow brand guidelines, keep them out of the AGPL grant |
-| 26 | Product look-alike themes (Raycast, Linear, Gmail, Arc, Cursor, ChatGPT, Discord, Windows 95, Mac OS X Aqua, GNOME, KDE) touch trademarks and trade dress | Takedown or brand complaint | Use colours, tokens and generic shapes only; no logos, product names as marks or copied assets; no required remote fonts; trademark review in M10 |
+| 26 | Two toolchains (Rust and Node/pnpm for the UI) in one build | Slow or fragile setup and CI | Cargo workspace builds `web/` first and embeds it (setup unproven, M0 packaging spike); one CI job per toolchain; documented in contributing |
 | 27 | Eleven themes drift when the structure or a hook changes | Broken or half-updated themes | Hooks are stable; a system change updates all built-in themes in the same change and adds a migration note; theme checks in CI |
 | 28 | A user or AI-made theme breaks layout or contrast | Unreadable UI | Hard rules (contrast, no layout change) checked by the theme tools; a broken user theme can be switched off in the picker |
 | 29 | Theme work is large (11 themes, light and dark, every screen) | Schedule slip | Shared tokens and base skin do most of the work; Raycast first; findings feed the guide so later themes go faster |
+| 30 | TypeScript types generated from Rust drift or the generator is limited (`ts-rs` or `specta` **unverified**) | UI and server disagree | M0 spike; generate in the build; CI fails if generated files are out of date |
+| 31 | Rust forge client libraries are younger than the TypeScript ones (GitHub, Bitbucket; rate-limit and GraphQL cost support **unverified**) | More hand-written client code | M0 spike; thin own wrapper over `reqwest` behind the adapter trait; recorded fixtures |
+| 32 | Rust build times and cross-target release builds (Linux, macOS) | Slow CI and slow dev loop | Thin LTO only for releases, cached CI builds, build per target in the release workflow |
+| 33 | Crate to replace the old TypeScript pieces is missing or unmaintained (keychain, migrations, mock server) | Rework | M0 picks and checks each; each sits behind a small own interface |
+| 34 | Test access: agents need real logins and a test repo | Tests blocked | Agents use the GitHub, Claude Code and Codex logins already on Ian's machine and a throwaway test repo under his GitHub account; he gives a Bitbucket token when M0 needs it (decision 45) |
+| 35 | Without real CLIs in CI, fake CLIs drift from the real ones | Engine breaks unseen | Real-CLI runs by hand before each milestone closes; contract tests pinned to recorded output (decision 49) |
+| 36 | Self-update crate not chosen yet | Update path unproven | M0 verify item: pick and test the crate against GitHub releases |
+| 37 | An unsigned macOS binary may trigger keychain access prompts after every update | Annoying prompts, user distrust | M10 looks at signing (and notarization) |
+| 38 | `cargo install` may not work (UI outside the crate folder, several crates to publish) | No crates.io install | M0 packaging spike; fallback is install script + downloads |
 
 ---
 
@@ -852,7 +894,7 @@ Metric events are recorded from M2, so the metrics screen in M9 has data.
 | Review summary text | Yes (review body) | No | Post as a PR comment before the verdict |
 | Reviewers add / remove | Yes | Yes | - |
 | Merge strategies | Yes | Yes | Show only allowed ones |
-| Auto-merge / merge queue | Yes | Partial | GitHub only in v1; hide on BB |
+| Merge queue (no auto-merge, decision 59) | Yes | Partial | GitHub only in v1; hide on BB |
 | Decline / close | Yes | Yes | - |
 | Reopen | Yes | No | Hidden on BB; link to forge |
 | Draft PR toggle | Yes | Yes | - |
@@ -872,6 +914,6 @@ Metric events are recorded from M2, so the metrics screen in M9 has data.
 
 ## 9. Open questions
 
-All earlier open questions are decided. See decisions 9 to 41 in `docs/decisions.md`.
+All open questions are decided. See decisions 1 to 62 in `docs/decisions.md`. The design gate before M1 is met (decision 44).
 
 Nothing is open now. The name `prr` stays the working name.

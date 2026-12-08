@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" data-prr-screen="merge-blocked">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Merge (GitHub, blocked)</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* merge-blocked LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .dlg { width: 680px; }
+  .dh { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .dh h2 { font-size: 15px; }
+  .db { padding: 12px 16px; display: grid; gap: 12px; }
+  .lbl { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .strat { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .vo { padding: 7px 10px; display: flex; align-items: flex-start; gap: 10px; }
+  .vo .radio { width: 14px; height: 14px; border: 2px solid currentColor; margin-top: 3px; }
+  .vo b { display: block; font-weight: 600; }
+  .vo small { display: block; font-size: 12px; }
+  .inp { font-family: var(--font); font-size: 13px; padding: 6px 10px; }
+  .box { padding: 7px 10px; min-height: 84px; font-family: var(--mono); font-size: 12px; line-height: 1.55; white-space: pre-wrap; }
+  .opts { display: grid; gap: 2px; }
+  .opt { padding: 4px 0; }
+  .gate { border: 1px solid var(--border); }
+  .gate > div { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--border); }
+  .gate > div:last-child { border-bottom: 0; }
+  .df { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="ov" data-prr="app.body" data-screen="merge-blocked">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<iframe class="bgapp" src="inbox.html" title="Inbox behind the dialog" tabindex="-1" data-prr="merge-blocked.background"></iframe>
+<div class="scrim" data-ui="scrim" data-prr="merge-blocked.scrim"></div>
+<div class="stage" style="padding-top:44px" data-prr="merge-blocked.stage">
+  <div class="modal dlg" role="dialog" aria-label="Merge pull request" data-ui="dialog" data-prr="merge-blocked.dialog">
+    <div class="dh" data-ui="dialog-header" data-prr="merge-blocked.header"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="merge-blocked.header.forge">GH</span><h2 data-prr="merge-blocked.header.title">Merge · acme/web #2290</h2><span class="spacer" style="flex:1" data-prr="merge-blocked.header.spacer"></span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="merge-blocked.header.branches">feature/checkout-steps → main</span></div>
+    <div class="db" data-prr="merge-blocked.body">
+      <div data-prr="merge-blocked.gates">
+        <div class="lbl" data-text="tertiary" data-prr="merge-blocked.gates.label">Blocking this merge (2)</div>
+        <div class="gate" data-ui="list" data-prr="merge-blocked.gates.list">
+          <div data-tone="bad" data-prr="merge-blocked.gates.item"><span class="ci fail" data-ui="ci" data-ci="fail" data-prr="merge-blocked.gates.item.icon">✕</span><span data-prr="merge-blocked.gates.item.text"><b data-prr="merge-blocked.gates.item.title">Required check failing:</b> <span class="mono" data-prr="merge-blocked.gates.item.code">e2e / chromium</span></span><span class="spacer" style="flex:1" data-prr="merge-blocked.gates.item.spacer"></span><a href="#" data-ui="link" data-prr="merge-blocked.gates.item.link">Open check ↗</a></div>
+          <div data-tone="bad" data-prr="merge-blocked.gates.item"><span class="ci fail" data-ui="ci" data-ci="fail" data-prr="merge-blocked.gates.item.icon">✕</span><span data-prr="merge-blocked.gates.item.text"><b data-prr="merge-blocked.gates.item.title">Approvals:</b> 0 of 1 required</span><span class="spacer" style="flex:1" data-prr="merge-blocked.gates.item.spacer"></span><span data-text="secondary" data-prr="merge-blocked.gates.item.detail">waiting for a reviewer</span></div>
+          <div data-prr="merge-blocked.gates.item"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="merge-blocked.gates.item.icon">✓</span><span data-prr="merge-blocked.gates.item.text">No merge conflicts with main</span></div>
+        </div>
+        <div data-text="secondary" style="font-size:12px;margin-top:4px" data-prr="merge-blocked.gates.hint">Merge stays disabled until both items are resolved on the forge. prr has no override and no auto-merge.</div>
+      </div>
+
+      <div data-prr="merge-blocked.strategy">
+        <div class="lbl" data-text="tertiary" data-prr="merge-blocked.strategy.label">Merge strategy · allowed on this repo</div>
+        <div class="strat" role="radiogroup" aria-label="Merge strategy" data-prr="merge-blocked.strategy.options">
+          <div class="vo" role="radio" aria-checked="true" data-ui="option" data-selected data-prr="merge-blocked.strategy.option"><span class="radio" data-ui="radio" data-prr="merge-blocked.strategy.option.radio"></span><div data-prr="merge-blocked.strategy.option.text"><b data-prr="merge-blocked.strategy.option.name">Squash and merge</b><small data-text="secondary" data-prr="merge-blocked.strategy.option.hint">4 commits become one commit on main</small></div></div>
+          <div class="vo" role="radio" aria-checked="false" data-ui="option" data-prr="merge-blocked.strategy.option"><span class="radio" data-ui="radio" data-prr="merge-blocked.strategy.option.radio"></span><div data-prr="merge-blocked.strategy.option.text"><b data-prr="merge-blocked.strategy.option.name">Rebase and merge</b><small data-text="secondary" data-prr="merge-blocked.strategy.option.hint">Replays all 4 commits on top of main</small></div></div>
+        </div>
+      </div>
+
+      <div data-prr="merge-blocked.message">
+        <div class="lbl" data-text="tertiary" data-prr="merge-blocked.message.label">Commit message · filled in for squash</div>
+        <div class="inp" data-ui="field" style="margin-bottom:6px" data-prr="merge-blocked.message.title">Checkout: split address form into steps (#2290)</div>
+        <div class="box" data-ui="field" data-prr="merge-blocked.message.body">* Split the address form into three steps
+* Keep the entered values when going back</div>
+      </div>
+
+      <div class="opts" data-prr="merge-blocked.options">
+        <div class="opt" data-prr="merge-blocked.options.option"><div class="d" data-prr="merge-blocked.options.option.text">Delete the source branch<small data-text="secondary" data-prr="merge-blocked.options.option.hint">Removes <span class="mono" data-prr="merge-blocked.options.option.code">feature/checkout-steps</span> from the remote after the merge.</small></div><span class="toggle on" role="switch" aria-checked="true" data-ui="toggle" data-checked data-prr="merge-blocked.options.option.toggle"></span></div>      </div>
+    </div>
+    <div class="df" data-ui="dialog-footer" data-prr="merge-blocked.footer"><span data-text="secondary" style="font-size:12px" data-prr="merge-blocked.footer.note">Merge is disabled while 2 items block it.</span><span class="spacer" style="flex:1" data-prr="merge-blocked.footer.spacer"></span><button class="btn" data-ui="button" data-prr="merge-blocked.footer.cancel">Cancel <span class="kbd" data-ui="keycap" data-prr="merge-blocked.footer.cancel.key">Esc</span></button><button class="btn primary" data-ui="button" data-variant="primary" data-disabled aria-disabled="true" data-prr="merge-blocked.footer.merge">Squash and merge <span class="kbd" data-ui="keycap" data-prr="merge-blocked.footer.merge.key">⌘↵</span></button></div>
+  </div>
+</div>
+</body>
+</html>

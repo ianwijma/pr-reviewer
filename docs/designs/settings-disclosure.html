@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en" data-prr-screen="settings-disclosure">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Settings · Disclosure</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* settings-disclosure LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .note { padding: 12px 14px; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.5; }
+  .note .body { white-space: pre-wrap; }
+  .note .sep { height: 0; border-top: 1px solid var(--border); margin: 2px 0; }
+  .note .foot { font-style: italic; }
+  .note .raw { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="settings-disclosure">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" data-prr="app.topbar.nav"><a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a><a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g b</span></a><a href="ai-jobs.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g j</span></a><a href="metrics.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g m</span></a><a href="audit.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Audit log</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g l</span></a><a href="settings.html" aria-current="page" data-prr="app.topbar.nav.item" data-ui="nav-item" data-current><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a></nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status"><span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span></div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <aside class="side" aria-label="Settings sections" data-prr="app.sidebar">
+      <a href="settings.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Accounts</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">1</span></a>
+      <a href="settings-ai.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">AI engines</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">2</span></a>
+      <a href="settings-repos.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Repos and checkout</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">3</span></a>
+      <a href="settings-review.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Review</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">4</span></a>
+      <a href="settings-appearance.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Appearance</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">5</span></a>
+      <a href="settings-keyboard.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Keyboard</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">6</span></a>
+      <a href="settings-disclosure.html" aria-current="true" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section" data-current><span data-prr="app.sidebar.item.label">Disclosure</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">7</span></a>
+      <a href="settings-data.html" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="section"><span data-prr="app.sidebar.item.label">Data</span> <span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">8</span></a>
+    </aside>
+
+    <div class="content" data-prr="settings.content">
+      <div class="col" data-prr="settings.disclosure.column">
+        <div class="card" data-ui="card" data-prr="settings.disclosure.preview">
+          <div class="ch" data-ui="card-header" data-prr="settings.disclosure.preview.header"><h2 data-prr="settings.disclosure.preview.header.title">Preview</h2></div>
+          <div class="cb" data-prr="settings.disclosure.preview.body">
+            <div data-text="secondary" style="font-size:12.5px" data-prr="settings.disclosure.preview.intro">Every comment, reply, review summary and suggestion you post through prr ends with this note. The wording is fixed. It cannot be edited or removed.</div>
+            <div class="note" data-surface="well" data-prr="settings.disclosure.preview.note">
+              <div class="body" data-prr="settings.disclosure.preview.note.body">Nit: this retry loop swallows the 429 and tries again at once. Could we honour Retry-After here?</div>
+              <div class="sep" data-prr="settings.disclosure.preview.note.separator"></div>
+              <div class="foot" data-text="secondary" data-prr="settings.disclosure.preview.note.footer">Posted with prr · AI-assisted review</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col" data-prr="settings.disclosure.column">
+        <div class="card" data-ui="card" data-prr="settings.disclosure.raw">
+          <div class="ch" data-ui="card-header" data-prr="settings.disclosure.raw.header"><h2 data-prr="settings.disclosure.raw.header.title">What the forge receives</h2></div>
+          <div class="cb" data-prr="settings.disclosure.raw.body">
+            <div data-text="secondary" style="font-size:12.5px" data-prr="settings.disclosure.raw.intro">Plain markdown, so GitHub and Bitbucket both show it as one italic line under a separator.</div>
+            <div class="note" data-surface="well" data-prr="settings.disclosure.raw.note"><span class="raw" data-prr="settings.disclosure.raw.note.code">Nit: this retry loop swallows the 429 and tries again at once. Could we honour Retry-After here?
+
+---
+_Posted with prr · AI-assisted review_</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">1</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">8</span> <span data-prr="app.hintbar.item.label">section</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Esc</span> <span data-prr="app.hintbar.item.label">back</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span> <span data-prr="app.hintbar.item.label">commands</span></span><span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span> <span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>

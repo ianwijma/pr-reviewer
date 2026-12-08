@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" data-prr-screen="confirm-progress">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Submit review progress (Bitbucket)</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* confirm-progress LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .dlg { width: 760px; }
+  .dh { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .dh h2 { font-size: 15px; }
+  .db { padding: 12px 16px; display: grid; gap: 10px; }
+  .bar { height: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 50%; }
+  .sum { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+  .list { display: grid; gap: 6px; }
+  .it { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid transparent; }
+  .it .n { width: 22px; height: 22px; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+  .it .t { min-width: 0; }
+  .it .t b { display: block; font-size: 13px; }
+  .it .t span { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .it .r { display: flex; align-items: center; gap: 8px; }
+  .df { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="ov" data-prr="app.body" data-screen="confirm-progress">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<iframe class="bgapp" src="inbox.html#pr-902" title="Inbox behind the dialog" tabindex="-1" data-prr="confirm-progress.background"></iframe>
+<div class="scrim" data-ui="scrim" data-prr="confirm-progress.scrim"></div>
+<div class="stage" style="padding-top:36px" data-prr="confirm-progress.stage">
+  <div class="modal dlg" role="dialog" aria-label="Posting review" data-ui="dialog" data-prr="confirm-progress.dialog">
+    <div class="dh" data-ui="dialog-header" data-prr="confirm-progress.header"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="confirm-progress.header.forge">BB</span><h2 data-prr="confirm-progress.header.title">Posting review · payco/billing #902</h2><span class="spacer" style="flex:1" data-prr="confirm-progress.header.spacer"></span><span class="chip high" data-ui="chip" data-tone="high" data-prr="confirm-progress.header.state">1 failed</span></div>
+    <div class="db" data-prr="confirm-progress.body">
+      <div class="sum" data-prr="confirm-progress.summary"><b data-prr="confirm-progress.summary.count">2 of 4 posted</b><span class="progress bar" data-ui="progress" style="flex:1" data-prr="confirm-progress.summary.bar"><i data-ui="progress-fill" data-prr="confirm-progress.summary.bar.fill"></i></span><span data-text="secondary" style="font-size:12px" data-prr="confirm-progress.summary.note">Sent one by one, in this order</span></div>
+      <div class="list" data-ui="list" data-prr="confirm-progress.list">
+        <div class="it" data-ui="draft" data-prr="confirm-progress.list.item"><span class="n" data-ui="tick" data-prr="confirm-progress.list.item.icon">✓</span><div class="t" data-prr="confirm-progress.list.item.text"><b data-prr="confirm-progress.list.item.title">Line comment · billing/proration.ts:88</b><span data-text="secondary" data-prr="confirm-progress.list.item.detail">Annual plans round per month, not per day</span></div><div class="r" data-prr="confirm-progress.list.item.result"><span class="chip low" data-ui="chip" data-tone="low" data-prr="confirm-progress.list.item.state">Posted</span></div></div>
+        <div class="it" data-ui="draft" data-alt data-prr="confirm-progress.list.item"><span class="n" data-ui="tick" data-prr="confirm-progress.list.item.icon">✓</span><div class="t" data-prr="confirm-progress.list.item.text"><b data-prr="confirm-progress.list.item.title">Line comment · billing/plan.ts:41</b><span data-text="secondary" data-prr="confirm-progress.list.item.detail">Add a test for downgrade on the renewal day</span></div><div class="r" data-prr="confirm-progress.list.item.result"><span class="chip low" data-ui="chip" data-tone="low" data-prr="confirm-progress.list.item.state">Posted</span></div></div>
+        <div class="it" data-ui="draft" data-tone="bad" data-prr="confirm-progress.list.item"><span class="n" data-ui="tick" data-prr="confirm-progress.list.item.icon">!</span><div class="t" data-prr="confirm-progress.list.item.text"><b data-prr="confirm-progress.list.item.title">Summary as a PR comment</b><span data-prr="confirm-progress.list.item.detail">Bitbucket answered 503 · Service unavailable</span></div><div class="r" data-prr="confirm-progress.list.item.result"><span class="chip high" data-ui="chip" data-tone="high" data-prr="confirm-progress.list.item.state">Failed</span><button class="btn sm" data-ui="button" data-size="sm" data-prr="confirm-progress.list.item.retry">Retry</button></div></div>
+        <div class="it" data-ui="draft" data-alt data-tone="muted" data-prr="confirm-progress.list.item"><span class="n" data-ui="tick" data-prr="confirm-progress.list.item.icon">4</span><div class="t" data-prr="confirm-progress.list.item.text"><b data-prr="confirm-progress.list.item.title">Approval + short note</b><span data-text="secondary" data-prr="confirm-progress.list.item.detail">Waits until the summary is posted</span></div><div class="r" data-prr="confirm-progress.list.item.result"><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="confirm-progress.list.item.state">Waiting</span></div></div>
+      </div>
+      <div data-text="secondary" style="font-size:12px" data-prr="confirm-progress.hint">Nothing is posted twice. Retry sends only the item that failed, then carries on with the rest.</div>
+    </div>
+    <div class="df" data-ui="dialog-footer" data-prr="confirm-progress.footer"><span data-text="secondary" style="font-size:12px" data-prr="confirm-progress.footer.note">Closing keeps the 2 posted comments. The rest stay as drafts.</span><span class="spacer" style="flex:1" data-prr="confirm-progress.footer.spacer"></span><button class="btn" data-ui="button" data-prr="confirm-progress.footer.close">Close <span class="kbd" data-ui="keycap" data-prr="confirm-progress.footer.close.key">Esc</span></button><button class="btn primary" data-ui="button" data-variant="primary" data-prr="confirm-progress.footer.retry">Retry and continue <span class="kbd" data-ui="keycap" data-prr="confirm-progress.footer.retry.key">⌘↵</span></button></div>
+  </div>
+</div>
+</body>
+</html>

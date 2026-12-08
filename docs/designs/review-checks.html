@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en" data-prr-screen="review-checks">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · PR review · Checks</title>
+<link rel="stylesheet" href="prr.css">
+<link rel="stylesheet" href="settings.css">
+<style>
+  /* review-checks LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme). */
+  .rcol { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0 var(--app-inset, 0px); }
+  .phead { border-bottom: 1px solid var(--border); padding: 8px 12px 0; }
+  .l1 { display: flex; align-items: center; gap: 8px; }
+  .l1 h1 { font-size: 15px; font-weight: 650; }
+  .l2 { display: flex; align-items: center; gap: 12px; margin: 4px 0 6px; font-size: 12px; flex-wrap: nowrap; white-space: nowrap; }
+  .tabs { display: flex; gap: 2px; }
+  .tabs a { padding: 6px 12px; border-bottom: 2px solid transparent; font-weight: 500; display: flex; gap: 6px; align-items: center; }
+  .tabs a[aria-current="true"] { font-weight: 650; }
+  .tabs .kbd { font-size: 10px; line-height: 15px; }
+  .progress { height: 4px; width: 80px; overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 21%; }
+  .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--pane-gap, 0px); margin-top: var(--pane-gap, 0px); }
+  .grid > .card { min-width: 0; display: flex; flex-direction: column; }
+  .card .cb { padding: 0; overflow: hidden; display: block; }
+  .card .cb.pad { padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+  table.t { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+  table.t th, table.t td { padding: 6px 10px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+  table.t th:nth-child(1), table.t td:nth-child(1) { width: 30px; text-align: center; padding: 6px 4px 6px 12px; }
+  table.t th:nth-child(3), table.t td:nth-child(3) { width: 110px; }
+  table.t th:nth-child(4), table.t td:nth-child(4) { width: 92px; text-align: right; }
+  a[data-ui="link"] { text-decoration: underline; text-underline-offset: 3px; }
+  table.t th:nth-child(5), table.t td:nth-child(5) { width: 78px; }
+  .sum { display: flex; gap: 14px; align-items: center; padding: 8px 14px; font-size: 12.5px; }
+  .ev .row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
+  .ev .row .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .ev .row[data-text="secondary"] { font-size: 12px; line-height: 1.4; }
+  .ev h3 { font-size: 12px; font-weight: 650; margin: 2px 0 0; }
+  .ev .note { font-size: 12.5px; line-height: 1.45; padding: 8px 10px; border: 1px solid transparent; }
+  .tray { display: flex; align-items: center; gap: 10px; padding: 7px 12px; }
+  .tray .drafts { display: flex; gap: 8px; overflow: hidden; flex: 1; }
+  .dr { border: 1px solid transparent; padding: 3px 8px; font-size: 12px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body data-prr="app.body">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="review-checks">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" aria-label="Main" data-prr="app.topbar.nav">
+      <a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a>
+      <a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g b</span></a>
+      <a href="ai-jobs.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g j</span></a>
+      <a href="metrics.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g m</span></a>
+      <a href="audit.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Audit log</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g l</span></a>
+      <a href="settings.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a>
+    </nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status">
+      <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="app.topbar.status.queue">3 of 23 in queue</span>
+      <span data-prr="app.topbar.status.prev"><button class="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.prev.button">‹ Prev <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.prev.key">⇧N</span></button></span>
+      <span data-prr="app.topbar.status.next"><button class="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.next.button">Next PR › <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.next.key">n</span></button></span>
+      <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span>
+    </div>
+  </header>
+
+  <div class="rcol" style="min-height:0" data-prr="review.body">
+    <div class="phead" data-prr="review.header">
+      <div class="l1" data-prr="review.header.title-row">
+        <span class="forge gh" data-ui="forge" data-forge="gh" data-prr="review.header.forge">GH</span><span class="mono" data-text="secondary" data-prr="review.header.ref">acme/api #4412</span>
+        <h1 data-prr="review.header.title">Rework session refresh and token rotation</h1>
+        <span class="chip low" data-ui="chip" data-tone="low" data-prr="review.header.state">Open</span>
+        <span class="chip high" data-ui="chip" data-tone="high" data-prr="review.header.risk" title="Auth path, 599 lines, no expiry tests">High risk</span>
+        <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.header.mode" title="No checkout: AI reads diff and fetched files only">API only</span>
+        <span class="spacer" data-prr="review.header.spacer"></span>
+        <button class="btn ok" data-ui="button" data-variant="approve" data-prr="review.header.action.approve">Approve… <span class="kbd" data-ui="keycap" data-prr="review.header.action.approve.key">⇧A</span></button>
+        <button class="btn danger" data-ui="button" data-variant="danger" data-prr="review.header.action.request-changes">Request changes… <span class="kbd" data-ui="keycap" data-prr="review.header.action.request-changes.key">⇧R</span></button>
+        <button class="btn" data-ui="button" data-prr="review.header.action.merge">Merge… <span class="kbd" data-ui="keycap" data-prr="review.header.action.merge.key">⇧M</span></button>
+        <button class="btn ghost" data-ui="button" data-variant="ghost" data-prr="review.header.action.more">⋯</button>
+      </div>
+      <div class="l2" data-prr="review.header.meta-row">
+        <span data-prr="review.header.branches"><span class="mono" data-prr="review.header.branches.head">feature/session-rotate</span> → <span class="mono" data-prr="review.header.branches.base">main</span></span>
+        <span data-prr="review.header.author">m.vries · 3 d ago</span>
+        <span data-prr="review.header.stats"><span class="add" data-ui="stat-add" data-prr="review.header.stats.added">+412</span> <span class="del" data-ui="stat-del" data-prr="review.header.stats.removed">−187</span> · 14 files</span>
+        <span data-prr="review.header.checks"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.header.checks.icon">✓</span> 12 checks</span>
+        <span data-prr="review.header.mergeable">Mergeable · needs 1 more approval</span>
+        <span data-prr="review.header.reviewers">Reviewers: <span class="avatar" data-ui="avatar" data-prr="review.header.reviewers.avatar">SA</span> approved · <span class="avatar" data-ui="avatar" data-author="me" data-prr="review.header.reviewers.avatar">You</span> pending</span>
+        <span class="chip ai" data-ui="chip" data-tone="ai" data-prr="review.header.ai-status">AI review done · Claude Code</span>
+      </div>
+      <nav class="tabs" aria-label="PR tabs" data-prr="review.tabs">
+        <a href="review-overview.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Overview</span> <span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">1</span></a>
+        <a href="review.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Files</span> <span class="chip" data-ui="chip" data-prr="review.tabs.tab.count">14</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">2</span></a>
+        <a href="review-conversation.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Conversation</span> <span class="chip" data-ui="chip" data-prr="review.tabs.tab.count">8</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">3</span></a>
+        <a href="review-checks.html" aria-current="true" data-prr="review.tabs.tab" data-ui="tab" data-current><span data-prr="review.tabs.tab.label">Checks</span> <span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">4</span></a>
+        <span class="spacer" style="flex:1" data-prr="review.tabs.spacer"></span>
+        <span data-text="secondary" style="align-self:center;font-size:12px" data-prr="review.tabs.progress">Viewed 3 of 12 <span class="progress" data-ui="progress" style="display:inline-block;vertical-align:middle" data-prr="review.tabs.progress.bar"><i data-ui="progress-fill" data-prr="review.tabs.progress.bar.fill"></i></span></span>
+      </nav>
+    </div>
+
+    <div class="grid" data-prr="review.grid">
+      <div class="card" data-ui="card" data-surface="panel" data-prr="review.checks">
+        <div class="ch" data-ui="card-header" data-prr="review.checks.header"><h2 data-prr="review.checks.header.title">Checks</h2><span class="chip low" data-ui="chip" data-tone="low" data-prr="review.checks.header.state">All passing</span><span class="spacer" style="flex:1" data-prr="review.checks.header.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="review.checks.header.hint">Failing first · commit <span class="mono" data-prr="review.checks.header.hint.sha">c19e8aa</span></span></div>
+        <div class="sum" data-prr="review.checks.summary"><span data-prr="review.checks.summary.passed"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.summary.passed.icon">✓</span> 12 passed</span><span data-text="secondary" data-prr="review.checks.summary.failed">0 failed</span><span data-text="secondary" data-prr="review.checks.summary.pending">0 pending</span><span data-text="secondary" data-prr="review.checks.summary.required">· 3 required, all passed</span></div>
+        <div class="cb" data-ui="scroll" data-prr="review.checks.body">
+          <table class="t" data-ui="table" data-prr="review.checks.table">
+            <thead data-prr="review.checks.table.head"><tr data-prr="review.checks.table.head.row"><th data-prr="review.checks.table.head.cell"></th><th data-prr="review.checks.table.head.cell">Check</th><th data-prr="review.checks.table.head.cell">Workflow</th><th data-prr="review.checks.table.head.cell">Duration</th><th data-prr="review.checks.table.head.cell">Link</th></tr></thead>
+            <tbody data-prr="review.checks.table.body">
+              <tr data-current data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">build (node 20) <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.checks.table.required">required</span></td><td data-ui="cell" data-prr="review.checks.table.cell">CI</td><td data-ui="cell" data-prr="review.checks.table.cell">2m 41s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-alt data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">build (node 22)</td><td data-ui="cell" data-prr="review.checks.table.cell">CI</td><td data-ui="cell" data-prr="review.checks.table.cell">2m 38s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">unit tests <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.checks.table.required">required</span></td><td data-ui="cell" data-prr="review.checks.table.cell">CI</td><td data-ui="cell" data-prr="review.checks.table.cell">4m 12s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-alt data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">integration tests</td><td data-ui="cell" data-prr="review.checks.table.cell">CI</td><td data-ui="cell" data-prr="review.checks.table.cell">6m 03s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">e2e login flow</td><td data-ui="cell" data-prr="review.checks.table.cell">E2E</td><td data-ui="cell" data-prr="review.checks.table.cell">8m 47s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-alt data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">lint</td><td data-ui="cell" data-prr="review.checks.table.cell">CI</td><td data-ui="cell" data-prr="review.checks.table.cell">0m 52s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">typecheck <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.checks.table.required">required</span></td><td data-ui="cell" data-prr="review.checks.table.cell">CI</td><td data-ui="cell" data-prr="review.checks.table.cell">1m 19s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-alt data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">CodeQL analysis</td><td data-ui="cell" data-prr="review.checks.table.cell">Security</td><td data-ui="cell" data-prr="review.checks.table.cell">3m 30s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">dependency review</td><td data-ui="cell" data-prr="review.checks.table.cell">Security</td><td data-ui="cell" data-prr="review.checks.table.cell">0m 21s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-alt data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">bundle size</td><td data-ui="cell" data-prr="review.checks.table.cell">CI</td><td data-ui="cell" data-prr="review.checks.table.cell">1m 05s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">license check</td><td data-ui="cell" data-prr="review.checks.table.cell">Security</td><td data-ui="cell" data-prr="review.checks.table.cell">0m 14s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+              <tr data-alt data-prr="review.checks.table.row"><td data-ui="cell" data-first data-prr="review.checks.table.cell"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.checks.table.icon">✓</span></td><td data-ui="cell" data-prr="review.checks.table.cell">preview deploy</td><td data-ui="cell" data-prr="review.checks.table.cell">Deploy</td><td data-ui="cell" data-prr="review.checks.table.cell">1m 48s</td><td data-ui="cell" data-last data-prr="review.checks.table.cell"><a href="#" data-ui="link" data-prr="review.checks.table.link">Open ↗</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card ev" data-ui="card" data-surface="panel" data-prr="review.evidence">
+        <div class="ch" data-ui="card-header" data-prr="review.evidence.header"><h2 data-prr="review.evidence.header.title">Test evidence</h2><span class="chip med" data-ui="chip" data-tone="med" data-prr="review.evidence.header.state">Gap</span></div>
+        <div class="cb pad" data-ui="scroll" data-prr="review.evidence.body">
+          <h3 data-prr="review.evidence.sources.title">Changed source files · 8</h3>
+          <div class="row" data-prr="review.evidence.sources.item"><span class="mono" data-prr="review.evidence.sources.item.path">auth/rotation.ts</span><span data-text="secondary" data-prr="review.evidence.sources.item.status">added</span><span class="add" data-ui="stat-add" data-prr="review.evidence.sources.item.added">+96</span></div>
+          <div class="row" data-prr="review.evidence.sources.item"><span class="mono" data-prr="review.evidence.sources.item.path">auth/refresh.ts</span><span data-text="secondary" data-prr="review.evidence.sources.item.status">modified</span><span class="add" data-ui="stat-add" data-prr="review.evidence.sources.item.added">+41</span><span class="del" data-ui="stat-del" data-prr="review.evidence.sources.item.removed">−18</span></div>
+          <div class="row" data-prr="review.evidence.sources.item"><span class="mono" data-prr="review.evidence.sources.item.path">auth/store.ts</span><span data-text="secondary" data-prr="review.evidence.sources.item.status">modified</span></div>
+          <div class="row" data-text="secondary" data-prr="review.evidence.sources.more">+ 5 more: middleware/session.ts, routes/login.ts, lib/cookies.ts, routes/logout.ts, auth/index.ts</div>
+          <h3 data-prr="review.evidence.tests.title">Changed test files · 4</h3>
+          <div class="row" data-prr="review.evidence.tests.item"><span class="mono" data-prr="review.evidence.tests.item.path">auth/rotation.test.ts</span><span data-text="secondary" data-prr="review.evidence.tests.item.status">added</span></div>
+          <div class="row" data-prr="review.evidence.tests.item"><span class="mono" data-prr="review.evidence.tests.item.path">auth/refresh.test.ts</span><span data-text="secondary" data-prr="review.evidence.tests.item.status">modified</span></div>
+          <div class="row" data-prr="review.evidence.tests.item"><span class="mono" data-prr="review.evidence.tests.item.path">e2e/login.spec.ts</span><span data-text="secondary" data-prr="review.evidence.tests.item.status">modified</span></div>
+          <div class="row" data-prr="review.evidence.tests.item"><span class="mono" data-prr="review.evidence.tests.item.path">test/fixtures/tokens.ts</span><span data-text="secondary" data-prr="review.evidence.tests.item.status">added</span></div>
+          <div class="note" data-surface="well" data-prr="review.evidence.note"><b data-prr="review.evidence.note.title">No test for an expired refresh token.</b> <span data-text="secondary" data-prr="review.evidence.note.text">auth/store.ts changed, and no test file touches it.</span> <a href="review.html" data-ui="link" data-prr="review.evidence.note.link">Open auth/store.ts →</a></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tray" role="region" aria-label="Draft tray" data-surface="panel" data-prr="review.drafts">
+      <b data-prr="review.drafts.title">Drafts 3</b>
+      <div class="drafts" data-prr="review.drafts.list">
+        <span class="dr" data-ui="draft" data-author="ai" data-prr="review.drafts.item"><span class="chip ai" data-ui="chip" data-tone="ai" style="height:16px" data-prr="review.drafts.item.badge">AI</span> refresh.ts:78 Old token stays valid…</span>
+        <span class="dr" data-ui="draft" data-prr="review.drafts.item">me · store.ts:41 Lock around rotate()</span>
+        <span class="dr" data-ui="draft" data-prr="review.drafts.item">me · PR · Summary</span>
+      </div>
+      <span data-text="tertiary" style="font-size:11.5px" data-prr="review.drafts.note">Each will end with: <i data-prr="review.drafts.note.text">Posted with prr · AI-assisted review</i></span>
+      <button class="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" data-prr="review.drafts.discard">Discard all</button>
+      <button class="btn primary" data-ui="button" data-variant="primary" data-prr="review.drafts.submit">Submit review… <span class="kbd" data-ui="keycap" data-prr="review.drafts.submit.key">⇧S</span></button>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">1</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">4</span><span data-prr="app.hintbar.item.label">tabs</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">j</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">k</span><span data-prr="app.hintbar.item.label">move</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">f</span><span data-prr="app.hintbar.item.label">open on forge</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span><span data-prr="app.hintbar.item.label">commands</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</body>
+</html>
