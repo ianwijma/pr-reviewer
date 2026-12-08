@@ -133,7 +133,42 @@ fn stop_works_with_an_open_event_stream() {
 }
 
 #[test]
-fn stop_does_not_signal_an_unrelated_process_behind_a_stale_lock() {
+fn stop_does_not_signal_an_unrelated_process_behind_a_foreign_listener() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in listener.incoming().flatten().take(4) {
+            let mut s = s;
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(
+                b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello",
+            );
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let mut other = Command::new("sleep").arg("30").spawn().unwrap();
+    std::fs::write(
+        dir.path().join("prr.lock"),
+        format!(
+            r#"{{"port":{port},"pid":{},"token":"old-FAKE"}}"#,
+            other.id()
+        ),
+    )
+    .unwrap();
+
+    let out = prr(dir.path()).arg("stop").output().unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("stale"));
+    assert!(!dir.path().join("prr.lock").exists());
+    assert!(other.try_wait().unwrap().is_none());
+    other.kill().unwrap();
+    other.wait().unwrap();
+}
+
+#[test]
+fn stop_keeps_the_lock_and_signals_nothing_when_the_pid_lives_but_the_port_is_silent() {
     let dir = tempfile::tempdir().unwrap();
     let mut other = Command::new("sleep").arg("30").spawn().unwrap();
     std::fs::write(
@@ -143,9 +178,8 @@ fn stop_does_not_signal_an_unrelated_process_behind_a_stale_lock() {
     .unwrap();
 
     let out = prr(dir.path()).arg("stop").output().unwrap();
-    assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("stale"));
-    assert!(!dir.path().join("prr.lock").exists());
+    assert!(!out.status.success());
+    assert!(dir.path().join("prr.lock").exists());
     // Still running: try_wait gives None.
     assert!(other.try_wait().unwrap().is_none());
     other.kill().unwrap();
