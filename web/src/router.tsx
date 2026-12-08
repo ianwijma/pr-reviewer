@@ -9,6 +9,8 @@ import { ConnectPage } from "./pages/ConnectPage";
 import { IndexRedirect } from "./pages/IndexRedirect";
 import { InboxPage } from "./pages/InboxPage";
 import { AuditPage, BulkPage, JobsPage, MetricsPage } from "./pages/LaterPage";
+import { ReviewPage } from "./pages/review/ReviewPage";
+import { REVIEW_TABS, type ReviewTab } from "./pages/review/model";
 import { SettingsPage } from "./pages/SettingsPage";
 import { Shell } from "./shell/Shell";
 
@@ -26,10 +28,24 @@ const settingsTabRoute = createRoute({
   },
 });
 
+const reviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/pr/$key",
+  validateSearch: (search: Record<string, unknown>): { tab?: ReviewTab } => {
+    const tab = REVIEW_TABS.find((t) => t === search.tab);
+    return tab ? { tab } : {};
+  },
+  component: function Review() {
+    const { key } = reviewRoute.useParams();
+    return <ReviewPage prKey={key} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   page("/", IndexRedirect),
   page("/connect", ConnectPage),
   page("/inbox", InboxPage),
+  reviewRoute,
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/settings",

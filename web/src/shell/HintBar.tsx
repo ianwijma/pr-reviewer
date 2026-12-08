@@ -1,3 +1,4 @@
+import { useRouterState } from "@tanstack/react-router";
 import { displayKeys, shortcutById } from "../keys/registry";
 
 function Item({ keys, label }: { keys: string; label: string }) {
@@ -12,10 +13,24 @@ function Item({ keys, label }: { keys: string; label: string }) {
 const hint = (id: string) => displayKeys(shortcutById(id)?.keys ?? "");
 
 export function HintBar() {
+  const review = useRouterState({ select: (s) => s.location.pathname.startsWith("/pr/") });
   return (
     <footer className="hintbar" data-prr="app.hintbar">
-      <Item keys={hint("sync.refresh")} label="refresh now" />
-      <Item keys={hint("overlay.close")} label="back" />
+      {review ? (
+        <>
+          <Item keys={`${hint("review.hunk-next")} ${hint("review.hunk-prev")}`} label="hunk" />
+          <Item keys={`${hint("review.file-next")} ${hint("review.file-prev")}`} label="file" />
+          <Item keys="1-4" label="tabs" />
+          <Item keys={hint("review.viewed")} label="viewed" />
+          <Item keys={hint("review.interdiff")} label="since my review" />
+          <Item keys={hint("review.back")} label="inbox" />
+        </>
+      ) : (
+        <>
+          <Item keys={hint("sync.refresh")} label="refresh now" />
+          <Item keys={hint("overlay.close")} label="back" />
+        </>
+      )}
       <span className="spacer" data-prr="app.hintbar.spacer" />
       <Item keys={hint("palette.open")} label="commands" />
       <Item keys={hint("help.open")} label="shortcuts" />

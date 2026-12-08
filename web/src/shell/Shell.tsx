@@ -7,7 +7,7 @@ import { Banners } from "./Banners";
 import { HintBar } from "./HintBar";
 import { TopBar } from "./TopBar";
 
-const SCREENS: Record<string, string> = { jobs: "ai-jobs" };
+const SCREENS: Record<string, string> = { jobs: "ai-jobs", pr: "review" };
 
 function ShellBody() {
   const first = useRouterState({ select: (s) => s.location.pathname.split("/")[1] ?? "" });

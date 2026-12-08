@@ -28,6 +28,9 @@
 .sc .sgrid .grp-inbox { grid-column: span 2; }
 .sc .sgrid .grp-inbox .rows { columns: 2; column-gap: 28px; }
 .sc .sgrid .grp-inbox .sr { break-inside: avoid; }
+.sc .sgrid .grp-pr-review { grid-column: 1 / -1; }
+.sc .sgrid .grp-pr-review .rows { columns: 3; column-gap: 28px; }
+.sc .sgrid .grp-pr-review .sr { break-inside: avoid; }
 .sc .sr { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; gap: 8px; }
 .sc .sr > span:first-child { white-space: nowrap; }
 .sc .sr .keys { display: flex; gap: 3px; align-items: center; }

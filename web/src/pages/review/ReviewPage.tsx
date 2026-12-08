@@ -1,0 +1,293 @@
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ApiError } from "../../api/client";
+import { usePr, usePrFiles, useSaveSettings, useSetViewed, useSettings, useAppState } from "../../api/hooks";
+import type { DiffViewHandle } from "../../diff/DiffView";
+import { countHunks } from "../../diff/patch";
+import type { DiffRangeKind } from "../../generated/DiffRangeKind";
+import type { PrDetail } from "../../generated/PrDetail";
+import type { Settings } from "../../generated/Settings";
+import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
+import { useMetrics } from "../../metrics/useMetrics";
+import { useNow } from "../../shell/time";
+import { ChecksTab } from "./ChecksTab";
+import { ConversationTab } from "./ConversationTab";
+import { FilesTab } from "./FilesTab";
+import { Header } from "./Header";
+import {
+  DEFAULT_TAB,
+  REVIEW_TABS,
+  filterFiles,
+  isViewed,
+  nextUnviewed,
+  prepareFiles,
+  stepFile,
+  treeOrder,
+  visibleFiles,
+  type ReviewTab,
+} from "./model";
+import { OverviewTab } from "./OverviewTab";
+import { LaterButton } from "./parts";
+
+const SKELETON_WIDTHS = ["60%", "40%", "80%", "55%"];
+
+function Tray() {
+  return (
+    <div className="tray" role="region" aria-label="Draft tray" data-surface="panel" data-prr="review.drafts">
+      <b data-prr="review.drafts.title">Drafts 0</b>
+      <div className="drafts" data-prr="review.drafts.list">
+        <span data-text="secondary" style={{ fontSize: 12 }} data-prr="review.drafts.empty">Commenting and drafts come in a later version</span>
+      </div>
+      <span data-text="tertiary" style={{ fontSize: 11.5 }} data-prr="review.drafts.note">
+        Each will end with: <i data-prr="review.drafts.note.text">Posted with prr · AI-assisted review</i>
+      </span>
+      <LaterButton prr="review.drafts.discard" variant="ghost">Discard all</LaterButton>
+      <LaterButton prr="review.drafts.submit" variant="primary" small={false} keyHint="⇧S">Submit review…</LaterButton>
+    </div>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="phead" aria-busy="true" aria-label="Loading pull request" data-prr="review.state.loading">
+      <div className="p-2 flex flex-col gap-3" data-prr="review.state.loading.rows">
+        {SKELETON_WIDTHS.map((w, i) => (
+          <div key={i} className="skl" style={{ width: w }} data-ui="skeleton" data-prr="review.state.loading.row" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Failed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div className="m-3 p-2" role="alert" style={{ fontSize: 12 }} data-ui="notice" data-tone="bad" data-prr="review.state.error">
+      <b data-prr="review.state.error.title">Could not load this pull request.</b>{" "}
+      <span data-prr="review.state.error.message">{error instanceof Error ? error.message : "Unknown error"}</span>{" "}
+      <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={onRetry} data-prr="review.state.error.action">Retry</button>
+    </div>
+  );
+}
+
+function NotFound({ onBack }: { onBack: () => void }) {
+  return (
+    <div className="emp m-3" data-ui="empty" data-prr="review.state.not-found">
+      <b data-prr="review.state.not-found.title">Pull request not found</b>
+      <span data-prr="review.state.not-found.hint">It may have been deleted, or it is not in a repository you can see.</span>
+      <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={onBack} data-prr="review.state.not-found.action">Back to inbox</button>
+    </div>
+  );
+}
+
+/** Route component of `/pr/$key` (B1). The key is the M1 `pr_key`, already decoded by the router. */
+export function ReviewPage({ prKey }: { prKey: string }) {
+  useScope("review");
+  const navigate = useNavigate();
+  const pr = usePr(prKey);
+  const back = () => void navigate({ to: "/inbox", search: { focus: prKey } } as never);
+  useKeyHandlers({ "review.back": back });
+
+  let content: React.ReactNode;
+  if (pr.data) content = <ReviewLoaded key={prKey} prKey={prKey} detail={pr.data} />;
+  else if (pr.isPending) content = <Loading />;
+  else if (pr.error instanceof ApiError && pr.error.status === 404) content = <NotFound onBack={back} />;
+  else content = <Failed error={pr.error} onRetry={() => void pr.refetch()} />;
+
+  return (
+    <div className="col" data-prr="review.body">
+      {content}
+    </div>
+  );
+}
+
+function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as { tab?: unknown };
+  const tab: ReviewTab = REVIEW_TABS.find((t) => t === search.tab) ?? DEFAULT_TAB;
+  const now = useNow(60_000);
+  const metrics = useMetrics(prKey);
+  const diffRef = useRef<DiffViewHandle>(null);
+
+  const setTab = (t: ReviewTab) => void navigate({ to: "/pr/$key", params: { key: prKey }, search: { tab: t }, replace: true });
+
+  // ---- settings (saved) ---------------------------------------------------------------------
+  const settings = useSettings();
+  const appState = useAppState();
+  const save = useSaveSettings();
+  const base = settings.data ?? appState.data?.settings;
+  const eff: Settings | undefined = save.isPending && save.variables ? save.variables : base;
+  const layout = eff?.diffLayout ?? "unified";
+  const continuous = eff?.diffContinuous ?? false;
+  const hideNoise = eff?.hideNoise ?? true;
+  const hideWhitespace = eff?.hideWhitespace ?? false;
+  const update = (patch: Partial<Settings>) => {
+    if (eff) save.mutate({ ...eff, ...patch });
+  };
+
+  // ---- data ---------------------------------------------------------------------------------
+  const [range, setRange] = useState<DiffRangeKind>("all");
+  const interdiffDisabled = !detail.myLastReviewSha
+    ? "No earlier review of yours on this PR"
+    : detail.myLastReviewSha === detail.headSha
+      ? "Nothing changed since your review"
+      : null;
+  const wantSince = range === "sinceReview" && interdiffDisabled == null;
+  const allQ = usePrFiles(prKey, detail.headSha, "all");
+  const sinceQ = usePrFiles(prKey, detail.headSha, "sinceReview", wantSince);
+  const sinceGone = wantSince && sinceQ.error instanceof ApiError && sinceQ.error.status === 404;
+  const useSince = wantSince && !sinceGone;
+  const active = useSince ? sinceQ : allQ;
+  const resp = active.data;
+  const rangeKind: DiffRangeKind = useSince ? "sinceReview" : "all";
+
+  let rangeNotice: string | null = null;
+  if (sinceGone) rangeNotice = "Your review commit no longer exists; showing all changes.";
+  else if (useSince && resp?.range.compareStatus && resp.range.compareStatus !== "ahead") {
+    rangeNotice = `The commits since your review are ${resp.range.compareStatus}: changes may include commits from the base branch.`;
+  }
+
+  const prepared = useMemo(() => prepareFiles(resp?.files ?? [], hideWhitespace), [resp, hideWhitespace]);
+  const visible = useMemo(() => treeOrder(visibleFiles(prepared, hideNoise)), [prepared, hideNoise]);
+  const [filter, setFilter] = useState("");
+  const listedFiles = useMemo(() => filterFiles(visible, filter), [visible, filter]);
+  const noiseCount = useMemo(() => prepared.filter((f) => f.noise).length, [prepared]);
+
+  const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
+  const current = visible.find((f) => f.file.path === currentPath) ?? visible[0];
+  const currentIndex = current ? visible.indexOf(current) : -1;
+  const [hunkIndex, setHunkIndex] = useState(0);
+  const hunkCount = current?.patch ? countHunks(current.patch) : 0;
+  const currentKey = current?.file.path;
+  useEffect(() => setHunkIndex(0), [currentKey]);
+
+  const select = (path: string) => {
+    setCurrentPath(path);
+    setHunkIndex(0);
+  };
+
+  const setViewed = useSetViewed(prKey);
+  const toggleViewed = (path: string, viewed: boolean) => {
+    setViewed.mutate({ path, viewed });
+    if (viewed) metrics.fileView(path);
+  };
+  const viewedNext = () => {
+    if (!current) return;
+    const path = current.file.path;
+    if (!isViewed(current.file)) toggleViewed(path, true);
+    const order = visible.map((f) => (f.file.path === path ? { ...f.file, viewed: "viewed" as const } : f.file));
+    const next = nextUnviewed(order, path);
+    if (next) select(next);
+  };
+
+  // ---- "updated" notice (B16) ---------------------------------------------------------------
+  const [ackSha, setAckSha] = useState(detail.headSha);
+
+  // ---- keys (B19) ---------------------------------------------------------------------------
+  const inFiles = tab === "files";
+  const moveHunk = (delta: 1 | -1) => {
+    if (!inFiles || hunkCount === 0) return;
+    const next = Math.max(0, Math.min(hunkCount - 1, hunkIndex + delta));
+    setHunkIndex(next);
+    diffRef.current?.scrollToHunk(next);
+  };
+  const moveFile = (delta: 1 | -1) => {
+    if (!inFiles) return;
+    const path = stepFile(
+      visible.map((f) => f.file),
+      current?.file.path,
+      delta,
+    );
+    if (path) select(path);
+  };
+  const toggleRange = () => {
+    if (!inFiles || interdiffDisabled) return;
+    setRange(rangeKind === "all" ? "sinceReview" : "all");
+  };
+  useKeyHandlers({
+    "review.hunk-next": () => moveHunk(1),
+    "review.hunk-prev": () => moveHunk(-1),
+    "review.file-next": () => moveFile(1),
+    "review.file-prev": () => moveFile(-1),
+    ...Object.fromEntries(REVIEW_TABS.map((t, i) => [`review.tab.${i + 1}`, () => setTab(t)])),
+    "review.viewed": () => inFiles && viewedNext(),
+    "review.interdiff": toggleRange,
+    "review.layout": () => inFiles && update({ diffLayout: layout === "unified" ? "split" : "unified" }),
+    "review.whitespace": () => inFiles && update({ hideWhitespace: !hideWhitespace }),
+    "review.noise": () => inFiles && update({ hideNoise: !hideNoise }),
+    "review.filter": () => {
+      if (inFiles) document.querySelector<HTMLElement>('[data-prr-focus="file-filter"]')?.focus();
+    },
+    "review.github": () => {
+      window.open(detail.url, "_blank", "noopener,noreferrer");
+    },
+  });
+
+  const filesState = active.isError && !resp ? "error" : !resp ? "loading" : "ready";
+  const viewedDone = visible.filter((f) => isViewed(f.file)).length;
+
+  return (
+    <>
+      <Header
+        detail={detail}
+        prKey={prKey}
+        tab={tab}
+        onTab={setTab}
+        now={now}
+        viewed={{ done: viewedDone, total: visible.length }}
+        updated={detail.headSha !== ackSha}
+        onAckUpdated={() => setAckSha(detail.headSha)}
+      />
+      {tab === "overview" && <OverviewTab detail={detail} now={now} />}
+      {tab === "conversation" && <ConversationTab detail={detail} now={now} onTab={setTab} />}
+      {tab === "checks" && (
+        <ChecksTab
+          detail={detail}
+          files={allQ.data?.files ?? []}
+          onOpenFile={(path) => {
+            select(path);
+            setTab("files");
+          }}
+        />
+      )}
+      {tab === "files" && (
+        <FilesTab
+          detail={detail}
+          prepared={prepared}
+          visible={visible}
+          listed={listedFiles}
+          noiseCount={noiseCount}
+          filesState={filesState}
+          onRetry={() => void active.refetch()}
+          shown={resp?.shown ?? 0}
+          changedFiles={resp?.changedFiles ?? 0}
+          range={resp?.range}
+          rangeKind={rangeKind}
+          rangeNotice={rangeNotice}
+          interdiffDisabled={interdiffDisabled}
+          onRange={setRange}
+          layout={layout}
+          continuous={continuous}
+          hideNoise={hideNoise}
+          hideWhitespace={hideWhitespace}
+          onLayout={(l) => update({ diffLayout: l })}
+          onContinuous={() => update({ diffContinuous: !continuous })}
+          onNoise={() => update({ hideNoise: !hideNoise })}
+          onWhitespace={() => update({ hideWhitespace: !hideWhitespace })}
+          current={current}
+          currentIndex={currentIndex}
+          onSelect={select}
+          onVisibleFileChange={(path) => setCurrentPath(path)}
+          onToggleViewed={toggleViewed}
+          onViewedNext={viewedNext}
+          filter={filter}
+          onFilter={setFilter}
+          hunk={{ index: hunkIndex, count: hunkCount }}
+          diffRef={diffRef}
+          threads={detail.threads}
+          now={now}
+        />
+      )}
+      <Tray />
+    </>
+  );
+}

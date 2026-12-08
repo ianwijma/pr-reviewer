@@ -1,5 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
@@ -25,10 +26,25 @@ function themeLinkLast(): Plugin {
   };
 }
 
+const trim = (p: string) => fileURLToPath(new URL(`./src/diff/trim/${p}`, import.meta.url));
+
 // Build straight into the cli crate folder so rust-embed picks the UI up
 // (docs/spikes/packaging.md P3).
 export default defineConfig({
   plugins: [react(), tailwindcss(), themeLinkLast()],
+  resolve: {
+    // Shiki trim (spec 6.2, always on; spikes/diff-viewer/vite.config.ts): @pierre/diffs imports every Shiki
+    // language and ~60 themes, plus two highlighter backends we never use. Replace those places with a fixed
+    // language catalog, our single CSS-variable `prr` theme and stubs (src/diff/trim/*).
+    alias: [
+      { find: /^shiki\/langs$/, replacement: trim("langs.ts") },
+      { find: /^@pierre\/theming\/themes$/, replacement: trim("themes.ts") },
+      { find: /^@pierre\/highlights\/themes\/loader$/, replacement: trim("highlights-loader.ts") },
+      { find: /^@pierre\/highlights$/, replacement: trim("backends-off.ts") },
+      { find: /^shiki\/wasm$/, replacement: trim("backends-off.ts") },
+      { find: /^shiki\/engine\/oniguruma$/, replacement: trim("backends-off.ts") },
+    ],
+  },
   build: {
     outDir: "../crates/cli/ui-dist",
     emptyOutDir: true,

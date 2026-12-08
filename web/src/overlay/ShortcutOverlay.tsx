@@ -37,7 +37,7 @@ function Body() {
       </div>
       <div className="sgrid" data-prr="shortcuts.groups">
         {groups.map((g) => (
-          <div key={g.group} className={`grp-${g.group.toLowerCase()}`} data-prr="shortcuts.group">
+          <div key={g.group} className={`grp-${g.group.toLowerCase().replace(/\s+/g, "-")}`} data-prr="shortcuts.group">
             <h4 data-prr="shortcuts.group.title">{g.group}</h4>
             <div className="rows" data-prr="shortcuts.group.rows">
               {g.items.map((s) => (

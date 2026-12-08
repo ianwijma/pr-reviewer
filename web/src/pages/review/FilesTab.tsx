@@ -1,0 +1,363 @@
+import { useMemo, useState, type KeyboardEvent, type Ref } from "react";
+import { DiffView, type DiffAnnotationInput, type DiffFile, type DiffViewHandle } from "../../diff/DiffView";
+import type { DiffLayout } from "../../generated/DiffLayout";
+import type { DiffRange } from "../../generated/DiffRange";
+import type { DiffRangeKind } from "../../generated/DiffRangeKind";
+import type { PrDetail } from "../../generated/PrDetail";
+import type { Thread } from "../../generated/Thread";
+import { FileTree } from "./FileTree";
+import {
+  fileNotice,
+  outdatedThreads,
+  STATUS_CLASS,
+  STATUS_LETTER,
+  type PreparedFile,
+} from "./model";
+import { LaterButton, Stat } from "./parts";
+import { ThreadBox } from "./ThreadBox";
+
+const activate = (fn: () => void) => (e: KeyboardEvent) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    fn();
+  }
+};
+
+function Segment({
+  prr,
+  on,
+  disabled,
+  title,
+  onClick,
+  children,
+}: {
+  prr: string;
+  on: boolean;
+  disabled?: boolean;
+  title?: string;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <span
+      className={on ? "on" : undefined}
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-pressed={on}
+      aria-disabled={disabled ? "true" : undefined}
+      data-selected={on ? "" : undefined}
+      data-disabled={disabled ? "" : undefined}
+      title={title}
+      data-ui="segment"
+      onClick={disabled ? undefined : onClick}
+      onKeyDown={disabled ? undefined : activate(onClick)}
+      data-prr={prr}
+    >
+      {children}
+    </span>
+  );
+}
+
+function ToggleChip({ prr, keyHint, onClick, children, title }: { prr: string; keyHint?: string; onClick: () => void; children: string; title?: string }) {
+  return (
+    <span
+      className="chip outline cursor-pointer"
+      role="button"
+      tabIndex={0}
+      title={title}
+      data-ui="chip"
+      data-tone="outline"
+      onClick={onClick}
+      onKeyDown={activate(onClick)}
+      data-prr={prr}
+    >
+      {children}
+      {keyHint && (
+        <>
+          {" "}
+          <span className="kbd" data-ui="keycap" data-prr={`${prr}.key`}>{keyHint}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+function Notice({ prr, tone, children }: { prr: string; tone?: "warn" | "bad"; children: React.ReactNode }) {
+  return (
+    <div className="m-2 p-2" role="status" style={{ fontSize: 12 }} data-ui="notice" data-tone={tone} data-prr={prr}>
+      {children}
+    </div>
+  );
+}
+
+export interface FilesTabProps {
+  detail: PrDetail;
+  /** All files of the current range, prepared (whitespace transform applied). */
+  prepared: PreparedFile[];
+  /** After the noise filter. */
+  visible: PreparedFile[];
+  /** After the text filter (what the tree lists). */
+  listed: PreparedFile[];
+  noiseCount: number;
+  filesState: "loading" | "error" | "ready";
+  onRetry: () => void;
+  shown: number;
+  changedFiles: number;
+  range: DiffRange | undefined;
+  rangeKind: DiffRangeKind;
+  rangeNotice: string | null;
+  interdiffDisabled: string | null;
+  onRange: (r: DiffRangeKind) => void;
+  layout: DiffLayout;
+  continuous: boolean;
+  hideNoise: boolean;
+  hideWhitespace: boolean;
+  onLayout: (l: DiffLayout) => void;
+  onContinuous: () => void;
+  onNoise: () => void;
+  onWhitespace: () => void;
+  current: PreparedFile | undefined;
+  currentIndex: number;
+  onSelect: (path: string) => void;
+  onVisibleFileChange: (path: string) => void;
+  onToggleViewed: (path: string, viewed: boolean) => void;
+  onViewedNext: () => void;
+  filter: string;
+  onFilter: (q: string) => void;
+  hunk: { index: number; count: number };
+  diffRef: Ref<DiffViewHandle>;
+  threads: Thread[];
+  now: number;
+}
+
+function threadCounts(threads: Thread[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const t of threads) out[t.path] = (out[t.path] ?? 0) + 1;
+  return out;
+}
+
+export function FilesTab(p: FilesTabProps) {
+  const [railOpen, setRailOpen] = useState(true);
+  const cur = p.current;
+  // Memoized: DiffView re-parses and re-versions its items whenever these identities change.
+  const diffFiles = useMemo<DiffFile[]>(
+    () =>
+      p.visible
+        .filter((f) => f.patch && !f.file.binary)
+        .map((f) => ({ path: f.file.path, patch: f.patch ?? "", status: f.file.status, oldPath: f.file.oldPath })),
+    [p.visible],
+  );
+  const annotations = useMemo<DiffAnnotationInput[]>(
+    () =>
+      p.threads
+        .filter((t) => !t.outdated && t.line != null && diffFiles.some((f) => f.path === t.path))
+        .map((t) => ({ path: t.path, side: t.side, line: t.line ?? 0, node: <ThreadBox thread={t} now={p.now} /> })),
+    [p.threads, diffFiles, p.now],
+  );
+  const notice = cur ? fileNotice(cur.file) : null;
+  const outdated = cur ? outdatedThreads(p.threads, cur.file.path) : [];
+  const githubFiles = `${p.detail.url}/files`;
+  const empty = p.filesState === "ready" && p.prepared.length === 0;
+  const allNoise = p.filesState === "ready" && p.prepared.length > 0 && p.visible.length === 0;
+
+  let body: React.ReactNode;
+  if (p.filesState === "loading") {
+    body = (
+      <div className="p-3 flex flex-col gap-3" aria-busy="true" aria-label="Loading files" data-prr="review.state.loading">
+        {["80%", "60%", "70%", "90%", "55%", "75%"].map((w, i) => (
+          <div key={i} className="skl" style={{ width: w }} data-ui="skeleton" data-prr="review.state.loading.row" />
+        ))}
+      </div>
+    );
+  } else if (p.filesState === "error") {
+    body = (
+      <div className="m-3 p-2" role="alert" style={{ fontSize: 12 }} data-ui="notice" data-tone="bad" data-prr="review.state.error">
+        <b data-prr="review.state.error.title">Could not load the files.</b>{" "}
+        <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={p.onRetry} data-prr="review.state.error.action">Retry</button>
+      </div>
+    );
+  } else if (empty) {
+    body = (
+      <div className="emp" data-ui="empty" data-prr="review.state.empty">
+        <b data-prr="review.state.empty.title">No changed files</b>
+        <span data-prr="review.state.empty.hint">This pull request has no file changes{p.rangeKind === "sinceReview" ? " since your review" : ""}.</span>
+      </div>
+    );
+  } else if (allNoise) {
+    body = (
+      <div className="emp" data-ui="empty" data-prr="review.state.noise">
+        <b data-prr="review.state.noise.title">All {p.prepared.length} files are hidden as noise</b>
+        <span data-prr="review.state.noise.hint">Lock files, generated and vendored files{p.hideWhitespace ? ", whitespace-only files" : ""}.</span>
+        <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={p.onNoise} data-prr="review.state.noise.action">Show them</button>
+      </div>
+    );
+  } else if (cur && notice) {
+    body = (
+      <div className="emp" data-ui="empty" data-prr="review.viewer.notice">
+        <b data-prr="review.viewer.notice.title">
+          {notice === "binary" ? "Binary file not shown" : notice === "tooLarge" ? "Diff too large to show here" : "No content changes"}
+        </b>
+        <span data-prr="review.viewer.notice.hint">
+          {notice === "tooLarge" ? "GitHub did not return a patch for this file." : notice === "binary" ? "There is no text diff for this file." : "The file was renamed or its mode changed."}
+        </span>
+        {notice !== "noContent" && (
+          <a className="btn sm" href={githubFiles} target="_blank" rel="noopener noreferrer" data-ui="button" data-size="sm" data-prr="review.viewer.notice.action">
+            Open on GitHub ↗
+          </a>
+        )}
+      </div>
+    );
+  } else if (cur && !cur.patch) {
+    body = (
+      <div className="emp" data-ui="empty" data-prr="review.viewer.notice">
+        <b data-prr="review.viewer.notice.title">Only whitespace changes</b>
+        <span data-prr="review.viewer.notice.hint">Whitespace is hidden. Press w to show these changes.</span>
+        <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={p.onWhitespace} data-prr="review.viewer.notice.action">Show whitespace</button>
+      </div>
+    );
+  } else {
+    body = (
+      <DiffView
+        ref={p.diffRef}
+        files={diffFiles}
+        layout={p.layout}
+        continuous={p.continuous}
+        currentPath={cur?.file.path}
+        annotations={annotations}
+        onVisibleFileChange={p.onVisibleFileChange}
+      />
+    );
+  }
+
+  return (
+    <>
+      <div className="grid files" data-prr="review.grid">
+        <FileTree
+          files={p.listed}
+          currentPath={cur?.file.path}
+          threadCounts={threadCounts(p.threads)}
+          noiseCount={p.noiseCount}
+          noiseHidden={p.hideNoise}
+          totalFiles={p.prepared.length}
+          filter={p.filter}
+          onFilter={p.onFilter}
+          onSelect={p.onSelect}
+          onToggleViewed={p.onToggleViewed}
+          onToggleNoise={p.onNoise}
+        />
+
+        <div className="viewer" data-surface="panel" data-prr="review.viewer">
+          <div className="dtool" data-prr="review.viewer.toolbar">
+            <div className="seg" role="group" aria-label="Diff layout" data-ui="segmented" data-prr="review.viewer.toolbar.layout">
+              <Segment prr="review.viewer.toolbar.layout.option" on={p.layout === "unified"} onClick={() => p.onLayout("unified")}>Unified</Segment>
+              <Segment prr="review.viewer.toolbar.layout.option" on={p.layout === "split"} onClick={() => p.onLayout("split")}>Split</Segment>
+            </div>
+            <span className="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.layout.key">u</span>
+            <div className="seg" role="group" aria-label="Range" data-ui="segmented" data-prr="review.viewer.toolbar.range">
+              <Segment prr="review.viewer.toolbar.range.option" on={p.rangeKind === "all"} onClick={() => p.onRange("all")}>All</Segment>
+              <Segment
+                prr="review.viewer.toolbar.range.option"
+                on={p.rangeKind === "sinceReview"}
+                disabled={p.interdiffDisabled != null}
+                title={p.interdiffDisabled ?? undefined}
+                onClick={() => p.onRange("sinceReview")}
+              >
+                {p.detail.myLastReviewSha ? `Since my review at ${p.detail.myLastReviewSha.slice(0, 7)}` : "Since my review"}
+              </Segment>
+            </div>
+            <span className="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.range.key">i</span>
+            <ToggleChip prr="review.viewer.toolbar.whitespace" keyHint="w" onClick={p.onWhitespace}>
+              {p.hideWhitespace ? "Whitespace hidden" : "Whitespace shown"}
+            </ToggleChip>
+            <ToggleChip prr="review.viewer.toolbar.noise" keyHint="h" onClick={p.onNoise}>
+              {p.hideNoise ? "Noise hidden" : "Noise shown"}
+            </ToggleChip>
+            <ToggleChip prr="review.viewer.toolbar.continuous" onClick={p.onContinuous} title="One file at a time, or all files in one scroll">
+              {p.continuous ? "Continuous scroll" : "One file at a time"}
+            </ToggleChip>
+            <span className="spacer flex-1" data-prr="review.viewer.toolbar.spacer" />
+            <span data-text="secondary" style={{ fontSize: 12 }} data-prr="review.viewer.toolbar.hunk-position">
+              {p.hunk.count > 0 ? `Hunk ${p.hunk.index + 1}/${p.hunk.count}` : "No hunks"}
+            </span>
+            <span className="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.hunk-key">j</span>
+            <span className="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.hunk-key">k</span>
+            <button type="button" className="btn sm soft" data-ui="button" data-variant="soft" data-size="sm" disabled={!cur} onClick={p.onViewedNext} data-prr="review.viewer.toolbar.viewed-next">
+              Viewed, next file <span className="kbd" data-ui="keycap" data-prr="review.viewer.toolbar.viewed-next.key">v</span>
+            </button>
+          </div>
+
+          {p.rangeNotice && <Notice prr="review.viewer.range-notice" tone="warn">{p.rangeNotice}</Notice>}
+          {p.shown < p.changedFiles && p.rangeKind === "all" && (
+            <Notice prr="review.viewer.paging-notice" tone="warn">
+              {p.shown.toLocaleString("en-US")} of {p.changedFiles.toLocaleString("en-US")} files shown.{" "}
+              <a href={githubFiles} target="_blank" rel="noopener noreferrer" data-ui="link" data-prr="review.viewer.paging-notice.link">Open on GitHub ↗</a>
+            </Notice>
+          )}
+
+          {cur && (
+            <div className="fhead" data-prr="review.viewer.file-header">
+              <span className={`st ${STATUS_CLASS[cur.file.status]}`} data-status={cur.file.status} data-prr="review.viewer.file-header.status">{STATUS_LETTER[cur.file.status]}</span>
+              <span className="mono" style={{ fontWeight: 600 }} data-prr="review.viewer.file-header.path">
+                {cur.file.oldPath && cur.file.oldPath !== cur.file.path ? `${cur.file.oldPath} → ${cur.file.path}` : cur.file.path}
+              </span>
+              <Stat add={cur.file.additions} del={cur.file.deletions} prr="review.viewer.file-header" />
+              {cur.file.viewed === "dismissed" && (
+                <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="review.viewer.file-header.dismissed">changed since viewed</span>
+              )}
+              <span className="spacer flex-1" data-prr="review.viewer.file-header.spacer" />
+              <span data-text="secondary" style={{ fontSize: 12 }} data-prr="review.viewer.file-header.position">
+                File {p.currentIndex + 1} of {p.visible.length}
+              </span>
+            </div>
+          )}
+
+          {outdated.length > 0 && (
+            <div className="outdated" data-prr="review.viewer.outdated">
+              {outdated.map((t) => (
+                <ThreadBox key={t.id} thread={t} now={p.now} prr="review.viewer.outdated.thread" variant="outdated" />
+              ))}
+            </div>
+          )}
+
+          <div className="dscroll diff" data-ui="scroll" data-prr="review.viewer.diff">
+            {body}
+          </div>
+        </div>
+
+        <aside className="pane rail" aria-label="AI findings" data-surface="panel" data-collapsed={railOpen ? undefined : ""} data-prr="review.findings">
+          <div className="pane-h" data-ui="panel-header" data-prr="review.findings.header">
+            AI findings <span className="chip ai" data-ui="chip" data-tone="ai" data-prr="review.findings.header.count">0</span>
+            <span className="spacer" data-prr="review.findings.header.spacer" />
+            <button
+              type="button"
+              className="btn sm ghost"
+              data-ui="button"
+              data-variant="ghost"
+              data-size="sm"
+              aria-expanded={railOpen}
+              aria-label={railOpen ? "Collapse AI findings" : "Expand AI findings"}
+              onClick={() => setRailOpen(!railOpen)}
+              data-prr="review.findings.header.toggle"
+            >
+              {railOpen ? "▾" : "▸"}
+            </button>
+          </div>
+          {railOpen && (
+            <>
+              <div style={{ display: "flex", gap: 6, alignItems: "center", padding: "6px 8px", borderBottom: "1px solid var(--border)" }} data-ui="subbar" data-prr="review.findings.engine-row">
+                <span className="spacer" style={{ flex: 1 }} data-prr="review.findings.engine-row.spacer" />
+                <LaterButton prr="review.findings.engine-row.start" variant="ai" keyHint="⇧I">Start AI review…</LaterButton>
+              </div>
+              <div className="list" data-ui="scroll" data-prr="review.findings.list">
+                <div className="emp" data-ui="empty" data-prr="review.findings.empty">
+                  <b data-prr="review.findings.empty.title">AI review comes in a later version</b>
+                  <span data-text="secondary" data-prr="review.findings.empty.hint">Findings will appear here. AI only runs when you start it.</span>
+                </div>
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
+    </>
+  );
+}

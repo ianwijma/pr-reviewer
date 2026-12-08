@@ -1,0 +1,130 @@
+import type { PrDetail } from "../../generated/PrDetail";
+import { relativeAgo } from "../../shell/time";
+import { GithubForge } from "../inbox/ForgeLogo";
+import {
+  ciHeadline,
+  conversationCount,
+  mergeLine,
+  REVIEWER_LABEL,
+  reviewerName,
+  REVIEW_TABS,
+  TAB_LABEL,
+  type ReviewTab,
+} from "./model";
+import { Avatar, LaterButton, Stat } from "./parts";
+
+const STATE_CHIP = {
+  open: { text: "Open", tone: "low" },
+  merged: { text: "Merged", tone: "accent" },
+  closed: { text: "Closed", tone: "high" },
+} as const;
+
+const TAB_KEY: Record<ReviewTab, string> = { overview: "1", files: "2", conversation: "3", checks: "4" };
+
+export interface HeaderProps {
+  detail: PrDetail;
+  prKey: string;
+  tab: ReviewTab;
+  onTab: (tab: ReviewTab) => void;
+  now: number;
+  viewed: { done: number; total: number };
+  /** A newer head arrived while the screen was open (B16). */
+  updated: boolean;
+  onAckUpdated: () => void;
+}
+
+export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckUpdated }: HeaderProps) {
+  const s = detail.summary;
+  const state = STATE_CHIP[s.state];
+  const ci = ciHeadline(detail.checks);
+  const pct = viewed.total > 0 ? Math.round((viewed.done / viewed.total) * 100) : 0;
+  const tabHref = (t: ReviewTab) => `/pr/${encodeURIComponent(prKey)}?tab=${t}`;
+  return (
+    <div className="phead" data-prr="review.header">
+      <div className="l1" data-prr="review.header.title-row">
+        <GithubForge prr="review.header.forge" />
+        <span className="mono" data-text="secondary" data-prr="review.header.ref">{s.repo} #{s.ref.number}</span>
+        <h1 className="min-w-0 truncate" title={s.title} data-prr="review.header.title">{s.title}</h1>
+        <span className={`chip ${state.tone === "accent" ? "acc" : state.tone}`} data-ui="chip" data-tone={state.tone} data-prr="review.header.state">{state.text}</span>
+        {s.draft && <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="review.header.draft">Draft</span>}
+        {updated && (
+          <button
+            type="button"
+            className="chip acc"
+            data-ui="chip"
+            data-tone="accent"
+            role="status"
+            title="New commits arrived. Click to dismiss."
+            onClick={onAckUpdated}
+            data-prr="review.header.updated"
+          >
+            Updated
+          </button>
+        )}
+        <span className="chip outline" data-ui="chip" data-tone="outline" data-disabled="" title="Risk comes in a later version" data-prr="review.header.risk">Risk —</span>
+        <span className="chip outline" data-ui="chip" data-tone="outline" title="No checkout: AI reads diff and fetched files only" data-prr="review.header.mode">API only</span>
+        <span className="spacer" data-prr="review.header.spacer" />
+        <LaterButton prr="review.header.action.approve" variant="ok" small={false} keyHint="⇧A">Approve…</LaterButton>
+        <LaterButton prr="review.header.action.request-changes" variant="danger" small={false} keyHint="⇧R">Request changes…</LaterButton>
+        <LaterButton prr="review.header.action.merge" small={false} keyHint="⇧M">Merge…</LaterButton>
+        <LaterButton prr="review.header.action.more" variant="ghost" small={false}>⋯</LaterButton>
+      </div>
+      <div className="l2" data-prr="review.header.meta-row">
+        <span data-prr="review.header.branches">
+          <span className="mono" data-prr="review.header.branches.head">{detail.headRef}</span> →{" "}
+          <span className="mono" data-prr="review.header.branches.base">{detail.baseRef}</span>
+        </span>
+        <span data-prr="review.header.author">{s.author.login} · {relativeAgo(Date.parse(s.createdAt), now)}</span>
+        <span data-prr="review.header.stats">
+          <Stat add={s.additions} del={s.deletions} prr="review.header.stats" /> · {detail.changedFiles} files
+        </span>
+        <span data-prr="review.header.checks">
+          <span className={`ci ${ci.cls}`} data-ui="ci" data-ci={ci.cls} data-prr="review.header.checks.icon">{ci.glyph}</span> {ci.text}
+        </span>
+        <span data-prr="review.header.mergeable">{mergeLine(detail)}</span>
+        <span data-prr="review.header.reviewers">
+          Reviewers:{" "}
+          {detail.reviewers.length === 0 && <span data-text="secondary" data-prr="review.header.reviewers.none">none</span>}
+          {detail.reviewers.map((r, i) => (
+            <span key={r.login} data-state={r.state} data-prr="review.header.reviewers.item">
+              {i > 0 && " · "}
+              <Avatar login={r.login} mine={r.isMe} bot={r.isBot} prr="review.header.reviewers.avatar" />
+              {!r.isMe && <span className="sr-only" data-prr="review.header.reviewers.name">{reviewerName(r)}</span>}{" "}
+              <span data-prr="review.header.reviewers.state">{REVIEWER_LABEL[r.state]}</span>
+            </span>
+          ))}
+        </span>
+        <span className="chip ai" data-ui="chip" data-tone="ai" data-disabled="" title="AI review comes in a later version" data-prr="review.header.ai-status">AI review · not started</span>
+      </div>
+      <nav className="tabs" aria-label="PR tabs" data-prr="review.tabs">
+        {REVIEW_TABS.map((t) => (
+          <a
+            key={t}
+            href={tabHref(t)}
+            aria-current={t === tab ? "true" : "false"}
+            data-current={t === tab ? "" : undefined}
+            data-ui="tab"
+            data-tab={t}
+            onClick={(e) => {
+              e.preventDefault();
+              onTab(t);
+            }}
+            data-prr="review.tabs.tab"
+          >
+            <span data-prr="review.tabs.tab.label">{TAB_LABEL[t]}</span>
+            {t === "files" && <span className="chip" data-ui="chip" data-prr="review.tabs.tab.count">{detail.changedFiles}</span>}
+            {t === "conversation" && <span className="chip" data-ui="chip" data-prr="review.tabs.tab.count">{conversationCount(detail)}</span>}
+            <span className="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">{TAB_KEY[t]}</span>
+          </a>
+        ))}
+        <span className="spacer flex-1" data-prr="review.tabs.spacer" />
+        <span data-text="secondary" style={{ alignSelf: "center", fontSize: 12 }} data-prr="review.tabs.progress">
+          Viewed {viewed.done} of {viewed.total}{" "}
+          <span className="progress" data-ui="progress" style={{ display: "inline-block", verticalAlign: "middle" }} data-prr="review.tabs.progress.bar">
+            <i data-ui="progress-fill" style={{ width: `${pct}%` }} data-prr="review.tabs.progress.bar.fill" />
+          </span>
+        </span>
+      </nav>
+    </div>
+  );
+}

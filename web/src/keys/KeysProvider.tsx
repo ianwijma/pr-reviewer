@@ -57,6 +57,8 @@ export function KeysProvider({ children, ui = defaultUiStore }: { children?: Rea
     for (const keys of distinct) {
       map[bindingFor(keys)] = (event) => {
         const typing = isTypingTarget(event.target);
+        // Enter on a focused button or link activates that control, not a page shortcut.
+        if (keys === "Enter" && event.target instanceof HTMLElement && event.target.closest("button, a[href], summary, [role='button']")) return;
         for (const s of shortcuts) {
           if (s.later || s.keys !== keys || !api.scopes.isActive(s)) continue;
           if (typing && !s.allowTyping) continue;

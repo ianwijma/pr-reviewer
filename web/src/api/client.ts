@@ -1,12 +1,23 @@
 import type { AccountView } from "../generated/AccountView";
 import type { AppState } from "../generated/AppState";
+import type { DiffRangeKind } from "../generated/DiffRangeKind";
+import type { FilesResponse } from "../generated/FilesResponse";
 import type { InboxResponse } from "../generated/InboxResponse";
 import type { LocalUpdate } from "../generated/LocalUpdate";
+import type { MetricEventIn } from "../generated/MetricEventIn";
+import type { PrDetail } from "../generated/PrDetail";
 import type { RepoGroup } from "../generated/RepoGroup";
 import type { Settings } from "../generated/Settings";
 import type { ThemeList } from "../generated/ThemeList";
 import type { TokenTestResult } from "../generated/TokenTestResult";
+import type { ViewedState } from "../generated/ViewedState";
 import type { WatchedRepoView } from "../generated/WatchedRepoView";
+
+/** Answer of PUT /api/prs/:key/viewed (spec 5.5; the spec names no type). */
+export interface ViewedResponse {
+  path: string;
+  viewed: ViewedState;
+}
 
 /** Body of PUT /api/watched-repos (the spec names no type; owner/name pairs). */
 export interface WatchedReposBody {
@@ -35,7 +46,7 @@ function messageFrom(body: unknown, fallback: string): string {
   return typeof body === "string" && body ? body : fallback;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -43,6 +54,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       credentials: "include",
       headers: body === undefined ? { accept: "application/json" } : { accept: "application/json", "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      ...(keepalive ? { keepalive: true } : {}),
     });
   } catch (e) {
     throw new ApiError(0, e instanceof Error ? e.message : "Network error");
@@ -75,5 +87,13 @@ export const api = {
   settings: () => request<Settings>("GET", "/api/settings"),
   saveSettings: (settings: Settings) => request<Settings>("PUT", "/api/settings", settings),
   themes: () => request<ThemeList>("GET", "/api/themes"),
+  pr: (prKey: string) => request<PrDetail>("GET", `/api/prs/${encodeURIComponent(prKey)}`),
+  prFiles: (prKey: string, range: DiffRangeKind) =>
+    request<FilesResponse>("GET", `/api/prs/${encodeURIComponent(prKey)}/files?range=${range}`),
+  setViewed: (prKey: string, path: string, viewed: boolean) =>
+    request<ViewedResponse>("PUT", `/api/prs/${encodeURIComponent(prKey)}/viewed`, { path, viewed }),
+  /** `keepalive` lets the request outlive the page when it is sent while leaving. */
+  postMetrics: (events: MetricEventIn[], keepalive = false) =>
+    request<void>("POST", "/api/metrics/events", { events }, keepalive),
   shutdown: () => request<void>("POST", "/api/shutdown"),
 };

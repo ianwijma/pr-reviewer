@@ -61,6 +61,7 @@ export function TopBar() {
   // The settings mockups show only the theme toggle in the status area.
   const settingsScreen = pathname.startsWith("/settings");
   const inboxScreen =pathname.startsWith("/inbox");
+  const reviewScreen = pathname.startsWith("/pr/");
 
   const budget = live.budget ?? inbox.data?.budget ?? null;
   const syncedAtMs = live.lastSyncAt ?? (inbox.data?.syncedAt ? Date.parse(inbox.data.syncedAt) : NaN);
@@ -144,7 +145,22 @@ export function TopBar() {
         <div className="spacer" data-prr="app.topbar.spacer" />
       )}
       <div className="status" data-prr="app.topbar.status">
-        {!settingsScreen && (
+        {reviewScreen && (
+          <>
+            <span className="chip outline" data-ui="chip" data-tone="outline" data-disabled="" title="Queue comes in a later version" data-prr="app.topbar.status.queue">— in queue</span>
+            <span data-prr="app.topbar.status.prev">
+              <button type="button" disabled data-disabled="" title="Comes in a later version" className="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.prev.button">
+                ‹ Prev <span className="kbd" data-ui="keycap" data-prr="app.topbar.status.prev.key">⇧N</span>
+              </button>
+            </span>
+            <span data-prr="app.topbar.status.next">
+              <button type="button" disabled data-disabled="" title="Comes in a later version" className="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.next.button">
+                Next PR › <span className="kbd" data-ui="keycap" data-prr="app.topbar.status.next.key">n</span>
+              </button>
+            </span>
+          </>
+        )}
+        {!settingsScreen && !reviewScreen && (
           <>
             {budget && <BudgetStatus budget={budget} now={now} />}
             <span data-prr="app.topbar.status.sync" data-text="secondary" data-syncing={live.syncing ? "" : undefined}>{syncText}</span>

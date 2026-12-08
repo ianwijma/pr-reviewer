@@ -1,0 +1,123 @@
+/* Review screen LAYOUT only, ported from the <style> blocks of docs/designs/review.html, review-overview.html,
+   review-conversation.html, review-checks.html and states.html (decision 69, same method as inbox.css).
+   Colours, surfaces, radii and shadows come from the theme tokens, never from here.
+   The mockups have one stylesheet per page; the app bundles them all, so every rule is scoped to the review
+   screen. The four tabs share one shell: `.grid` carries a tab modifier (files, ov, conv, checks).
+   Deviations from the mockups: `.col` sits inside the shell's `.main` (which already supplies the outer
+   inset), the tree and the tab bodies scroll, and `.inl` has less left margin (the diff library's gutter is
+   not the mockup's 118px). Imported unlayered so it beats Tailwind's preflight. */
+[data-screen="review"] .col { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; }
+[data-screen="review"] .phead { border-bottom: 1px solid var(--border); padding: 8px 12px 0; }
+[data-screen="review"] .l1 { display: flex; align-items: center; gap: 8px; }
+[data-screen="review"] .l1 h1 { font-size: 15px; font-weight: 650; }
+[data-screen="review"] .l2 { display: flex; align-items: center; gap: 12px; margin: 4px 0 6px; font-size: 12px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+[data-screen="review"] .tabs { display: flex; gap: 2px; }
+[data-screen="review"] .tabs a { padding: 6px 12px; border-bottom: 2px solid transparent; font-weight: 500; display: flex; gap: 6px; align-items: center; }
+[data-screen="review"] .tabs a[aria-current="true"] { font-weight: 650; }
+[data-screen="review"] .tabs .kbd { font-size: 10px; line-height: 15px; }
+[data-screen="review"] .progress { height: 4px; width: 80px; overflow: hidden; }
+[data-screen="review"] .progress i { display: block; height: 100%; width: 0; }
+[data-screen="review"] a[data-ui="link"] { text-decoration: underline; text-underline-offset: 3px; }
+[data-screen="review"] .disclosure { font-style: italic; font-size: 12px; margin-top: 4px; }
+
+/* grid: one pane row below the header; the modifier says how the tab fills it */
+[data-screen="review"] .grid { flex: 1; min-height: 0; margin-top: var(--pane-gap, 0px); }
+[data-screen="review"] .grid.files { display: flex; gap: var(--pane-gap, 0px); }
+[data-screen="review"] .grid.ov { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--pane-gap, 0px); align-content: start; overflow: auto; }
+[data-screen="review"] .grid.conv { display: flex; }
+[data-screen="review"] .grid.checks { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--pane-gap, 0px); }
+
+/* files tab: tree | viewer | findings rail */
+[data-screen="review"] .tree { width: 268px; flex: none; overflow: auto; padding: 6px 0; }
+[data-screen="review"] .tree .grp { padding: 7px 12px 3px; display: flex; gap: 6px; align-items: center; font-weight: 650; }
+[data-screen="review"] .tree .grp .seg { font-weight: 400; }
+[data-screen="review"] .tree .f { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 12px; margin: 0 6px; cursor: pointer; }
+[data-screen="review"] .tree .f.cur { font-weight: 600; }
+[data-screen="review"] .tree .f .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; }
+[data-screen="review"] .tree .f .v { width: 12px; font-size: 11px; cursor: pointer; flex: none; }
+[data-screen="review"] .tree .f .add, [data-screen="review"] .tree .f .del { font-size: 11px; flex: none; }
+[data-screen="review"] .st { font: 700 10px var(--mono); width: 12px; text-align: center; flex: none; }
+[data-screen="review"] .noise { margin: 8px 8px 0; padding: 6px 8px; border: 1px dashed transparent; font-size: 12px; display: flex; gap: 6px; align-items: center; }
+[data-screen="review"] .viewer { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* flex-wrap: when --app-inset / --pane-gap narrow the viewer the trailing group drops to a second row instead of being cut off */
+[data-screen="review"] .dtool { white-space: nowrap; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+[data-screen="review"] .dtool [data-prr="review.viewer.toolbar.hunk-position"] { margin-left: auto; }
+[data-screen="review"] .seg { display: inline-flex; padding: 2px; gap: 2px; overflow: visible; }
+[data-screen="review"] .seg span { white-space: nowrap; padding: 2px 7px; font-size: 12px; font-weight: 500; cursor: pointer; }
+[data-screen="review"] .seg span[data-disabled] { cursor: not-allowed; }
+[data-screen="review"] .seg span.on { font-weight: 650; }
+[data-screen="review"] .fhead { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
+[data-screen="review"] .dscroll { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+[data-screen="review"] .dscroll > * { flex: 1; min-height: 0; }
+[data-screen="review"] .outdated { max-height: 34%; overflow: auto; border-bottom: 1px solid var(--border); flex: none; }
+[data-screen="review"] .outdated .inl { margin: 6px 12px; }
+[data-screen="review"] .inl { margin: 4px 12px 6px 12px; border: 1px solid transparent; font-family: var(--font); font-size: 12.5px; line-height: 1.45; white-space: normal; }
+[data-screen="review"] .inl .h { display: flex; align-items: center; gap: 6px; padding: 5px 10px; }
+[data-screen="review"] .inl .b { padding: 0 10px 8px; }
+[data-screen="review"] .inl .b .md { gap: 4px; }
+[data-screen="review"] .inl .f { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); align-items: center; }
+[data-screen="review"] .rail { width: 330px; flex: none; display: flex; flex-direction: column; }
+[data-screen="review"] .rail[data-collapsed] { width: auto; align-self: flex-start; }
+[data-screen="review"] .rail .list { padding: 8px; overflow: auto; flex: 1; }
+
+/* overview tab */
+[data-screen="review"] .stack { display: grid; gap: var(--pane-gap, 14px); align-content: start; min-width: 0; }
+[data-screen="review"] .ov .card .cb { padding: 10px 14px; gap: 8px; }
+[data-screen="review"] .md { display: grid; gap: 6px; font-size: 13px; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
+[data-screen="review"] .md h3 { font-size: 13px; margin: 6px 0 0; }
+[data-screen="review"] .md p { margin: 0; }
+[data-screen="review"] .md ul, [data-screen="review"] .md ol { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+[data-screen="review"] .md code, [data-screen="review"] .inline-code { font-family: var(--mono); font-size: 12px; padding: 0 4px; }
+[data-screen="review"] .md pre { margin: 0; padding: 6px 8px; overflow: auto; }
+[data-screen="review"] .md pre code { padding: 0; }
+[data-screen="review"] .md blockquote { margin: 0; padding-left: 10px; border-left: 3px solid var(--border); }
+[data-screen="review"] .md table { border-collapse: collapse; }
+[data-screen="review"] .md th, [data-screen="review"] .md td { padding: 2px 8px; border: 1px solid var(--border); text-align: left; }
+[data-screen="review"] .issue { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+
+/* conversation tab */
+[data-screen="review"] .grid.conv > .card { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+[data-screen="review"] .conv .card .cb { padding: 8px 16px; gap: 0; overflow: auto; display: block; flex: 1; min-height: 0; }
+[data-screen="review"] .ti { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 10px; }
+[data-screen="review"] .ti .lane { display: flex; flex-direction: column; align-items: center; padding-top: 2px; }
+[data-screen="review"] .ti .lane .line { flex: 1; width: 2px; margin-top: 3px; background: var(--border); }
+[data-screen="review"] .ti:last-child .lane .line { display: none; }
+[data-screen="review"] .ti .lane .avatar, [data-screen="review"] .ti .lane .ic { flex: none; }
+[data-screen="review"] .ti .ic { width: 22px; height: 22px; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+[data-screen="review"] .ti .body { padding-bottom: 10px; min-width: 0; font-size: 13px; line-height: 1.45; }
+[data-screen="review"] .ti .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px; }
+[data-screen="review"] .ti .head .spacer { flex: 1; }
+[data-screen="review"] .ti .head time { font-size: 12px; }
+[data-screen="review"] .ti .box { margin-top: 4px; padding: 6px 10px; border: 1px solid transparent; }
+[data-screen="review"] .ti .box + .box { margin-top: 6px; }
+[data-screen="review"] .ti .acts { display: flex; gap: 6px; margin-top: 6px; }
+[data-screen="review"] .ti .box .inl { margin: 0; }
+[data-screen="review"] .cm { display: grid; gap: 2px; font-family: var(--mono); font-size: 12px; }
+[data-screen="review"] .cm .c { display: flex; gap: 10px; }
+[data-screen="review"] .cm .c .sha { flex: none; }
+
+/* checks tab */
+[data-screen="review"] .checks > .card { min-width: 0; display: flex; flex-direction: column; }
+[data-screen="review"] .checks .card .cb { padding: 0; overflow: auto; display: block; flex: 1; min-height: 0; }
+[data-screen="review"] .checks .card .cb.pad { padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+[data-screen="review"] table.t { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+[data-screen="review"] table.t th, [data-screen="review"] table.t td { padding: 6px 10px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+[data-screen="review"] table.t th:nth-child(1), [data-screen="review"] table.t td:nth-child(1) { width: 30px; text-align: center; padding: 6px 4px 6px 12px; }
+[data-screen="review"] table.t th:nth-child(3), [data-screen="review"] table.t td:nth-child(3) { width: 110px; }
+[data-screen="review"] table.t th:nth-child(4), [data-screen="review"] table.t td:nth-child(4) { width: 92px; text-align: right; }
+[data-screen="review"] table.t th:nth-child(5), [data-screen="review"] table.t td:nth-child(5) { width: 78px; }
+[data-screen="review"] .sum { display: flex; gap: 14px; align-items: center; padding: 8px 14px; font-size: 12.5px; }
+[data-screen="review"] .ev .row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; min-width: 0; }
+[data-screen="review"] .ev .row .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+[data-screen="review"] .ev .row[data-text="secondary"] { font-size: 12px; line-height: 1.4; }
+[data-screen="review"] .ev h3 { font-size: 12px; font-weight: 650; margin: 2px 0 0; }
+[data-screen="review"] .ev .note { font-size: 12.5px; line-height: 1.45; padding: 8px 10px; border: 1px solid transparent; }
+
+/* draft tray (rule 85: empty until M3) */
+[data-screen="review"] .tray { display: flex; align-items: center; gap: 10px; padding: 7px 12px; }
+[data-screen="review"] .tray .drafts { display: flex; gap: 8px; overflow: hidden; flex: 1; }
+
+/* states (states.html): empty box and loading skeleton */
+[data-screen="review"] .emp { display: grid; gap: 4px; justify-items: start; align-content: start; padding: 8px 12px; border: 1px dashed transparent; }
+[data-screen="review"] .skl { height: 12px; margin: 6px 0; }
+[data-screen="review"] .dscroll > .emp { margin: 12px; flex: none; }

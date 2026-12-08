@@ -112,17 +112,16 @@ test("snooze until update moves the row to Snoozed", async () => {
   await expect.poll(titles).toEqual([target]);
 });
 
-test("Enter does nothing", async () => {
+test("Enter opens the review screen", async () => {
   await sidebar("Watched").click();
   await page.locator('[data-prr="inbox.list.row"]').first().click();
-  const before = page.url();
   let popup = false;
   context.once("page", () => (popup = true));
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(400);
-  expect(page.url()).toBe(before);
+  await expect.poll(pathname).toMatch(/^\/pr\//);
   expect(popup).toBe(false);
-  expect(pathname()).toBe("/inbox");
+  await page.goBack();
+  await expect.poll(pathname).toBe("/inbox");
 });
 
 test("? opens the shortcut overlay and Mod+K a different palette", async () => {
