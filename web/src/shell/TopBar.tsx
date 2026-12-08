@@ -1,0 +1,103 @@
+import * as Popover from "@radix-ui/react-popover";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { useLive } from "../api/events";
+import { useInbox } from "../api/hooks";
+import type { RateBudget } from "../generated/RateBudget";
+import { useTheme } from "../theme/switch";
+import { clockTime, relativeAgo, relativeIn, useNow } from "./time";
+
+const NAV = [
+  { to: "/inbox", label: "Inbox", key: "g i", prefix: "/inbox" },
+  { to: "/bulk", label: "Bulk", key: "g b", prefix: "/bulk" },
+  { to: "/jobs", label: "AI jobs", key: "g j", prefix: "/jobs" },
+  { to: "/metrics", label: "Metrics", key: "g m", prefix: "/metrics" },
+  { to: "/audit", label: "Audit log", key: "g l", prefix: "/audit" },
+  { to: "/settings", label: "Settings", key: "g s", prefix: "/settings" },
+] as const;
+
+const TONE = { green: undefined, amber: "warn", red: "bad" } as const;
+
+function BudgetStatus({ budget, now }: { budget: RateBudget; now: number }) {
+  const tone = TONE[budget.level];
+  const pct = budget.limit > 0 ? Math.round((budget.remaining / budget.limit) * 100) : 0;
+  const reset = Date.parse(budget.resetAt);
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <span role="button" tabIndex={0} className="cursor-pointer" aria-label="GitHub rate budget details" data-prr="app.topbar.status.github-rate">
+          <i className={`dot${tone ? ` ${tone}` : ""}`} data-ui="dot" data-tone={tone} data-level={budget.level} data-prr="app.topbar.status.github-rate.dot" />
+          <span data-prr="app.topbar.status.github-rate.label">GH {budget.remaining.toLocaleString("en-US")} left</span>
+        </span>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="end" sideOffset={6} className="z-50 p-3 min-w-56" data-ui="card" data-surface="raised" data-prr="app.topbar.status.github-rate.popover">
+          <b data-prr="app.topbar.status.github-rate.popover.title">GitHub rate budget</b>
+          <div data-prr="app.topbar.status.github-rate.popover.remaining">
+            {budget.remaining.toLocaleString("en-US")} of {budget.limit.toLocaleString("en-US")} left ({pct}%)
+          </div>
+          {!Number.isNaN(reset) && (
+            <div data-text="secondary" data-prr="app.topbar.status.github-rate.popover.reset">
+              Resets at {clockTime(reset)} ({relativeIn(reset, now)})
+            </div>
+          )}
+          <div data-text="secondary" data-prr="app.topbar.status.github-rate.popover.note">
+            Refresh slows down as the budget falls and pauses below 15%.
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+export function TopBar() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const live = useLive();
+  const inbox = useInbox();
+  const theme = useTheme();
+  const now = useNow();
+
+  const budget = live.budget ?? inbox.data?.budget ?? null;
+  const syncedAtMs = live.lastSyncAt ?? (inbox.data?.syncedAt ? Date.parse(inbox.data.syncedAt) : NaN);
+  let syncText = "Not synced yet";
+  if (live.syncing) syncText = "Syncing…";
+  else if (live.syncError) syncText = "Sync failed";
+  else if (!Number.isNaN(syncedAtMs)) syncText = `Synced ${relativeAgo(syncedAtMs, now)}`;
+
+  return (
+    <header className="topbar" data-prr="app.topbar">
+      <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true" />
+      <span data-prr="app.topbar.decoration" aria-hidden="true" />
+      <div className="brand" data-prr="app.topbar.brand">
+        <i data-prr="app.topbar.brand.mark" />
+        <span data-prr="app.topbar.brand.name">prr</span>
+      </div>
+      <nav className="nav" aria-label="Main" data-prr="app.topbar.nav">
+        {NAV.map((n) => (
+          <Link key={n.to} to={n.to} data-prr="app.topbar.nav.item" data-ui="nav-item" data-current={pathname.startsWith(n.prefix) ? "" : undefined}>
+            <span data-prr="app.topbar.nav.item.label">{n.label}</span>{" "}
+            <span className="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">{n.key}</span>
+          </Link>
+        ))}
+      </nav>
+      <div className="spacer" data-prr="app.topbar.spacer" />
+      <div className="status" data-prr="app.topbar.status">
+        {budget && <BudgetStatus budget={budget} now={now} />}
+        <span data-prr="app.topbar.status.sync" data-text="secondary" data-syncing={live.syncing ? "" : undefined}>{syncText}</span>
+        <span className="chip ai" data-ui="chip" data-tone="ai" data-disabled="" aria-disabled="true" data-prr="app.topbar.status.ai-jobs">AI jobs</span>
+        <span
+          className="chip filter cursor-pointer"
+          data-ui="chip"
+          data-tone="filter"
+          role="button"
+          tabIndex={0}
+          title={`Theme: ${theme.theme}, ${theme.mode}`}
+          onClick={theme.cycleMode}
+          data-prr="app.topbar.status.theme-toggle"
+        >
+          <span data-prr="app.topbar.status.theme-toggle.label">Theme</span>{" "}
+          <span className="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span>
+        </span>
+      </div>
+    </header>
+  );
+}

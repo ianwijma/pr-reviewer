@@ -1,14 +1,16 @@
-import { QueryClient } from "@tanstack/react-query";
-import { createMemoryHistory } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
-import { App } from "./App";
-import { makeRouter } from "./router";
+import { cleanup, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderApp } from "./test/harness";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("App", () => {
-  it("renders the root placeholder on /", async () => {
-    const router = makeRouter(createMemoryHistory({ initialEntries: ["/"] }));
-    render(<App router={router} queryClient={new QueryClient()} />);
-    const root = await screen.findByText("prr");
-    expect(root).toHaveAttribute("data-prr", "app.root");
+  it("renders the shell with the app hooks", async () => {
+    renderApp({ path: "/inbox" });
+    expect(await screen.findByText("Inbox", { selector: "[data-prr='inbox.placeholder']" })).toBeInTheDocument();
+    expect(document.querySelector('[data-prr="app.shell"]')).toHaveAttribute("data-screen", "inbox");
   });
 });

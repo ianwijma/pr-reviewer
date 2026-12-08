@@ -1,0 +1,77 @@
+import type { AccountView } from "../generated/AccountView";
+import type { AppState } from "../generated/AppState";
+import type { InboxResponse } from "../generated/InboxResponse";
+import type { LocalUpdate } from "../generated/LocalUpdate";
+import type { RepoGroup } from "../generated/RepoGroup";
+import type { Settings } from "../generated/Settings";
+import type { ThemeList } from "../generated/ThemeList";
+import type { TokenTestResult } from "../generated/TokenTestResult";
+
+/** Body of PUT /api/watched-repos (the spec names no type; owner/name pairs). */
+export interface WatchedReposBody {
+  repos: Array<{ owner: string; name: string }>;
+}
+
+/** Any non-2xx answer, or a network failure (status 0). Never carries a token. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(status: number, message: string, body?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+function messageFrom(body: unknown, fallback: string): string {
+  if (body && typeof body === "object") {
+    const o = body as Record<string, unknown>;
+    if (typeof o.message === "string") return o.message;
+    if (typeof o.error === "string") return o.error;
+  }
+  return typeof body === "string" && body ? body : fallback;
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: "include",
+      headers: body === undefined ? { accept: "application/json" } : { accept: "application/json", "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new ApiError(0, e instanceof Error ? e.message : "Network error");
+  }
+  const text = await res.text();
+  let parsed: unknown = undefined;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+  }
+  if (!res.ok) throw new ApiError(res.status, messageFrom(parsed, `HTTP ${res.status}`), parsed);
+  return parsed as T;
+}
+
+export const api = {
+  state: () => request<AppState>("GET", "/api/state"),
+  testGithubToken: (token: string) => request<TokenTestResult>("POST", "/api/accounts/github/test", { token }),
+  addGithubAccount: (token: string) => request<AccountView>("POST", "/api/accounts/github", { token }),
+  removeAccount: (id: number) => request<void>("DELETE", `/api/accounts/${id}`),
+  githubRepos: () => request<Array<RepoGroup>>("GET", "/api/github/repos"),
+  setWatchedRepos: (body: WatchedReposBody) => request<void>("PUT", "/api/watched-repos", body),
+  inbox: () => request<InboxResponse>("GET", "/api/inbox"),
+  sync: () => request<void>("POST", "/api/sync"),
+  updateLocal: (prKey: string, body: LocalUpdate) =>
+    request<void>("PUT", `/api/prs/${encodeURIComponent(prKey)}/local`, body),
+  settings: () => request<Settings>("GET", "/api/settings"),
+  saveSettings: (settings: Settings) => request<Settings>("PUT", "/api/settings", settings),
+  themes: () => request<ThemeList>("GET", "/api/themes"),
+  shutdown: () => request<void>("POST", "/api/shutdown"),
+};

@@ -1,0 +1,187 @@
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { uiStore } from "../keys/ui";
+import { baseState, FakeEventSource, renderApp } from "../test/harness";
+import { expectAllHooked } from "../test/hooks";
+
+const press = (key: string, extra: KeyboardEventInit = {}, target: Element = document.body) => {
+  const code = key.length === 1 && /[a-z]/i.test(key) ? `Key${key.toUpperCase()}` : key;
+  fireEvent.keyDown(target, { key, code, ...extra });
+};
+
+beforeEach(() => {
+  document.documentElement.setAttribute("data-prr-theme", "raycast");
+  document.documentElement.removeAttribute("data-theme");
+});
+
+afterEach(() => {
+  cleanup();
+  while (uiStore.closeTop());
+  vi.unstubAllGlobals();
+});
+
+describe("shell", () => {
+  it("shows all six nav items with key caps and a disabled AI jobs chip", async () => {
+    renderApp({ path: "/inbox" });
+    const items = await screen.findAllByRole("link", { name: /g [ibjmls]$/ });
+    expect(items.map((a) => a.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "Inbox g i",
+      "Bulk g b",
+      "AI jobs g j",
+      "Metrics g m",
+      "Audit log g l",
+      "Settings g s",
+    ]);
+    expect(items[0]).toHaveAttribute("aria-current", "page");
+    expect(document.querySelector('[data-prr="app.topbar.status.ai-jobs"]')).toHaveAttribute("data-disabled");
+    expect(document.querySelector('[data-prr="app.topbar.status.theme-toggle.key"]')?.textContent).toBe("⇧T");
+  });
+
+  it("redirects / to /connect without an account and to /inbox with one", async () => {
+    const a = renderApp({ path: "/", state: { ...baseState, accounts: [] } });
+    await waitFor(() => expect(document.querySelector('[data-prr="connect.content"]')).not.toBeNull());
+    a.utils.unmount();
+    renderApp({ path: "/" });
+    await waitFor(() => expect(document.querySelector('[data-prr="inbox.content"]')).not.toBeNull());
+  });
+
+  it("renders the empty box on the later pages", async () => {
+    renderApp({ path: "/bulk" });
+    expect(await screen.findByText("Comes in a later version")).toBeInTheDocument();
+  });
+
+  it("every element rendered by the shell has data-prr", async () => {
+    const { utils } = renderApp({ path: "/bulk" });
+    await screen.findByText("Comes in a later version");
+    expectAllHooked(utils.container);
+  });
+
+  it("shows the budget dot with a details popover", async () => {
+    const h = renderApp({ path: "/inbox" });
+    await screen.findByText("Not synced yet");
+    h.emit({ type: "budget", budget: { remaining: 4820, limit: 5000, resetAt: "2026-12-08T14:32:00Z", level: "amber" } });
+    const trigger = await screen.findByRole("button", { name: /rate budget/i });
+    expect(trigger).toHaveTextContent("GH 4,820 left");
+    expect(trigger.querySelector("[data-ui=dot]")).toHaveAttribute("data-tone", "warn");
+    fireEvent.click(trigger);
+    expect(await screen.findByText(/4,820 of 5,000 left/)).toBeInTheDocument();
+  });
+});
+
+describe("banners", () => {
+  it("renders token invalid from an SSE event with a Fix link, then clears", async () => {
+    const h = renderApp({ path: "/inbox" });
+    await screen.findByText("Not synced yet");
+    expect(FakeEventSourceCount()).toBe(1);
+    h.emit({ type: "banner", kind: "tokenInvalid", message: "GitHub answered 401." });
+    const banner = await screen.findByRole("alert");
+    expect(banner).toHaveAttribute("data-tone", "bad");
+    expect(banner).toHaveTextContent("GitHub answered 401.");
+    expect(screen.getByRole("link", { name: "Fix in Settings" })).toHaveAttribute("href", "/settings/accounts");
+    h.emit({ type: "bannerCleared" });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("offline banner retries with POST /api/sync", async () => {
+    const h = renderApp({ path: "/inbox" });
+    await screen.findByText("Not synced yet");
+    h.emit({ type: "banner", kind: "offline", message: "Showing saved data." });
+    fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
+    await waitFor(() => expect(h.calls.some((c) => c.method === "POST" && c.path === "/api/sync")).toBe(true));
+  });
+
+  it("rate-limited banner shows the reset time and SSO banner links out", async () => {
+    const h = renderApp({ path: "/inbox" });
+    await screen.findByText("Not synced yet");
+    h.emit({ type: "budget", budget: { remaining: 0, limit: 5000, resetAt: "2099-01-01T10:00:00Z", level: "red" } });
+    h.emit({ type: "banner", kind: "rateLimited", message: "Paused." });
+    expect(await screen.findByText(/Resets at/, { selector: "b" })).toBeInTheDocument();
+    h.emit({ type: "banner", kind: "ssoRequired", message: "Org needs SSO.", url: "https://github.com/orgs/x/sso" });
+    expect(await screen.findByRole("link", { name: "Authorise token" })).toHaveAttribute("href", "https://github.com/orgs/x/sso");
+  });
+});
+
+describe("keys", () => {
+  it("chord `g i` navigates, `g b` too", async () => {
+    renderApp({ path: "/metrics" });
+    await screen.findByText("Comes in a later version");
+    press("g");
+    press("i");
+    await waitFor(() => expect(document.querySelector('[data-prr="inbox.content"]')).not.toBeNull());
+    press("g");
+    press("b");
+    await waitFor(() => expect(document.querySelector('[data-prr="bulk.content"]')).not.toBeNull());
+  });
+
+  it("`g r` posts /api/sync", async () => {
+    const h = renderApp({ path: "/inbox" });
+    await screen.findByText("Not synced yet");
+    press("g");
+    press("r");
+    await waitFor(() => expect(h.calls.some((c) => c.method === "POST" && c.path === "/api/sync")).toBe(true));
+  });
+
+  it("ignores keys while typing in an input", async () => {
+    renderApp({ path: "/metrics" });
+    await screen.findByText("Comes in a later version");
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    press("g", {}, input);
+    press("i", {}, input);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(document.querySelector('[data-prr="inbox.content"]')).toBeNull();
+    input.remove();
+  });
+
+  it("`?` and Mod+K open different overlays; Esc closes; Mod+K works while typing", async () => {
+    renderApp({ path: "/inbox" });
+    await screen.findByText("Not synced yet");
+    const ui = uiStore;
+    press("?", { shiftKey: true });
+    expect(ui.getState()).toEqual({ paletteOpen: false, shortcutsOpen: true });
+    press("Escape");
+    expect(ui.getState().shortcutsOpen).toBe(false);
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    press("k", { ctrlKey: true }, input);
+    expect(ui.getState()).toEqual({ paletteOpen: true, shortcutsOpen: false });
+    // While the palette owns the scope, page keys stay silent.
+    press("g");
+    press("b");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(document.querySelector('[data-prr="bulk.content"]')).toBeNull();
+    press("Escape", {}, input);
+    expect(ui.getState().paletteOpen).toBe(false);
+    input.remove();
+  });
+
+  it("`/` focuses the element marked data-prr-focus=search", async () => {
+    renderApp({ path: "/inbox" });
+    await screen.findByText("Not synced yet");
+    const input = document.createElement("input");
+    input.setAttribute("data-prr-focus", "search");
+    document.body.appendChild(input);
+    press("/");
+    expect(document.activeElement).toBe(input);
+    input.remove();
+  });
+
+  it("Shift+T cycles the current theme's mode and leaves other themes alone", async () => {
+    const h = renderApp({ path: "/inbox" });
+    await screen.findByText("Not synced yet");
+    press("T", { shiftKey: true, code: "KeyT" });
+    await waitFor(() => expect(document.documentElement.getAttribute("data-theme")).toBe("dark"));
+    await waitFor(() => expect(h.calls.some((c) => c.method === "PUT" && c.path === "/api/settings")).toBe(true));
+    const put = h.calls.find((c) => c.method === "PUT" && c.path === "/api/settings");
+    expect(put?.body).toEqual({ theme: "raycast", modes: { raycast: "dark", aqua: "dark" }, sort: "newestActivity" });
+    press("T", { shiftKey: true, code: "KeyT" });
+    await waitFor(() => expect(document.documentElement.hasAttribute("data-theme")).toBe(false));
+    const last = h.calls.filter((c) => c.method === "PUT").at(-1);
+    expect((last?.body as { modes: Record<string, string> }).modes).toEqual({ raycast: "system", aqua: "dark" });
+  });
+});
+
+function FakeEventSourceCount() {
+  return FakeEventSource.instances.length;
+}
