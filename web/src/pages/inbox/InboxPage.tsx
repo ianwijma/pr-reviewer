@@ -11,6 +11,7 @@ import type { PrSummary } from "../../generated/PrSummary";
 import type { Section } from "../../generated/Section";
 import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
 import { useNow } from "../../shell/time";
+import "./inbox.css";
 import { Row } from "./Row";
 import { Sidebar } from "./Sidebar";
 import { Toolbar } from "./Toolbar";
