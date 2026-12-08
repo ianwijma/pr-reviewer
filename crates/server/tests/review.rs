@@ -16,6 +16,7 @@ const SESSION: &str = "session-token-FAKE";
 const SANDBOX1: &str = "github:github.com/ianwijma/prr-sandbox#1";
 const SANDBOX2: &str = "github:github.com/ianwijma/prr-sandbox#2";
 const SANDBOX3: &str = "github:github.com/ianwijma/prr-sandbox#3";
+const WIDGETS: &str = "github:github.com/acme/widgets#12";
 
 struct NoAssets;
 impl AssetSource for NoAssets {
@@ -130,6 +131,26 @@ impl Env {
             .unwrap();
     }
 
+    /// The sync that `connect` triggers fills the inbox cache.
+    async fn wait_for_inbox_cache(&self) {
+        let account = self.db.list_accounts().await.unwrap().remove(0);
+        for _ in 0..100 {
+            if !self.db.list_pr_cache(account.id).await.unwrap().is_empty() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the inbox cache stayed empty");
+    }
+
+    async fn forget_inbox_cache(&self) {
+        let account = self.db.list_accounts().await.unwrap().remove(0);
+        self.db
+            .delete_pr_cache_by_account(account.id)
+            .await
+            .unwrap();
+    }
+
     async fn files(&self, key: &str, range: &str) -> (u16, Value) {
         self.get(&format!("/api/prs/{}/files?range={range}", enc(key)))
             .await
@@ -210,13 +231,30 @@ async fn bad_keys_and_unknown_prs_are_404() {
 #[tokio::test]
 async fn a_repo_the_account_has_not_connected_is_404() {
     let (_fake, env) = ready().await;
-    // Not watched, not in the inbox cache: 404 even though the token could see it on GitHub.
-    let key = "github:github.com/ianwijma/prr-unwatched#1";
-    let (s, v) = env.get(&format!("/api/prs/{}", enc(key))).await;
+    // The fake serves acme/widgets#12 (a review request), but the repo is not watched. Once the
+    // inbox cache no longer holds it, the review routes say 404 although GitHub would answer.
+    env.wait_for_inbox_cache().await;
+    env.forget_inbox_cache().await;
+    let (s, v) = env.get(&format!("/api/prs/{}", enc(WIDGETS))).await;
     assert_eq!(s, 404, "{v}");
     assert_eq!(v["code"], "notFound");
-    let (s, _) = env.files(key, "all").await;
+    let (s, _) = env.files(WIDGETS, "all").await;
     assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn a_pr_in_the_inbox_cache_loads_and_stays_reachable_after_it_left() {
+    let (_fake, env) = ready().await;
+    env.wait_for_inbox_cache().await;
+    // Unwatched repo, but the PR is in the inbox cache.
+    let (s, v) = env.get(&format!("/api/prs/{}", enc(WIDGETS))).await;
+    assert_eq!(s, 200, "{v}");
+    // The next sync drops it from the inbox; it was opened here, so it stays reachable.
+    env.forget_inbox_cache().await;
+    let (s, v) = env.get(&format!("/api/prs/{}", enc(WIDGETS))).await;
+    assert_eq!(s, 200, "{v}");
+    let (s, v) = env.files(WIDGETS, "all").await;
+    assert_eq!(s, 200, "{v}");
 }
 
 #[tokio::test]

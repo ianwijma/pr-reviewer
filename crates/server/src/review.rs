@@ -99,8 +99,18 @@ impl ReviewCache {
         Some(e.1.clone())
     }
 
-    fn put_files(&self, key: FilesKey, resp: FilesResponse) {
+    /// Whether the PR was loaded before by the bound account (it may have left the inbox since).
+    fn knows(&self, pr_key: &str) -> bool {
+        self.lock().meta.contains_key(pr_key)
+    }
+
+    /// Writes carry the account the request ran under. A request that finishes after the
+    /// account changed must not put its data into the new account's cache.
+    fn put_files(&self, account_id: i64, key: FilesKey, resp: FilesResponse) {
         let mut g = self.lock();
+        if g.account_id != Some(account_id) {
+            return;
+        }
         g.tick += 1;
         let tick = g.tick;
         g.files.insert(key, (tick, resp));
@@ -108,8 +118,11 @@ impl ReviewCache {
     }
 
     /// Reflect a viewed change in every cached list of the PR.
-    fn set_viewed(&self, pr_key: &str, path: &str, state: ViewedState) {
+    fn set_viewed(&self, account_id: i64, pr_key: &str, path: &str, state: ViewedState) {
         let mut g = self.lock();
+        if g.account_id != Some(account_id) {
+            return;
+        }
         for ((k, _, _), (_, resp)) in &mut g.files {
             if k == pr_key {
                 for f in resp.files.iter_mut().filter(|f| f.path == path) {
@@ -128,8 +141,11 @@ impl ReviewCache {
         Some(e.1.clone())
     }
 
-    fn put_meta(&self, pr_key: &str, meta: PrMeta) {
+    fn put_meta(&self, account_id: i64, pr_key: &str, meta: PrMeta) {
         let mut g = self.lock();
+        if g.account_id != Some(account_id) {
+            return;
+        }
         g.tick += 1;
         let tick = g.tick;
         g.meta.insert(pr_key.to_owned(), (tick, meta));
@@ -183,6 +199,8 @@ pub fn parse_pr_key(key: &str) -> Option<PrRef> {
 struct Ctx {
     adapter: Arc<dyn ForgeAdapter>,
     pr: PrRef,
+    /// The account this request runs under; cache writes are tagged with it.
+    account_id: i64,
 }
 
 async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
@@ -191,20 +209,21 @@ async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
     if pr.host != account.host {
         return Err(not_found("no such pull request"));
     }
-    // Only repositories the account has connected (watched) or PRs its inbox holds.
+    st.review.bind_account(account.id);
+    // Only repositories the account has connected (watched), PRs its inbox holds, or PRs it
+    // already opened here (one may have left the inbox since).
     let watched = st.db.list_watched_repos(account.id).await?;
     let connected = watched.iter().any(|w| {
         w.enabled
             && w.owner.eq_ignore_ascii_case(&pr.owner)
             && w.repo.eq_ignore_ascii_case(&pr.repo)
     });
-    if !connected {
+    if !connected && !st.review.knows(key) {
         let cached = st.db.list_pr_cache(account.id).await?;
         if !cached.iter().any(|r| r.pr_key == key) {
             return Err(not_found("no such pull request"));
         }
     }
-    st.review.bind_account(account.id);
     let token = st
         .secrets
         .get(&account.keychain_ref)?
@@ -220,7 +239,11 @@ async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
             }
         }
     };
-    Ok(Ctx { adapter, pr })
+    Ok(Ctx {
+        adapter,
+        pr,
+        account_id: account.id,
+    })
 }
 
 fn meta_of(d: &PrDetail) -> PrMeta {
@@ -262,7 +285,7 @@ async fn meta(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrMeta> {
     }
     let d = detail_of(st, cx, key).await?;
     let m = meta_of(&d);
-    st.review.put_meta(key, m.clone());
+    st.review.put_meta(cx.account_id, key, m.clone());
     Ok(m)
 }
 
@@ -271,7 +294,7 @@ async fn meta(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrMeta> {
 async fn get_pr(State(st): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<PrDetail>> {
     let cx = context(&st, &key).await?;
     let detail = detail_of(&st, &cx, &key).await?;
-    st.review.put_meta(&key, meta_of(&detail));
+    st.review.put_meta(cx.account_id, &key, meta_of(&detail));
     st.db.touch_last_opened(&key, Timestamp::now()).await?;
     Ok(Json(detail))
 }
@@ -359,7 +382,7 @@ async fn get_files(
             }
         }
     };
-    st.review.put_files(cache_key, resp.clone());
+    st.review.put_files(cx.account_id, cache_key, resp.clone());
     Ok(Json(resp))
 }
 
@@ -391,7 +414,7 @@ async fn put_viewed(
         .await;
     note_budget(&st, &cx);
     let state = result.map_err(forge_error)?;
-    st.review.set_viewed(&key, &body.path, state);
+    st.review.set_viewed(cx.account_id, &key, &body.path, state);
     Ok(Json(ViewedReply {
         path: body.path,
         viewed: state,
@@ -457,13 +480,14 @@ mod tests {
     #[test]
     fn lru_keeps_32_most_recently_used() {
         let c = ReviewCache::default();
+        c.bind_account(1);
         let k = |i: usize| ("k".to_owned(), format!("sha{i}"), DiffRangeKind::All);
         for i in 0..32 {
-            c.put_files(k(i), resp("x"));
+            c.put_files(1, k(i), resp("x"));
         }
         // Touch the oldest so the next one evicted is sha1.
         assert!(c.get_files(&k(0)).is_some());
-        c.put_files(k(32), resp("x"));
+        c.put_files(1, k(32), resp("x"));
         assert!(c.get_files(&k(0)).is_some());
         assert!(c.get_files(&k(1)).is_none());
         assert!(c.get_files(&k(32)).is_some());
@@ -474,20 +498,26 @@ mod tests {
     fn another_account_starts_with_empty_caches() {
         let c = ReviewCache::default();
         let key: FilesKey = ("k".to_owned(), "h".to_owned(), DiffRangeKind::All);
+        let meta = || PrMeta {
+            head_sha: "h".into(),
+            node_id: "n".into(),
+            changed_files: 1,
+            my_last_review_sha: Some("old".into()),
+        };
         c.bind_account(1);
-        c.put_files(key.clone(), resp("h"));
-        c.put_meta(
-            "k",
-            PrMeta {
-                head_sha: "h".into(),
-                node_id: "n".into(),
-                changed_files: 1,
-                my_last_review_sha: Some("old".into()),
-            },
-        );
+        c.put_files(1, key.clone(), resp("h"));
+        c.put_meta(1, "k", meta());
         c.bind_account(1);
         assert!(c.get_files(&key).is_some() && c.get_meta("k").is_some());
+        assert!(c.knows("k"));
         c.bind_account(2);
+        assert!(c.get_files(&key).is_none());
+        assert!(c.get_meta("k").is_none());
+        assert!(!c.knows("k"));
+        // A request of account 1 that finishes now must not fill account 2's cache.
+        c.put_files(1, key.clone(), resp("h"));
+        c.put_meta(1, "k", meta());
+        c.set_viewed(1, "k", "a", ViewedState::Viewed);
         assert!(c.get_files(&key).is_none());
         assert!(c.get_meta("k").is_none());
     }
@@ -495,13 +525,14 @@ mod tests {
     #[test]
     fn viewed_updates_every_range_of_the_pr_only() {
         let c = ReviewCache::default();
+        c.bind_account(1);
         let all = ("k".to_owned(), "h".to_owned(), DiffRangeKind::All);
         let since = ("k".to_owned(), "h".to_owned(), DiffRangeKind::SinceReview);
         let other = ("other".to_owned(), "h".to_owned(), DiffRangeKind::All);
         for key in [&all, &since, &other] {
-            c.put_files(key.clone(), resp("h"));
+            c.put_files(1, key.clone(), resp("h"));
         }
-        c.set_viewed("k", "a", ViewedState::Viewed);
+        c.set_viewed(1, "k", "a", ViewedState::Viewed);
         assert_eq!(
             c.get_files(&all).unwrap().files[0].viewed,
             ViewedState::Viewed
