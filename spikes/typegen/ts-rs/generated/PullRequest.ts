@@ -2,4 +2,14 @@
 import type { Label } from "./Label";
 import type { ReviewState } from "./ReviewState";
 
-export type PullRequest = { number: number, title: string, reviewState: ReviewState, mergedAt: string | null, updatedAt: string, labels: Array<Label>, authorLogin: string, };
+export type PullRequest = { 
+/**
+ * Forge id (GitHub database id, GraphQL node id, Bitbucket uuid): opaque
+ * string on the wire. Numeric ids are stringified at the adapter edge.
+ */
+id: string, 
+/**
+ * Local counter (e.g. SQLite rowid), guaranteed < 2^53: i64 sent as a JSON
+ * number, so the TS type must be `number`, not ts-rs's default `bigint`.
+ */
+localSeq: number, number: number, title: string, reviewState: ReviewState, mergedAt: string | null, updatedAt: string, labels: Array<Label>, authorLogin: string, };

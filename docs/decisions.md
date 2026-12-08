@@ -66,3 +66,7 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 60 | The mockups for the screens that had none (19 screens, default Raycast theme, light and dark) are approved (2026-12-08). The design gate of decision 50 is met. | `docs/designs/` |
 | 61 | The merge dialog keeps the "Add to the merge queue" switch (GitHub only), because some repos require the queue. This is not auto-merge in the sense of decision 59. | `docs/designs/merge.html`, `docs/plan.md` 2.4 and 3.5 |
 | 62 | Metrics export: the Export menu offers CSV and JSON. | `docs/designs/metrics.html`, `docs/plan.md` 2.10 and 3.11 |
+| 63 | The name stays `prr`, although another PR review tool (`danobi/prr`, on crates.io, Homebrew and Debian) uses the same command name. Ian accepts the clash (2026-12-08). | `docs/plan.md` (pending) |
+| 64 | `cargo install` is dropped as an install route (it would need every workspace crate published). Install is by script or download, with self-update. Changes decision 47 on this point. | `docs/plan.md` (pending) |
+| 65 | AI CLI terms for scripted use on a personal subscription are unclear for both vendors. We go ahead: AI runs only when the user starts them, on their own CLI and login. The risk is recorded in the plan and the README. | `docs/plan.md` (pending) |
+| 66 | Bitbucket token expiry cannot be read from the API. prr gives no expiry warning; it reports the problem when the token stops working. | `docs/plan.md` (pending) |

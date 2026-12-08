@@ -28,7 +28,7 @@ Nothing here is "verified by running" with a token.
 | B4 | 1,000 req/h | Docs: "1,000 to 10,000" for `/2.0/repositories/*`. Personal token = 1,000 flat; scaling needs 100+ paid users plus workspace/repo/Forge tokens | High (docs) |
 | B4 | Raw file 5,000/h | Yes, authenticated "raw file requests" (mapping to `/src/` unverified) | Medium |
 | B4 | Headers | Docs: `X-RateLimit-Limit`, `-Resource`, `-NearLimit`. No remaining/reset header. None seen on anon calls | High |
-| B4 | 429 | Anon 429 seen: text body, no `Retry-After`, no `X-RateLimit-*` | High (ran anon) |
+| B4 | 429 | Anon 429 seen: text body, no `Retry-After`, no `X-RateLimit-*`. Authenticated shape unverified | High for anon only (ran anon) |
 | B5 | Spec format | Two files: Swagger 2.0 (0.9 MB) and OpenAPI 3.0.0 (1.4 MB), both API version 2.0, 173 paths, 297 operations | High |
 | B5 | Generator works? | progenitor 0.17.1 fails on the 3.0 file (missing operationIds, duplicate `Link` types). Recommend hand-written structs | High (ran) |
 | B6 | Diff limits | No pagination on `/diff`; HTTP 555 on timeout. Diffstat is paginated. No size number documented | Medium |
@@ -190,12 +190,12 @@ Result:
 - Personal API token = 1,000 req/h on the repositories bucket, **no scaling** (scaling is for bot/Forge tokens). Plan 4.5 number is right for prr's default auth.
 - No "remaining" or "reset" header is documented. Only limit and a 20% near-limit flag. prr must count its own calls (plan 4.5 already says so) and use `X-RateLimit-NearLimit` as a brake.
 - 200 responses (anon) carry no `X-RateLimit-*` headers. Seen instead: `x-accepted-oauth-scopes: pullrequest`, `x-request-count`, `x-credential-type: unauthenticated_identity`, and `cache-control: max-age=900` (**check this on authed calls**: a 15-minute cache hint could make polling return stale data; send `Cache-Control: no-cache` if so).
-- 429 (anon, after about 50-60 requests in a few minutes, redirects included): `HTTP/2 429`, `content-type: text/plain`, `cache-control: no-cache, no-store`, body `Rate limit for this resource has been exceeded`. No `Retry-After`, no `X-RateLimit-*`. It is not JSON, so the client must not parse it as an error object.
+- 429 (anon, after about 50-60 requests in a few minutes, redirects included): `HTTP/2 429`, `content-type: text/plain`, `cache-control: no-cache, no-store`, body `Rate limit for this resource has been exceeded`. No `Retry-After`, no `X-RateLimit-*`. It is not JSON. This shape was seen **only on unauthenticated calls**; the authenticated 429 shape is **unverified** (re-check item 20). The client must accept a 429 with or without a JSON body and with or without `Retry-After`.
 - The PR `/diff` and `/diffstat` URLs answer 302 to the repo-level URL. Whether the redirect counts as 2 requests is **unverified**; assume 2 and call the repo-level URL directly after the first resolve.
 - "Raw file requests" = 5,000/h. Which URL shape counts (`/2.0/.../src/...` or `bitbucket.org/.../raw/...`) is **unverified**.
 
 Consequence for plan:
-- Plan 4.5 holds. Add: local token bucket sized 1,000/h minus a safety margin; on 429 without `Retry-After` assume the window is rolling and back off in minutes, not seconds; parse 429 bodies as plain text.
+- Plan 4.5 holds. Add: local token bucket sized 1,000/h minus a safety margin; on 429 honour `Retry-After` if present, else assume the window is rolling and back off in minutes, not seconds; do not assume the 429 body is JSON (anon calls returned plain text; the authenticated shape is unverified).
 - Workspace/repo tokens with scaling are a later option (Premium for workspace tokens, 100+ paid users).
 - Risk 3 stays Medium.
 

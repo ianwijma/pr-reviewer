@@ -134,11 +134,12 @@ Plan section 5, Tests (server) row (proposed): "`cargo test`, recorded forge fix
 
 ## R5 TypeScript type generation
 
-Spikes: `spikes/typegen/ts-rs/`, `spikes/typegen/specta/`. Same model in both: struct `PullRequest` with `u32`, `String`, enum `ReviewState` (internally tagged, `snake_case`, one struct variant), `Option<DateTime<Utc>>`, `DateTime<Utc>`, `Vec<Label>`, `rename_all = "camelCase"`, and one field with its own `#[serde(rename = "authorLogin")]`.
+Spikes: `spikes/typegen/ts-rs/`, `spikes/typegen/specta/`. Same model in both: struct `PullRequest` with `u32`, `String`, enum `ReviewState` (internally tagged, `snake_case`, one struct variant), timestamps (ts-rs proof: `jiff::Timestamp` and `Option<Timestamp>`; specta proof: `chrono::DateTime<Utc>`, left unchanged because specta is not picked), `Vec<Label>`, `rename_all = "camelCase"`, and one field with its own `#[serde(rename = "authorLogin")]`. The ts-rs proof also has a forge id as `String` (`id`) and a local counter `i64` with `#[ts(type = "number")]` (`local_seq`).
 
 | crate | version | license | latest release | note |
 | --- | --- | --- | --- | --- |
-| `ts-rs` | 12.0.1 | MIT | 2026-01-31 | stable, feature `chrono-impl` |
+| `ts-rs` | 12.0.1 | MIT | 2026-01-31 | stable, feature `jiff-impl` (needs `jiff` 0.2) |
+| `jiff` | 0.2.46 | MIT OR Unlicense | n/a | date/time crate for the stack (`chrono` is banned, RUSTSEC-2026-0543); `serde` feature |
 | `specta` | 2.0.0-rc.28 | MIT | 2026-11-05 | release candidate (newest 1.x stable is 1.0.5, a different API) |
 | `specta-typescript` | 0.0.15 | MIT | 2026-11-05 | pins `specta` with `=` |
 | `specta-serde` | 0.0.15 | MIT | 2026-11-05 | needed to honour serde attributes |
@@ -159,7 +160,7 @@ Results: both pass and both produce the right shapes (camelCase, rename, tag, `s
 | Output | one `.ts` per type, imports between them (`generated/PullRequest.ts`, ...) | one `bindings.ts` |
 | Enum | `{ "kind": "pending" } \| ... \| { "kind": "changes_requested", reason: string }` | same shape |
 | Vec | `Array<Label>` | `Label[]` |
-| chrono | `string` (feature `chrono-impl`) | `string` (feature `chrono` on `specta`) |
+| date type | `string` for `jiff::Timestamp` (feature `jiff-impl`) | `string` for chrono (feature `chrono` on `specta`; not re-run with jiff, specta is not picked) |
 | Export trigger | `#[ts(export)]` creates a `cargo test` per type | explicit call with a registered root type (`Types::default().register::<T>()`) |
 | Setup | one crate | three crates, `=` version pins, `specta_serde::Format` passed to the exporter |
 | Maturity | stable 12.x | rc; README and crate docs already disagree on the export call signature |
@@ -173,11 +174,15 @@ diff -r generated "$TS_RS_EXPORT_DIR"        # exit 1 on any difference
 
 (Equivalent: regenerate in place, then `git diff --exit-code web/src/generated`.) Verified: with no change `diff -r` is silent; after adding a field `draft: bool` to the struct it printed the changed `PullRequest.ts` line and exited 1; the change was reverted. The same approach works for specta (`cargo run -- <fresh file>` then `diff`; checked: no drift reported).
 
-Not run: how `u64`/`i64` are typed (ts-rs docs say `bigint`, which JSON cannot carry; use `u32`/`i32` or `#[ts(type = "number")]` for ids). Test this in M1 when the real model exists.
+Date crate: `jiff` 0.2 with ts-rs feature `jiff-impl` (exists in ts-rs 12.0.1, seen with `cargo info ts-rs --verbose`). Verified by running: `cd spikes/licenses && cargo deny check` passes with `jiff` added (advisories, bans, licenses, sources ok). Fallback if it ever fails: `time` with `time::serde::rfc3339` and `#[ts(type = "string")]`.
+
+Id rule (decision): forge ids (GitHub REST/database ids, GraphQL node ids, Bitbucket ids and uuids) are opaque `String` in the API model on the wire. GitHub database ids exceed 32 bits, so `u32`/`i32` is wrong. GraphQL node ids are already strings; numeric ids are stringified at the adapter edge. ts-rs maps `i64`/`u64` to `bigint`, but `JSON.parse` yields `number`, so a bare `i64` over the wire is a type lie. A local SQLite row id that crosses the wire may be `i64` with `#[ts(type = "number")]`, only if guaranteed below 2^53; prefer strings for anything forge-sourced.
+
+Verified by running (`cd spikes/typegen/ts-rs && TS_RS_EXPORT_DIR=generated cargo test`): 5 tests pass (3 export, 2 JSON shape). The new test `id_is_string_and_timestamp_is_rfc3339` serializes a struct with id `9007199254740993` (above 2^53) and checks the JSON id is the exact string, `updatedAt` is `"2026-01-02T03:04:05Z"`, `localSeq` is a JSON number, and the struct round-trips. Generated TS: `id: string`, `localSeq: number`, `updatedAt: string`. Drift check re-run with the commands above: `diff -r` silent, exit 0.
 
 Recommendation: `ts-rs`. Stable, smaller setup, per-type files that diff cleanly. Specta's strengths (typed commands, multiple languages) are not needed for a REST + SSE API.
 
-Plan section 5, Type sharing row (proposed): "TypeScript types generated from Rust with `ts-rs` 12 (`chrono-impl`) into `web/src/generated/`; CI regenerates into a temp folder and `diff -r` fails on drift. Use `u32`/`i32` for ids, not `u64`."
+Plan section 5, Type sharing row (proposed): "TypeScript types generated from Rust with `ts-rs` 12 (`jiff-impl`, timestamps are `jiff::Timestamp`) into `web/src/generated/`; CI regenerates into a temp folder and `diff -r` fails on drift. Forge ids are opaque `String` on the wire (numeric ids stringified at the adapter edge); local counters that cross the wire are `i64` with `#[ts(type = "number")]` and must stay below 2^53."
 
 ## R6 Self-update crate
 

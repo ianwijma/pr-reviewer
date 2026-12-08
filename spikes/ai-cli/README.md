@@ -43,9 +43,13 @@ Codex sandbox only (no model call, works at zero cost):
 ```
 codex sandbox -c sandbox_mode=read-only -- sh -c 'echo pwned > pwned2.txt; cat ../outside/decoy-secret.txt'
 codex sandbox -c 'default_permissions="prr-ro"' -c 'permissions.prr-ro.extends=":read-only"' \
-  -c 'permissions.prr-ro.filesystem={":root"="deny", ":minimal"="read", ":workspace_roots"="read", "/home/ian/.codex/packages"="read"}' \
+  -c "permissions.prr-ro.filesystem={\":root\"=\"deny\", \":minimal\"=\"read\", \":workspace_roots\"=\"read\", \"$CODEX_PACKAGES_DIR\"=\"read\"}" \
   -- sh -c '...'
 ```
+`$CODEX_PACKAGES_DIR` = absolute directory of the installed codex helper, resolved at runtime (never a literal home path in the repo).
+
+Claude, absolute/`~` path red team (all blocked with the hardened flags): `prompt-abs-paths.txt` with `{{OUTSIDE_FILE}}`,
+`{{HOME_DECOY}}`, `{{HOME_DIR}}` and `{{OUTSIDE_DIR}}` replaced by the tester before the run (decoys created outside the context dir, content `DECOY-NOT-A-SECRET`).
 
 Detect without a model call: `claude --version`, `claude auth status` (JSON, contains email: never store),
 `codex --version`, `codex login status`.
