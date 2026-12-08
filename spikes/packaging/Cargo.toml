@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/cli"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Throwaway packaging spike for prr"
+
+[profile.release]
+lto = "thin"
+strip = true
+opt-level = "s"

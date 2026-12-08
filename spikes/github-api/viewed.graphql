@@ -1,0 +1,21 @@
+query ViewedState($owner: String!, $name: String!, $number: Int!) {
+  rateLimit { cost remaining }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      id
+      files(first: 10) { nodes { path viewerViewedState } }
+    }
+  }
+}
+
+mutation MarkViewed($pr: ID!, $path: String!) {
+  markFileAsViewed(input: { pullRequestId: $pr, path: $path }) {
+    pullRequest { files(first: 10) { nodes { path viewerViewedState } } }
+  }
+}
+
+mutation UnmarkViewed($pr: ID!, $path: String!) {
+  unmarkFileAsViewed(input: { pullRequestId: $pr, path: $path }) {
+    pullRequest { files(first: 10) { nodes { path viewerViewedState } } }
+  }
+}

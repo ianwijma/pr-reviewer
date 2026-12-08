@@ -1,0 +1,12 @@
+[package]
+name = "spike-self-update"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+# default features: github backend, reqwest + rustls, tar.gz.
+# Added: SHA256 checksums, zipsign signatures, zip for a Windows asset later.
+self_update = { version = "1.3", features = ["checksums", "signatures", "archive-zip", "compression-zip-deflate"] }

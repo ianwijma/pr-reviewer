@@ -12,3 +12,12 @@ docs/designs/screenshots/themes/*/*-hover*.png
 docs/designs/screenshots/themes/*/*-focus*.png
 docs/designs/screenshots/themes/*/*-active*.png
 docs/designs/screenshots/themes/*/logs/
+
+# Build output (spikes and later the app)
+target/
+dist/
+*.crate
+.env
+.env.*
+*.db
+*.sqlite

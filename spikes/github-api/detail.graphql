@@ -1,0 +1,47 @@
+query PrDetail($owner: String!, $name: String!, $number: Int!, $filesFirst: Int = 100) {
+  rateLimit { cost remaining limit resetAt nodeCount }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      id
+      number
+      title
+      body
+      state
+      isDraft
+      mergeable
+      mergeStateStatus
+      headRefName
+      baseRefName
+      headRefOid
+      baseRefOid
+      additions
+      deletions
+      changedFiles
+      reviewDecision
+      author { login __typename }
+      reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } ... on Team { slug } } } }
+      reviews(first: 50) { nodes { id state body submittedAt author { login } } }
+      reviewThreads(first: 50) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id isResolved isOutdated path line startLine originalLine diffSide
+          comments(first: 20) { nodes { id body createdAt lastEditedAt author { login } } }
+        }
+      }
+      commits(last: 1) {
+        nodes { commit { oid statusCheckRollup {
+          state
+          contexts(first: 50) { nodes {
+            __typename
+            ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
+            ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
+          } }
+        } } }
+      }
+      files(first: $filesFirst) {
+        pageInfo { hasNextPage endCursor }
+        nodes { path additions deletions changeType viewerViewedState }
+      }
+    }
+  }
+}

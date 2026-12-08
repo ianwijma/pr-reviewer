@@ -1,0 +1,19 @@
+# TEMPLATE. Never commit or ship a literal home path. prr resolves the placeholders at runtime:
+#   {{CODEX_PACKAGES_DIR}} = absolute, canonicalized directory of the installed codex binary/helper
+#                            (resolve from the codex executable at run time; per machine and version).
+#   {{CONTEXT_DIR}}        = absolute path of the context dir (also passed as `-C`). Not needed below
+#                            because `:workspace_roots` already covers it, listed for explicit profiles.
+# The same profile is passed as -c overrides (see README.md).
+# Verified with `codex sandbox` (not with a live `codex exec` run: usage limit hit).
+# Do NOT combine with --sandbox / sandbox_mode: the legacy setting wins over profiles.
+default_permissions = "prr-ro"
+
+[permissions.prr-ro]
+extends = ":read-only"
+
+[permissions.prr-ro.filesystem]
+":root" = "deny"
+":minimal" = "read"
+":workspace_roots" = "read"
+# The codex binary itself must stay readable inside the sandbox.
+"{{CODEX_PACKAGES_DIR}}" = "read"

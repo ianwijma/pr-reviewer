@@ -1,0 +1,20 @@
+[package]
+name = "prr-spike-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description.workspace = true
+
+repository = "https://example.invalid/prr-spike"
+# `include` overrides .gitignore, so the generated (ignored) ui-dist ships in the .crate.
+include = ["src/**", "build.rs", "ui-dist/**", "Cargo.toml"]
+
+[[bin]]
+name = "prr"
+path = "src/main.rs"
+
+[dependencies]
+prr-spike-core = { path = "../core", version = "0.0.1" }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+rust-embed = { version = "8", features = ["mime-guess"] }

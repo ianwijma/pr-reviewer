@@ -1,7 +1,7 @@
 # Plan: bulk PR review tool
 
 Date: 2026-12-07. Status: plan only, no code yet.
-Fixed input: `docs/decisions.md` (decisions 1-62). This plan does not reopen them.
+Fixed input: `docs/decisions.md` (decisions 1-66). This plan does not reopen them.
 Server language: Rust (decision 56). UI: React + TypeScript.
 Design base: the 11 themes and the theming system are locked (decision 42).
 Research input: `docs/research/01` to `04`.
@@ -469,7 +469,7 @@ Layout: cluster list (left) | cluster detail (right).
 
 ### 3.13 Settings
 Tabs:
-- **Accounts:** list, add, test, remove, scopes check, token expiry date (Bitbucket API tokens expire).
+- **Accounts:** list, add, test, remove, scopes check. No expiry date: the Bitbucket API cannot give it (decision 66).
 - **Repos:** watched list, add/remove, checkout path per repo, per-repo rules file path, sensitive path globs (editable default list, decision 52), noise globs.
 - **AI:** engines status, engine selector (default Claude Code, last choice remembered), model per engine, max concurrent runs, verify pass on/off, switch "hand over to the other engine at a usage limit" (off by default, decision 55). No daily cap, no automatic runs.
 - **Review:** default diff view, file order, hide-noise defaults. Sampling is set per group, not here.
@@ -512,7 +512,7 @@ Tabs:
  OS keychain (tokens)
 ```
 
-One process, one small binary (decision 56). The server, the CLI and the embedded UI ship together. `visualize-prs` (`vpr`) is the model for the single binary with embedded UI, release assets per target, install script and self-update. vpr is one crate with plain JS under `web/` (no Vite build, no workspace), so the build and embed setup is new here (M0 spike).
+One process, one small binary (decision 56). The server, the CLI and the embedded UI ship together. `visualize-prs` (`vpr`) is the model for the single binary with embedded UI, release assets per target, install script and self-update. vpr is one crate with plain JS under `web/` (no Vite build, no workspace), so the build and embed setup is new here. Proven in M0 ([spikes/packaging](spikes/packaging.md)): Vite builds the UI into `crates/cli/ui-dist` (gitignored), `rust-embed` embeds it with `#[allow_missing = true]` (Rust-only CI jobs need no UI build), and a `build.rs` with `cargo:rerun-if-changed=ui-dist` makes a new UI build get picked up. The release workflow builds `web/` first and smoke-tests `/`.
 
 **Repo layout (decision 48)**
 | Path | Holds |
@@ -522,7 +522,7 @@ One process, one small binary (decision 56). The server, the CLI and the embedde
 | forge crates | GitHub and Bitbucket clients behind the adapter trait |
 | `server` crate | axum routes, SSE, sync scheduler, AI engine layer |
 | `cli` crate | The `prr` binary: commands, self-update, embeds `web/dist` |
-| `web/` | React + TypeScript UI (Vite, pnpm). Built first, then embedded with `rust-embed` |
+| `web/` | React + TypeScript UI (Vite, pnpm). Builds into `crates/cli/ui-dist`, then embedded with `rust-embed` |
 
 - Exact crate names and split are set in M1.
 - TypeScript types for the API are generated from the Rust types (see section 5).
@@ -539,7 +539,8 @@ One process, one small binary (decision 56). The server, the CLI and the embedde
 | `prr update` | Self-update from GitHub releases |
 | `prr theme check <file>` | Check a theme file: contrast, states and hook coverage, built into the binary. Ships in M10 (decisions 51, 57). The layout compare needs a browser and stays a repo tool |
 
-- Install like vpr (decision 47): install script, release download per target. `cargo install` only if the M0 packaging spike shows it can work. No npm package.
+- Install like vpr (decision 47): install script, release download per target, self-update. No `cargo install`, no crates.io publishing (decision 64). No npm package.
+- Name: `prr` stays, although `danobi/prr` (crates.io, Homebrew, Debian) uses the same command name. The clash is accepted (decision 63; [spikes/names](spikes/names.md)).
 - Run inside a git checkout: CLI records the repo remote, so checkout mode is offered for that repo.
 - One server per user. A lock file holds port and PID.
 
@@ -555,6 +556,7 @@ interface ForgeAdapter {
     viewedFiles: boolean; pendingReview: boolean; suggestions: boolean;
     labels: boolean; reactions: boolean; tasks: boolean; reopen: boolean;
     fileComments: boolean; crossRepoSearch: boolean; autoMerge: boolean;
+    updateBranch: boolean;
   };
   listInbox(q: InboxQuery, since?: Cursor): Promise<Page<PrSummary>>;
   getPr(ref: PrRef): Promise<PrDetail>;
@@ -584,13 +586,25 @@ Unified model (main types):
 Rules:
 - UI reads `caps` and hides or swaps features. It never calls a missing capability.
 - Gaps filled locally (decision 5): viewed files, labels/tags, draft batch on Bitbucket.
-- Bitbucket typed client generated or hand-written from the official `swagger.json` (M0 picks which).
+- Bitbucket client is hand-written (structs with all-`Option` fields, `#[serde(default)]`, `Page<T>`). The swagger is a field reference only: `progenitor` fails on the spec and strict generated types break on real data (M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md)).
+- Bitbucket caps (M0, [spikes/bitbucket-api](spikes/bitbucket-api.md)):
+
+| Cap / feature | Bitbucket | Note |
+| --- | --- | --- |
+| `reopen` | false | No endpoint (Won't Fix). Hide the action |
+| `updateBranch` | false | No endpoint |
+| `Thread.outdated` | none from API | Compute locally (commit range vs head) or hide. Not verified |
+| `tasks` | true | Full CRUD |
+| resolve thread | true | `POST/DELETE .../resolve`. Confirm response with a token |
+| `pendingReview` | false | No public batch submit. Local drafts stay (decision 5) |
+| `fileComments` | not yet verified | Needs a token |
+| suggestions | false | Risk 6 stands |
 
 ### 4.4 Auth per forge
 | Forge | v1 method | Scopes / notes |
 | --- | --- | --- |
-| GitHub | Fine-grained PAT (preferred) or classic PAT | Fine-grained: Pull requests R/W, Contents R, Metadata R, Checks R, Commit statuses R. Classic: `repo`. Org may require PAT approval or SSO authorization; `prr doctor` detects and explains |
-| Bitbucket Cloud | Atlassian API token, Basic auth with Atlassian email | `read:repository:bitbucket`, `read:pullrequest:bitbucket`, `write:pullrequest:bitbucket`, `read:workspace:bitbucket`, `read:user:bitbucket`. App passwords are dead (stopped 2026-06-09). Tokens expire: show expiry, warn 14 days before |
+| GitHub | Fine-grained PAT (preferred) or classic PAT | Fine-grained: Pull requests R/W, Contents R, Metadata R, Checks R, Commit statuses R. Merge needs Contents W (it also lets the token push code): pending open question 67, not decided. One fine-grained token covers one owner (user or one org): several orgs need one token each, or a classic PAT. Not yet confirmed on fine-grained tokens: GraphQL search, GraphQL-only actions, check runs ([spikes/github-api](spikes/github-api.md)). Classic: `repo`. Org may require PAT approval or SSO authorization; `prr doctor` detects and explains |
+| Bitbucket Cloud | Atlassian API token, Basic auth with Atlassian email | `read:repository:bitbucket`, `read:pullrequest:bitbucket`, `write:pullrequest:bitbucket`, `read:workspace:bitbucket`, `read:user:bitbucket`. App passwords are dead (stopped 2026-06-09). Tokens live 1 to 365 days (default 1 year). The API cannot tell the expiry date: no warning; prr reports when the token stops working (decision 66). `Authorization: Bearer <token>` without email is documented (not tried). Create tokens with read and write scopes: whether read alone may comment is unclear |
 | Later | GitHub device flow, Bitbucket OAuth consumer | Avoids copy-paste; needs a registered app |
 
 - Tokens live in the OS keychain. Fallback: file `~/.config/prr/tokens` with `0600` and a clear warning (Linux without a keyring).
@@ -613,24 +627,26 @@ Scheduler:
 Per forge:
 | | GitHub | Bitbucket Cloud |
 | --- | --- | --- |
-| Inbox query | GraphQL `search` per section (`is:pr is:open review-requested:@me`, `author:@me`, `repo:x`) | Fan out per watched repo: `GET /repositories/{ws}/{repo}/pullrequests?state=OPEN&q=updated_on>"T"&sort=-updated_on&fields=…` |
+| Inbox query | GraphQL `search` per section (`is:pr is:open review-requested:@me`, `author:@me`, `repo:x`). GraphQL only (REST search is a separate 30/min bucket). Search returns at most 1,000 results: warn when `issueCount > 1000` and narrow with `updated:>T` | Fan out per watched repo: `GET /repositories/{ws}/{repo}/pullrequests?state=OPEN&q=updated_on>"T"&sort=-updated_on&pagelen=50&fields=…` (max `pagelen` is 50; on 400 fall back to 50). Review-requested: add `q=reviewers.account_id="<me>"`. Authored by me: one call per workspace `/workspaces/{ws}/pullrequests/{me}`. Cap repos polled per cycle and tell the user (about 33 repos at 1,000 req/h and 120 s polls). Draft PRs may be missing from the default list: re-check with a token |
 | Detail | One GraphQL query: PR, reviews, threads, checks rollup, viewed state | Separate calls: PR, diffstat, diff, comments (paged), statuses, tasks, activity. Fetch lazily on open |
 | Incremental | `updatedAt` cursor; skip unchanged `headSha` | `updated_on` filter; `fields=` to trim payloads |
 | Poll interval | 60 s inbox, 20 s open PR | 120 s inbox (adaptive), 30 s open PR |
-| Budget | Read `X-RateLimit-*` and GraphQL `rateLimit { cost remaining }` | 1,000 req/h per user on `repositories` bucket; count our own calls; back off on 429 |
+| Budget | Read `X-RateLimit-*` and GraphQL `rateLimit { cost remaining }` in every query. Measured: inbox (3 sections x 50) = 5 pts, PR detail = 1 pt; planned polling is about 480 of 5,000 pts/h. `remaining` varies between responses: use the lowest seen | 1,000 req/h per user, flat for personal tokens. No remaining or reset header, only `X-RateLimit-Limit` and `-NearLimit` (brake when true). Count own calls (token bucket). On 429 honour `Retry-After` if present, else back off in minutes; do not assume a JSON body (shape seen on anon calls only: plain text, no `Retry-After`; authenticated shape not yet verified) |
 | Webhooks | Not used in v1 (needs public endpoint) | Not used (needs repo admin) |
 
 - Adaptive polling: interval grows as budget falls; inbox polling pauses below 15% budget; UI shows it.
 - Bitbucket with many repos: round-robin repos by last-activity; quiet repos polled less often.
-- Retries with jitter on 5xx and secondary limits. GitHub secondary limit: max 80 content writes per minute, so bulk posting is paced.
-- Diff size: large diffs are fetched per file and virtualized; if the forge truncates, show "diff truncated, open on forge" per file.
+- Retries with jitter on 5xx and secondary limits. GitHub secondary limit: max 80 content writes per minute (a mutation counts 5 secondary points), so bulk posting is paced. On 403/429 wait `retry-after`, else until reset, else at least 60 s, then back off.
+- Diff size: large diffs are fetched per file and virtualized ([spikes/github-api](spikes/github-api.md), [spikes/bitbucket-api](spikes/bitbucket-api.md)).
+  - GitHub: never use the whole-PR `.diff` (HTTP 406 above 300 files). Use the files list and per-file patches. The list stops at 3,000 files: show "N of M files shown" from `changedFiles`. A file's `patch` is missing at 3,000 or more changed lines or about 100-150 KB: treat `patch == null && changes > 0 && !binary` as truncated, then fetch both blobs and diff locally, or link to the forge.
+  - Bitbucket: does not truncate. `/diff` is one document and fails with HTTP 555 on timeout. Call diffstat first (paged), then fetch per file with `?path=` when the file is opened. On 555 show "diff too large, open on forge".
 
 ### 4.6 SQLite schema outline
 Rule: **local** = things the forge lacks or that are personal; **cache** = copies of forge data, safe to delete.
 
 | Table | Kind | Purpose |
 | --- | --- | --- |
-| `account` | local | forge, host, login, user uuid, keychain ref, token expiry |
+| `account` | local | forge, host, login, user uuid, keychain ref |
 | `watched_repo` | local | account, owner/workspace, repo, enabled, checkout_path, rules_path, sync cursor, last_activity |
 | `pr_cache` | cache | pr key, head_sha, summary JSON, risk score + reasons, etag, fetched_at (TTL) |
 | `pr_local` | local | pr key, done_until_sha, snoozed_until, last_reviewed_head_sha, last_opened_at |
@@ -673,17 +689,23 @@ type EngineEvent =
   | { type: 'error'; message: string; retryable: boolean; limitHit?: boolean };
 ```
 
-**Headless invocation** (exact flags verified in milestone 0):
+**Headless invocation** (flags checked in M0 with Claude Code 2.1.337 and codex-cli 0.174.0; M0: answered, see [spikes/ai-cli](spikes/ai-cli.md)). Codex cells are not yet verified with `codex exec`: re-test after 2026-12-10, before M5.
 | | Claude Code | Codex |
 | --- | --- | --- |
-| Command | `claude -p` (prompt on stdin) | `codex exec` (prompt on stdin) |
-| Streaming | `--output-format stream-json --verbose` (JSON lines) | `--json` (JSON lines events) |
-| Read-only tools | `--allowedTools "Read,Grep,Glob"` and `--disallowedTools "Bash,Edit,Write,WebFetch,WebSearch"` | `--sandbox read-only`, no approvals |
-| Working dir | spawn with `cwd = workdir` | `-C workdir` (`--skip-git-repo-check` for context dir) |
-| Structured output | schema flag if available, else JSON block parsed and validated with serde | `--output-schema <file>` |
-| Chat resume | `--resume <session_id>` | `codex exec resume <id>` |
-| Limits | `--max-turns`, our timeout | our timeout |
-| Usage | `result` event: usage, `total_cost_usd` | token usage events |
+| Command | `claude -p` (prompt on stdin) | `codex exec -` (prompt on stdin) (not yet verified with `codex exec`; re-test after 2026-12-10) |
+| Streaming | `--output-format stream-json --verbose` (JSON lines) | `--json` (JSON lines events) (not yet verified with `codex exec`; re-test after 2026-12-10) |
+| Read-only tools | `--tools "Read,Grep,Glob" --allowedTools "Read(./**)" "Grep(./**)" "Glob(./**)" --setting-sources "" --settings <readonly.settings.json>` (settings: `defaultMode dontAsk`, deny Bash/Edit/Write/Web*). A plain `--allowedTools "Read"` allows reads outside the dir. Never `--bare` (API key only) | `-c approval_policy=never --ignore-user-config` and a permission profile via `-c default_permissions=...` (`:root` deny, `:minimal` + `:workspace_roots` read). No `--sandbox` with the profile. Seen only through `codex sandbox` (not yet verified with `codex exec`; re-test after 2026-12-10) |
+| Working dir | spawn with `cwd = workdir` | `-C workdir --skip-git-repo-check` (not yet verified with `codex exec`; re-test after 2026-12-10) |
+| Structured output | `--json-schema '<json>'`, read `structured_output` on the final `result` event; check it is present | `--output-schema <file>` (+ `-o`) (not yet verified with `codex exec`; re-test after 2026-12-10) |
+| Chat resume | `--resume <session_id>` | `codex exec resume <thread_id> -c ...` (no `-C` or `--sandbox`: repeat the profile with `-c`) (not yet verified with `codex exec`; re-test after 2026-12-10) |
+| Limits | `--max-turns` (works but not in `--help`; cap not proven), `--max-budget-usd`, our timeout | our timeout |
+| Usage | `result` event: `usage`, `total_cost_usd` (whole-conversation total on resume: subtract the previous value) | `turn.completed.usage` (docs only, not observed) |
+| Limit detect | `rate_limit_event`, `system/api_retry`, error text (error shape not yet seen) | `error` / `turn.failed` message text `usage limit` (seen once) |
+
+- **Paths are runtime values.** The Codex profile file in the repo is a template with placeholders (`{{CODEX_PACKAGES_DIR}}`, `{{CONTEXT_DIR}}`). prr fills them at run time: the canonical absolute context dir and the codex install dir found from the executable. Never a literal home path in code, config or repo.
+- **Codex ignores the profile when `sandbox_mode` is set** (user config, project config or `--sandbox`). So prr passes `--ignore-user-config` and never trusts the context dir. Not yet confirmed with `codex exec`; test cases are in [spikes/ai-cli](spikes/ai-cli.md#codex-re-test-after-2026-12-10).
+- Claude: the same flags also blocked absolute and `~` paths (verified by running).
+- Review runs use `--setting-sources ""`, so the user's `~/.claude` settings and CLAUDE.md stay out.
 
 - Spawned with `tokio::process`, clean env (only `PATH`, `HOME`, locale, CLI's own config vars). No forge tokens.
 - Output parsed and validated with serde (typed structs, unknown shapes rejected). Invalid output: one retry with "fix your JSON", then fail the job.
@@ -704,7 +726,7 @@ type EngineEvent =
   - `files/head/<path>` for changed files (head version), `files/base/<path>` for small files.
   - `rules.md` from the repo rules file if fetched.
 - Fetched via the API at P4 priority. Bitbucket raw-file limit (5,000/h) counted.
-- Engine can Read / Grep only inside this dir.
+- Engine can Read / Grep only inside this dir, **but only with the read-only flags and settings in the table above**. With the first-planned flags both CLIs could read files outside the dir (M0). For Codex this holds only once verified with `codex exec` (re-test after 2026-12-10). Not tested yet: symlinks in the dir, MCP servers and hooks (M5).
 
 **Context: with a checkout (optional)**
 - Only when the repo has a mapped local checkout and the remote matches the PR repo.
@@ -778,31 +800,32 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 | Runtime | `tokio` | Standard async runtime for axum, child processes and timers |
 | Server | `axum` | Small, typed routes, built-in SSE; same as vpr |
 | Streaming to UI | Server-Sent Events (axum) | One-way streams for AI output and sync status; simpler than WebSockets |
-| UI embedding | `rust-embed` | UI files built by Vite are compiled into the binary (setup is an M0 spike) |
-| DB | SQLite via `rusqlite` (bundled) + a migrations crate (for example `refinery`; **M0 verify**). `rusqlite` is blocking: **M0 verify** the async pattern (`spawn_blocking` or `tokio-rusqlite`) before M1 | Local DB with no system SQLite needed; migrations run at start-up |
-| GitHub client | `reqwest` + GraphQL and REST by hand, or `octocrab` (**M0 verify**: GraphQL cost, rate-limit headers, retry) | Needs rate-limit headers and GraphQL cost; pick the one that exposes them |
-| Bitbucket client | Typed `reqwest` client, generated or hand-written from the official swagger (**M0 verify**) | Typed client without a heavy SDK; younger Rust tooling, so checked first |
+| UI embedding | `rust-embed` with `mime-guess`, `#[folder = "ui-dist"]` and `#[allow_missing = true]`; `build.rs` with `cargo:rerun-if-changed=ui-dist` (M0: answered, see [spikes/packaging](spikes/packaging.md)) | UI files built by Vite are compiled into the binary; Rust-only CI needs no UI build. The release workflow builds `web/` first and smoke-tests `/` |
+| DB | SQLite via `rusqlite` 0.43 (bundled) + `rusqlite_migration` 2.9 (version in `user_version`); `tokio-rusqlite` 0.10 for async (one writer, one reader, WAL, `synchronous=NORMAL`). Behind a small own `Db` module (M0: answered, see [spikes/rust-stack](spikes/rust-stack.md)) | Local DB with no system SQLite needed; migrations run at start-up. Versions move together (shared `libsqlite3-sys`); `refinery` stops at rusqlite 0.40 |
+| GitHub client | Hand-written thin `reqwest` client behind the adapter trait (M0: answered, see [spikes/github-api](spikes/github-api.md)) | Needs every response's rate-limit headers, partial GraphQL data and `X-GitHub-SSO`; `octocrab` does not expose them on typed paths |
+| Bitbucket client | Hand-written structs on `reqwest` (M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md)) | `progenitor` fails on the spec; the swagger is a field reference only |
 | Validation | `serde` (+ `serde_json`) typed structs | Validates AI output and API input at the edge |
-| Type sharing | TypeScript types generated from Rust with `ts-rs` or `specta` (**M0 verify**) | One source of truth for the unified PR model; CI fails on drift |
+| Type sharing | TypeScript types generated from Rust with `ts-rs` 12 into `web/src/generated/` (M0: answered, see [spikes/rust-stack](spikes/rust-stack.md)) | One source of truth for the unified PR model; CI regenerates into a temp dir and `diff -r` fails on drift. Forge ids are opaque strings on the wire; local counters are `i64` with `#[ts(type = "number")]` only below 2^53 |
+| Dates | `jiff` 0.2 with ts-rs feature `jiff-impl` (M0: answered, see [spikes/rust-stack](spikes/rust-stack.md), [spikes/licenses](spikes/licenses.md)) | Not `chrono`: RUSTSEC-2026-0543, fails `cargo deny`. `jiff` passes. Fallback: `time` |
 | UI framework | React 19 + Vite (pnpm, in `web/`) | Largest ecosystem; diff libraries target React |
 | Routing and data | TanStack Router + TanStack Query | Typed routes, cache, background refresh, prefetch for "next PR" |
 | Virtual lists | TanStack Virtual | Inbox with thousands of rows and long diffs |
-| Diff viewer | `@pierre/diffs` + Shiki | Line annotations fit AI findings and threads; virtualized (fallback `@git-diff-view/react`) |
+| Diff viewer | `@pierre/diffs` + Shiki, wrapped behind our own `DiffView` (M0: answered, see [spikes/diff-viewer](spikes/diff-viewer.md)) | Line annotations fit AI findings and threads; virtualized (fallback `@git-diff-view/react`). Shiki trimmed with Vite aliases to a fixed set (28 languages, 2 themes: `dist` 11.8 MB to 3.5 MB); relies on 1.7.x internals, re-check on upgrade. Annotations are not windowed: render lazily |
 | Styling and themes | Tailwind CSS with CSS-variable design tokens; one plain CSS file per theme (section 4.10) | Light and dark from one token set; themes swap without touching layout |
 | UI primitives | Radix UI | Accessible dialogs, menus, popovers |
 | Command palette | `cmdk` | Proven palette component |
 | Shortcuts | `tinykeys` + own scope manager | Small, supports chords like `g i` |
 | Markdown | `react-markdown` + `rehype-sanitize` | Safe rendering of PR text |
 | Charts | Recharts | Enough for metrics, themeable |
-| Keychain | `keyring` crate (**M0 verify**: Linux Secret Service, macOS Keychain; 3.x needs the platform features enabled, else it silently uses a mock store, so test a real round trip) | Maintained cross-platform keychain access |
+| Keychain | `keyring` 4.x, default `v1` feature (macOS Keychain, Windows, Linux Secret Service) (M0: answered, see [spikes/rust-stack](spikes/rust-stack.md)) | No silent mock in 4.x: a missing store gives `NoDefaultStore` (check `Entry::store_status()` at start-up) and maps to the `0600` file fallback (risk 21). Tests use a fake behind a small own trait. macOS: docs only, not yet run |
 | Git | system `git` via `tokio::process` | Worktrees and sparse checkout need real git |
-| Tests (server) | `cargo test`, recorded forge fixtures served by a mock HTTP server (for example `wiremock`; **M0 verify**), fake Claude and Codex CLIs | Offline forge mocks and contract tests without real logins |
+| Tests (server) | `cargo test`, recorded forge fixtures served by a mock HTTP server (`httpmock` 0.9, `wiremock` 0.6 as fallback; M0: answered, see [spikes/rust-stack](spikes/rust-stack.md)), fake Claude and Codex CLIs | Offline forge mocks and contract tests without real logins; mock mounting code in one `testkit` module |
 | Tests (UI) | Vitest, Playwright | Unit and end-to-end; unchanged |
-| CI | GitHub Actions: `cargo clippy`, `cargo test`, UI build and tests, Linux and macOS (decision 49) | Same shape as vpr |
+| CI | GitHub Actions: `cargo clippy`, `cargo test`, UI build and tests, Linux and macOS (decision 49); `cargo deny check licenses advisories bans sources` with a committed `deny.toml` (advisories also weekly); `pnpm licenses list --prod --json` + `jq` allow-list (M0: answered, see [spikes/licenses](spikes/licenses.md)) | Same shape as vpr, plus license and advisory gates |
 | Theme checks | Own scripts from `docs/designs/themes/tools/` (`check-theme`, `check-hooks`, `build-manifest`), run in CI. Repo tool until M10; then contrast, states and hook coverage ship inside the binary as `prr theme check` (decisions 51, 57). The layout compare needs a browser and stays a repo tool | Contrast (WCAG AA), states, layout compare (no moves, no clipping), hook coverage, theme list in sync |
-| Packaging | One binary per target as GitHub release assets, install script, self-update from GitHub releases (decision 47); `cargo install` only if M0 shows it works | Release assets, install script and self-update follow vpr; no npm package |
+| Packaging | One binary per target as GitHub release assets (`prr-<version>-<target-triple>.tar.gz` + `SHA256SUMS`), install script, self-update with `self_update` 1.3 (GitHub backend, `checksums` and `signatures` features) (decisions 47, 64; M0: answered, see [spikes/rust-stack](spikes/rust-stack.md), [spikes/packaging](spikes/packaging.md)) | Release assets, install script and self-update follow vpr. No `cargo install`, no crates.io publishing (decision 64); no npm package. Name `prr` stays, clash with `danobi/prr` accepted (decision 63). A real update on a real release is not yet run (M10) |
 
-License check (decision 23, AGPL-3.0): the UI picks are MIT or Apache-2.0 (for example the Apache-2.0 diff library `@pierre/diffs`, Playwright). The Rust crates are mostly MIT or Apache-2.0, which is compatible with AGPL-3.0, but **M0 checks every crate license** (crate picks are unverified) and CI checks new dependencies (for example `cargo deny`). Confirm `@pierre/diffs` too, since it is young. The GitHub and Bitbucket logos are trademarks and are not covered by the AGPL; follow each brand guideline.
+License check (decision 23, AGPL-3.0): the UI picks are MIT or Apache-2.0 (for example the Apache-2.0 diff library `@pierre/diffs`, Playwright). Checked in M0 ([spikes/licenses](spikes/licenses.md)): 265 Rust crates, all AGPL-compatible; `aws-lc-sys` carries OpenSSL-lineage code that is Apache-2.0, not the old advertising license. CI checks new dependencies with `cargo deny` and `pnpm licenses`. The GitHub and Bitbucket logos are trademarks and are not covered by the AGPL; follow each brand guideline.
 
 ---
 
@@ -813,7 +836,7 @@ Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 6
 
 | # | Milestone | Usable result | Size |
 | --- | --- | --- | --- |
-| M0 | Spikes | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib). Plus the Rust picks: GitHub client, Bitbucket client, migrations crate, `keyring`, mock server, TypeScript type generation (`ts-rs` or `specta`), crate licenses against AGPL-3.0, and the name `prr` free as a command and on crates.io (decision 47). Also: self-update crate pick; async pattern for `rusqlite` (`spawn_blocking` or `tokio-rusqlite`); `keyring` with platform features on (no mock store). Packaging spike: how Vite `web/dist` is embedded with `rust-embed` in a Cargo workspace; how Rust-only CI jobs (clippy, test) compile when `web/dist` is absent; whether `cargo install` from crates.io can work at all (UI outside the crate folder, several workspace crates to publish) or is dropped for install script + downloads; name check for every crate that would be published. M0 decides the outcome. Test access set up (decision 45) | M |
+| M0 | Spikes. **Done (2026-12-08): [docs/spikes/README.md](spikes/README.md), 75 items** (43 run, 27 docs, 5 unverified) | Written answers for every "verify" item in section 7 (BB auth, BB reviewer filter, CLI flags, read-only enforcement, diff lib), the Rust picks (GitHub and Bitbucket clients, migrations crate, `keyring`, mock server, type generation, self-update crate, async `rusqlite`), crate licenses against AGPL-3.0, the packaging spike (`rust-embed` of Vite output, Rust-only CI) and the name check. Outcomes: `cargo install` dropped (decision 64), name `prr` kept (decision 63). Test access set up (decision 45) | M |
 | M1 | Skeleton + GitHub inbox | Rust workspace, `web/` UI embedded in one binary, CI (clippy, tests, Linux and macOS), generated types. `prr` opens UI; connect GitHub; unified inbox, newest activity first (decision 54), with sections, filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | L |
 | M2 | GitHub PR read | Review screen: diff, file tree, native viewed, threads, checks, hide noise, interdiff | M |
 | M3 | GitHub write | Comments, replies, resolve, suggestions, draft batch, submit review, single-PR merge, close, disclosure note, audit log | M |
@@ -823,7 +846,17 @@ Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 6
 | M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L |
 | M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M |
 | M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M |
-| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update, `cargo install` if M0 allows; decision 47), macOS signing check (risk 37), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M |
+| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update; no `cargo install` and no crates.io publishing, decisions 47 and 64), macOS signing check (risk 37), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M |
+
+**Still to verify (from M0, [spikes/README.md](spikes/README.md))**
+| What | When |
+| --- | --- |
+| Codex `codex exec` live run (`--json`, `--output-schema`, `resume`, permission profile) and the config-override test (`sandbox_mode` in user config, `--ignore-user-config`) | After 2026-12-10, before M5 |
+| Bitbucket real-token checks: scopes, authenticated 429 shape, file-level comments, drafts, diffstat `pagelen` (scopes and test data in [spikes/bitbucket-api](spikes/bitbucket-api.md#re-check-with-a-real-token)) | Before M4 |
+| macOS: keyring, signing and notarization, a real self-update run | M10 |
+| Fine-grained GitHub PAT checks; SSO and PAT-approval org behaviour | M1 |
+| Claude usage-limit error shape; symlinks, MCP servers and hooks in the context dir | M5 |
+| Build times; `@pierre/diffs` on real diffs | M1 |
 
 Total: about 6-7 months for one developer; parallel work (UI vs adapters vs engines) after M1 can cut it. The Rust switch adds about 2 weeks (M0 and M1 grew one step each).
 Metric events are recorded from M2, so the metrics screen in M9 has data.
@@ -835,44 +868,44 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 
 | # | Risk | Impact | Handling |
 | --- | --- | --- | --- |
-| 1 | Bitbucket API token Basic-auth format and exact scopes **unverified** | Can't connect BB | M0 spike against a real workspace; fallback OAuth consumer |
-| 2 | Bitbucket has no "review requested of me" feed; `q=` filter on reviewers **unverified** | BB inbox slow or incomplete | Fan out per watched repo; filter reviewers client-side if `q` fails; M0 spike |
+| 1 | Bitbucket API token Basic-auth format and exact scopes (answered from docs; one real-token run left, M4). Token expiry cannot be read from the API | Can't connect BB; token stops working without notice | Email + API token, Bearer also documented, 5 scopes match 4.4; fallback OAuth consumer. No expiry warning: prr reports when the token stops working (decision 66). M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md). |
+| 2 | Bitbucket has no "review requested of me" feed (answered) | BB inbox slow or incomplete | `q=reviewers.account_id` works (anon run), so fan out per watched repo with that filter; no client-side filter needed. Cap repos polled per cycle. M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md). |
 | 3 | Bitbucket 1,000 req/h limit with many repos | Stale inbox | Priority scheduler, lazy detail, `fields=`, adaptive polling, visible budget |
 | 4 | Bitbucket `pending` comments and batch submit not public | No native draft review | Local drafts, sequenced posting with resume on failure (decision 5) |
-| 5 | Bitbucket file-level comments, outdated flag, reopen, update branch **unverified** | Feature gaps | M0 checks; hide via `caps` if absent |
+| 5 | Bitbucket file-level comments, outdated flag, reopen, update branch | Feature gaps | Answered: reopen false, update branch false, no `outdated` from the API (compute locally or hide). Left: path-only inline comment and outdated signal (need a token, before M4). Hide via `caps`. M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md). |
 | 6 | Bitbucket suggestions not in Cloud API | No one-click apply | Post as fenced code block labelled "Suggested change" |
 | 7 | GitHub org policies (PAT approval, SSO) block private repos | Can't read repos | `prr doctor` detects and explains what the org owner must do |
-| 8 | GitHub search limits and GraphQL point cost **unverified** | Throttling | Measure in M0; cache; budget-aware polling |
-| 9 | Fine-grained PAT endpoint gaps **unverified** | Some actions fail | Test each action in M0; classic PAT fallback |
+| 8 | GitHub search limits and GraphQL point cost | Throttling | Measured: inbox 5 pts, detail 1 pt, 1,000-result cap, GraphQL search separate from the REST search bucket. Cache; budget-aware polling. M0: answered, see [spikes/github-api](spikes/github-api.md). |
+| 9 | Fine-grained PAT endpoint gaps (docs only; not tested with a real token) | Some actions fail | Merge needs Contents W (pending open question 67). Six items to test with a real fine-grained PAT (M1); classic PAT fallback. M0: see [spikes/github-api](spikes/github-api.md). |
 | 10 | Claude Code / Codex CLI flags change between versions | Engine breaks | Version detect, adapter per CLI, contract tests in CI against fake Claude and Codex CLIs (decision 49), real CLIs run by hand before each milestone closes, clear error |
-| 11 | Read-only enforcement in CLIs not as strict as hoped | AI could run commands | M0 test with hostile prompts; context dir with no secrets; clean env; worktree hooks off |
-| 12 | Subscription usage limits or terms for scripted CLI use | Runs fail or terms issue | Respect limits, pause queue, conservative defaults; check each CLI's terms in M0 |
+| 11 | Read-only enforcement in CLIs not as strict as hoped (confirmed real: both CLIs read outside the dir with the first-planned flags) | AI could read files outside the context dir | Claude: settings file and flags in 4.7, verified by running (relative, absolute and `~` paths blocked). Codex: permission profile plus `--ignore-user-config`, seen only through `codex sandbox`, not yet verified with `codex exec` (re-test after 2026-12-10, before M5). Symlinks, MCP and hooks untested. Context dir with no secrets; clean env; worktree hooks off. M0: answered, see [spikes/ai-cli](spikes/ai-cli.md). |
+| 12 | Subscription usage limits; terms for scripted CLI use on a personal subscription are unclear for both vendors (both steer automation to API keys) | Runs fail; a vendor may object to bulk use | Decision 65: go ahead. AI runs only when the user starts them, on their own CLI and login; prr runs the unmodified CLI and never touches tokens. The risk is accepted and recorded here and in the README. Respect limits, pause queue, conservative defaults. M0: see [spikes/ai-cli](spikes/ai-cli.md#a5-terms). |
 | 13 | Prompt injection in PR content | Misleading findings | Untrusted fencing, read-only tools, no action from output, human posts |
 | 14 | AI false positives | Reviewers ignore AI | Verify pass, severity ranking, dismiss reasons, precision metric; alarm if dismissal > 70% |
 | 15 | Anchoring: reviewers only look where AI points | Missed severe bugs | Findings rail collapsible; files-viewed metric; AI never says "safe"; seeded-bug test later |
 | 16 | Bulk approve hides a bad PR | Quality loss | Equivalence check, per-group user-set sampling, sensitive paths always held, CI green required, no override, no bulk merge, audit log |
-| 17 | `@pierre/diffs` young, React bindings **unverified** | Rework of diff view | M0 spike; wrap behind our own `DiffView` component; fallback `@git-diff-view/react` |
+| 17 | `@pierre/diffs` is young (React bindings, annotations and virtualization verified in a browser) | Rework of diff view | Wrap behind our own `DiffView` component; fallback `@git-diff-view/react`; Shiki trimmed with Vite aliases (relies on library internals). Left: real-world diffs (M1). M0: answered, see [spikes/diff-viewer](spikes/diff-viewer.md). |
 | 18 | Massive repos make checkout slow | Mode unusable | Sparse worktree, size threshold, API-only default, clean degrade |
-| 19 | Huge diffs truncated by forge (limits **unverified**) | Incomplete review | Per-file fetch, truncation notice, link to forge |
+| 19 | Huge diffs truncated by forge | Incomplete review | GitHub: `.diff` fails above 300 files, files list stops at 3,000, per-file patch gone at 3,000 lines or 100-150 KB. Bitbucket: HTTP 555 on timeout, no size number. Per-file fetch, truncation notice, link to forge (4.5). M0: answered, see [spikes/github-api](spikes/github-api.md), [spikes/bitbucket-api](spikes/bitbucket-api.md). |
 | 20 | Disclosure footers add noise on Bitbucket (one per comment, plus one per approve or request changes) | Annoys colleagues | Short one-line note; batch fewer comments via summary |
-| 21 | Linux without a keyring | Token storage weaker | `0600` file fallback with warning |
+| 21 | Linux without a keyring (`keyring` 4.x gives `NoDefaultStore`, no silent mock) | Token storage weaker | `0600` file fallback with warning. A Bitbucket token that expired is reported when it fails (decision 66) |
 | 22 | Research items from 2026 arXiv and vendor claims **unverified** | Wrong feature bets | Measure our own metrics; features are low-risk even if gains are smaller |
 | 23 | Local server attacked by a web page | Token misuse | Host/Origin checks, session cookie, localhost bind |
-| 24 | A dependency license conflicts with AGPL-3.0 | Cannot ship | UI picks are MIT or Apache-2.0 (compatible); Rust crate licenses **unverified**: check in M0 and in CI for new deps |
+| 24 | A dependency license conflicts with AGPL-3.0 | Cannot ship | UI picks are MIT or Apache-2.0 (compatible); Rust crate licenses checked in M0: 265 crates, all compatible. CI gate `cargo deny` + `pnpm licenses`. Use `jiff`, not `chrono`. M0: answered, see [spikes/licenses](spikes/licenses.md). |
 | 25 | Forge logos are trademarks, not AGPL | Brand misuse | Use official logo files unmodified, follow brand guidelines, keep them out of the AGPL grant |
-| 26 | Two toolchains (Rust and Node/pnpm for the UI) in one build | Slow or fragile setup and CI | Cargo workspace builds `web/` first and embeds it (setup unproven, M0 packaging spike); one CI job per toolchain; documented in contributing |
+| 26 | Two toolchains (Rust and Node/pnpm for the UI) in one build | Slow or fragile setup and CI | Cargo workspace builds `web/` first and embeds it (proven in M0). Left: a release built without the web build ships no UI, so the release workflow smoke-tests `/`. One CI job per toolchain; documented in contributing; M0: answered, see [spikes/packaging](spikes/packaging.md). |
 | 27 | Eleven themes drift when the structure or a hook changes | Broken or half-updated themes | Hooks are stable; a system change updates all built-in themes in the same change and adds a migration note; theme checks in CI |
 | 28 | A user or AI-made theme breaks layout or contrast | Unreadable UI | Hard rules (contrast, no layout change) checked by the theme tools; a broken user theme can be switched off in the picker |
 | 29 | Theme work is large (11 themes, light and dark, every screen) | Schedule slip | Shared tokens and base skin do most of the work; Raycast first; findings feed the guide so later themes go faster |
-| 30 | TypeScript types generated from Rust drift or the generator is limited (`ts-rs` or `specta` **unverified**) | UI and server disagree | M0 spike; generate in the build; CI fails if generated files are out of date |
-| 31 | Rust forge client libraries are younger than the TypeScript ones (GitHub, Bitbucket; rate-limit and GraphQL cost support **unverified**) | More hand-written client code | M0 spike; thin own wrapper over `reqwest` behind the adapter trait; recorded fixtures |
+| 30 | TypeScript types generated from Rust drift or the generator is limited (`ts-rs` 12 chosen; drift check works) | UI and server disagree | Generate in the build; CI fails if generated files are out of date. Forge ids are opaque strings on the wire. M0: answered, see [spikes/rust-stack](spikes/rust-stack.md). |
+| 31 | Rust forge client libraries are younger than the TypeScript ones (GitHub, Bitbucket) | More hand-written client code | Decided: hand-written thin `reqwest` clients behind the adapter trait for both forges (`progenitor` fails on the Bitbucket spec); recorded fixtures; M0: answered, see [spikes/github-api](spikes/github-api.md), [spikes/bitbucket-api](spikes/bitbucket-api.md). |
 | 32 | Rust build times and cross-target release builds (Linux, macOS) | Slow CI and slow dev loop | Thin LTO only for releases, cached CI builds, build per target in the release workflow |
-| 33 | Crate to replace the old TypeScript pieces is missing or unmaintained (keychain, migrations, mock server) | Rework | M0 picks and checks each; each sits behind a small own interface |
+| 33 | Crate to replace the old TypeScript pieces is missing or unmaintained (keychain, migrations, mock server) | Rework | Picked in M0: `rusqlite_migration`, `keyring` 4.x, `httpmock` (all maintained); each sits behind a small own interface; M0: answered, see [spikes/rust-stack](spikes/rust-stack.md). |
 | 34 | Test access: agents need real logins and a test repo | Tests blocked | Agents use the GitHub, Claude Code and Codex logins already on Ian's machine and a throwaway test repo under his GitHub account; he gives a Bitbucket token when M0 needs it (decision 45) |
 | 35 | Without real CLIs in CI, fake CLIs drift from the real ones | Engine breaks unseen | Real-CLI runs by hand before each milestone closes; contract tests pinned to recorded output (decision 49) |
-| 36 | Self-update crate not chosen yet | Update path unproven | M0 verify item: pick and test the crate against GitHub releases |
+| 36 | Self-update crate (`self_update` 1.3.4 picked) | A real update on a real release is not yet run | Run it on the first real release (M10); `axoupdater` rejected (needs cargo-dist). M0: answered, see [spikes/rust-stack](spikes/rust-stack.md). |
 | 37 | An unsigned macOS binary may trigger keychain access prompts after every update | Annoying prompts, user distrust | M10 looks at signing (and notarization) |
-| 38 | `cargo install` may not work (UI outside the crate folder, several crates to publish) | No crates.io install | M0 packaging spike; fallback is install script + downloads |
+| 38 | `cargo install` may not work (UI outside the crate folder, several crates to publish) | No crates.io install | **Closed** by decision 64: `cargo install` is dropped; install script, downloads and self-update only. M0: answered, see [spikes/packaging](spikes/packaging.md). |
 
 ---
 
@@ -884,7 +917,7 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 | Rich filters | Yes | Partial (`q=`) | Filter locally on cached summaries |
 | Read diff / files | Yes | Yes | - |
 | Line and multi-line comment | Yes | Yes | - |
-| File-level comment | Yes | ? | If missing: comment on first line with "(file)" prefix |
+| File-level comment | Yes | Not yet verified (needs a token) | If missing: comment on first line with "(file)" prefix |
 | Outdated comments | Yes | Partial | Compare comment commit to head; mark outdated ourselves |
 | Replies / threads | Yes | Yes | - |
 | Resolve / unresolve | Yes | Yes | - |
@@ -904,7 +937,7 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 | Labels | Yes | No | Local tags on both forges |
 | Reactions | Yes | No | Later on GitHub; none on BB |
 | Tasks | No | Yes | Show BB tasks; no GitHub equivalent |
-| Update branch | Yes | ? | GitHub later; BB hidden |
+| Update branch | Yes | No (no endpoint) | GitHub later; BB hidden |
 | Interdiff since my review | Partial | No | Local `last_reviewed_head_sha` + compare API on both |
 | Webhooks | Needs public URL | Needs repo admin | Polling on both |
 | Bulk actions | No | No | Our bulk layer, paced writes. No bulk merge |
@@ -914,6 +947,6 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 
 ## 9. Open questions
 
-All open questions are decided. See decisions 1 to 62 in `docs/decisions.md`. The design gate before M1 is met (decision 44).
+All open questions are decided except one: GitHub "Contents: write" for merge is pending open question 67 (`docs/open-questions.md`). See decisions 1 to 66 in `docs/decisions.md`. The design gate before M1 is met (decision 44).
 
 Nothing is open now. The name `prr` stays the working name.

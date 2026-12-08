@@ -1,0 +1,7 @@
+{
+  "number": 42,
+  "title": "Fixture: add retry to sync",
+  "state": "open",
+  "user": { "login": "octo-fixture" },
+  "head": { "sha": "0000000000000000000000000000000000000001" }
+}
