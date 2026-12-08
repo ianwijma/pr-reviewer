@@ -35,6 +35,9 @@ const MINE: Record<MyState, string | null> = {
   changedSinceReview: "Changed since review",
 };
 
+/** Short labels for the flag chip in the AI review · me column (the mockup shows "new" and "changed"). */
+const MINE_FLAG: Record<MyState, string> = { new: "new", reviewed: "reviewed", changedSinceReview: "changed" };
+
 const initials = (login: string) => login.replace(/\[bot\]$/, "").slice(0, 2).toUpperCase();
 
 export function Row({
@@ -84,7 +87,6 @@ export function Row({
         </span>
         {pr.draft && <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.draft">Draft</span>}
         {review && <span className={`chip ${REVIEW_TONE[pr.reviewDecision].cls}`} data-ui="chip" data-tone={REVIEW_TONE[pr.reviewDecision].tone} data-prr="inbox.list.row.title.review">{review}</span>}
-        {mine && <span className={`chip ${pr.myState === "reviewed" ? "outline" : "acc"}`} data-ui="chip" data-tone={pr.myState === "reviewed" ? "outline" : "accent"} data-state={pr.myState} data-prr="inbox.list.row.title.my-state">{mine}</span>}
       </div>
       <div className="who" data-prr="inbox.list.row.author">
         {bot ? (
@@ -102,6 +104,12 @@ export function Row({
       <span className={`ci ${ci.cls}`} data-ui="ci" data-ci={ci.cls} title={ci.title} data-prr="inbox.list.row.ci">{ci.glyph}</span>
       <div data-prr="inbox.list.row.ai">
         <span className="noai" data-prr="inbox.list.row.ai.unreviewed">not reviewed by AI yet</span>
+        {mine && (
+          <>
+            {" "}
+            <span className={`chip ${pr.myState === "reviewed" ? "outline" : "acc"}`} data-ui="chip" data-tone={pr.myState === "reviewed" ? "outline" : "accent"} data-state={pr.myState} title={mine} data-prr="inbox.list.row.ai.flag">{MINE_FLAG[pr.myState]}</span>
+          </>
+        )}
       </div>
       <span className="age" data-prr="inbox.list.row.age">{shortAge(pr.createdAt, now)}</span>
       <span className="age mini" data-prr="inbox.list.row.comments">💬 {pr.commentsCount}</span>

@@ -3,7 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useLive } from "../api/events";
 import { useInbox } from "../api/hooks";
 import type { RateBudget } from "../generated/RateBudget";
-import { useUi } from "../keys/ui";
+import { useUi, useUiStore } from "../keys/ui";
 import { useTheme } from "../theme/switch";
 import { clockTime, relativeAgo, relativeIn, useNow } from "./time";
 
@@ -56,7 +56,9 @@ export function TopBar() {
   const inbox = useInbox();
   const theme = useTheme();
   const now = useNow();
-  const { connectStep } = useUi();
+  const { connectStep, inboxSearch } = useUi();
+  const uiStore = useUiStore();
+  const inboxScreen = pathname.startsWith("/inbox");
 
   const budget = live.budget ?? inbox.data?.budget ?? null;
   const syncedAtMs = live.lastSyncAt ?? (inbox.data?.syncedAt ? Date.parse(inbox.data.syncedAt) : NaN);
@@ -118,7 +120,27 @@ export function TopBar() {
           </Link>
         ))}
       </nav>
-      <div className="spacer" data-prr="app.topbar.spacer" />
+      {inboxScreen ? (
+        <div className="search" role="search" data-surface="well" data-prr="app.topbar.search">
+          <input
+            type="text"
+            className="flex-1 min-w-0 outline-none"
+            style={{ border: 0 }}
+            placeholder="Filter or search PRs…"
+            aria-label="Search pull requests"
+            value={inboxSearch}
+            onChange={(e) => uiStore.setInboxSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") (e.target as HTMLInputElement).blur();
+            }}
+            data-prr-focus="search"
+            data-prr="app.topbar.search.label"
+          />
+          <span className="kbd" data-ui="keycap" data-prr="app.topbar.search.key">/</span>
+        </div>
+      ) : (
+        <div className="spacer" data-prr="app.topbar.spacer" />
+      )}
       <div className="status" data-prr="app.topbar.status">
         {budget && <BudgetStatus budget={budget} now={now} />}
         <span data-prr="app.topbar.status.sync" data-text="secondary" data-syncing={live.syncing ? "" : undefined}>{syncText}</span>

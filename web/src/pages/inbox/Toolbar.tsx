@@ -142,23 +142,6 @@ export function Toolbar({
 
   return (
     <div className="toolbar flex-wrap" data-prr="inbox.toolbar">
-      <div className="search" data-ui="search" data-surface="well" data-prr="inbox.toolbar.search">
-        <input
-          type="text"
-          className="flex-1 min-w-0 outline-none"
-          style={{ border: 0 }}
-          placeholder="Filter or search PRs…"
-          aria-label="Search pull requests"
-          value={filters.search}
-          onChange={(e) => set("search", e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") (e.target as HTMLInputElement).blur();
-          }}
-          data-prr-focus="search"
-          data-prr="inbox.toolbar.search.input"
-        />
-        <span className="kbd" data-ui="keycap" data-prr="inbox.toolbar.search.key">/</span>
-      </div>
       <Menu title="Repo" prr="inbox.toolbar.filter" value={filters.repo ?? ""} options={repos.map((r) => ({ key: r, label: r }))} onChange={(k) => set("repo", k || null)} />
       <Menu title="Author" prr="inbox.toolbar.filter" value={filters.author ?? ""} options={authors.map((a) => ({ key: a, label: a }))} onChange={(k) => set("author", k || null)} />
       <Menu title="Bot" prr="inbox.toolbar.filter" value={filters.bot === "any" ? "" : filters.bot} options={BOTS} onChange={(k) => set("bot", (k || "any") as Tri)} />

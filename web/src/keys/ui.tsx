@@ -5,6 +5,8 @@ export interface UiState {
   shortcutsOpen: boolean;
   /** Current first-run wizard step (1 to 3); the top bar shows "Step N of 3". */
   connectStep: number;
+  /** The inbox search text. The field lives in the top bar (as in the mockup); the inbox list filters by it. */
+  inboxSearch: string;
 }
 
 /**
@@ -12,7 +14,7 @@ export interface UiState {
  * until then this store is all that exists of them.
  */
 export class UiStore {
-  private state: UiState = { paletteOpen: false, shortcutsOpen: false, connectStep: 1 };
+  private state: UiState = { paletteOpen: false, shortcutsOpen: false, connectStep: 1, inboxSearch: "" };
   private listeners = new Set<() => void>();
 
   getState = (): UiState => this.state;
@@ -29,7 +31,8 @@ export class UiStore {
     this.listeners.forEach((l) => l());
   }
 
-  setConnectStep = (connectStep: number) => this.set({ connectStep });
+  setInboxSearch = (inboxSearch: string) => this.set({ inboxSearch });
+  setConnectStep =(connectStep: number) => this.set({ connectStep });
   openPalette =() => this.set({ paletteOpen: true, shortcutsOpen: false });
   closePalette = () => this.set({ paletteOpen: false });
   togglePalette = () => (this.state.paletteOpen ? this.closePalette() : this.openPalette());
