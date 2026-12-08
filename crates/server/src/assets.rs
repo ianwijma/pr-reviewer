@@ -65,9 +65,16 @@ pub fn patch_index(html: &str, t: &IndexTheme) -> String {
 /// (the root, `/index.html`, and SPA routes without a file extension).
 pub fn wants_index(path: &str) -> bool {
     let trimmed = path.trim_start_matches('/');
-    trimmed.is_empty()
-        || trimmed == INDEX
-        || !trimmed.rsplit('/').next().is_some_and(|s| s.contains('.'))
+    trimmed.is_empty() || trimmed == INDEX || !has_file_extension(trimmed)
+}
+
+/// True when the last path segment ends in a plain extension like `.js`. A review route carries the
+/// percent-encoded PR key (`github:github.com/o/r#1`), whose dots are not an extension.
+fn has_file_extension(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .and_then(|s| s.rsplit_once('.'))
+        .is_some_and(|(_, ext)| !ext.is_empty() && ext.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 async fn serve(
@@ -100,7 +107,7 @@ pub fn respond(
         return finish(wanted, asset);
     }
     // A missing file (it has an extension) is a real 404; anything else is an SPA route.
-    if wanted.rsplit('/').next().is_some_and(|s| s.contains('.')) && wanted != INDEX {
+    if has_file_extension(wanted) && wanted != INDEX {
         return (StatusCode::NOT_FOUND, "not found\n").into_response();
     }
     match assets.get(INDEX) {
@@ -222,6 +229,16 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         assert_eq!(b, "<html>app</html>");
         assert_eq!(h[header::CONTENT_TYPE], "text/html");
+    }
+
+    #[tokio::test]
+    async fn review_route_with_dots_in_the_encoded_key_is_an_spa_route() {
+        let uri = "/pr/github%3Agithub.com%2Fo%2Fr%231?tab=files";
+        let (s, _, b) = call(with_ui(), uri, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(b, "<html>app</html>");
+        assert!(wants_index("/pr/github%3Agithub.com%2Fo%2Fr%231"));
+        assert!(!wants_index("/assets/missing.js"));
     }
 
     #[tokio::test]

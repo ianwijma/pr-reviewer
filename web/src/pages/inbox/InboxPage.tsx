@@ -150,6 +150,11 @@ export function InboxPage() {
     void navigate({ to: "/inbox", search: {}, replace: true } as never);
   }, [wantsLink, data, focusParam, repoParam, sectionParam, allPrs, section, filters, sort, now, navigate]);
 
+  /** Enter, o and a click on the title open the review screen (B1). */
+  const openPr = (pr: PrSummary | undefined) => {
+    if (pr) void navigate({ to: "/pr/$key", params: { key: pr.prKey } });
+  };
+
   /** Optimistic move, then the server call; a failure refetches the truth. */
   const act = (pr: PrSummary, body: LocalUpdate) => {
     qc.setQueryData<InboxResponse>(queryKeys.inbox, (old) =>
@@ -175,6 +180,8 @@ export function InboxPage() {
     "inbox.filters": () => {
       if (focused) window.open(focused.url, "_blank", "noopener,noreferrer");
     },
+    "inbox.open": () => openPr(focused),
+    "inbox.open-alt": () => openPr(focused),
     ...Object.fromEntries(SECTIONS.map((s, i) => [`inbox.section.${i + 1}`, () => setSection(s.id)])),
   });
 
@@ -313,6 +320,7 @@ export function InboxPage() {
                           now={now}
                           style={{ position: "absolute", top: 0, left: 0, right: 0, height: ROW_H, transform: `translateY(${v.start}px)` }}
                           onFocus={() => setFocusIdx(v.index)}
+                          onOpen={() => openPr(pr)}
                         />
                       );
                     })}

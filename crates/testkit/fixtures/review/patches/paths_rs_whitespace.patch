@@ -1,0 +1,17 @@
+@@ -26,13 +26,13 @@ pub fn config_dir() -> Result<PathBuf, PathsError> {
+ pub fn config_dir_from(env: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, PathsError> {
+     let get = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+     if let Some(d) = get("PRR_CONFIG_DIR") {
+-        return Ok(d);
++      return Ok(d);
+     }
+     if let Some(d) = get("XDG_CONFIG_HOME") {
+-        return Ok(d.join("prr"));
++      return Ok(d.join("prr"));
+     }
+     if let Some(h) = get("HOME") {
+-        return Ok(h.join(".config").join("prr"));
++      return Ok(h.join(".config").join("prr"));
+     }
+     Err(PathsError::NoConfigDir)
+ }

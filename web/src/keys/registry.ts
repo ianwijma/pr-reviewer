@@ -1,6 +1,6 @@
 import type { UiStore } from "./ui";
 
-export type ShortcutScope = "global" | "inbox" | "palette" | "overlay";
+export type ShortcutScope = "global" | "inbox" | "review" | "palette" | "overlay";
 
 /** What a global shortcut can do. Pages add their own handlers through useKeyHandlers. */
 export interface KeyContext {
@@ -39,6 +39,7 @@ const nav = (id: string, keys: string, label: string, to: string): Shortcut => (
 
 export const GLOBAL_GROUP = "Global";
 export const INBOX_GROUP = "Inbox";
+export const REVIEW_GROUP = "PR review";
 
 const sections = [
   "Review requested",
@@ -78,7 +79,11 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
     group: INBOX_GROUP,
   })),
 
-  // Later keys: listed as "later", never bound (decision 73: Enter and o do nothing).
+  // Enter and o open the review screen (M2, B1; the inbox page supplies the handlers).
+  { id: "inbox.open", keys: "Enter", label: "Open PR", scope: "inbox", group: INBOX_GROUP },
+  { id: "inbox.open-alt", keys: "o", label: "Open PR", scope: "inbox", group: INBOX_GROUP },
+
+  // Later keys: listed as "later", never bound.
   ...(
     [
       ["inbox.select", "x", "Select PR"],
@@ -90,10 +95,54 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
       ["inbox.comment", "c", "Comment"],
       ["inbox.label", "l", "Label"],
       ["inbox.pin", "p", "Pin"],
-      ["inbox.open", "Enter", "Open PR"],
-      ["inbox.open-alt", "o", "Open PR"],
     ] as const
   ).map<Shortcut>(([id, keys, label]) => ({ id, keys, label, scope: "inbox", group: INBOX_GROUP, later: true })),
+
+  // PR review (M2, B19): definitions only; the review page supplies the handlers (useKeyHandlers).
+  { id: "review.hunk-next", keys: "j", label: "Next hunk", scope: "review", group: REVIEW_GROUP },
+  { id: "review.hunk-prev", keys: "k", label: "Previous hunk", scope: "review", group: REVIEW_GROUP },
+  { id: "review.file-next", keys: "Shift+J", label: "Next file", scope: "review", group: REVIEW_GROUP },
+  { id: "review.file-prev", keys: "Shift+K", label: "Previous file", scope: "review", group: REVIEW_GROUP },
+  { id: "review.back", keys: "b", label: "Back to inbox", scope: "review", group: REVIEW_GROUP },
+  ...(["Overview", "Files", "Conversation", "Checks"] as const).map<Shortcut>((name, i) => ({
+    id: `review.tab.${i + 1}`,
+    keys: String(i + 1),
+    label: `Tab: ${name}`,
+    scope: "review",
+    group: REVIEW_GROUP,
+  })),
+  { id: "review.viewed", keys: "v", label: "Mark file viewed, jump to next unviewed", scope: "review", group: REVIEW_GROUP },
+  { id: "review.interdiff", keys: "i", label: "Toggle since my review / all", scope: "review", group: REVIEW_GROUP },
+  { id: "review.layout", keys: "u", label: "Toggle split / unified", scope: "review", group: REVIEW_GROUP },
+  { id: "review.whitespace", keys: "w", label: "Toggle whitespace", scope: "review", group: REVIEW_GROUP },
+  { id: "review.noise", keys: "h", label: "Toggle hidden noise", scope: "review", group: REVIEW_GROUP },
+  { id: "review.filter", keys: "t", label: "Filter files (type to filter)", scope: "review", group: REVIEW_GROUP },
+  { id: "review.github", keys: "f", label: "Open on GitHub", scope: "review", group: REVIEW_GROUP },
+  ...(
+    [
+      ["review.finding-next", "]", "Next AI finding"],
+      ["review.finding-prev", "[", "Previous AI finding"],
+      ["review.queue-next", "n", "Next PR in queue"],
+      ["review.queue-prev", "Shift+N", "Previous PR in queue"],
+      ["review.comment", "c", "Comment on current line"],
+      ["review.comment-file", "Shift+C", "Comment on whole file"],
+      ["review.comment-pr", "g c", "Comment on the PR"],
+      ["review.suggest", "s", "Suggested change on selection"],
+      ["review.accept", "Enter", "Accept finding to draft"],
+      ["review.dismiss", "d", "Dismiss finding"],
+      ["review.edit", "e", "Edit finding or draft"],
+      ["review.reply", "r", "Reply on focused thread"],
+      ["review.resolve", "Shift+X", "Resolve / unresolve thread"],
+      ["review.chat", ".", "Open chat drawer"],
+      ["review.ask", "Shift+.", "Ask about selection"],
+      ["review.ai-review", "Shift+I", "Start AI review"],
+      ["review.submit", "Shift+S", "Submit review"],
+      ["review.approve", "Shift+A", "Approve"],
+      ["review.request-changes", "Shift+R", "Request changes"],
+      ["review.merge", "Shift+M", "Merge"],
+      ["review.send", "$mod+Enter", "Send / save in any text box"],
+    ] as const
+  ).map<Shortcut>(([id, keys, label]) => ({ id, keys, label, scope: "review", group: REVIEW_GROUP, later: true })),
 ];
 
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/.test(navigator.platform);

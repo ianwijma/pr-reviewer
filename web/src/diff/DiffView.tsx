@@ -1,0 +1,207 @@
+/**
+ * DiffView: our own diff component (B7). The only module that imports `@pierre/diffs`.
+ * Props and the ref API are ours, no library type leaks out. Virtualized through `CodeView`,
+ * highlighted with the trimmed Shiki `prr` theme, themed through the bridge (themeBridge.ts).
+ */
+import { parsePatchFiles } from "@pierre/diffs";
+import { CodeView } from "@pierre/diffs/react";
+import type { CodeViewHandle, CodeViewItem, DiffLineAnnotation } from "@pierre/diffs/react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, type ReactNode, type Ref } from "react";
+import { langFor } from "./language";
+import { hunkStarts, toGitPatch, type DiffFile } from "./patch";
+import { useDiffThemeCss } from "./themeBridge";
+
+export type { DiffFile } from "./patch";
+
+export interface DiffAnnotationInput {
+  path: string;
+  /** `left` = old side (deletions), `right` = new side (additions). */
+  side: "left" | "right";
+  line: number;
+  node: ReactNode;
+}
+
+export interface DiffViewHandle {
+  scrollToHunk(index: number): void;
+  scrollToFile(path: string): void;
+  hunkCount(path: string): number;
+}
+
+export interface DiffViewProps {
+  files: DiffFile[];
+  layout: "unified" | "split";
+  /** Continuous scroll: every file is an item. Otherwise only `currentPath` is shown. */
+  continuous: boolean;
+  currentPath?: string;
+  annotations?: DiffAnnotationInput[];
+  /** Continuous mode: the file at the top of the viewport changed. */
+  onVisibleFileChange?: (path: string) => void;
+  ref?: Ref<DiffViewHandle>;
+}
+
+type Meta = ReactNode;
+type Parsed = NonNullable<ReturnType<typeof parsePatchFiles>[number]["files"][number]>;
+
+const cache = new Map<string, Parsed | null>();
+
+function parseFile(file: DiffFile): Parsed | null {
+  const key = `${file.status}\0${file.oldPath ?? ""}\0${file.path}\0${file.patch}`;
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  let parsed: Parsed | null = null;
+  try {
+    parsed = parsePatchFiles(toGitPatch(file))[0]?.files[0] ?? null;
+    if (parsed) {
+      // Unlisted languages render as plain text instead of failing the highlighter.
+      parsed.lang = (file.lang ?? langFor(file.path)) as typeof parsed.lang;
+      parsed.cacheKey = key;
+    }
+  } catch {
+    parsed = null;
+  }
+  if (cache.size > 400) cache.clear();
+  cache.set(key, parsed);
+  return parsed;
+}
+
+export function DiffView({ files, layout, continuous, currentPath, annotations, onVisibleFileChange, ref }: DiffViewProps) {
+  const handle = useRef<CodeViewHandle<Meta, undefined> | null>(null);
+  const css = useDiffThemeCss();
+  const lastReported = useRef<string | undefined>(undefined);
+  const version = useRef(0);
+
+  const current = files.find((f) => f.path === currentPath) ?? files[0];
+
+  const items = useMemo(() => {
+    version.current += 1;
+    const shown = continuous ? files : current ? [current] : [];
+    const out: CodeViewItem<Meta>[] = [];
+    for (const f of shown) {
+      const fileDiff = parseFile(f);
+      if (!fileDiff) continue;
+      const mine: DiffLineAnnotation<Meta>[] = (annotations ?? [])
+        .filter((a) => a.path === f.path)
+        .map((a) => ({ side: a.side === "left" ? "deletions" : "additions", lineNumber: a.line, metadata: a.node }));
+      out.push({ id: f.path, type: "diff", fileDiff, annotations: mine, version: version.current });
+    }
+    return out;
+  }, [files, current, continuous, annotations]);
+
+  const options = useMemo(
+    () => ({
+      diffStyle: layout,
+      lineDiffType: "word" as const,
+      overflow: "scroll" as const,
+      theme: "prr",
+      themeType: "system" as const,
+      diffIndicators: "classic" as const,
+      hunkSeparators: "simple" as const,
+      disableFileHeader: !continuous,
+      tokenizeMaxLineLength: 0,
+      unsafeCSS: css,
+    }),
+    [layout, continuous, css],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      scrollToHunk(index) {
+        const f = continuous ? (files.find((x) => x.path === currentPath) ?? files[0]) : current;
+        const start = f ? hunkStarts(f.patch)[index] : undefined;
+        if (!f || !start) return;
+        handle.current?.scrollTo({ type: "line", id: f.path, lineNumber: start.line, side: start.side, align: "start" });
+      },
+      scrollToFile(path) {
+        handle.current?.scrollTo({ type: "item", id: path, align: "start" });
+      },
+      hunkCount(path) {
+        const f = files.find((x) => x.path === path);
+        return f ? hunkStarts(f.patch).length : 0;
+      },
+    }),
+    [files, continuous, currentPath, current],
+  );
+
+  // Programmatic file changes (tree click, Shift+J / K, v): continuous mode scrolls to the file,
+  // single mode starts at the top. A change reported by our own scroll handler is not scrolled again.
+  const syncKey = `${continuous ? "c" : "s"}:${current?.path ?? ""}`;
+  const lastSync = useRef("");
+  const attach = useCallback(
+    (node: CodeViewHandle<Meta, undefined> | null) => {
+      handle.current = node;
+      if (!node || lastSync.current === syncKey) return;
+      lastSync.current = syncKey;
+      if (continuous) {
+        if (current && lastReported.current !== current.path) node.scrollTo({ type: "item", id: current.path, align: "start" });
+      } else {
+        node.scrollTo({ type: "position", position: 0 });
+      }
+    },
+    [syncKey, continuous, current],
+  );
+
+  const onScroll = useCallback(() => {
+    if (!continuous) return;
+    const anchor = handle.current?.captureScrollAnchor();
+    if (!anchor || anchor.type === "position") return;
+    if (anchor.id !== lastReported.current) {
+      lastReported.current = anchor.id;
+      onVisibleFileChange?.(anchor.id);
+    }
+  }, [continuous, onVisibleFileChange]);
+
+  const hookRoot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = hookRoot.current;
+    if (!root) return;
+    const tag = () => tagLibraryDom(root);
+    tag();
+    const mo = new MutationObserver(tag);
+    mo.observe(root, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, []);
+
+  return (
+    <div ref={hookRoot} style={{ height: "100%" }} data-prr="review.viewer.diff.view">
+      <CodeView<Meta>
+        ref={attach as never}
+        items={items}
+        options={options}
+        onScroll={onScroll}
+        style={{ height: "100%", overflow: "auto" }}
+        renderAnnotation={(...args) => args[0].metadata as ReactNode}
+        renderHeaderMetadata={(item) => {
+          const n = files.find((f) => f.path === item.id)?.notice;
+          if (!n) return null;
+          return (
+            <span data-text="secondary" data-prr="review.viewer.diff.file-notice">
+              {n.text}
+              {n.href && (
+                <>
+                  {" "}
+                  <a href={n.href} target="_blank" rel="noopener noreferrer" data-ui="link" data-prr="review.viewer.diff.file-notice.link">
+                    Open on GitHub ↗
+                  </a>
+                </>
+              )}
+            </span>
+          );
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * The library builds its own scroll layers and one `diffs-container` per file with no hooks (B21).
+ * Give each a hook; elements that already carry one (our annotation nodes) are left alone.
+ */
+function tagLibraryDom(root: HTMLElement) {
+  for (const el of root.querySelectorAll("*")) {
+    if (el.hasAttribute("data-prr")) continue;
+    const tagName = el.tagName.toLowerCase();
+    if (tagName === "diffs-container") el.setAttribute("data-prr", "review.viewer.diff.file");
+    else if (tagName === "div") el.setAttribute("data-prr", "review.viewer.diff.layer");
+  }
+}

@@ -1,0 +1,40 @@
+@@ -10,6 +10,7 @@ import type { LocalUpdate } from "../../generated/LocalUpdate";
+ import type { PrSummary } from "../../generated/PrSummary";
+ import type { Section } from "../../generated/Section";
+ import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
++import { useUi, useUiStore } from "../../keys/ui";
+ import { useNow } from "../../shell/time";
+ import "./inbox.css";
+ import { Row } from "./Row";
+@@ -60,7 +61,19 @@ export function InboxPage() {
+   const now = useNow(10_000);
+
+   const [section, setSectionRaw] = useState<Section>("reviewRequested");
+-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
++  // The search text lives in the top bar (the UI store); the other filters stay here.
++  const ui = useUiStore();
++  const { inboxSearch } = useUi();
++  const [baseFilters, setBaseFilters] = useState<Filters>(NO_FILTERS);
++  const filters = useMemo<Filters>(() => ({ ...baseFilters, search: inboxSearch }), [baseFilters, inboxSearch]);
++  const setFilters = (f: Filters) => {
++    // Keep the same state object when nothing but the search text differs, so effects that
++    // depend on the filters do not loop.
++    const next: Filters = { ...f, search: "" };
++    setBaseFilters((prev) => ((Object.keys(next) as (keyof Filters)[]).every((k) => prev[k] === next[k]) ? prev : next));
++    ui.setInboxSearch(f.search);
++  };
++  useEffect(() => () => ui.setInboxSearch(""), [ui]);
+   const [focusIdx, setFocusIdx] = useState(0);
+   const [snoozeOpen, setSnoozeOpen] = useState(false);
+   const [snoozeTarget, setSnoozeTarget] = useState<PrSummary | null>(null);
+@@ -84,7 +97,9 @@ export function InboxPage() {
+   const authors = useMemo(() => authorOptions(allPrs), [allPrs]);
+   const rows = useMemo(() => visiblePrs(allPrs, section, filters, sort, now), [allPrs, section, filters, sort, now]);
+
+-  const idx = Math.max(0, Math.min(focusIdx, rows.length - 1));
++  useEffect(() => setFocusIdx(0), [inboxSearch]);
++
++  const idx = Math.max(0,Math.min(focusIdx, rows.length - 1));
+   const focused: PrSummary | undefined = rows[idx];
+
+   const scrollRef = useRef<HTMLDivElement>(null);

@@ -1,0 +1,5 @@
+mutation MarkViewed($pr: ID!, $path: String!) {
+  markFileAsViewed(input: { pullRequestId: $pr, path: $path }) {
+    pullRequest { files(first: 100) { nodes { path viewerViewedState } } }
+  }
+}

@@ -296,15 +296,40 @@ describe("keyboard", () => {
     await waitFor(() => expect(focusedTitle()).toBe("Middle activity"));
   });
 
-  it("Enter and o do nothing (decision 73), p is a no-op", async () => {
-    const { calls } = renderInbox({ prs: three() });
+  const realKey = (n: number) => `github:github.com/acme/web#${n}`;
+  const withKeys = () => three().map((p, i) => ({ ...p, prKey: realKey(i + 1) }));
+
+  it("Enter opens the focused PR in the review screen (B1, ends decision 73)", async () => {
+    const { router } = renderInbox({ prs: withKeys() });
+    await screen.findByText("Newest activity");
+    press("Enter");
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/pr/${encodeURIComponent(realKey(2))}`));
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it("o opens the PR of the row that j moved to", async () => {
+    const { router } = renderInbox({ prs: withKeys() });
+    await screen.findByText("Newest activity");
+    press("j");
+    await waitFor(() => expect(focusedTitle()).toBe("Middle activity"));
+    press("o");
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/pr/${encodeURIComponent(realKey(3))}`));
+  });
+
+  it("a click on the title opens the review screen", async () => {
+    const { router } = renderInbox({ prs: withKeys() });
+    fireEvent.click(await screen.findByText("Oldest activity"));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/pr/${encodeURIComponent(realKey(1))}`));
+  });
+
+  it("p is a no-op", async () => {
+    const { calls, router } = renderInbox({ prs: three() });
     await screen.findByText("Newest activity");
     const before = calls.length;
-    press("Enter");
-    press("o");
     press("p");
     expect(window.open).not.toHaveBeenCalled();
     expect(calls.length).toBe(before);
+    expect(router.state.location.pathname).toBe("/inbox");
     expect(focusedTitle()).toBe("Newest activity");
     expect(rowTitles()).toHaveLength(3);
   });

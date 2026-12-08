@@ -1,0 +1,28 @@
+@@ -3,6 +3,8 @@ import { createContext, useContext, useSyncExternalStore } from "react";
+ export interface UiState {
+   paletteOpen: boolean;
+   shortcutsOpen: boolean;
++  /** Current first-run wizard step (1 to 3); the top bar shows "Step N of 3". */
++  connectStep: number;
+ }
+
+ /**
+@@ -10,7 +12,7 @@ export interface UiState {
+  * until then this store is all that exists of them.
+  */
+ export class UiStore {
+-  private state: UiState = { paletteOpen: false, shortcutsOpen: false };
++  private state: UiState = { paletteOpen: false, shortcutsOpen: false, connectStep: 1 };
+   private listeners = new Set<() => void>();
+
+   getState = (): UiState => this.state;
+@@ -27,7 +29,8 @@ export class UiStore {
+     this.listeners.forEach((l) => l());
+   }
+
+-  openPalette = () => this.set({ paletteOpen: true, shortcutsOpen: false });
++  setConnectStep = (connectStep: number) => this.set({ connectStep });
++  openPalette =() => this.set({ paletteOpen: true, shortcutsOpen: false });
+   closePalette = () => this.set({ paletteOpen: false });
+   togglePalette = () => (this.state.paletteOpen ? this.closePalette() : this.openPalette());
+   openShortcuts = () => this.set({ shortcutsOpen: true, paletteOpen: false });

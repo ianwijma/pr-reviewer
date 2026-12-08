@@ -1,0 +1,86 @@
+@@ -4,6 +4,7 @@
+ //! at once when [`SyncCtx::trigger`] is called. The delay is the poll interval,
+ //! doubled while the budget is amber, and "until reset" while it is red.
+
++use std::sync::atomic::{AtomicU64, Ordering};
+ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+ use std::time::Duration;
+
+@@ -72,6 +73,10 @@ pub struct SyncStatus {
+ pub struct SyncCtx {
+     events: broadcast::Sender<ServerEvent>,
+     status: Mutex<SyncStatus>,
++    /// Bumped by `reset`. A cycle that started before a reset must not
++    /// publish what it learned from the removed account. Only written
++    /// while `status` is locked.
++    generation: AtomicU64,
+     wake: Notify,
+     interval: Duration,
+ }
+@@ -82,6 +87,7 @@ impl SyncCtx {
+         Arc::new(Self {
+             events,
+             status: Mutex::new(SyncStatus::default()),
++            generation: AtomicU64::new(0),
+             wake: Notify::new(),
+             interval,
+         })
+@@ -114,6 +120,7 @@ impl SyncCtx {
+         let had_banner = {
+             let mut s = self.lock();
+             let had = s.banner.is_some();
++            self.generation.fetch_add(1, Ordering::SeqCst);
+             *s = SyncStatus::default();
+             had
+         };
+@@ -221,6 +228,8 @@ async fn run_cycle(
+     manual: bool,
+ ) -> Duration {
+     let interval = ctx.interval;
++    // Before reading the account, so a reset after this point is noticed.
++    let generation = ctx.generation.load(Ordering::SeqCst);
+
+     let account = match db.list_accounts().await {
+         Ok(a) => a.into_iter().find(|a| a.forge == "github"),
+@@ -234,7 +243,13 @@ async fn run_cycle(
+     };
+
+     ctx.emit(ServerEvent::SyncStarted);
+-    let result = fetch(ctx, db, secrets, adapters, &account).await;
++    let result = fetch(ctx, db, secrets, adapters, &account, generation).await;
++    if ctx.generation.load(Ordering::SeqCst) != generation {
++        // The account was removed or replaced mid-cycle: drop the outcome.
++        // The reset's own trigger (or the next tick) starts a fresh cycle.
++        tracing::info!(manual, "sync outcome dropped, account changed");
++        return interval;
++    }
+     match result {
+         Ok(()) => {
+             ctx.clear_banner();
+@@ -270,6 +285,7 @@ async fn fetch(
+     secrets: &dyn SecretStore,
+     adapters: &AdapterFactory,
+     account: &prr_core::db::Account,
++    generation: u64,
+ ) -> ForgeResult<()> {
+     let token = match secrets.get(&account.keychain_ref) {
+         Ok(Some(t)) => t,
+@@ -331,6 +347,9 @@ async fn fetch(
+     let budget = page.budget.or_else(|| adapter.budget());
+     {
+         let mut s = ctx.lock();
++        if ctx.generation.load(Ordering::SeqCst) != generation {
++            return Ok(());
++        }
+         s.synced_at = Some(fetched_at);
+         s.truncated = page.truncated;
+         if budget.is_some() {
+@@ -626,7 +645,7 @@ mod tests {
+         let account = db.list_accounts().await.unwrap().remove(0);
+         assert_eq!(account.id, id);
+         for _ in 0..2 {
+-            fetch(&ctx, &db, &secrets, &factory, &account)
++            fetch(&ctx, &db, &secrets, &factory, &account, 0)
+                 .await
+                 .unwrap();
+         }

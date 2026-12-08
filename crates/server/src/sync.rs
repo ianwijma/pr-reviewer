@@ -115,6 +115,12 @@ impl SyncCtx {
         self.lock().clone()
     }
 
+    /// Record the budget seen by another caller (the review routes) and tell the UI.
+    pub fn record_budget(&self, budget: RateBudget) {
+        self.lock().budget = Some(budget.clone());
+        self.emit(ServerEvent::Budget { budget });
+    }
+
     /// Forget everything learned from a removed account.
     pub fn reset(&self) {
         let had_banner = {
@@ -461,6 +467,15 @@ mod tests {
     }
 
     #[test]
+    fn review_calls_publish_their_budget() {
+        let ctx = SyncCtx::new(Duration::from_secs(60));
+        let mut rx = ctx.subscribe();
+        ctx.record_budget(budget(4000, "2026-12-08T11:00:00Z"));
+        assert_eq!(ctx.status().budget.unwrap().remaining, 4000);
+        assert!(matches!(rx.try_recv(), Ok(ServerEvent::Budget { .. })));
+    }
+
+    #[test]
     fn delay_follows_budget() {
         let now = ts("2026-12-08T10:00:00Z");
         let iv = Duration::from_secs(60);
@@ -614,6 +629,36 @@ mod tests {
                 failed_sections: if first { vec![] } else { vec![Section::Mine] },
                 failed_watched: vec![],
             })
+        }
+        async fn get_pr(
+            &self,
+            _pr: &prr_core::model::PrRef,
+        ) -> ForgeResult<prr_core::model::PrDetail> {
+            Err(ForgeError::Offline)
+        }
+        async fn list_files(
+            &self,
+            _pr: &prr_core::model::PrRef,
+            _head_sha: &str,
+        ) -> ForgeResult<Vec<prr_core::model::FileDiff>> {
+            Err(ForgeError::Offline)
+        }
+        async fn compare(
+            &self,
+            _pr: &prr_core::model::PrRef,
+            _from_sha: &str,
+            _to_sha: &str,
+        ) -> ForgeResult<(Vec<prr_core::model::FileDiff>, String)> {
+            Err(ForgeError::Offline)
+        }
+        async fn set_viewed(
+            &self,
+            _pr: &prr_core::model::PrRef,
+            _pr_node_id: &str,
+            _path: &str,
+            _viewed: bool,
+        ) -> ForgeResult<prr_core::model::ViewedState> {
+            Err(ForgeError::Offline)
         }
         fn budget(&self) -> Option<RateBudget> {
             None

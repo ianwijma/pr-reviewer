@@ -9,7 +9,7 @@ export function KeyboardTab() {
   return (
     <div className="col" data-prr="settings.keyboard.column">
       {groups.map((g, gi) => {
-        const p = `settings.keyboard.${g.group.toLowerCase()}`;
+        const p = `settings.keyboard.${g.group.toLowerCase().replace(/\s+/g, "-")}`;
         return (
           <div key={g.group} className="card" data-ui="card" data-prr={p}>
             <div className="ch" data-ui="card-header" data-prr={`${p}.header`}>

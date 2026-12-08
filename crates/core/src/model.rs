@@ -12,6 +12,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub use crate::review::*;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -330,6 +332,19 @@ pub enum InboxSort {
     Repo,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DiffLayout {
+    #[default]
+    Unified,
+    Split,
+}
+
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -338,6 +353,14 @@ pub struct Settings {
     /// Theme id to light/dark/system.
     pub modes: HashMap<String, ThemeMode>,
     pub sort: InboxSort,
+    #[serde(default)]
+    pub diff_layout: DiffLayout,
+    #[serde(default)]
+    pub diff_continuous: bool,
+    #[serde(default = "default_true")]
+    pub hide_noise: bool,
+    #[serde(default)]
+    pub hide_whitespace: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -564,6 +587,28 @@ mod tests {
             serde_json::to_value(ServerEvent::BannerCleared).unwrap(),
             json!({"type": "bannerCleared"})
         );
+    }
+
+    #[test]
+    fn old_settings_json_loads_with_defaults() {
+        let s: Settings = serde_json::from_value(json!({
+            "theme": "raycast", "modes": {"raycast": "dark"}, "sort": "oldest"
+        }))
+        .unwrap();
+        assert_eq!(s.diff_layout, DiffLayout::Unified);
+        assert!(!s.diff_continuous);
+        assert!(s.hide_noise);
+        assert!(!s.hide_whitespace);
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["diffLayout"], "unified");
+        assert_eq!(v["hideNoise"], true);
+        let split: Settings = serde_json::from_value(json!({
+            "theme": "t", "modes": {}, "sort": "repo", "diffLayout": "split",
+            "diffContinuous": true, "hideNoise": false, "hideWhitespace": true
+        }))
+        .unwrap();
+        assert_eq!(split.diff_layout, DiffLayout::Split);
+        assert!(split.diff_continuous && !split.hide_noise && split.hide_whitespace);
     }
 
     #[test]

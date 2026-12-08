@@ -74,11 +74,17 @@ async fn settings_round_trip() {
         .unwrap();
     assert_eq!(
         v,
-        json!({"theme": "raycast", "modes": {}, "sort": "newestActivity"})
+        json!({
+            "theme": "raycast", "modes": {}, "sort": "newestActivity",
+            "diffLayout": "unified", "diffContinuous": false,
+            "hideNoise": true, "hideWhitespace": false
+        })
     );
 
-    let body =
-        json!({"theme": "linear", "modes": {"linear": "dark", "raycast": "light"}, "sort": "size"});
+    let body = json!({
+        "theme": "linear", "modes": {"linear": "dark", "raycast": "light"}, "sort": "size",
+        "diffLayout": "split", "diffContinuous": true, "hideNoise": false, "hideWhitespace": true
+    });
     let r = e.put_settings(&body).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::OK);
     assert_eq!(r.json::<Value>().await.unwrap(), body);

@@ -224,6 +224,36 @@ mod tests {
         async fn list_inbox(&self, _q: InboxQuery) -> ForgeResult<InboxPage> {
             unreachable!()
         }
+        async fn get_pr(
+            &self,
+            _pr: &prr_core::model::PrRef,
+        ) -> ForgeResult<prr_core::model::PrDetail> {
+            unreachable!()
+        }
+        async fn list_files(
+            &self,
+            _pr: &prr_core::model::PrRef,
+            _head_sha: &str,
+        ) -> ForgeResult<Vec<prr_core::model::FileDiff>> {
+            unreachable!()
+        }
+        async fn compare(
+            &self,
+            _pr: &prr_core::model::PrRef,
+            _from_sha: &str,
+            _to_sha: &str,
+        ) -> ForgeResult<(Vec<prr_core::model::FileDiff>, String)> {
+            unreachable!()
+        }
+        async fn set_viewed(
+            &self,
+            _pr: &prr_core::model::PrRef,
+            _pr_node_id: &str,
+            _path: &str,
+            _viewed: bool,
+        ) -> ForgeResult<prr_core::model::ViewedState> {
+            unreachable!()
+        }
         fn budget(&self) -> Option<RateBudget> {
             None
         }

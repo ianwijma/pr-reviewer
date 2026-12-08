@@ -56,5 +56,8 @@ post PUT /api/watched-repos '{"repos":[{"owner":"ianwijma","name":"prr-sandbox"}
 
 echo "== inbox"
 node "$check" --url "$base/inbox" --cookie "prr_session=$cookie" --screen inbox --wait '[data-prr="inbox.list.row"]' --quiet
+echo "== review (sandbox #1, Files tab)"
+pr_key='github%3Agithub.com%2Fianwijma%2Fprr-sandbox%231'
+node "$check" --url "$base/pr/$pr_key?tab=files" --cookie "prr_session=$cookie" --screen review --wait '[data-prr="review.viewer.file-header.path"]' --quiet
 echo "== settings"
 node "$check" --url "$base/settings/appearance" --cookie "prr_session=$cookie" --screen settings --wait '[data-theme-id]' --quiet

@@ -47,6 +47,7 @@ export function Row({
   now,
   style,
   onFocus,
+  onOpen,
 }: {
   pr: PrSummary;
   index: number;
@@ -54,6 +55,7 @@ export function Row({
   now: number;
   style: CSSProperties;
   onFocus: () => void;
+  onOpen: () => void;
 }) {
   const ci = CI[pr.ciState];
   const review = REVIEW[pr.reviewDecision];
@@ -83,7 +85,7 @@ export function Row({
       <div className="title" data-prr="inbox.list.row.title">
         <span className="ttl" data-prr="inbox.list.row.title.main">
           <span className="repo" data-prr="inbox.list.row.title.repo">{pr.repo} #{pr.ref.number}</span>
-          <b data-prr="inbox.list.row.title.text">{pr.title}</b>
+          <b className="cursor-pointer" onClick={onOpen} data-prr="inbox.list.row.title.text">{pr.title}</b>
         </span>
         {pr.draft && <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.draft">Draft</span>}
         {review && <span className={`chip ${REVIEW_TONE[pr.reviewDecision].cls}`} data-ui="chip" data-tone={REVIEW_TONE[pr.reviewDecision].tone} data-prr="inbox.list.row.title.review">{review}</span>}

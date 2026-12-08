@@ -1,0 +1,25 @@
+@@ -234,7 +243,13 @@ async fn run_cycle(
+     };
+
+     ctx.emit(ServerEvent::SyncStarted);
+-    let result = fetch(ctx, db, secrets, adapters, &account).await;
++    let result = fetch(ctx, db, secrets, adapters, &account, generation).await;
++    if ctx.generation.load(Ordering::SeqCst) != generation {
++        // The account was removed or replaced mid-cycle: drop the outcome.
++        // The reset's own trigger (or the next tick) starts a fresh cycle.
++        tracing::info!(manual, "sync outcome dropped, account changed");
++        return interval;
++    }
+     match result {
+         Ok(()) => {
+             ctx.clear_banner();
+@@ -331,6 +347,9 @@ async fn fetch(
+     let budget = page.budget.or_else(|| adapter.budget());
+     {
+         let mut s = ctx.lock();
++        if ctx.generation.load(Ordering::SeqCst) != generation {
++            return Ok(());
++        }
+         s.synced_at = Some(fetched_at);
+         s.truncated = page.truncated;
+         if budget.is_some() {

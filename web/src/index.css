@@ -4,6 +4,7 @@
 @import "tailwindcss";
 @import "./theme/structure/prr.css";
 @import "./theme/structure/settings.css";
+@import "./theme/structure/review.css";
 @import "./theme/base.css";
 
 /* The mockup chip kinds `.chip.outline` and `.chip.filter` share their class names with the Tailwind

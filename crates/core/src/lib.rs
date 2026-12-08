@@ -2,6 +2,8 @@
 
 pub mod db;
 pub mod model;
+pub mod noise;
 pub mod paths;
+pub mod review;
 pub mod secrets;
 pub mod settings;

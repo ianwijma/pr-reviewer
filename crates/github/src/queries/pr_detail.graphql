@@ -1,0 +1,68 @@
+query PrDetail($owner: String!, $name: String!, $number: Int!, $viewerLogin: String!) {
+  viewer { login }
+  rateLimit { cost remaining limit resetAt }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      id
+      number
+      url
+      title
+      body
+      state
+      isDraft
+      createdAt
+      updatedAt
+      mergeable
+      mergeStateStatus
+      headRefName
+      baseRefName
+      headRefOid
+      baseRefOid
+      additions
+      deletions
+      changedFiles
+      totalCommentsCount
+      reviewDecision
+      repository { nameWithOwner }
+      author { login __typename avatarUrl }
+      labels(first: 10) { nodes { name color } }
+      closingIssuesReferences(first: 10) { nodes { number title url state } }
+      reviewRequests(first: 20) {
+        nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } ... on Team { slug } } }
+      }
+      latestReviews(first: 50) {
+        nodes { author { login __typename } state commit { oid } submittedAt }
+      }
+      myReviews: reviews(author: $viewerLogin, last: 1, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
+        nodes { state commit { oid } submittedAt }
+      }
+      reviews(last: 50) {
+        nodes { id state body submittedAt author { login } commit { oid } }
+      }
+      comments(first: 100) {
+        nodes { id body createdAt lastEditedAt url author { login __typename avatarUrl } }
+      }
+      commitList: commits(first: 100) {
+        nodes { commit { oid messageHeadline committedDate author { name user { login } } } }
+      }
+      reviewThreads(first: 50) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ...ThreadFields }
+      }
+      commits(last: 1) {
+        nodes { commit { oid statusCheckRollup {
+          state
+          contexts(first: 100) { nodes {
+            __typename
+            ... on CheckRun {
+              name status conclusion detailsUrl startedAt completedAt
+              isRequired(pullRequestNumber: $number)
+              checkSuite { workflowRun { workflow { name } } }
+            }
+            ... on StatusContext { context state targetUrl createdAt isRequired(pullRequestNumber: $number) }
+          } }
+        } } }
+      }
+    }
+  }
+}

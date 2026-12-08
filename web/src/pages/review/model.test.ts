@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import type { Check } from "../../generated/Check";
+import type { FileDiff } from "../../generated/FileDiff";
+import type { Thread } from "../../generated/Thread";
+import {
+  checkSummary,
+  ciHeadline,
+  duration,
+  fileNotice,
+  folderGroups,
+  mergeLine,
+  nextUnviewed,
+  outdatedThreads,
+  inlineThreads,
+  prepareFiles,
+  sortChecks,
+  stepFile,
+  testEvidence,
+  visibleFiles,
+} from "./model";
+
+const file = (path: string, over: Partial<FileDiff> = {}): FileDiff => ({
+  path,
+  status: "modified",
+  additions: 1,
+  deletions: 0,
+  patch: "@@ -1 +1,2 @@\n a\n+b\n",
+  binary: false,
+  truncated: false,
+  isTest: false,
+  viewed: "unviewed",
+  ...over,
+});
+
+const check = (name: string, state: Check["state"], over: Partial<Check> = {}): Check => ({
+  name,
+  kind: "checkRun",
+  state,
+  required: false,
+  ...over,
+});
+
+describe("files", () => {
+  it("groups by folder and sorts by name", () => {
+    const prepared = prepareFiles([file("src/b.ts"), file("README.md"), file("src/a.ts"), file("docs/x.md")], false);
+    expect(folderGroups(prepared).map((g) => [g.dir, g.files.map((f) => f.file.path)])).toEqual([
+      ["", ["README.md"]],
+      ["docs", ["docs/x.md"]],
+      ["src", ["src/a.ts", "src/b.ts"]],
+    ]);
+  });
+
+  it("noise and whitespace-only files form the hidden group", () => {
+    const ws = file("ws.ts", { patch: "@@ -1 +1 @@\n-a  b\n+a b\n" });
+    const prepared = prepareFiles([file("a.ts"), file("pnpm-lock.yaml", { noise: "lockfile" }), ws], true);
+    expect(prepared.map((p) => p.noise)).toEqual([false, true, true]);
+    expect(prepared[2]?.wsOnly).toBe(true);
+    expect(visibleFiles(prepared, true).map((p) => p.file.path)).toEqual(["a.ts"]);
+    expect(visibleFiles(prepared, false)).toHaveLength(3);
+  });
+
+  it("whitespace is only transformed while hidden", () => {
+    const ws = file("ws.ts", { patch: "@@ -1 +1 @@\n-a  b\n+a b\n" });
+    expect(prepareFiles([ws], false)[0]?.wsOnly).toBe(false);
+  });
+
+  it("explains files without a diff", () => {
+    expect(fileNotice(file("a.png", { binary: true, patch: undefined }))).toBe("binary");
+    expect(fileNotice(file("big.ts", { patch: undefined, truncated: true }))).toBe("tooLarge");
+    expect(fileNotice(file("mode.sh", { patch: undefined, additions: 0, deletions: 0 }))).toBe("noContent");
+    expect(fileNotice(file("a.ts"))).toBeNull();
+  });
+
+  it("v jumps to the next unviewed file and wraps", () => {
+    const order = [file("a", { viewed: "viewed" }), file("b"), file("c", { viewed: "viewed" }), file("d")];
+    expect(nextUnviewed(order, "b")).toBe("d");
+    expect(nextUnviewed(order, "d")).toBe("b");
+    expect(nextUnviewed([file("a", { viewed: "viewed" }), file("b", { viewed: "viewed" })], "a")).toBeUndefined();
+  });
+
+  it("stepFile clamps at both ends", () => {
+    const order = [file("a"), file("b")];
+    expect(stepFile(order, "a", -1)).toBe("a");
+    expect(stepFile(order, "b", 1)).toBe("b");
+    expect(stepFile(order, undefined, 1)).toBe("a");
+    expect(stepFile([], "a", 1)).toBeUndefined();
+  });
+});
+
+describe("checks", () => {
+  it("fail, then pending, then pass, by name", () => {
+    const sorted = sortChecks([check("z", "pass"), check("b", "pending"), check("a", "fail"), check("c", "pass"), check("d", "fail")]);
+    expect(sorted.map((c) => c.name)).toEqual(["a", "d", "b", "c", "z"]);
+  });
+
+  it("summarises required checks and the header chip", () => {
+    const checks = [check("a", "fail", { required: true }), check("b", "pass"), check("c", "pending", { required: true })];
+    expect(checkSummary(checks)).toMatchObject({ total: 3, failed: 1, pending: 1, passed: 1, required: 2, requiredFailed: 1 });
+    expect(ciHeadline(checks)).toMatchObject({ cls: "fail", text: "1 failing" });
+    expect(ciHeadline([])).toMatchObject({ cls: "none" });
+    expect(ciHeadline([check("a", "pass")])).toMatchObject({ cls: "pass", text: "1 checks" });
+  });
+
+  it("formats durations", () => {
+    expect(duration({ startedAt: "2026-01-01T00:00:00Z", completedAt: "2026-01-01T00:02:41Z" })).toBe("2m 41s");
+    expect(duration({ startedAt: "2026-01-01T00:00:00Z", completedAt: "2026-01-01T00:00:05Z" })).toBe("0m 05s");
+    expect(duration({ startedAt: "2026-01-01T00:00:00Z" })).toBe("—");
+  });
+});
+
+describe("evidence and threads", () => {
+  it("flags a source change without tests as a gap", () => {
+    expect(testEvidence([file("a.ts")]).gap).toBe(true);
+    expect(testEvidence([file("a.ts"), file("a.test.ts", { isTest: true })]).gap).toBe(false);
+    expect(testEvidence([file("pnpm-lock.yaml", { noise: "lockfile" })]).gap).toBe(false);
+  });
+
+  it("outdated threads have no inline line", () => {
+    const t = (id: string, over: Partial<Thread>): Thread => ({ id, path: "a.ts", side: "right", outdated: false, resolved: false, comments: [], ...over }) as Thread;
+    const threads = [t("1", { line: 3 }), t("2", { outdated: true, originalLine: 9 }), t("3", { line: undefined }), t("4", { path: "b.ts", outdated: true })];
+    expect(outdatedThreads(threads, "a.ts").map((x) => x.id)).toEqual(["2", "3"]);
+    expect(inlineThreads(threads, "a.ts").map((x) => x.id)).toEqual(["1"]);
+  });
+});
+
+describe("mergeLine", () => {
+  it("names the blocking reason", () => {
+    expect(mergeLine({ mergeable: "conflicting", mergeState: "dirty", reviewDecision: undefined })).toBe("Has conflicts");
+    expect(mergeLine({ mergeable: "mergeable", mergeState: "blocked", reviewDecision: "reviewRequired" })).toBe("Mergeable · needs approval");
+  });
+});

@@ -59,6 +59,10 @@ pub(crate) fn to_wire(s: store::Settings) -> Settings {
             store::InboxSort::Size => InboxSort::Size,
             store::InboxSort::Repo => InboxSort::Repo,
         },
+        diff_layout: s.diff_layout,
+        diff_continuous: s.diff_continuous,
+        hide_noise: s.hide_noise,
+        hide_whitespace: s.hide_whitespace,
     }
 }
 
@@ -101,6 +105,14 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
             store::Settings::set_mode(&st.db, theme, mode_to_store(*mode)).await?;
         }
         store::Settings::set_inbox_sort(&st.db, sort).await?;
+        store::Settings::set_diff_view(
+            &st.db,
+            body.diff_layout,
+            body.diff_continuous,
+            body.hide_noise,
+            body.hide_whitespace,
+        )
+        .await?;
         store::Settings::load(&st.db).await
     }
     .await;

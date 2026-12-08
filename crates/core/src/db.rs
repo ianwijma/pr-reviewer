@@ -26,7 +26,10 @@ pub enum DbError {
 pub type DbResult<T> = Result<T, DbError>;
 
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!("../migrations/V1__init.sql"))])
+    Migrations::new(vec![
+        M::up(include_str!("../migrations/V1__init.sql")),
+        M::up(include_str!("../migrations/V2__review.sql")),
+    ])
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +91,25 @@ pub struct PrLocal {
     pub snooze_until_update_at: Option<Timestamp>,
     pub last_reviewed_head_sha: Option<String>,
     pub last_opened_at: Option<Timestamp>,
+}
+
+/// A metric event to store. `kind` is the wire name (`open`, `focus`, `fileView`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewMetricEvent {
+    pub pr_key: String,
+    pub kind: String,
+    pub visible_ms: Option<i64>,
+    pub path: Option<String>,
+    pub at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredMetricEvent {
+    pub pr_key: String,
+    pub kind: String,
+    pub visible_ms: Option<i64>,
+    pub path: Option<String>,
+    pub at: Timestamp,
 }
 
 fn ts_text(ts: &Timestamp) -> String {
@@ -495,6 +517,70 @@ impl Db {
         .await
     }
 
+    /// Record that the review screen of `pr_key` was opened.
+    pub async fn touch_last_opened(&self, pr_key: &str, at: Timestamp) -> DbResult<()> {
+        let key = pr_key.to_owned();
+        let at = ts_text(&at);
+        self.write(move |c| {
+            c.execute(
+                "INSERT INTO pr_local (pr_key, last_opened_at) VALUES (?1, ?2) \
+                 ON CONFLICT (pr_key) DO UPDATE SET last_opened_at = excluded.last_opened_at",
+                params![key, at],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    // metric events (local only, decision 21)
+
+    pub async fn insert_metric_events(&self, events: Vec<NewMetricEvent>) -> DbResult<()> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            {
+                let mut st = tx.prepare(
+                    "INSERT INTO metric_event (pr_key, kind, visible_ms, path, at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                )?;
+                for e in &events {
+                    st.execute(params![
+                        e.pr_key,
+                        e.kind,
+                        e.visible_ms,
+                        e.path,
+                        ts_text(&e.at)
+                    ])?;
+                }
+            }
+            tx.commit()
+        })
+        .await
+    }
+
+    pub async fn list_metric_events(&self, pr_key: &str) -> DbResult<Vec<StoredMetricEvent>> {
+        let key = pr_key.to_owned();
+        self.read(move |c| {
+            let mut st = c.prepare(
+                "SELECT pr_key, kind, visible_ms, path, at FROM metric_event \
+                 WHERE pr_key = ?1 ORDER BY id",
+            )?;
+            st.query_map([key], |r| {
+                Ok(StoredMetricEvent {
+                    pr_key: r.get(0)?,
+                    kind: r.get(1)?,
+                    visible_ms: r.get(2)?,
+                    path: r.get(3)?,
+                    at: ts_col(r, 4)?,
+                })
+            })?
+            .collect()
+        })
+        .await
+    }
+
     // settings
 
     pub async fn get_setting(&self, key: &str) -> DbResult<Option<serde_json::Value>> {
@@ -605,12 +691,19 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
         assert_eq!(mode, "wal");
         assert_eq!(fk, 1);
         assert_eq!(
             tables,
-            ["account", "pr_cache", "pr_local", "setting", "watched_repo"]
+            [
+                "account",
+                "metric_event",
+                "pr_cache",
+                "pr_local",
+                "setting",
+                "watched_repo"
+            ]
         );
         drop(db);
         // reopen: migration is a no-op, data stays
@@ -720,7 +813,50 @@ mod tests {
         );
         db.replace_pr_cache(a, vec![]).await.unwrap();
         assert!(db.list_pr_cache(a).await.unwrap().is_empty());
-        assert_eq!(db.schema_version().await.unwrap(), 1);
+        assert_eq!(db.schema_version().await.unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn metric_events_and_last_opened() {
+        let db = Db::open_in_memory().await.unwrap();
+        db.insert_metric_events(vec![
+            NewMetricEvent {
+                pr_key: "k".into(),
+                kind: "open".into(),
+                visible_ms: None,
+                path: None,
+                at: ts("2026-03-01T09:00:00Z"),
+            },
+            NewMetricEvent {
+                pr_key: "k".into(),
+                kind: "focus".into(),
+                visible_ms: Some(1500),
+                path: Some("a.rs".into()),
+                at: ts("2026-03-01T09:01:00Z"),
+            },
+        ])
+        .await
+        .unwrap();
+        db.insert_metric_events(vec![]).await.unwrap();
+        let got = db.list_metric_events("k").await.unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[1].kind, "focus");
+        assert_eq!(got[1].visible_ms, Some(1500));
+        assert!(db.list_metric_events("other").await.unwrap().is_empty());
+
+        db.set_done_until_sha("k", Some("abc".into()))
+            .await
+            .unwrap();
+        db.touch_last_opened("k", ts("2026-03-02T00:00:00Z"))
+            .await
+            .unwrap();
+        db.touch_last_opened("new", ts("2026-03-03T00:00:00Z"))
+            .await
+            .unwrap();
+        let k = db.get_pr_local("k").await.unwrap().unwrap();
+        assert_eq!(k.last_opened_at, Some(ts("2026-03-02T00:00:00Z")));
+        assert_eq!(k.done_until_sha.as_deref(), Some("abc"));
+        assert!(db.get_pr_local("new").await.unwrap().is_some());
     }
 
     #[tokio::test]

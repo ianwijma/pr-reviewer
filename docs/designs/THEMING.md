@@ -85,6 +85,15 @@ Decision 40: in the inbox, **"Start AI review"** is the **solid primary in the t
 - **Light and dark** come from `light-dark()` plus `color-scheme: light dark` on `:root`. `<html data-theme="light|dark">` forces one (the picker sets it); no attribute = follow the system. Keep `:root[data-theme="light"] { color-scheme: light; }` and the dark twin (the starter has them).
 - Theme folders, ids, `@name`, the picker and mock URLs: [tools.md](theming/tools.md#theme-folders-and-the-picker). Every `*.css` file in a themes folder is a theme.
 
+## Diff theming in the app (the bridge)
+
+The real diff (`@pierre/diffs`, M2) renders inside a shadow root, so a theme's light-DOM selectors cannot reach its rows. Write diff rules exactly as in the mockups (`[data-prr$="diff.line"][data-kind="add"]`, `diff.line.sign`, `[data-ui="syn"][data-syn="keyword"]`, `diff-mark`, `--diff-add`, `--gutter`, `--syn-*`, ...). `web/src/diff/themeBridge.ts` does two things at runtime:
+
+- A base sheet maps the library's rows onto the diff tokens (custom properties inherit into the shadow root, and code colours come from the `prr` Shiki theme as `var(--syn-*)`), so a theme that only sets tokens already looks right.
+- It rewrites the **diff rules of the active theme file** into the library's attributes and injects them into the shadow root (re-run on theme and light/dark change).
+
+Rules it cannot map are dropped (known: descendants of a `data-kind="hunk"` row). Hook rules for line numbers and gutters work, sign rules keep only `color`, syntax rules need no `!important` (the bridge adds it). A unit test checks every diff selector in `themes/*.css`: a new theme with a diff selector the bridge cannot translate fails `pnpm -C web test`.
+
 ## How to add a finding
 
 Decision 41: this guide is the **living place for tips**. When you learn something while theming (a trap, a trick, a token that did not do what you expected), add it.

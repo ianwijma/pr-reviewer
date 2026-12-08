@@ -5,6 +5,7 @@ mod client;
 mod inbox;
 mod mapping;
 mod meta;
+mod review;
 
 pub use adapter::GitHubAdapter;
 pub use client::{

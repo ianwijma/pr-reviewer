@@ -3,6 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useLive } from "../api/events";
 import { useInbox } from "../api/hooks";
 import type { RateBudget } from "../generated/RateBudget";
+import { reviewPrKey } from "../keys/reviewKey";
 import { useUi, useUiStore } from "../keys/ui";
 import { useTheme } from "../theme/switch";
 import { clockTime, relativeAgo, relativeIn, useNow } from "./time";
@@ -61,6 +62,8 @@ export function TopBar() {
   // The settings mockups show only the theme toggle in the status area.
   const settingsScreen = pathname.startsWith("/settings");
   const inboxScreen =pathname.startsWith("/inbox");
+  const reviewScreen = pathname.startsWith("/pr/");
+  const reviewKey = reviewPrKey(pathname);
 
   const budget = live.budget ?? inbox.data?.budget ?? null;
   const syncedAtMs = live.lastSyncAt ?? (inbox.data?.syncedAt ? Date.parse(inbox.data.syncedAt) : NaN);
@@ -116,7 +119,7 @@ export function TopBar() {
       </div>
       <nav className="nav" aria-label="Main" data-prr="app.topbar.nav">
         {NAV.map((n) => (
-          <Link key={n.to} to={n.to} data-prr="app.topbar.nav.item" data-ui="nav-item" data-current={pathname.startsWith(n.prefix) ? "" : undefined}>
+          <Link key={n.to} to={n.to} search={n.to === "/inbox" && reviewKey ? ({ focus: reviewKey } as never) : undefined} data-prr="app.topbar.nav.item" data-ui="nav-item" data-current={pathname.startsWith(n.prefix) ? "" : undefined}>
             <span data-prr="app.topbar.nav.item.label">{n.label}</span>{" "}
             <span className="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">{n.key}</span>
           </Link>
@@ -144,7 +147,22 @@ export function TopBar() {
         <div className="spacer" data-prr="app.topbar.spacer" />
       )}
       <div className="status" data-prr="app.topbar.status">
-        {!settingsScreen && (
+        {reviewScreen && (
+          <>
+            <span className="chip outline" data-ui="chip" data-tone="outline" data-disabled="" title="Queue comes in a later version" data-prr="app.topbar.status.queue">— in queue</span>
+            <span data-prr="app.topbar.status.prev">
+              <button type="button" disabled data-disabled="" title="Comes in a later version" className="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.prev.button">
+                ‹ Prev <span className="kbd" data-ui="keycap" data-prr="app.topbar.status.prev.key">⇧N</span>
+              </button>
+            </span>
+            <span data-prr="app.topbar.status.next">
+              <button type="button" disabled data-disabled="" title="Comes in a later version" className="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.next.button">
+                Next PR › <span className="kbd" data-ui="keycap" data-prr="app.topbar.status.next.key">n</span>
+              </button>
+            </span>
+          </>
+        )}
+        {!settingsScreen && !reviewScreen && (
           <>
             {budget && <BudgetStatus budget={budget} now={now} />}
             <span data-prr="app.topbar.status.sync" data-text="secondary" data-syncing={live.syncing ? "" : undefined}>{syncText}</span>

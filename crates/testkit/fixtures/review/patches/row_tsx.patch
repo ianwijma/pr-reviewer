@@ -1,0 +1,13 @@
+@@ -70,8 +70,10 @@ export function Row({
+       <span className="cb" data-ui="checkbox" data-disabled="" aria-hidden="true" data-prr="inbox.list.row.checkbox" />
+       <GithubForge prr="inbox.list.row.forge" />
+       <div className="title" data-prr="inbox.list.row.title">
+-        <span className="repo" data-prr="inbox.list.row.title.repo">{pr.repo} #{pr.ref.number}</span>
+-        <b data-prr="inbox.list.row.title.text">{pr.title}</b>
++        <span className="ttl" data-prr="inbox.list.row.title.main">
++          <span className="repo" data-prr="inbox.list.row.title.repo">{pr.repo} #{pr.ref.number}</span>
++          <b data-prr="inbox.list.row.title.text">{pr.title}</b>
++        </span>
+         {pr.draft && <span className="chip outline ml-2" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.draft">Draft</span>}
+         {review && <span className="chip outline ml-2" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.review">{review}</span>}
+         {mine && <span className="chip outline ml-2" data-ui="chip" data-tone="outline" data-state={pr.myState} data-prr="inbox.list.row.title.my-state">{mine}</span>}

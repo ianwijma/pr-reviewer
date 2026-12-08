@@ -4,7 +4,10 @@
 use std::time::Duration;
 
 use jiff::Timestamp;
-use prr_core::model::{Forge, PrSummary, RateBudget, RepoGroup, Section, TokenTestResult};
+use prr_core::model::{
+    FileDiff, Forge, PrDetail, PrRef, PrSummary, RateBudget, RepoGroup, Section, TokenTestResult,
+    ViewedState,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -97,6 +100,25 @@ pub trait ForgeAdapter: Send + Sync {
     async fn test_token(&self) -> ForgeResult<TokenTestResult>;
     async fn list_repos(&self) -> ForgeResult<Vec<RepoGroup>>;
     async fn list_inbox(&self, q: InboxQuery) -> ForgeResult<InboxPage>;
+    /// Full PR detail (fresh on each call).
+    async fn get_pr(&self, pr: &PrRef) -> ForgeResult<PrDetail>;
+    /// Changed files at `head_sha`, with viewed state and noise filled in.
+    async fn list_files(&self, pr: &PrRef, head_sha: &str) -> ForgeResult<Vec<FileDiff>>;
+    /// Files changed between two commits, plus the compare status.
+    async fn compare(
+        &self,
+        pr: &PrRef,
+        from_sha: &str,
+        to_sha: &str,
+    ) -> ForgeResult<(Vec<FileDiff>, String)>;
+    /// Marks a file viewed or unviewed; returns the state read back.
+    async fn set_viewed(
+        &self,
+        pr: &PrRef,
+        pr_node_id: &str,
+        path: &str,
+        viewed: bool,
+    ) -> ForgeResult<ViewedState>;
     /// Last known budget, if any request has run.
     fn budget(&self) -> Option<RateBudget>;
 }
@@ -141,6 +163,29 @@ mod tests {
                 failed_sections: vec![],
                 failed_watched: vec![],
             })
+        }
+        async fn get_pr(&self, _pr: &PrRef) -> ForgeResult<PrDetail> {
+            Err(ForgeError::NotFound)
+        }
+        async fn list_files(&self, _pr: &PrRef, _head_sha: &str) -> ForgeResult<Vec<FileDiff>> {
+            Ok(vec![])
+        }
+        async fn compare(
+            &self,
+            _pr: &PrRef,
+            _from_sha: &str,
+            _to_sha: &str,
+        ) -> ForgeResult<(Vec<FileDiff>, String)> {
+            Err(ForgeError::NotFound)
+        }
+        async fn set_viewed(
+            &self,
+            _pr: &PrRef,
+            _pr_node_id: &str,
+            _path: &str,
+            _viewed: bool,
+        ) -> ForgeResult<ViewedState> {
+            Ok(ViewedState::Viewed)
         }
         fn budget(&self) -> Option<RateBudget> {
             None

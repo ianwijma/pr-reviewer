@@ -186,7 +186,15 @@ describe("keys", () => {
     await waitFor(() => expect(document.documentElement.getAttribute("data-theme")).toBe("dark"));
     await waitFor(() => expect(h.calls.some((c) => c.method === "PUT" && c.path === "/api/settings")).toBe(true));
     const put = h.calls.find((c) => c.method === "PUT" && c.path === "/api/settings");
-    expect(put?.body).toEqual({ theme: "raycast", modes: { raycast: "dark", aqua: "dark" }, sort: "newestActivity" });
+    expect(put?.body).toEqual({
+      theme: "raycast",
+      modes: { raycast: "dark", aqua: "dark" },
+      sort: "newestActivity",
+      diffLayout: "unified",
+      diffContinuous: false,
+      hideNoise: true,
+      hideWhitespace: false,
+    });
     press("T", { shiftKey: true, code: "KeyT" });
     await waitFor(() => expect(document.documentElement.hasAttribute("data-theme")).toBe(false));
     const last = h.calls.filter((c) => c.method === "PUT").at(-1);

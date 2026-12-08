@@ -16,7 +16,16 @@ export function ThemeBridge({ children }: { children?: ReactNode }) {
 
   const save = useCallback(
     (t: ThemeSettings) => {
-      mutate({ sort: current.current?.sort ?? "newestActivity", theme: t.theme, modes: t.modes });
+      mutate({
+        sort: "newestActivity",
+        diffLayout: "unified",
+        diffContinuous: false,
+        hideNoise: true,
+        hideWhitespace: false,
+        ...current.current,
+        theme: t.theme,
+        modes: t.modes,
+      });
     },
     [mutate],
   );

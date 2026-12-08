@@ -1,0 +1,11 @@
+query PrThreadsPage($owner: String!, $name: String!, $number: Int!, $after: String) {
+  rateLimit { cost remaining limit resetAt }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 50, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ...ThreadFields }
+      }
+    }
+  }
+}
