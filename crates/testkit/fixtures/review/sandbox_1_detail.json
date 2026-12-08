@@ -1,0 +1,337 @@
+{
+  "id": "PR_kwDOSandbox0001",
+  "number": 1,
+  "url": "https://github.com/ianwijma/prr-sandbox/pull/1",
+  "title": "Small change: two files",
+  "body": "## Review screen\n\nShows the **header**, the file tree and the diff of a pull request.\n\n- [x] Header and tabs\n- [ ] Interdiff\n\nSee the [plan](https://github.com/ianwijma/prr-sandbox/blob/main/docs/plan.md) for details. Closes #7.\n\n<b>raw html is not rendered</b>\n",
+  "state": "OPEN",
+  "isDraft": false,
+  "createdAt": "2026-12-07T09:00:00Z",
+  "updatedAt": "2026-12-08T08:30:00Z",
+  "mergeable": "MERGEABLE",
+  "mergeStateStatus": "BLOCKED",
+  "headRefName": "m2-review-screen",
+  "baseRefName": "main",
+  "headRefOid": "1111111111111111111111111111111111111111",
+  "baseRefOid": "0000000000000000000000000000000000000000",
+  "totalCommentsCount": 7,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
+  "author": { "login": "ianwijma", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/1234567?v=4" },
+  "labels": { "nodes": [ { "name": "web", "color": "1d76db" } ] },
+  "closingIssuesReferences": {
+    "nodes": [
+      { "number": 7, "title": "Show viewed state in the file tree", "url": "https://github.com/ianwijma/prr-sandbox/issues/7", "state": "OPEN" }
+    ]
+  },
+  "reviewRequests": {
+    "nodes": [
+      { "requestedReviewer": { "__typename": "User", "login": "bob" } },
+      { "requestedReviewer": { "__typename": "Team", "slug": "core-reviewers" } }
+    ]
+  },
+  "latestReviews": {
+    "nodes": [
+      {
+        "author": { "login": "ianwijma", "__typename": "User" },
+        "state": "COMMENTED",
+        "commit": { "oid": "1111111111111111111111111111111111111aaa" },
+        "submittedAt": "2026-12-07T16:00:00Z"
+      },
+      {
+        "author": { "login": "alice", "__typename": "User" },
+        "state": "APPROVED",
+        "commit": { "oid": "1111111111111111111111111111111111111111" },
+        "submittedAt": "2026-12-08T08:20:00Z"
+      }
+    ]
+  },
+  "myReviews": {
+    "nodes": [
+      {
+        "state": "COMMENTED",
+        "commit": { "oid": "1111111111111111111111111111111111111aaa" },
+        "submittedAt": "2026-12-07T16:00:00Z"
+      }
+    ]
+  },
+  "reviews": {
+    "nodes": [
+      {
+        "id": "PRR_kwDOSandbox0001R1",
+        "state": "COMMENTED",
+        "body": "A first pass: two questions inline.",
+        "submittedAt": "2026-12-07T16:00:00Z",
+        "author": { "login": "ianwijma" },
+        "commit": { "oid": "1111111111111111111111111111111111111aaa" }
+      },
+      {
+        "id": "PRR_kwDOSandbox0001R2",
+        "state": "APPROVED",
+        "body": "Looks good to me.",
+        "submittedAt": "2026-12-08T08:20:00Z",
+        "author": { "login": "alice" },
+        "commit": { "oid": "1111111111111111111111111111111111111111" }
+      }
+    ]
+  },
+  "comments": {
+    "nodes": [
+      {
+        "id": "IC_kwDOSandbox0001C1",
+        "body": "Could you split the lockfile change out?",
+        "createdAt": "2026-12-07T09:30:00Z",
+        "lastEditedAt": null,
+        "url": "https://github.com/ianwijma/prr-sandbox/pull/1#issuecomment-1",
+        "author": { "login": "alice", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/2222?v=4" }
+      },
+      {
+        "id": "IC_kwDOSandbox0001C2",
+        "body": "Thanks, kept it in one PR on purpose: the lockfile follows the new crates.\n\n---\nPosted with prr · AI-assisted review",
+        "createdAt": "2026-12-07T16:05:00Z",
+        "lastEditedAt": "2026-12-07T16:10:00Z",
+        "url": "https://github.com/ianwijma/prr-sandbox/pull/1#issuecomment-2",
+        "author": { "login": "ianwijma", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/1234567?v=4" }
+      },
+      {
+        "id": "IC_kwDOSandbox0001C3",
+        "body": "Preview deployed: https://preview.example.test/pr-1",
+        "createdAt": "2026-12-08T08:15:00Z",
+        "lastEditedAt": null,
+        "url": "https://github.com/ianwijma/prr-sandbox/pull/1#issuecomment-3",
+        "author": { "login": "github-actions[bot]", "__typename": "Bot", "avatarUrl": "https://avatars.githubusercontent.com/in/15368?v=4" }
+      }
+    ]
+  },
+  "commitList": {
+    "nodes": [
+      {
+        "commit": {
+          "oid": "1111111111111111111111111111111111111001",
+          "messageHeadline": "Add a deadline to the graceful shutdown",
+          "committedDate": "2026-12-07T09:05:00Z",
+          "author": { "name": "Ian", "user": { "login": "ianwijma" } }
+        }
+      },
+      {
+        "commit": {
+          "oid": "1111111111111111111111111111111111111aaa",
+          "messageHeadline": "Sync: drop the outcome of a cycle that overlapped an account removal",
+          "committedDate": "2026-12-07T15:00:00Z",
+          "author": { "name": "Ian", "user": { "login": "ianwijma" } }
+        }
+      },
+      {
+        "commit": {
+          "oid": "1111111111111111111111111111111111111111",
+          "messageHeadline": "Keep inbox age on one line",
+          "committedDate": "2026-12-08T08:10:00Z",
+          "author": { "name": "Ian", "user": null }
+        }
+      }
+    ]
+  },
+  "reviewThreads": {
+    "pageInfo": { "hasNextPage": false, "endCursor": null },
+    "nodes": [
+      {
+        "id": "PRRT_kwDOSandbox0001T1",
+        "isResolved": false,
+        "isOutdated": false,
+        "path": "crates/server/src/lib.rs",
+        "line": 32,
+        "startLine": null,
+        "originalLine": 32,
+        "originalStartLine": null,
+        "diffSide": "RIGHT",
+        "comments": {
+          "nodes": [
+            {
+              "id": "PRRC_kwDOSandbox0001T1C1",
+              "body": "Should this be configurable?",
+              "createdAt": "2026-12-07T10:10:00Z",
+              "lastEditedAt": null,
+              "url": "https://github.com/ianwijma/prr-sandbox/pull/1#discussion_r1",
+              "author": { "login": "alice", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/2222?v=4" }
+            },
+            {
+              "id": "PRRC_kwDOSandbox0001T1C2",
+              "body": "Three seconds is enough for the drain. I can make it a setting later.",
+              "createdAt": "2026-12-07T10:40:00Z",
+              "lastEditedAt": null,
+              "url": "https://github.com/ianwijma/prr-sandbox/pull/1#discussion_r2",
+              "author": { "login": "ianwijma", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/1234567?v=4" }
+            }
+          ]
+        }
+      },
+      {
+        "id": "PRRT_kwDOSandbox0001T2",
+        "isResolved": false,
+        "isOutdated": false,
+        "path": "crates/server/src/sync.rs",
+        "line": 79,
+        "startLine": 76,
+        "originalLine": 79,
+        "originalStartLine": 76,
+        "diffSide": "RIGHT",
+        "comments": {
+          "nodes": [
+            {
+              "id": "PRRC_kwDOSandbox0001T2C1",
+              "body": "Why an `AtomicU64` and not a counter inside the mutex?\n\n```rust\nlet generation = s.generation;\n```",
+              "createdAt": "2026-12-07T11:00:00Z",
+              "lastEditedAt": null,
+              "url": "https://github.com/ianwijma/prr-sandbox/pull/1#discussion_r3",
+              "author": { "login": "bob", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/3333?v=4" }
+            }
+          ]
+        }
+      },
+      {
+        "id": "PRRT_kwDOSandbox0001T3",
+        "isResolved": true,
+        "isOutdated": false,
+        "path": "docs/decisions.md",
+        "line": 92,
+        "startLine": null,
+        "originalLine": 92,
+        "originalStartLine": null,
+        "diffSide": "RIGHT",
+        "comments": {
+          "nodes": [
+            {
+              "id": "PRRC_kwDOSandbox0001T3C1",
+              "body": "This row is very long. Wrap it?",
+              "createdAt": "2026-12-07T12:00:00Z",
+              "lastEditedAt": null,
+              "url": "https://github.com/ianwijma/prr-sandbox/pull/1#discussion_r4",
+              "author": { "login": "alice", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/2222?v=4" }
+            },
+            {
+              "id": "PRRC_kwDOSandbox0001T3C2",
+              "body": "Table rows stay on one line in this file.",
+              "createdAt": "2026-12-07T12:20:00Z",
+              "lastEditedAt": null,
+              "url": "https://github.com/ianwijma/prr-sandbox/pull/1#discussion_r5",
+              "author": { "login": "ianwijma", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/1234567?v=4" }
+            }
+          ]
+        }
+      },
+      {
+        "id": "PRRT_kwDOSandbox0001T4",
+        "isResolved": false,
+        "isOutdated": true,
+        "path": "web/src/pages/inbox/InboxPage.tsx",
+        "line": null,
+        "startLine": null,
+        "originalLine": 64,
+        "originalStartLine": null,
+        "diffSide": "RIGHT",
+        "comments": {
+          "nodes": [
+            {
+              "id": "PRRC_kwDOSandbox0001T4C1",
+              "body": "This effect clears the search on unmount. Is that intended?",
+              "createdAt": "2026-12-07T13:00:00Z",
+              "lastEditedAt": null,
+              "url": "https://github.com/ianwijma/prr-sandbox/pull/1#discussion_r6",
+              "author": { "login": "alice", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/2222?v=4" }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "commits": {
+    "nodes": [
+      {
+        "commit": {
+          "oid": "1111111111111111111111111111111111111111",
+          "statusCheckRollup": {
+            "state": "FAILURE",
+            "contexts": {
+              "nodes": [
+                {
+                  "__typename": "CheckRun",
+                  "name": "test (ubuntu-latest)",
+                  "status": "COMPLETED",
+                  "conclusion": "FAILURE",
+                  "detailsUrl": "https://github.com/ianwijma/prr-sandbox/actions/runs/101",
+                  "startedAt": "2026-12-08T08:12:00Z",
+                  "completedAt": "2026-12-08T08:19:30Z",
+                  "isRequired": true,
+                  "checkSuite": { "workflowRun": { "workflow": { "name": "CI" } } }
+                },
+                {
+                  "__typename": "CheckRun",
+                  "name": "e2e (playwright)",
+                  "status": "IN_PROGRESS",
+                  "conclusion": null,
+                  "detailsUrl": "https://github.com/ianwijma/prr-sandbox/actions/runs/102",
+                  "startedAt": "2026-12-08T08:12:00Z",
+                  "completedAt": null,
+                  "isRequired": false,
+                  "checkSuite": { "workflowRun": { "workflow": { "name": "CI" } } }
+                },
+                {
+                  "__typename": "CheckRun",
+                  "name": "fmt",
+                  "status": "COMPLETED",
+                  "conclusion": "SUCCESS",
+                  "detailsUrl": "https://github.com/ianwijma/prr-sandbox/actions/runs/103",
+                  "startedAt": "2026-12-08T08:12:00Z",
+                  "completedAt": "2026-12-08T08:12:40Z",
+                  "isRequired": true,
+                  "checkSuite": { "workflowRun": { "workflow": { "name": "CI" } } }
+                },
+                {
+                  "__typename": "CheckRun",
+                  "name": "clippy",
+                  "status": "COMPLETED",
+                  "conclusion": "SUCCESS",
+                  "detailsUrl": "https://github.com/ianwijma/prr-sandbox/actions/runs/104",
+                  "startedAt": "2026-12-08T08:12:00Z",
+                  "completedAt": "2026-12-08T08:15:10Z",
+                  "isRequired": true,
+                  "checkSuite": { "workflowRun": { "workflow": { "name": "CI" } } }
+                },
+                {
+                  "__typename": "CheckRun",
+                  "name": "web / typecheck",
+                  "status": "COMPLETED",
+                  "conclusion": "SUCCESS",
+                  "detailsUrl": "https://github.com/ianwijma/prr-sandbox/actions/runs/105",
+                  "startedAt": "2026-12-08T08:12:00Z",
+                  "completedAt": "2026-12-08T08:13:45Z",
+                  "isRequired": false,
+                  "checkSuite": { "workflowRun": { "workflow": { "name": "Web" } } }
+                },
+                {
+                  "__typename": "CheckRun",
+                  "name": "deploy-preview",
+                  "status": "COMPLETED",
+                  "conclusion": "SKIPPED",
+                  "detailsUrl": "https://github.com/ianwijma/prr-sandbox/actions/runs/106",
+                  "startedAt": "2026-12-08T08:12:00Z",
+                  "completedAt": "2026-12-08T08:12:02Z",
+                  "isRequired": false,
+                  "checkSuite": { "workflowRun": { "workflow": { "name": "Preview" } } }
+                },
+                {
+                  "__typename": "StatusContext",
+                  "context": "license/cla",
+                  "state": "SUCCESS",
+                  "targetUrl": "https://cla.example.test/ianwijma/prr-sandbox/1",
+                  "createdAt": "2026-12-07T09:06:00Z",
+                  "isRequired": false
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -37,7 +37,7 @@ pub fn ci_state(state: Option<&str>) -> CiState {
     }
 }
 
-fn review_decision(d: Option<&str>) -> ReviewDecision {
+pub(crate) fn review_decision(d: Option<&str>) -> ReviewDecision {
     match d {
         Some("APPROVED") => ReviewDecision::Approved,
         Some("CHANGES_REQUESTED") => ReviewDecision::ChangesRequested,
@@ -174,6 +174,12 @@ fn map_node(
         snoozed_until: None,
         snooze_until_update_at: None,
     })
+}
+
+/// Summary of one PR outside the inbox (the review screen header). Sections
+/// are only the ones derivable from the node itself.
+pub(crate) fn map_summary(node: &PrNode, host: &str, viewer: &str) -> ForgeResult<PrSummary> {
+    map_node(node, host, viewer, Vec::new(), false)
 }
 
 /// Merge all searches: one `PrSummary` per PR with the union of its sections.

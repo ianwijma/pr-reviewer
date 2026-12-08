@@ -3,11 +3,11 @@
 //! Dev-only for other crates. The `fake-github` binary starts the same mocks
 //! for the Playwright e2e run.
 
-use std::time::Duration;
-
-use httpmock::server::HttpMockServerBuilder;
 use httpmock::{Method, MockServer};
 use serde_json::{Value, json};
+use tokio::net::{TcpListener, TcpStream};
+
+pub mod review;
 
 pub const VIEWER_LOGIN: &str = "ianwijma";
 /// Classic token: `/user` answers with `X-OAuth-Scopes`.
@@ -39,6 +39,11 @@ fn parse(s: &str) -> Value {
 
 /// The six pull request nodes, by `repo#number`.
 pub fn pr_node(key: &str) -> Value {
+    try_pr_node(key).unwrap_or_else(|| panic!("no PR fixture {key}"))
+}
+
+/// Like [`pr_node`], `None` for a PR without fixture.
+pub fn try_pr_node(key: &str) -> Option<Value> {
     let raw = match key {
         "ianwijma/prr-sandbox#1" => PR_SMALL,
         "ianwijma/prr-sandbox#2" => PR_THREADS,
@@ -46,9 +51,9 @@ pub fn pr_node(key: &str) -> Value {
         "ianwijma/prr-sandbox#4" => PR_BIGLINES,
         "ianwijma/prr-sandbox#5" => PR_DEPENDABOT,
         "acme/widgets#12" => PR_WIDGETS,
-        other => panic!("no PR fixture {other}"),
+        _ => return None,
     };
-    parse(raw)
+    Some(parse(raw))
 }
 
 fn search(keys: &[&str]) -> Value {
@@ -110,6 +115,19 @@ pub fn rate_headers(remaining: u32) -> Vec<(&'static str, String)> {
 /// A mock GitHub with the standard fixtures mounted.
 pub struct FakeGitHub {
     server: MockServer,
+    base: String,
+}
+
+/// Forward every connection on `listener` to `target` (`host:port`).
+async fn forward(listener: TcpListener, target: String) {
+    while let Ok((mut inbound, _)) = listener.accept().await {
+        let target = target.clone();
+        tokio::spawn(async move {
+            if let Ok(mut outbound) = TcpStream::connect(&target).await {
+                let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
+            }
+        });
+    }
 }
 
 impl FakeGitHub {
@@ -117,38 +135,33 @@ impl FakeGitHub {
     pub async fn start() -> Self {
         let server = MockServer::start_async().await;
         Self::mount(&server).await;
-        Self { server }
+        let base = server.base_url();
+        Self { server, base }
     }
 
-    /// Start on a fixed port. Runs until the process exits.
+    /// Start reachable on a fixed port. Runs until the process exits. A local
+    /// mock server (it needs closures for the stateful viewed mutations) sits
+    /// behind a plain TCP forwarder, since a remote one cannot run closures.
     pub async fn start_on(port: u16) -> Result<Self, String> {
-        let srv = HttpMockServerBuilder::new()
-            .port(port)
-            .build()
-            .map_err(|e| e.to_string())?;
-        tokio::spawn(async move {
-            let _ = srv.start().await;
-        });
-        let addr = format!("127.0.0.1:{port}");
-        let mut up = false;
-        for _ in 0..100 {
-            if tokio::net::TcpStream::connect(&addr).await.is_ok() {
-                up = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        if !up {
-            return Err(format!("mock server did not come up on {addr}"));
-        }
-        let server = MockServer::connect_async(&addr).await;
+        let server = MockServer::start_async().await;
         Self::mount(&server).await;
-        Ok(Self { server })
+        let listener = TcpListener::bind(("127.0.0.1", port))
+            .await
+            .map_err(|e| format!("cannot bind 127.0.0.1:{port}: {e}"))?;
+        let bound = listener.local_addr().map_err(|e| e.to_string())?.port();
+        tokio::spawn(forward(
+            listener,
+            format!("{}:{}", server.host(), server.port()),
+        ));
+        Ok(Self {
+            server,
+            base: format!("http://127.0.0.1:{bound}"),
+        })
     }
 
     /// `http://127.0.0.1:<port>`, no trailing slash.
     pub fn base_url(&self) -> String {
-        self.server.base_url()
+        self.base.clone()
     }
 
     /// The underlying server, for extra mocks in a test.
@@ -246,5 +259,8 @@ impl FakeGitHub {
                 })
                 .await;
         }
+
+        // Review read side (PrDetail, files, compare, viewed).
+        review::mount(server).await;
     }
 }

@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use prr_core::model::{DiffLayout, InboxSort, Settings, ThemeInfo, ThemeList, ThemeMode};
+use prr_core::model::{InboxSort, Settings, ThemeInfo, ThemeList, ThemeMode};
 use prr_core::settings as store;
 
 use crate::assets::{self, IndexTheme};
@@ -59,11 +59,10 @@ pub(crate) fn to_wire(s: store::Settings) -> Settings {
             store::InboxSort::Size => InboxSort::Size,
             store::InboxSort::Repo => InboxSort::Repo,
         },
-        // Not persisted yet: the store gains these with the review screen.
-        diff_layout: DiffLayout::default(),
-        diff_continuous: false,
-        hide_noise: true,
-        hide_whitespace: false,
+        diff_layout: s.diff_layout,
+        diff_continuous: s.diff_continuous,
+        hide_noise: s.hide_noise,
+        hide_whitespace: s.hide_whitespace,
     }
 }
 
@@ -106,6 +105,14 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
             store::Settings::set_mode(&st.db, theme, mode_to_store(*mode)).await?;
         }
         store::Settings::set_inbox_sort(&st.db, sort).await?;
+        store::Settings::set_diff_view(
+            &st.db,
+            body.diff_layout,
+            body.diff_continuous,
+            body.hide_noise,
+            body.hide_whitespace,
+        )
+        .await?;
         store::Settings::load(&st.db).await
     }
     .await;

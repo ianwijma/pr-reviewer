@@ -1,0 +1,135 @@
+{
+  "id": "PR_kwDOSandbox0002",
+  "number": 2,
+  "url": "https://github.com/ianwijma/prr-sandbox/pull/2",
+  "title": "Threads: inline review conversation",
+  "body": "A very large pull request: one 5,000 line file, one file GitHub did not render and 3,200 changed files in total.",
+  "state": "OPEN",
+  "isDraft": false,
+  "createdAt": "2026-12-06T12:00:00Z",
+  "updatedAt": "2026-12-08T09:15:00Z",
+  "mergeable": "UNKNOWN",
+  "mergeStateStatus": "CLEAN",
+  "headRefName": "big-table",
+  "baseRefName": "main",
+  "headRefOid": "2222222222222222222222222222222222222bbb",
+  "baseRefOid": "0000000000000000000000000000000000000000",
+  "totalCommentsCount": 3,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
+  "author": { "login": "alice", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/2222?v=4" },
+  "labels": { "nodes": [ { "name": "needs-review", "color": "fbca04" } ] },
+  "closingIssuesReferences": { "nodes": [] },
+  "reviewRequests": {
+    "nodes": [
+      { "requestedReviewer": { "__typename": "User", "login": "ianwijma" } }
+    ]
+  },
+  "latestReviews": {
+    "nodes": [
+      {
+        "author": { "login": "ianwijma", "__typename": "User" },
+        "state": "COMMENTED",
+        "commit": { "oid": "2222222222222222222222222222222222222aaa" },
+        "submittedAt": "2026-12-07T10:00:00Z"
+      }
+    ]
+  },
+  "myReviews": {
+    "nodes": [
+      {
+        "state": "COMMENTED",
+        "commit": { "oid": "2222222222222222222222222222222222222aaa" },
+        "submittedAt": "2026-12-07T10:00:00Z"
+      }
+    ]
+  },
+  "reviews": {
+    "nodes": [
+      {
+        "id": "PRR_kwDOSandbox0002R1",
+        "state": "COMMENTED",
+        "body": "Starting with the table.",
+        "submittedAt": "2026-12-07T10:00:00Z",
+        "author": { "login": "ianwijma" },
+        "commit": { "oid": "2222222222222222222222222222222222222aaa" }
+      }
+    ]
+  },
+  "comments": { "nodes": [] },
+  "commitList": {
+    "nodes": [
+      {
+        "commit": {
+          "oid": "2222222222222222222222222222222222222aaa",
+          "messageHeadline": "Add the lookup table",
+          "committedDate": "2026-12-06T12:05:00Z",
+          "author": { "name": "Alice", "user": { "login": "alice" } }
+        }
+      },
+      {
+        "commit": {
+          "oid": "2222222222222222222222222222222222222bbb",
+          "messageHeadline": "Regenerate the table data",
+          "committedDate": "2026-12-08T09:10:00Z",
+          "author": { "name": "Alice", "user": { "login": "alice" } }
+        }
+      }
+    ]
+  },
+  "reviewThreads": {
+    "pageInfo": { "hasNextPage": false, "endCursor": null },
+    "nodes": [
+      {
+        "id": "PRRT_kwDOSandbox0002T1",
+        "isResolved": false,
+        "isOutdated": false,
+        "path": "crates/big/src/table.rs",
+        "line": 4000,
+        "startLine": null,
+        "originalLine": 4000,
+        "originalStartLine": null,
+        "diffSide": "RIGHT",
+        "comments": {
+          "nodes": [
+            {
+              "id": "PRRC_kwDOSandbox0002T1C1",
+              "body": "This row looks off compared to its neighbours.",
+              "createdAt": "2026-12-07T10:05:00Z",
+              "lastEditedAt": null,
+              "url": "https://github.com/ianwijma/prr-sandbox/pull/2#discussion_r10",
+              "author": { "login": "ianwijma", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/1234567?v=4" }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "commits": {
+    "nodes": [
+      {
+        "commit": {
+          "oid": "2222222222222222222222222222222222222bbb",
+          "statusCheckRollup": {
+            "state": "SUCCESS",
+            "contexts": {
+              "nodes": [
+                {
+                  "__typename": "CheckRun",
+                  "name": "build",
+                  "status": "COMPLETED",
+                  "conclusion": "SUCCESS",
+                  "detailsUrl": "https://github.com/ianwijma/prr-sandbox/actions/runs/201",
+                  "startedAt": "2026-12-08T09:11:00Z",
+                  "completedAt": "2026-12-08T09:14:00Z",
+                  "isRequired": true,
+                  "checkSuite": { "workflowRun": { "workflow": { "name": "CI" } } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

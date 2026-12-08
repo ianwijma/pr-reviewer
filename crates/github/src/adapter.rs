@@ -17,6 +17,7 @@ use crate::mapping::{
     SEARCH_AUTHORED, SEARCH_REVIEW_REQUESTED, SEARCH_REVIEWED_BY, SEARCH_WATCHED_PREFIX, map_inbox,
     search_name,
 };
+use crate::review;
 
 const HOST: &str = "github.com";
 const MAX_REPO_PAGES: usize = 50;
@@ -313,42 +314,37 @@ impl ForgeAdapter for GitHubAdapter {
         })
     }
 
-    async fn get_pr(&self, _pr: &PrRef) -> ForgeResult<PrDetail> {
-        Err(not_built())
+    async fn get_pr(&self, pr: &PrRef) -> ForgeResult<PrDetail> {
+        let login = self.viewer_login().await?;
+        // Interactive: a rate limit answers at once, not after a sleep.
+        review::get_pr(&self.client.no_wait(), pr, &login).await
     }
 
-    async fn list_files(&self, _pr: &PrRef, _head_sha: &str) -> ForgeResult<Vec<FileDiff>> {
-        Err(not_built())
+    async fn list_files(&self, pr: &PrRef, _head_sha: &str) -> ForgeResult<Vec<FileDiff>> {
+        // GitHub lists the files of the current head; the sha is the caller's cache key.
+        review::list_files(&self.client.no_wait(), pr).await
     }
 
     async fn compare(
         &self,
-        _pr: &PrRef,
-        _from_sha: &str,
-        _to_sha: &str,
+        pr: &PrRef,
+        from_sha: &str,
+        to_sha: &str,
     ) -> ForgeResult<(Vec<FileDiff>, String)> {
-        Err(not_built())
+        review::compare(&self.client.no_wait(), pr, from_sha, to_sha).await
     }
 
     async fn set_viewed(
         &self,
         _pr: &PrRef,
-        _pr_node_id: &str,
-        _path: &str,
-        _viewed: bool,
+        pr_node_id: &str,
+        path: &str,
+        viewed: bool,
     ) -> ForgeResult<ViewedState> {
-        Err(not_built())
+        review::set_viewed(&self.client.no_wait(), pr_node_id, path, viewed).await
     }
 
     fn budget(&self) -> Option<RateBudget> {
         self.client.budget()
-    }
-}
-
-/// Placeholder until the review read side lands (M2 T2).
-fn not_built() -> ForgeError {
-    ForgeError::Http {
-        status: 501,
-        message: "not built yet".into(),
     }
 }

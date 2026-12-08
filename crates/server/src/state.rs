@@ -8,6 +8,7 @@ use prr_core::secrets::SecretStore;
 use tokio::sync::Notify;
 
 use crate::assets::AssetSource;
+use crate::review::ReviewCache;
 use crate::sync::{AdapterFactory, SyncCtx};
 
 /// Type-keyed bag of shared values. Insert at startup, fetch with [`Extensions::get`].
@@ -53,4 +54,6 @@ pub struct AppState {
     pub adapters: AdapterFactory,
     /// Scheduler handle, event channel, latest budget and banner.
     pub sync: Arc<SyncCtx>,
+    /// Review screen caches: file lists, last known heads, the adapter.
+    pub review: Arc<ReviewCache>,
 }

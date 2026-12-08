@@ -1,0 +1,14 @@
+fragment ThreadFields on PullRequestReviewThread {
+  id
+  isResolved
+  isOutdated
+  path
+  line
+  startLine
+  originalLine
+  originalStartLine
+  diffSide
+  comments(first: 20) {
+    nodes { id body createdAt lastEditedAt url author { login __typename avatarUrl } }
+  }
+}

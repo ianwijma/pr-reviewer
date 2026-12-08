@@ -4,6 +4,8 @@ pub mod accounts;
 pub mod api;
 pub mod assets;
 pub mod inbox;
+pub mod metrics;
+pub mod review;
 pub mod security;
 pub mod state;
 pub mod sync;
@@ -88,6 +90,8 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .route("/api/shutdown", post(shutdown))
         .merge(themes::routes())
         .merge(api::routes())
+        .merge(review::routes())
+        .merge(metrics::routes())
         .merge(extra)
         .fallback(themes::fallback)
         .layer(middleware::from_fn_with_state(
@@ -154,6 +158,7 @@ pub async fn serve(
         secret_warning,
         adapters,
         sync: sync_ctx,
+        review: Arc::default(),
     };
     if let Some(init) = cfg.init {
         init(&state);

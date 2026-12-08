@@ -1,0 +1,589 @@
+//! Review fixtures (M2 spec 5.7): PR detail answers, REST file lists, compare
+//! answers and the stateful viewed mutations of the fake GitHub.
+//!
+//! Patches are real text from this repository's own history (see
+//! `fixtures/review/patches`), except two noted in the file table: the rename
+//! with changes and the whitespace-only change are built from real code, since
+//! the history holds neither. The large patch of sandbox #2 is generated here.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
+
+use httpmock::{HttpMockRequest, HttpMockResponse, Method, MockServer};
+use serde_json::{Value, json};
+
+use crate::{RESET_EPOCH, VIEWER_LOGIN, try_pr_node};
+
+/// Head of sandbox #1.
+pub const PR1_HEAD: &str = "1111111111111111111111111111111111111111";
+/// Commit of the viewer's review on sandbox #1 (the interdiff base).
+pub const PR1_REVIEWED_SHA: &str = "1111111111111111111111111111111111111aaa";
+/// A commit that left the branch (force push): compare answers `diverged`.
+pub const PR1_DIVERGED_SHA: &str = "1111111111111111111111111111111111111ddd";
+pub const PR1_NODE_ID: &str = "PR_kwDOSandbox0001";
+pub const PR2_HEAD: &str = "2222222222222222222222222222222222222bbb";
+pub const PR2_REVIEWED_SHA: &str = "2222222222222222222222222222222222222aaa";
+pub const PR2_NODE_ID: &str = "PR_kwDOSandbox0002";
+/// The generated single-file patch of sandbox #2.
+pub const BIG_FILE: &str = "crates/big/src/table.rs";
+pub const BIG_FILE_LINES: u32 = 5000;
+/// The file of sandbox #2 for which GitHub sends no patch.
+pub const TRUNCATED_FILE: &str = "data/huge.json";
+/// `changedFiles` of sandbox #2 (only 3 are listed).
+pub const PR2_CHANGED_FILES: u32 = 3200;
+
+const DETAIL_1: &str = include_str!("../fixtures/review/sandbox_1_detail.json");
+const DETAIL_2: &str = include_str!("../fixtures/review/sandbox_2_detail.json");
+
+const P_CARGO_LOCK: &str = include_str!("../fixtures/review/patches/cargo_lock.patch");
+const P_PATHS_WS: &str = include_str!("../fixtures/review/patches/paths_rs_whitespace.patch");
+const P_SERVER_LIB: &str = include_str!("../fixtures/review/patches/server_lib_rs.patch");
+const P_SYNC: &str = include_str!("../fixtures/review/patches/sync_rs.patch");
+const P_SYNC_SINCE: &str = include_str!("../fixtures/review/patches/sync_rs_since.patch");
+const P_DECISIONS: &str = include_str!("../fixtures/review/patches/decisions_md.patch");
+const P_PNPM_LOCK: &str = include_str!("../fixtures/review/patches/pnpm_lock_yaml.patch");
+const P_GENERATED: &str = include_str!("../fixtures/review/patches/generated_settings_ts.patch");
+const P_UI: &str = include_str!("../fixtures/review/patches/ui_tsx.patch");
+const P_INBOX_PAGE: &str = include_str!("../fixtures/review/patches/inbox_page_tsx.patch");
+const P_ROW: &str = include_str!("../fixtures/review/patches/row_tsx.patch");
+
+/// One file of a PR as GitHub's REST list shows it.
+struct FileSpec {
+    path: &'static str,
+    previous: Option<&'static str>,
+    status: &'static str,
+    patch: Option<String>,
+    /// Counts when there is no patch to count in.
+    counts: Option<(u32, u32)>,
+    /// Initial `viewerViewedState`.
+    viewed: &'static str,
+}
+
+fn patch(s: &str) -> Option<String> {
+    Some(s.trim_end_matches('\n').to_owned())
+}
+
+/// `(additions, deletions)` of a patch text.
+fn count_changes(patch: &str) -> (u32, u32) {
+    let (mut a, mut d) = (0, 0);
+    for l in patch.lines() {
+        if l.starts_with('+') {
+            a += 1;
+        } else if l.starts_with('-') {
+            d += 1;
+        }
+    }
+    (a, d)
+}
+
+impl FileSpec {
+    fn new(path: &'static str, status: &'static str, patch_text: Option<&str>) -> Self {
+        Self {
+            path,
+            previous: None,
+            status,
+            patch: patch_text.and_then(patch),
+            counts: None,
+            viewed: "UNVIEWED",
+        }
+    }
+
+    fn counts(&self) -> (u32, u32) {
+        match (&self.patch, self.counts) {
+            (Some(p), _) => count_changes(p),
+            (None, Some(c)) => c,
+            (None, None) => (0, 0),
+        }
+    }
+
+    fn to_rest(&self) -> Value {
+        let (additions, deletions) = self.counts();
+        let mut v = json!({
+            "sha": format!("{:040x}", self.path.bytes().fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)))),
+            "filename": self.path,
+            "status": self.status,
+            "additions": additions,
+            "deletions": deletions,
+            "changes": additions + deletions,
+            "blob_url": format!("https://github.com/ianwijma/prr-sandbox/blob/head/{}", self.path),
+        });
+        let o = v.as_object_mut().expect("object");
+        if let Some(p) = &self.patch {
+            o.insert("patch".into(), json!(p));
+        }
+        if let Some(prev) = self.previous {
+            o.insert("previous_filename".into(), json!(prev));
+        }
+        v
+    }
+}
+
+/// `+1` per line: `@@ -0,0 +1,N @@` and N added lines of Rust.
+fn big_patch(lines: u32) -> String {
+    let mut s = format!("@@ -0,0 +1,{lines} @@");
+    for i in 1..=lines {
+        let _ = write!(
+            s,
+            "\n+pub const ROW_{i:04}: [u32; 4] = [{i}, {}, {}, {}];",
+            i * 2,
+            i * 3,
+            i * 5
+        );
+    }
+    s
+}
+
+/// Files of sandbox #1, in GitHub's (alphabetical) order.
+fn files_pr1() -> Vec<FileSpec> {
+    let mut v = vec![
+        FileSpec::new("Cargo.lock", "modified", Some(P_CARGO_LOCK)),
+        // Whitespace-only: real code re-indented (the history has no such file).
+        FileSpec::new("crates/core/src/paths.rs", "modified", Some(P_PATHS_WS)),
+        FileSpec::new("crates/server/src/lib.rs", "modified", Some(P_SERVER_LIB)),
+        FileSpec::new("crates/server/src/sync.rs", "modified", Some(P_SYNC)),
+        FileSpec::new("docs/decisions.md", "modified", Some(P_DECISIONS)),
+        // Pure rename: no patch, nothing changed.
+        FileSpec::new("docs/spikes/names.md", "renamed", None),
+        // Binary: GitHub sends no patch and counts no changes.
+        FileSpec::new(
+            "spikes/diff-viewer/screenshots/small-annotation.png",
+            "added",
+            None,
+        ),
+        FileSpec::new("web/pnpm-lock.yaml", "added", Some(P_PNPM_LOCK)),
+        FileSpec::new(
+            "web/src/generated/Settings.ts",
+            "modified",
+            Some(P_GENERATED),
+        ),
+        // Rename with changes (real patch, the history has no rename).
+        FileSpec::new("web/src/keys/ui.tsx", "renamed", Some(P_UI)),
+        FileSpec::new(
+            "web/src/pages/inbox/InboxPage.tsx",
+            "modified",
+            Some(P_INBOX_PAGE),
+        ),
+        FileSpec::new("web/src/pages/inbox/Row.tsx", "modified", Some(P_ROW)),
+    ];
+    for f in &mut v {
+        match f.path {
+            "docs/decisions.md" => f.viewed = "VIEWED",
+            "crates/server/src/lib.rs" => f.viewed = "DISMISSED",
+            "docs/spikes/names.md" => f.previous = Some("docs/research/names.md"),
+            "web/src/keys/ui.tsx" => f.previous = Some("web/src/keys/uiStore.tsx"),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// Files of sandbox #2: the 5,000-line file, a file without patch, a small one.
+fn files_pr2() -> Vec<FileSpec> {
+    let mut truncated = FileSpec::new(TRUNCATED_FILE, "modified", None);
+    truncated.counts = Some((2500, 1500));
+    vec![
+        FileSpec {
+            patch: Some(big_patch(BIG_FILE_LINES)),
+            ..FileSpec::new(BIG_FILE, "added", None)
+        },
+        truncated,
+        FileSpec::new("web/src/pages/inbox/Row.tsx", "modified", Some(P_ROW)),
+    ]
+}
+
+fn files_for(key: &str) -> Option<Vec<FileSpec>> {
+    match key {
+        "ianwijma/prr-sandbox#1" => Some(files_pr1()),
+        "ianwijma/prr-sandbox#2" => Some(files_pr2()),
+        other => try_pr_node(other).map(|_| Vec::new()),
+    }
+}
+
+fn node_id_for(key: &str) -> Option<&'static str> {
+    match key {
+        "ianwijma/prr-sandbox#1" => Some(PR1_NODE_ID),
+        "ianwijma/prr-sandbox#2" => Some(PR2_NODE_ID),
+        _ => None,
+    }
+}
+
+/// The `pullRequest` node of the `PrDetail` answer for `repo#number`, or `None`
+/// for a PR that does not exist. Sandbox #1 and #2 have full fixtures; the
+/// other inbox PRs get an empty detail (no files, threads or checks).
+pub fn detail_node(key: &str) -> Option<Value> {
+    let mut node: Value = match key {
+        "ianwijma/prr-sandbox#1" => serde_json::from_str(DETAIL_1).expect("fixture JSON"),
+        "ianwijma/prr-sandbox#2" => serde_json::from_str(DETAIL_2).expect("fixture JSON"),
+        other => {
+            let mut n = try_pr_node(other)?;
+            let o = n.as_object_mut().expect("object");
+            for (k, v) in [
+                ("body", json!("")),
+                ("mergeable", json!("UNKNOWN")),
+                ("mergeStateStatus", json!("UNKNOWN")),
+                ("headRefName", json!("feature")),
+                ("baseRefName", json!("main")),
+                ("closingIssuesReferences", json!({"nodes": []})),
+                ("reviewRequests", json!({"nodes": []})),
+                ("reviews", json!({"nodes": []})),
+                ("comments", json!({"nodes": []})),
+                ("commitList", json!({"nodes": []})),
+                (
+                    "reviewThreads",
+                    json!({"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []}),
+                ),
+            ] {
+                o.entry(k).or_insert(v);
+            }
+            return Some(n);
+        }
+    };
+    let specs = files_for(key).unwrap_or_default();
+    let (additions, deletions) = specs.iter().fold((0, 0), |(a, d), f| {
+        let (fa, fd) = f.counts();
+        (a + fa, d + fd)
+    });
+    let o = node.as_object_mut().expect("object");
+    o.insert("additions".into(), json!(additions));
+    o.insert("deletions".into(), json!(deletions));
+    let changed = if key.ends_with("#2") {
+        PR2_CHANGED_FILES
+    } else {
+        u32::try_from(specs.len()).unwrap_or(u32::MAX)
+    };
+    o.insert("changedFiles".into(), json!(changed));
+    Some(node)
+}
+
+/// Compare answer for `from...to`: `(status, files)`, or `None` (404).
+fn compare_answer(from: &str, to: &str) -> Option<(&'static str, Vec<FileSpec>)> {
+    let row = || FileSpec::new("web/src/pages/inbox/Row.tsx", "modified", Some(P_ROW));
+    match (from, to) {
+        (PR1_REVIEWED_SHA, PR1_HEAD) => Some((
+            "ahead",
+            vec![
+                FileSpec::new("crates/server/src/sync.rs", "modified", Some(P_SYNC_SINCE)),
+                row(),
+            ],
+        )),
+        (PR1_DIVERGED_SHA, PR1_HEAD) => Some(("diverged", vec![row()])),
+        (PR2_REVIEWED_SHA, PR2_HEAD) => Some(("ahead", vec![row()])),
+        _ => None,
+    }
+}
+
+// ---- HTTP plumbing ----
+
+fn respond(status: u16, body: &Value, remaining: u32) -> HttpMockResponse {
+    HttpMockResponse::builder()
+        .status(status)
+        .header("content-type", "application/json")
+        .header("x-ratelimit-limit", "5000")
+        .header("x-ratelimit-remaining", remaining.to_string())
+        .header("x-ratelimit-reset", RESET_EPOCH)
+        .body(body.to_string())
+        .build()
+}
+
+fn rate_limit(remaining: u32) -> Value {
+    json!({ "cost": 1, "remaining": remaining, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" })
+}
+
+fn not_found_graphql(remaining: u32) -> HttpMockResponse {
+    respond(
+        200,
+        &json!({
+            "data": null,
+            "errors": [{ "type": "NOT_FOUND", "message": "Could not resolve to a PullRequest" }]
+        }),
+        remaining,
+    )
+}
+
+fn body_json(req: &HttpMockRequest) -> Value {
+    serde_json::from_str(&req.body_string()).unwrap_or(Value::Null)
+}
+
+fn key_from_vars(vars: &Value) -> String {
+    format!(
+        "{}/{}#{}",
+        vars["owner"].as_str().unwrap_or(""),
+        vars["name"].as_str().unwrap_or(""),
+        vars["number"].as_u64().unwrap_or(0)
+    )
+}
+
+fn viewed_nodes(files: &[(String, String)]) -> Value {
+    Value::Array(
+        files
+            .iter()
+            .map(|(p, s)| json!({ "path": p, "viewerViewedState": s }))
+            .collect(),
+    )
+}
+
+/// Viewed state by pull request node id, shared by the viewed query and the
+/// two mutations so a second call sees the first one's effect.
+type ViewedStore = Arc<Mutex<HashMap<String, Vec<(String, String)>>>>;
+
+fn seed_viewed() -> ViewedStore {
+    let mut m = HashMap::new();
+    for key in ["ianwijma/prr-sandbox#1", "ianwijma/prr-sandbox#2"] {
+        if let (Some(id), Some(files)) = (node_id_for(key), files_for(key)) {
+            m.insert(
+                id.to_owned(),
+                files
+                    .iter()
+                    .map(|f| (f.path.to_owned(), f.viewed.to_owned()))
+                    .collect(),
+            );
+        }
+    }
+    Arc::new(Mutex::new(m))
+}
+
+/// Mount the review mocks: GraphQL `PrDetail`, `PrThreadsPage`, `PrViewedFiles`,
+/// `MarkViewed`, `UnmarkViewed`; REST files and compare.
+pub(crate) async fn mount(server: &MockServer) {
+    // PrDetail
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query PrDetail(");
+            then.respond_with(|req: &HttpMockRequest| {
+                let vars = body_json(req)["variables"].clone();
+                let key = key_from_vars(&vars);
+                let Some(node) = detail_node(&key) else {
+                    return respond(
+                        200,
+                        &json!({
+                            "data": {
+                                "viewer": { "login": VIEWER_LOGIN },
+                                "rateLimit": rate_limit(4980),
+                                "repository": { "pullRequest": null }
+                            },
+                            "errors": [{ "type": "NOT_FOUND", "message": "Could not resolve to a PullRequest" }]
+                        }),
+                        4980,
+                    );
+                };
+                respond(
+                    200,
+                    &json!({
+                        "data": {
+                            "viewer": { "login": VIEWER_LOGIN },
+                            "rateLimit": rate_limit(4980),
+                            "repository": { "pullRequest": node }
+                        }
+                    }),
+                    4980,
+                )
+            });
+        })
+        .await;
+
+    // PrThreadsPage: the fixtures hold all threads on the first page.
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query PrThreadsPage(");
+            then.respond_with(|_req: &HttpMockRequest| {
+                respond(
+                    200,
+                    &json!({
+                        "data": {
+                            "rateLimit": rate_limit(4979),
+                            "repository": { "pullRequest": { "reviewThreads": {
+                                "pageInfo": { "hasNextPage": false, "endCursor": null },
+                                "nodes": []
+                            } } }
+                        }
+                    }),
+                    4979,
+                )
+            });
+        })
+        .await;
+
+    let store = seed_viewed();
+
+    // PrViewedFiles
+    let s = store.clone();
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query PrViewedFiles(");
+            then.respond_with(move |req: &HttpMockRequest| {
+                let key = key_from_vars(&body_json(req)["variables"]);
+                let files = node_id_for(&key).and_then(|id| s.lock().unwrap().get(id).cloned());
+                let Some(files) = files else {
+                    // Known PR without fixture files: an empty list; else not found.
+                    if files_for(&key).is_some() {
+                        return respond(
+                            200,
+                            &json!({"data": {"rateLimit": rate_limit(4978), "repository": {"pullRequest": {"files": {
+                                "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []
+                            }}}}}),
+                            4978,
+                        );
+                    }
+                    return not_found_graphql(4978);
+                };
+                respond(
+                    200,
+                    &json!({"data": {"rateLimit": rate_limit(4978), "repository": {"pullRequest": {"files": {
+                        "pageInfo": {"hasNextPage": false, "endCursor": null},
+                        "nodes": viewed_nodes(&files)
+                    }}}}}),
+                    4978,
+                )
+            });
+        })
+        .await;
+
+    // MarkViewed / UnmarkViewed
+    for (op, field, state) in [
+        ("mutation MarkViewed(", "markFileAsViewed", "VIEWED"),
+        ("mutation UnmarkViewed(", "unmarkFileAsViewed", "UNVIEWED"),
+    ] {
+        let s = store.clone();
+        server
+            .mock_async(move |when, then| {
+                when.method(Method::POST)
+                    .path("/graphql")
+                    .body_includes(op);
+                then.respond_with(move |req: &HttpMockRequest| {
+                    let vars = body_json(req)["variables"].clone();
+                    let id = vars["pr"].as_str().unwrap_or("");
+                    let path = vars["path"].as_str().unwrap_or("");
+                    let mut guard = s.lock().unwrap();
+                    let Some(files) = guard.get_mut(id) else {
+                        return not_found_graphql(4977);
+                    };
+                    let Some(entry) = files.iter_mut().find(|(p, _)| p == path) else {
+                        return not_found_graphql(4977);
+                    };
+                    entry.1 = state.to_owned();
+                    respond(
+                        200,
+                        &json!({"data": {field: {"pullRequest": {"files": {"nodes": viewed_nodes(files)}}}}}),
+                        4977,
+                    )
+                });
+            })
+            .await;
+    }
+
+    // REST: files of a PR, one page of up to 100, empty after that.
+    let rest: HashMap<String, Arc<Vec<Value>>> =
+        ["ianwijma/prr-sandbox#1", "ianwijma/prr-sandbox#2"]
+            .into_iter()
+            .filter_map(|k| {
+                files_for(k).map(|f| {
+                    (
+                        k.to_owned(),
+                        Arc::new(f.iter().map(FileSpec::to_rest).collect()),
+                    )
+                })
+            })
+            .collect();
+    let rest = Arc::new(rest);
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::GET)
+                .path_matches(r"^/repos/[^/]+/[^/]+/pulls/\d+/files$");
+            then.respond_with(move |req: &HttpMockRequest| {
+                // /repos/{owner}/{repo}/pulls/{n}/files
+                let uri = req.uri();
+                let seg: Vec<&str> = uri.path().split('/').collect();
+                let key = format!("{}/{}#{}", seg[2], seg[3], seg[5]);
+                let page: usize = req
+                    .query_params()
+                    .iter()
+                    .find(|(k, _)| k == "page")
+                    .and_then(|(_, v)| v.parse().ok())
+                    .unwrap_or(1);
+                let files: Vec<Value> = match rest.get(&key) {
+                    Some(f) if page == 1 => f.as_ref().clone(),
+                    Some(_) => Vec::new(),
+                    None if files_for(&key).is_some() => Vec::new(),
+                    None => {
+                        return respond(404, &json!({"message": "Not Found"}), 4900);
+                    }
+                };
+                respond(200, &Value::Array(files), 4900)
+            });
+        })
+        .await;
+
+    // REST: compare
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET)
+                .path_matches(r"^/repos/[^/]+/[^/]+/compare/[^/]+$");
+            then.respond_with(|req: &HttpMockRequest| {
+                let uri = req.uri();
+                let range = uri.path().rsplit('/').next().unwrap_or("");
+                let answer = range
+                    .split_once("...")
+                    .and_then(|(from, to)| compare_answer(from, to));
+                match answer {
+                    Some((status, files)) => respond(
+                        200,
+                        &json!({
+                            "status": status,
+                            "ahead_by": 2,
+                            "behind_by": 0,
+                            "total_commits": 2,
+                            "files": files.iter().map(FileSpec::to_rest).collect::<Vec<_>>(),
+                        }),
+                        4899,
+                    ),
+                    None => respond(404, &json!({"message": "No commit found for SHA"}), 4899),
+                }
+            });
+        })
+        .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixture_sizes_are_modest_and_counted() {
+        let f1 = files_pr1();
+        assert_eq!(f1.len(), 12);
+        let lines: usize = f1
+            .iter()
+            .filter_map(|f| f.patch.as_deref())
+            .map(|p| p.lines().count())
+            .sum();
+        assert!(lines < 1000, "{lines} patch lines");
+        let (a, d) = count_changes("@@ -1 +1 @@\n-a\n+b\n+c");
+        assert_eq!((a, d), (2, 1));
+    }
+
+    #[test]
+    fn big_patch_has_line_4000() {
+        let p = big_patch(5000);
+        assert!(p.starts_with("@@ -0,0 +1,5000 @@\n+pub const ROW_0001"));
+        assert_eq!(p.lines().count(), 5001);
+        assert!(p.contains("ROW_4000"));
+    }
+
+    #[test]
+    fn detail_counts_follow_the_files() {
+        let d = detail_node("ianwijma/prr-sandbox#1").unwrap();
+        assert_eq!(d["changedFiles"], 12);
+        assert!(d["additions"].as_u64().unwrap() > 100);
+        let d2 = detail_node("ianwijma/prr-sandbox#2").unwrap();
+        assert_eq!(d2["changedFiles"], 3200);
+        assert!(detail_node("nope/nope#1").is_none());
+        assert!(detail_node("ianwijma/prr-sandbox#3").is_some());
+    }
+}

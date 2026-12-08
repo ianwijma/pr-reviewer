@@ -1,0 +1,448 @@
+//! Review screen API (M2 spec 5.5): PR detail, changed files with a small
+//! in-memory cache, and the native viewed state.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, put};
+use axum::{Json, Router};
+use jiff::Timestamp;
+use prr_core::model::{
+    DiffRange, DiffRangeKind, FilesResponse, Forge, PrDetail, PrRef, ViewedState,
+};
+use prr_forge::{ForgeAdapter, ForgeError};
+use serde::{Deserialize, Serialize};
+
+use crate::api::{ApiError, ApiResult, current_account};
+use crate::state::AppState;
+
+/// Files cache entries kept (spec 5.5).
+const CACHE_ENTRIES: usize = 32;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/prs/{key}", get(get_pr))
+        .route("/api/prs/{key}/files", get(get_files))
+        .route("/api/prs/{key}/viewed", put(put_viewed))
+}
+
+// ---- cache ----
+
+/// What the last detail call learned; the files and viewed routes need it.
+#[derive(Debug, Clone)]
+struct PrMeta {
+    head_sha: String,
+    node_id: String,
+    changed_files: u32,
+    my_last_review_sha: Option<String>,
+}
+
+type FilesKey = (String, String, DiffRangeKind);
+
+#[derive(Default)]
+struct Inner {
+    tick: u64,
+    files: HashMap<FilesKey, (u64, FilesResponse)>,
+    meta: HashMap<String, (u64, PrMeta)>,
+    /// The adapter of the last token seen: keeps its viewer login and budget.
+    adapter: Option<(String, Arc<dyn ForgeAdapter>)>,
+}
+
+/// Evict the least recently used entry while `map` holds more than `max`.
+fn evict<K: Clone + Eq + std::hash::Hash, V>(map: &mut HashMap<K, (u64, V)>, max: usize) {
+    while map.len() > max {
+        let Some(oldest) = map
+            .iter()
+            .min_by_key(|(_, (t, _))| *t)
+            .map(|(k, _)| k.clone())
+        else {
+            break;
+        };
+        map.remove(&oldest);
+    }
+}
+
+/// In-memory state of the review routes: a small LRU of file lists keyed by
+/// `(prKey, headSha, range)`, the last known head per PR, and the adapter.
+#[derive(Default)]
+pub struct ReviewCache {
+    inner: Mutex<Inner>,
+}
+
+impl ReviewCache {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn get_files(&self, key: &FilesKey) -> Option<FilesResponse> {
+        let mut g = self.lock();
+        g.tick += 1;
+        let tick = g.tick;
+        let e = g.files.get_mut(key)?;
+        e.0 = tick;
+        Some(e.1.clone())
+    }
+
+    fn put_files(&self, key: FilesKey, resp: FilesResponse) {
+        let mut g = self.lock();
+        g.tick += 1;
+        let tick = g.tick;
+        g.files.insert(key, (tick, resp));
+        evict(&mut g.files, CACHE_ENTRIES);
+    }
+
+    /// Reflect a viewed change in every cached list of the PR.
+    fn set_viewed(&self, pr_key: &str, path: &str, state: ViewedState) {
+        let mut g = self.lock();
+        for ((k, _, _), (_, resp)) in &mut g.files {
+            if k == pr_key {
+                for f in resp.files.iter_mut().filter(|f| f.path == path) {
+                    f.viewed = state;
+                }
+            }
+        }
+    }
+
+    fn get_meta(&self, pr_key: &str) -> Option<PrMeta> {
+        let mut g = self.lock();
+        g.tick += 1;
+        let tick = g.tick;
+        let e = g.meta.get_mut(pr_key)?;
+        e.0 = tick;
+        Some(e.1.clone())
+    }
+
+    fn put_meta(&self, pr_key: &str, meta: PrMeta) {
+        let mut g = self.lock();
+        g.tick += 1;
+        let tick = g.tick;
+        g.meta.insert(pr_key.to_owned(), (tick, meta));
+        evict(&mut g.meta, CACHE_ENTRIES);
+    }
+}
+
+// ---- request context ----
+
+fn not_found(message: &'static str) -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "notFound", message)
+}
+
+fn forge_error(e: ForgeError) -> ApiError {
+    match e {
+        ForgeError::NotFound => not_found("no such pull request"),
+        other => other.into(),
+    }
+}
+
+fn plain(s: &str) -> bool {
+    !s.is_empty()
+        && s != "."
+        && s != ".."
+        && s.len() <= 100
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// `github:<host>/<owner>/<repo>#<n>` back to a `PrRef`. Only the canonical
+/// spelling of a key passes.
+pub fn parse_pr_key(key: &str) -> Option<PrRef> {
+    let rest = key.strip_prefix("github:")?;
+    let (path, number) = rest.rsplit_once('#')?;
+    let number: u32 = number.parse().ok()?;
+    let mut parts = path.split('/');
+    let (host, owner, repo) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() || !plain(host) || !plain(owner) || !plain(repo) {
+        return None;
+    }
+    let pr = PrRef {
+        forge: Forge::Github,
+        host: host.to_owned(),
+        owner: owner.to_owned(),
+        repo: repo.to_owned(),
+        number,
+    };
+    (pr.pr_key() == key).then_some(pr)
+}
+
+struct Ctx {
+    adapter: Arc<dyn ForgeAdapter>,
+    pr: PrRef,
+}
+
+async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
+    let pr = parse_pr_key(key).ok_or_else(|| not_found("no such pull request"))?;
+    let account = current_account(st).await?;
+    if pr.host != account.host {
+        return Err(not_found("no such pull request"));
+    }
+    let token = st
+        .secrets
+        .get(&account.keychain_ref)?
+        .ok_or(ForgeError::TokenInvalid)?;
+    let adapter = {
+        let mut g = st.review.lock();
+        match &g.adapter {
+            Some((t, a)) if *t == token => a.clone(),
+            _ => {
+                let a = (st.adapters)(&token)?;
+                g.adapter = Some((token, a.clone()));
+                a
+            }
+        }
+    };
+    Ok(Ctx { adapter, pr })
+}
+
+fn meta_of(d: &PrDetail) -> PrMeta {
+    PrMeta {
+        head_sha: d.head_sha.clone(),
+        node_id: d.node_id.clone(),
+        changed_files: d.changed_files,
+        my_last_review_sha: d.my_last_review_sha.clone(),
+    }
+}
+
+/// Meta of the last detail call, or a fresh detail call when there is none.
+async fn meta(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrMeta> {
+    if let Some(m) = st.review.get_meta(key) {
+        return Ok(m);
+    }
+    let d = cx.adapter.get_pr(&cx.pr).await.map_err(forge_error)?;
+    let m = meta_of(&d);
+    st.review.put_meta(key, m.clone());
+    Ok(m)
+}
+
+// ---- routes ----
+
+async fn get_pr(State(st): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<PrDetail>> {
+    let cx = context(&st, &key).await?;
+    let detail = cx.adapter.get_pr(&cx.pr).await.map_err(forge_error)?;
+    st.review.put_meta(&key, meta_of(&detail));
+    st.db.touch_last_opened(&key, Timestamp::now()).await?;
+    Ok(Json(detail))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FilesQuery {
+    #[serde(default)]
+    range: Option<String>,
+}
+
+async fn get_files(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<FilesQuery>,
+) -> ApiResult<Json<FilesResponse>> {
+    let kind = match q.range.as_deref() {
+        None | Some("all") => DiffRangeKind::All,
+        Some("sinceReview") => DiffRangeKind::SinceReview,
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "range must be `all` or `sinceReview`",
+            ));
+        }
+    };
+    let cx = context(&st, &key).await?;
+    let m = meta(&st, &cx, &key).await?;
+    let cache_key: FilesKey = (key.clone(), m.head_sha.clone(), kind);
+    if let Some(hit) = st.review.get_files(&cache_key) {
+        return Ok(Json(hit));
+    }
+    let resp = match kind {
+        DiffRangeKind::All => {
+            let files = cx
+                .adapter
+                .list_files(&cx.pr, &m.head_sha)
+                .await
+                .map_err(forge_error)?;
+            FilesResponse {
+                shown: u32::try_from(files.len()).unwrap_or(u32::MAX),
+                files,
+                changed_files: m.changed_files,
+                head_sha: m.head_sha.clone(),
+                range: DiffRange {
+                    kind,
+                    from_sha: None,
+                    compare_status: None,
+                },
+            }
+        }
+        DiffRangeKind::SinceReview => {
+            let from = match m.my_last_review_sha.clone() {
+                Some(s) => Some(s),
+                None => st
+                    .db
+                    .get_pr_local(&key)
+                    .await?
+                    .and_then(|l| l.last_reviewed_head_sha),
+            };
+            let Some(from) = from.filter(|f| *f != m.head_sha) else {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "noReviewBase",
+                    "no earlier review to compare with",
+                ));
+            };
+            let (files, status) = cx
+                .adapter
+                .compare(&cx.pr, &from, &m.head_sha)
+                .await
+                .map_err(|e| match e {
+                    ForgeError::NotFound => ApiError::new(
+                        StatusCode::NOT_FOUND,
+                        "reviewCommitGone",
+                        "the commit of your last review no longer exists",
+                    ),
+                    other => other.into(),
+                })?;
+            FilesResponse {
+                shown: u32::try_from(files.len()).unwrap_or(u32::MAX),
+                files,
+                changed_files: m.changed_files,
+                head_sha: m.head_sha.clone(),
+                range: DiffRange {
+                    kind,
+                    from_sha: Some(from),
+                    compare_status: Some(status),
+                },
+            }
+        }
+    };
+    st.review.put_files(cache_key, resp.clone());
+    Ok(Json(resp))
+}
+
+#[derive(Deserialize)]
+struct ViewedBody {
+    path: String,
+    viewed: bool,
+}
+
+#[derive(Serialize)]
+struct ViewedReply {
+    path: String,
+    viewed: ViewedState,
+}
+
+async fn put_viewed(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(body): Json<ViewedBody>,
+) -> ApiResult<Json<ViewedReply>> {
+    if body.path.is_empty() || body.path.len() > 4096 {
+        return Err(ApiError::bad_request("invalid path"));
+    }
+    let cx = context(&st, &key).await?;
+    let m = meta(&st, &cx, &key).await?;
+    let state = cx
+        .adapter
+        .set_viewed(&cx.pr, &m.node_id, &body.path, body.viewed)
+        .await
+        .map_err(forge_error)?;
+    st.review.set_viewed(&key, &body.path, state);
+    Ok(Json(ViewedReply {
+        path: body.path,
+        viewed: state,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prr_core::model::FileDiff;
+
+    #[test]
+    fn keys_parse_only_in_canonical_form() {
+        let pr = parse_pr_key("github:github.com/ianwijma/prr-sandbox#1").unwrap();
+        assert_eq!(
+            (pr.owner.as_str(), pr.repo.as_str(), pr.number),
+            ("ianwijma", "prr-sandbox", 1)
+        );
+        assert_eq!(pr.host, "github.com");
+        for bad in [
+            "",
+            "github:",
+            "github:github.com/o/r",
+            "github:github.com/o/r#x",
+            "github:github.com/o/r#01",
+            "github:github.com/o#1",
+            "github:github.com/o/r/x#1",
+            "github:github.com/../r#1",
+            "bitbucket:bitbucket.org/o/r#1",
+            "github:github.com/o r/r#1",
+        ] {
+            assert!(parse_pr_key(bad).is_none(), "{bad}");
+        }
+    }
+
+    fn resp(sha: &str) -> FilesResponse {
+        FilesResponse {
+            files: vec![FileDiff {
+                path: "a".into(),
+                old_path: None,
+                status: prr_core::model::FileStatus::Modified,
+                additions: 1,
+                deletions: 0,
+                patch: None,
+                binary: false,
+                truncated: false,
+                noise: None,
+                is_test: false,
+                viewed: ViewedState::Unviewed,
+                blob_sha: None,
+            }],
+            changed_files: 1,
+            shown: 1,
+            head_sha: sha.into(),
+            range: DiffRange {
+                kind: DiffRangeKind::All,
+                from_sha: None,
+                compare_status: None,
+            },
+        }
+    }
+
+    #[test]
+    fn lru_keeps_32_most_recently_used() {
+        let c = ReviewCache::default();
+        let k = |i: usize| ("k".to_owned(), format!("sha{i}"), DiffRangeKind::All);
+        for i in 0..32 {
+            c.put_files(k(i), resp("x"));
+        }
+        // Touch the oldest so the next one evicted is sha1.
+        assert!(c.get_files(&k(0)).is_some());
+        c.put_files(k(32), resp("x"));
+        assert!(c.get_files(&k(0)).is_some());
+        assert!(c.get_files(&k(1)).is_none());
+        assert!(c.get_files(&k(32)).is_some());
+        assert_eq!(c.lock().files.len(), 32);
+    }
+
+    #[test]
+    fn viewed_updates_every_range_of_the_pr_only() {
+        let c = ReviewCache::default();
+        let all = ("k".to_owned(), "h".to_owned(), DiffRangeKind::All);
+        let since = ("k".to_owned(), "h".to_owned(), DiffRangeKind::SinceReview);
+        let other = ("other".to_owned(), "h".to_owned(), DiffRangeKind::All);
+        for key in [&all, &since, &other] {
+            c.put_files(key.clone(), resp("h"));
+        }
+        c.set_viewed("k", "a", ViewedState::Viewed);
+        assert_eq!(
+            c.get_files(&all).unwrap().files[0].viewed,
+            ViewedState::Viewed
+        );
+        assert_eq!(
+            c.get_files(&since).unwrap().files[0].viewed,
+            ViewedState::Viewed
+        );
+        assert_eq!(
+            c.get_files(&other).unwrap().files[0].viewed,
+            ViewedState::Unviewed
+        );
+    }
+}
