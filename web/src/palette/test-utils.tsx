@@ -1,0 +1,98 @@
+import { QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { render } from "@testing-library/react";
+import { vi } from "vitest";
+import { LiveStore } from "../api/events";
+import { App } from "../App";
+import type { InboxResponse } from "../generated/InboxResponse";
+import type { PrSummary } from "../generated/PrSummary";
+import type { RepoGroup } from "../generated/RepoGroup";
+import type { ThemeList } from "../generated/ThemeList";
+import { makeRouter } from "../router";
+import { baseState, FakeEventSource } from "../test/harness";
+
+export const themeList: ThemeList = {
+  userFolder: "/home/me/.config/prr/themes",
+  themes: [
+    { id: "aqua", name: "Aqua", builtin: true },
+    { id: "gmail", name: "Gmail", builtin: true },
+    { id: "linear", name: "Linear", builtin: true },
+    { id: "raycast", name: "Raycast", builtin: true },
+    { id: "user:twitch.css", name: "twitch", builtin: false, file: "twitch.css" },
+  ],
+};
+
+export function pr(n: number, repo: string, title: string): PrSummary {
+  const [owner, name] = repo.split("/");
+  return {
+    prKey: `github:github.com:${repo}#${n}`,
+    ref: { forge: "github", host: "github.com", owner, repo: name, number: n },
+    id: `PR_${n}`,
+    url: `https://github.com/${repo}/pull/${n}`,
+    repo,
+    title,
+    author: { login: "octo", isBot: false, avatarUrl: null },
+    state: "open",
+    draft: false,
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-02T00:00:00Z",
+    headSha: "abc",
+    baseSha: "def",
+    additions: 1,
+    deletions: 1,
+    filesCount: 1,
+    commentsCount: 0,
+    ciState: "none",
+    reviewDecision: "none",
+    myState: "new",
+    labels: [],
+    sections: ["reviewRequested"],
+  } as unknown as PrSummary;
+}
+
+export const inboxWithPrs: InboxResponse = {
+  prs: [
+    pr(4412, "acme/api", "Fix flaky retry loop"),
+    pr(301, "acme/infra", "Reverse proxy timeout fix"),
+    pr(2277, "acme/web", "Bump reviewdog to v0.20"),
+  ],
+  sectionCounts: { reviewRequested: 3 },
+  repoCounts: { "acme/api": 1, "acme/infra": 1, "acme/web": 1 },
+  budget: null,
+  truncated: [],
+};
+
+export const repoGroups: RepoGroup[] = [
+  { owner: "acme", repos: [{ owner: "acme", name: "api", private: true, suggested: true }, { owner: "acme", name: "docs", private: false, suggested: false }] },
+];
+
+export interface Rendered {
+  calls: Array<{ method: string; path: string; body: unknown }>;
+  utils: ReturnType<typeof render>;
+}
+
+/** Like renderApp, but also answers /api/themes, /api/github/repos and the inbox with data. */
+export function renderWithData(opts: { path?: string; inbox?: InboxResponse } = {}): Rendered {
+  const calls: Rendered["calls"] = [];
+  FakeEventSource.instances = [];
+  vi.stubGlobal("EventSource", FakeEventSource);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method, path, body });
+      let data: unknown = {};
+      if (method === "GET" && path === "/api/state") data = baseState;
+      else if (method === "GET" && path === "/api/inbox") data = opts.inbox ?? inboxWithPrs;
+      else if (method === "GET" && path === "/api/themes") data = themeList;
+      else if (method === "GET" && path === "/api/github/repos") data = repoGroups;
+      else if (method === "PUT" && path === "/api/settings") data = body;
+      return new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
+    }),
+  );
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = makeRouter(createMemoryHistory({ initialEntries: [opts.path ?? "/inbox"] }));
+  const utils = render(<App router={router} queryClient={queryClient} live={new LiveStore()} />);
+  return { calls, utils };
+}

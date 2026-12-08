@@ -1,6 +1,8 @@
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import { useServerEvents } from "../api/events";
 import { KeysProvider } from "../keys/KeysProvider";
+import { ShortcutOverlay } from "../overlay/ShortcutOverlay";
+import { Palette } from "../palette/Palette";
 import { Banners } from "./Banners";
 import { HintBar } from "./HintBar";
 import { TopBar } from "./TopBar";
@@ -23,6 +25,8 @@ function ShellBody() {
         </div>
         <HintBar />
       </div>
+      <Palette />
+      <ShortcutOverlay />
     </>
   );
 }

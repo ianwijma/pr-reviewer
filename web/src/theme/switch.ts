@@ -68,6 +68,10 @@ export interface ThemeContextValue {
   setTheme: (id: string) => void;
   setMode: (mode: Mode) => void;
   cycleMode: () => void;
+  /** Every theme's remembered mode (decision 78). */
+  modes: Record<string, Mode>;
+  /** Change the remembered mode of any theme without switching to it. */
+  setModeFor: (themeId: string, mode: Mode) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -114,6 +118,8 @@ export function ThemeProvider({
       setTheme: (id) => commit({ ...state, theme: id }),
       setMode,
       cycleMode: () => setMode(nextMode(mode)),
+      modes: state.modes,
+      setModeFor: (id, m) => commit({ ...state, modes: { ...state.modes, [id]: m } }),
     };
   }, [state, commit]);
 
