@@ -249,7 +249,7 @@ export function ConnectPage() {
       </div>
 
       <div className="wf" data-prr={`${P}.footer`}>
-        <button type="button" className="btn" data-ui="button" data-variant="text" onClick={skip} data-prr={`${P}.footer.skip`}>Skip</button>
+        <button type="button" className="btn" data-ui="button" data-variant="text" onClick={skip} data-prr={`${P}.footer.skip`}>{step === 1 ? "Skip Bitbucket" : "Skip"}</button>
         <span className="spacer" style={{ flex: 1 }} data-prr={`${P}.footer.spacer`} />
         <button
           type="button"

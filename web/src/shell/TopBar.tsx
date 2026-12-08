@@ -58,7 +58,9 @@ export function TopBar() {
   const now = useNow();
   const { connectStep, inboxSearch } = useUi();
   const uiStore = useUiStore();
-  const inboxScreen = pathname.startsWith("/inbox");
+  // The settings mockups show only the theme toggle in the status area.
+  const settingsScreen = pathname.startsWith("/settings");
+  const inboxScreen =pathname.startsWith("/inbox");
 
   const budget = live.budget ?? inbox.data?.budget ?? null;
   const syncedAtMs = live.lastSyncAt ?? (inbox.data?.syncedAt ? Date.parse(inbox.data.syncedAt) : NaN);
@@ -142,9 +144,13 @@ export function TopBar() {
         <div className="spacer" data-prr="app.topbar.spacer" />
       )}
       <div className="status" data-prr="app.topbar.status">
-        {budget && <BudgetStatus budget={budget} now={now} />}
-        <span data-prr="app.topbar.status.sync" data-text="secondary" data-syncing={live.syncing ? "" : undefined}>{syncText}</span>
-        <span className="chip ai" data-ui="chip" data-tone="ai" data-prr="app.topbar.status.ai-jobs">AI jobs</span>
+        {!settingsScreen && (
+          <>
+            {budget && <BudgetStatus budget={budget} now={now} />}
+            <span data-prr="app.topbar.status.sync" data-text="secondary" data-syncing={live.syncing ? "" : undefined}>{syncText}</span>
+            <span className="chip ai" data-ui="chip" data-tone="ai" data-prr="app.topbar.status.ai-jobs">AI jobs</span>
+          </>
+        )}
         {themeToggle}
       </div>
     </header>

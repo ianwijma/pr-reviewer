@@ -159,6 +159,8 @@ export function AppearanceTab() {
           </div>
           <div className="path" data-ui="field" data-prr="settings.appearance.folder.path">{folder}</div>
           <div style={{ display: "flex", gap: 6 }} data-prr="settings.appearance.folder.actions">
+            {/* Inert for now (decision 85): the server has no route that opens a folder. */}
+            <button type="button" className="btn sm" data-ui="button" data-size="sm" disabled data-disabled="" aria-disabled="true" data-prr="settings.appearance.folder.actions.open">Open folder</button>
             <button type="button" className="btn sm soft" data-ui="button" data-variant="soft" data-size="sm" onClick={() => void qc.invalidateQueries({ queryKey: queryKeys.themes })} data-prr="settings.appearance.folder.actions.reload">Reload themes</button>
           </div>
         </div>
@@ -171,6 +173,10 @@ export function AppearanceTab() {
         <div className="cb" data-prr="settings.appearance.guide.body">
           <div data-text="secondary" style={{ fontSize: 12.5 }} data-prr="settings.appearance.guide.help">
             Colours, surfaces, radii, shadows and fonts only. Layout never changes. The guide <span className="mono" data-prr="settings.appearance.guide.help.code">docs/designs/THEMING.md</span> lists every token and hook, so an AI assistant can write a theme for you in one go.
+          </div>
+          {/* Inert link (decision 85): the guide file is not served by prr. */}
+          <div data-prr="settings.appearance.guide.links">
+            <a href="#" data-ui="link" aria-disabled="true" onClick={(e) => e.preventDefault()} data-prr="settings.appearance.guide.link">Open THEMING.md ↗</a>
           </div>
         </div>
       </div>
