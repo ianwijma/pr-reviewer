@@ -20,6 +20,9 @@ fragment PrSummary on PullRequest {
   latestReviews(first: 10) {
     nodes { author { login } state commit { oid } submittedAt }
   }
+  myReviews: reviews(author: $viewerLogin, last: 1, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
+    nodes { state commit { oid } submittedAt }
+  }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
 }
 

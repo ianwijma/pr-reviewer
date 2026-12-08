@@ -87,6 +87,16 @@ pub fn inbox_response() -> Value {
     })
 }
 
+/// Answer to the lightweight `query ViewerLogin` the adapter runs before the inbox.
+pub fn viewer_login_response() -> Value {
+    json!({
+        "data": {
+            "viewer": { "login": VIEWER_LOGIN },
+            "rateLimit": { "cost": 1, "remaining": 4986, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
+        }
+    })
+}
+
 /// Rate limit headers every GitHub answer carries.
 pub fn rate_headers(remaining: u32) -> Vec<(&'static str, String)> {
     vec![
@@ -222,6 +232,7 @@ impl FakeGitHub {
             ("query Inbox(", inbox_response()),
             ("query Suggested(", parse(SUGGESTED)),
             ("query Probe", parse(PROBE)),
+            ("query ViewerLogin", viewer_login_response()),
         ] {
             server
                 .mock_async(|when, then| {

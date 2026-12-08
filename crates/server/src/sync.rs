@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use prr_core::db::{Db, PrCacheRow};
-use prr_core::model::{BannerKind, BudgetLevel, PrSummary, RateBudget, ServerEvent};
+use prr_core::model::{BannerKind, BudgetLevel, PrSummary, RateBudget, Section, ServerEvent};
 use prr_core::secrets::SecretStore;
 use prr_forge::{ForgeAdapter, ForgeError, ForgeResult, InboxQuery};
 use prr_github::{GitHubAdapter, GitHubClient};
@@ -289,19 +289,29 @@ async fn fetch(
         .collect();
     let adapter = adapters(&token)?;
     drop(token);
-    let page = adapter.list_inbox(InboxQuery { watched }).await?;
+    let page = adapter
+        .list_inbox(InboxQuery {
+            watched,
+            viewer_login: Some(account.login.clone()).filter(|l| !l.is_empty()),
+        })
+        .await?;
     for w in &page.warnings {
         tracing::warn!("sync warning: {w}");
     }
 
     let fetched_at = Timestamp::now();
-    let mut rows = Vec::with_capacity(page.prs.len());
-    let mut heads = Vec::with_capacity(page.prs.len());
-    for pr in &page.prs {
+    let db_err = |e: prr_core::db::DbError| ForgeError::Decode(format!("database: {e}"));
+    let mut prs = page.prs;
+    if !page.failed_sections.is_empty() {
+        let old = db.list_pr_cache(account.id).await.map_err(db_err)?;
+        merge_failed(&old, &mut prs, &page.failed_sections, &page.failed_watched);
+    }
+    let mut rows = Vec::with_capacity(prs.len());
+    let mut heads = Vec::with_capacity(prs.len());
+    for pr in &prs {
         rows.push(cache_row(pr, account.id, fetched_at)?);
         heads.push((pr.pr_key.clone(), pr.head_sha.clone()));
     }
-    let db_err = |e: prr_core::db::DbError| ForgeError::Decode(format!("database: {e}"));
     db.replace_pr_cache(account.id, rows)
         .await
         .map_err(db_err)?;
@@ -332,6 +342,73 @@ async fn fetch(
     }
     ctx.emit(ServerEvent::InboxChanged);
     Ok(())
+}
+
+fn section_rank(s: Section) -> u8 {
+    match s {
+        Section::ReviewRequested => 0,
+        Section::ChangesSinceReview => 1,
+        Section::Mine => 2,
+        Section::Watched => 3,
+        Section::Done => 4,
+        Section::Snoozed => 5,
+    }
+}
+
+/// Did the search that feeds `section` of a PR in `repo` fail this cycle?
+fn section_failed(
+    section: Section,
+    repo: &str,
+    failed_sections: &[Section],
+    failed_watched: &[(String, String)],
+) -> bool {
+    match section {
+        Section::Watched => {
+            failed_sections.contains(&Section::Watched)
+                && failed_watched
+                    .iter()
+                    .any(|(o, r)| format!("{o}/{r}").eq_ignore_ascii_case(repo))
+        }
+        s => failed_sections.contains(&s),
+    }
+}
+
+/// A search that errored returned nothing, so its PRs would vanish from the
+/// cache. Keep the previous rows for sections whose search failed: PRs not in
+/// `prs` come back with only their failed sections; PRs in `prs` get their
+/// failed Mine, ReviewRequested and Watched sections added again.
+fn merge_failed(
+    old: &[PrCacheRow],
+    prs: &mut Vec<PrSummary>,
+    failed_sections: &[Section],
+    failed_watched: &[(String, String)],
+) {
+    for row in old {
+        let Ok(mut prev) = serde_json::from_str::<PrSummary>(&row.summary_json) else {
+            continue;
+        };
+        let kept: Vec<Section> = prev
+            .sections
+            .iter()
+            .copied()
+            .filter(|s| section_failed(*s, &prev.repo, failed_sections, failed_watched))
+            .collect();
+        if kept.is_empty() {
+            continue;
+        }
+        if let Some(cur) = prs.iter_mut().find(|p| p.pr_key == prev.pr_key) {
+            // `my_state` comes from the PR node itself, so it is already right.
+            for s in kept {
+                if s != Section::ChangesSinceReview && !cur.sections.contains(&s) {
+                    cur.sections.push(s);
+                }
+            }
+            cur.sections.sort_by_key(|s| section_rank(*s));
+        } else {
+            prev.sections = kept;
+            prs.push(prev);
+        }
+    }
 }
 
 fn cache_row(pr: &PrSummary, account_id: i64, fetched_at: Timestamp) -> ForgeResult<PrCacheRow> {
@@ -391,6 +468,177 @@ mod tests {
             next_delay(Some(&budget(100, "2099-01-01T00:00:00Z")), iv, now),
             MAX_PAUSE
         );
+    }
+
+    fn pr(key: &str, number: u32, repo: &str, sections: Vec<Section>) -> PrSummary {
+        let (owner, name) = repo.split_once('/').unwrap();
+        let pr_ref = prr_core::model::PrRef {
+            forge: prr_core::model::Forge::Github,
+            host: "github.com".into(),
+            owner: owner.into(),
+            repo: name.into(),
+            number,
+        };
+        PrSummary {
+            pr_key: key.into(),
+            pr_ref,
+            id: key.into(),
+            url: format!("https://github.com/{repo}/pull/{number}"),
+            repo: repo.into(),
+            title: "t".into(),
+            author: prr_core::model::Author {
+                login: "alice".into(),
+                avatar_url: None,
+                is_bot: false,
+            },
+            state: prr_core::model::PrState::Open,
+            draft: false,
+            created_at: ts("2026-12-01T10:00:00Z"),
+            updated_at: ts("2026-12-02T10:00:00Z"),
+            head_sha: "h".into(),
+            base_sha: "b".into(),
+            additions: 1,
+            deletions: 1,
+            files_count: 1,
+            comments_count: 0,
+            ci_state: prr_core::model::CiState::None,
+            review_decision: prr_core::model::ReviewDecision::None,
+            my_state: prr_core::model::MyState::New,
+            labels: vec![],
+            sections,
+            done_until_sha: None,
+            snoozed_until: None,
+            snooze_until_update_at: None,
+        }
+    }
+
+    fn rows(prs: &[PrSummary]) -> Vec<PrCacheRow> {
+        prs.iter()
+            .map(|p| cache_row(p, 1, ts("2026-12-08T10:00:00Z")).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn failed_sections_keep_previous_rows() {
+        let old = rows(&[
+            pr("a", 1, "o/r", vec![Section::Mine]),
+            pr("b", 2, "o/r", vec![Section::ReviewRequested]),
+            pr("c", 3, "o/r", vec![Section::Mine, Section::Watched]),
+            pr("d", 4, "o/other", vec![Section::Watched]),
+        ]);
+        // Mine failed. `c` is still found by the watched search.
+        let mut prs = vec![
+            pr("b", 2, "o/r", vec![Section::ReviewRequested]),
+            pr("c", 3, "o/r", vec![Section::Watched]),
+        ];
+        merge_failed(&old, &mut prs, &[Section::Mine], &[]);
+        let keys: Vec<&str> = prs.iter().map(|p| p.pr_key.as_str()).collect();
+        assert_eq!(keys, vec!["b", "c", "a"]);
+        assert_eq!(prs[1].sections, vec![Section::Mine, Section::Watched]);
+        assert_eq!(prs[2].sections, vec![Section::Mine]);
+
+        // A failed watched chunk only keeps PRs of its own repos.
+        let mut prs = vec![];
+        merge_failed(
+            &old,
+            &mut prs,
+            &[Section::Watched],
+            &[("o".into(), "other".into())],
+        );
+        assert_eq!(prs.len(), 1);
+        assert_eq!(prs[0].pr_key, "d");
+
+        // Nothing failed: nothing is kept.
+        let mut prs = vec![];
+        merge_failed(&old, &mut prs, &[], &[]);
+        assert!(prs.is_empty());
+    }
+
+    /// Adapter whose second answer lacks the `authored` search.
+    struct Flaky {
+        calls: Mutex<u32>,
+    }
+
+    #[async_trait::async_trait]
+    impl ForgeAdapter for Flaky {
+        fn forge(&self) -> prr_core::model::Forge {
+            prr_core::model::Forge::Github
+        }
+        fn caps(&self) -> prr_forge::Caps {
+            prr_forge::Caps::default()
+        }
+        async fn viewer(&self) -> ForgeResult<prr_forge::Viewer> {
+            Err(ForgeError::Offline)
+        }
+        async fn test_token(&self) -> ForgeResult<prr_core::model::TokenTestResult> {
+            Err(ForgeError::Offline)
+        }
+        async fn list_repos(&self) -> ForgeResult<Vec<prr_core::model::RepoGroup>> {
+            Ok(vec![])
+        }
+        async fn list_inbox(&self, _q: InboxQuery) -> ForgeResult<prr_forge::InboxPage> {
+            let mut n = self.calls.lock().unwrap();
+            *n += 1;
+            let first = *n == 1;
+            Ok(prr_forge::InboxPage {
+                prs: if first {
+                    vec![
+                        pr("mine", 1, "o/r", vec![Section::Mine]),
+                        pr("req", 2, "o/r", vec![Section::ReviewRequested]),
+                    ]
+                } else {
+                    vec![pr("req", 2, "o/r", vec![Section::ReviewRequested])]
+                },
+                truncated: vec![],
+                budget: None,
+                warnings: vec![],
+                failed_sections: if first { vec![] } else { vec![Section::Mine] },
+                failed_watched: vec![],
+            })
+        }
+        fn budget(&self) -> Option<RateBudget> {
+            None
+        }
+    }
+
+    #[tokio::test]
+    async fn second_cycle_with_failed_alias_keeps_its_prs() {
+        let db = Db::open_in_memory().await.unwrap();
+        let id = db
+            .insert_account(prr_core::db::NewAccount {
+                forge: "github".into(),
+                host: "github.com".into(),
+                login: "me".into(),
+                user_id: "1".into(),
+                token_kind: "classic".into(),
+                keychain_ref: "k".into(),
+                created_at: ts("2026-12-01T00:00:00Z"),
+            })
+            .await
+            .unwrap();
+        let secrets = prr_core::secrets::MemoryStore::new();
+        secrets.set("k", "ghp_FAKEtoken").unwrap();
+        let adapter: Arc<dyn ForgeAdapter> = Arc::new(Flaky {
+            calls: Mutex::new(0),
+        });
+        let factory: AdapterFactory = Arc::new(move |_| Ok(adapter.clone()));
+        let ctx = SyncCtx::new(Duration::from_secs(60));
+        let account = db.list_accounts().await.unwrap().remove(0);
+        assert_eq!(account.id, id);
+        for _ in 0..2 {
+            fetch(&ctx, &db, &secrets, &factory, &account)
+                .await
+                .unwrap();
+        }
+        let mut keys: Vec<String> = db
+            .list_pr_cache(id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.pr_key)
+            .collect();
+        keys.sort();
+        assert_eq!(keys, vec!["mine", "req"]);
     }
 
     #[test]

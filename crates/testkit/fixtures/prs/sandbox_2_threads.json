@@ -27,5 +27,14 @@
       }
     ]
   },
+  "myReviews": {
+    "nodes": [
+      {
+        "state": "COMMENTED",
+        "commit": { "oid": "2222222222222222222222222222222222222aaa" },
+        "submittedAt": "2026-12-07T10:00:00Z"
+      }
+    ]
+  },
   "commits": { "nodes": [ { "commit": { "statusCheckRollup": null } } ] }
 }

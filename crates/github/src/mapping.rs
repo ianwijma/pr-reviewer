@@ -60,6 +60,15 @@ fn section_rank(s: Section) -> u8 {
 /// The viewer's latest review commit, if the viewer reviewed this PR.
 /// `Some(None)`: reviewed, commit unknown.
 fn viewer_review_oid<'a>(node: &'a PrNode, viewer: &str) -> Option<Option<&'a str>> {
+    // `myReviews` is filtered by the viewer on the server, so it is reliable
+    // even when `latestReviews` (first 10 reviewers) misses the viewer.
+    if let Some(mine) = node
+        .my_reviews
+        .as_ref()
+        .and_then(|r| r.nodes.iter().flatten().next_back())
+    {
+        return Some(mine.commit.as_ref().map(|c| c.oid.as_str()));
+    }
     let reviews = node.latest_reviews.as_ref()?;
     reviews
         .nodes
@@ -242,6 +251,7 @@ mod tests {
             alias: alias.into(),
             issue_count: nodes.len() as u64,
             nodes,
+            failed: false,
         }
     }
 
@@ -298,6 +308,31 @@ mod tests {
         assert_eq!(out[1].my_state, MyState::Reviewed);
         assert_eq!(out[1].sections, vec![Section::Watched]);
         assert_eq!(out[2].my_state, MyState::New);
+    }
+
+    #[test]
+    fn my_review_found_even_with_12_other_reviewers() {
+        let others: Vec<serde_json::Value> = (0..12)
+            .map(|i| {
+                json!({"author": {"login": format!("reviewer{i}")}, "state": "APPROVED",
+                       "commit": {"oid": "head2"}, "submittedAt": "2026-12-01T11:00:00Z"})
+            })
+            .collect();
+        let n = node(
+            "A",
+            1,
+            "head2",
+            json!({
+                "latestReviews": {"nodes": others},
+                "myReviews": {"nodes": [
+                    {"state": "COMMENTED", "commit": {"oid": "head1"}, "submittedAt": "2026-12-01T09:00:00Z"}
+                ]}
+            }),
+        );
+        let out = map_inbox("me", "github.com", &[search("reviewedBy", vec![n])]).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].my_state, MyState::ChangedSinceReview);
+        assert_eq!(out[0].sections, vec![Section::ChangesSinceReview]);
     }
 
     #[test]

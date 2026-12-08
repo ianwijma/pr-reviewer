@@ -147,6 +147,8 @@ struct Inner {
 #[derive(Clone)]
 pub struct GitHubClient {
     inner: Arc<Inner>,
+    /// Interactive calls: a rate limit returns at once instead of sleeping.
+    no_wait: bool,
 }
 
 impl fmt::Debug for GitHubClient {
@@ -187,7 +189,19 @@ impl GitHubClient {
                 clock,
                 budget: Mutex::new(BudgetTracker::default()),
             }),
+            no_wait: false,
         })
+    }
+
+    /// Same client (shared budget) for interactive calls: a secondary or
+    /// primary rate limit returns `ForgeError` at once with the wait time
+    /// instead of sleeping and retrying.
+    #[must_use]
+    pub fn no_wait(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            no_wait: true,
+        }
     }
 
     pub fn base_url(&self) -> &str {
@@ -256,7 +270,22 @@ impl GitHubClient {
     /// Follow a `Link: rel="next"` URL, but only on our own base URL so the
     /// token never goes to another host.
     pub fn is_own_url(&self, url: &str) -> bool {
-        url.starts_with(&self.inner.base)
+        let (Ok(base), Ok(u)) = (
+            reqwest::Url::parse(&self.inner.base),
+            reqwest::Url::parse(url),
+        ) else {
+            return false;
+        };
+        if u.scheme() != base.scheme()
+            || u.host_str() != base.host_str()
+            || u.port_or_known_default() != base.port_or_known_default()
+            || !u.username().is_empty()
+            || u.password().is_some()
+        {
+            return false;
+        }
+        let bp = base.path().trim_end_matches('/');
+        bp.is_empty() || u.path() == bp || u.path().starts_with(&format!("{bp}/"))
     }
 
     pub async fn graphql(&self, query: &str, variables: Value) -> ForgeResult<GraphqlResponse> {
@@ -389,7 +418,7 @@ impl GitHubClient {
                     || message.to_lowercase().contains("rate limit");
                 if limited {
                     let wait = meta.retry_after.unwrap_or(SECONDARY_DEFAULT_WAIT);
-                    if attempt >= MAX_RETRIES {
+                    if self.no_wait || attempt >= MAX_RETRIES {
                         return Err(ForgeError::SecondaryLimit {
                             retry_after: Some(wait),
                         });
@@ -447,6 +476,24 @@ mod tests {
         assert_eq!(b.get().unwrap().remaining, 600);
         b.observe(4900, 5000, ts("2026-12-08T12:00:00Z"), later);
         assert_eq!(b.get().unwrap().remaining, 4900);
+    }
+
+    #[test]
+    fn own_url_compares_scheme_host_and_port() {
+        let c = GitHubClient::new(None, "ghp_FAKEx").unwrap();
+        assert!(c.is_own_url("https://api.github.com/user/repos?page=2"));
+        assert!(c.is_own_url("https://api.github.com:443/user/repos"));
+        assert!(!c.is_own_url("https://api.github.com.evil.com/user/repos"));
+        assert!(!c.is_own_url("https://api.github.com:8443/user/repos"));
+        assert!(!c.is_own_url("http://api.github.com/user/repos"));
+        assert!(!c.is_own_url("https://api.github.com@evil.com/user/repos"));
+        assert!(!c.is_own_url("https://user:pw@api.github.com/user/repos"));
+        assert!(!c.is_own_url("not a url"));
+
+        let c = GitHubClient::new(Some("https://ghe.example.com/api/v3/"), "ghp_FAKEx").unwrap();
+        assert!(c.is_own_url("https://ghe.example.com/api/v3/user/repos"));
+        assert!(!c.is_own_url("https://ghe.example.com/api/v34/user/repos"));
+        assert!(!c.is_own_url("https://ghe.example.com/other"));
     }
 
     #[test]

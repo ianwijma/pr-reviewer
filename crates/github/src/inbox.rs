@@ -44,6 +44,10 @@ pub struct PrNode {
     pub labels: Option<Nodes<LabelNode>>,
     #[serde(default)]
     pub latest_reviews: Option<Nodes<ReviewNode>>,
+    /// The viewer's newest review (`reviews(author: viewer, last: 1)`), reliable
+    /// even when more than 10 people reviewed.
+    #[serde(default)]
+    pub my_reviews: Option<Nodes<ReviewNode>>,
     #[serde(default)]
     pub commits: Option<Nodes<CommitNode>>,
 }
@@ -145,6 +149,8 @@ pub struct SearchOutcome {
     pub alias: String,
     pub issue_count: u64,
     pub nodes: Vec<PrNode>,
+    /// The alias errored (null in a partial answer); `nodes` may be incomplete.
+    pub failed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -175,12 +181,10 @@ pub fn chunk_repo_queries(repos: &[(String, String)]) -> Vec<String> {
 
 /// Build the inbox query for the given aliases. `paged` adds `$a<i>` cursors.
 pub fn build_query(op: &str, aliases: &[String], paged: bool) -> String {
-    let mut vars = String::new();
+    let mut vars = String::from("$viewerLogin: String!");
     let mut body = String::new();
     for (i, alias) in aliases.iter().enumerate() {
-        if i > 0 {
-            vars.push_str(", ");
-        }
+        vars.push_str(", ");
         let _ = write!(vars, "$q{i}: String!");
         let after = if paged {
             let _ = write!(vars, ", $a{i}: String!");
@@ -212,13 +216,18 @@ fn parse_nodes(raw: Vec<Value>) -> ForgeResult<Vec<PrNode>> {
 
 /// Run all searches in one request, then follow-up requests for searches that
 /// have more pages, until done or [`RESULT_CAP`] nodes.
-pub async fn fetch(client: &GitHubClient, searches: &[Search]) -> ForgeResult<InboxFetch> {
+pub async fn fetch(
+    client: &GitHubClient,
+    viewer: &str,
+    searches: &[Search],
+) -> ForgeResult<InboxFetch> {
     let mut outcomes: Vec<SearchOutcome> = searches
         .iter()
         .map(|s| SearchOutcome {
             alias: s.alias.clone(),
             issue_count: 0,
             nodes: Vec::new(),
+            failed: false,
         })
         .collect();
     let mut cursors: Vec<Option<String>> = vec![None; searches.len()];
@@ -233,6 +242,7 @@ pub async fn fetch(client: &GitHubClient, searches: &[Search]) -> ForgeResult<In
         let paged = round > 0;
         let aliases: Vec<String> = pending.iter().map(|&i| searches[i].alias.clone()).collect();
         let mut vars = Map::new();
+        vars.insert("viewerLogin".to_owned(), json!(viewer));
         for (k, &i) in pending.iter().enumerate() {
             vars.insert(format!("q{k}"), json!(searches[i].query));
             if paged {
@@ -258,7 +268,10 @@ pub async fn fetch(client: &GitHubClient, searches: &[Search]) -> ForgeResult<In
         let mut next = Vec::new();
         for &i in &pending {
             let Some(raw) = data.get(&searches[i].alias).filter(|v| !v.is_null()) else {
-                continue; // errored alias: partial result, warning already kept
+                // Errored alias: partial result, warning already kept. The
+                // caller keeps the previous rows of failed aliases.
+                outcomes[i].failed = true;
+                continue;
             };
             let page: SearchPage = serde_json::from_value(raw.clone())
                 .map_err(|e| ForgeError::Decode(e.to_string()))?;
@@ -315,7 +328,7 @@ mod tests {
     fn query_has_aliases_and_cursors() {
         let q = build_query("InboxMore", &["authored".into(), "watched0".into()], true);
         assert!(q.starts_with(
-            "query InboxMore($q0: String!, $a0: String!, $q1: String!, $a1: String!)"
+            "query InboxMore($viewerLogin: String!, $q0: String!, $a0: String!, $q1: String!, $a1: String!)"
         ));
         assert!(q.contains("watched0: search(query: $q1, type: ISSUE, first: 50, after: $a1)"));
         assert!(q.contains("rateLimit { cost remaining limit resetAt }"));

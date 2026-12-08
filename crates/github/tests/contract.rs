@@ -122,6 +122,7 @@ async fn inbox_maps_sections_my_state_and_fields() {
     let page = a
         .list_inbox(InboxQuery {
             watched: vec![("ianwijma".into(), "prr-sandbox".into())],
+            ..InboxQuery::default()
         })
         .await
         .unwrap();
@@ -220,6 +221,7 @@ async fn watched_repos_are_chunked_under_256_chars() {
         .collect();
     a.list_inbox(InboxQuery {
         watched: watched.clone(),
+        ..InboxQuery::default()
     })
     .await
     .unwrap();
@@ -254,7 +256,13 @@ async fn more_than_1000_results_flags_truncation() {
     let watched: Vec<(String, String)> = (0..40)
         .map(|i| ("some-org".to_owned(), format!("repository-number-{i}")))
         .collect();
-    let page = a.list_inbox(InboxQuery { watched }).await.unwrap();
+    let page = a
+        .list_inbox(InboxQuery {
+            watched,
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
     assert_eq!(page.truncated, vec!["reviewRequested", "watched"]);
 }
 
@@ -327,7 +335,132 @@ async fn partial_graphql_data_is_kept_with_a_warning() {
     assert!(page.warnings.iter().any(|w| w.contains("12, 34")));
 }
 
+#[tokio::test]
+async fn failed_aliases_are_reported() {
+    let server = MockServer::start_async().await;
+    let mut answer = empty_answer();
+    let ok = json!({"issueCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []});
+    answer["data"]["authored"] = ok.clone();
+    answer["data"]["reviewedBy"] = ok.clone();
+    answer["data"]["reviewRequested"] = Value::Null;
+    answer["data"]["watched0"] = ok;
+    answer["data"]["watched1"] = Value::Null;
+    answer["errors"] = json!([{"type": "FORBIDDEN", "message": "nope"}]);
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::POST).path("/graphql");
+            then.status(200).json_body(answer);
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let watched: Vec<(String, String)> = (0..40)
+        .map(|i| ("some-org".to_owned(), format!("repository-number-{i}")))
+        .collect();
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched.clone(),
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        page.failed_sections,
+        vec![Section::ReviewRequested, Section::Watched]
+    );
+    assert!(!page.failed_watched.is_empty());
+    assert!(page.failed_watched.len() < watched.len());
+    assert!(page.failed_watched.iter().all(|w| watched.contains(w)));
+    assert!(page.warnings.iter().any(|w| w.contains("reviewRequested")));
+}
+
+#[tokio::test]
+async fn inbox_query_sends_viewer_login_and_my_reviews() {
+    let server = MockServer::start_async().await;
+    let bodies: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let b = bodies.clone();
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::POST).path("/graphql");
+            then.respond_with(move |req: &HttpMockRequest| {
+                let body: Value = serde_json::from_str(&req.body_string()).unwrap();
+                b.lock().unwrap().push(body);
+                resp(200, &[], empty_answer())
+            });
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    a.list_inbox(InboxQuery::default()).await.unwrap();
+    a.list_inbox(InboxQuery::default()).await.unwrap();
+    // A caller that knows the login saves the lookup.
+    let (known, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    known
+        .list_inbox(InboxQuery {
+            watched: vec![],
+            viewer_login: Some("known-login".into()),
+        })
+        .await
+        .unwrap();
+    let bodies = bodies.lock().unwrap();
+    let inbox: Vec<&Value> = bodies
+        .iter()
+        .filter(|b| b["query"].as_str().unwrap().contains("query Inbox("))
+        .collect();
+    assert_eq!(inbox.len(), 3);
+    assert_eq!(inbox[2]["variables"]["viewerLogin"], "known-login");
+    assert_eq!(inbox[0]["variables"]["viewerLogin"], "ianwijma");
+    let q = inbox[0]["query"].as_str().unwrap();
+    assert!(q.contains("myReviews: reviews(author: $viewerLogin"));
+    // The login is looked up once per adapter.
+    let lookups = bodies
+        .iter()
+        .filter(|b| b["query"].as_str().unwrap().contains("query ViewerLogin"))
+        .count();
+    assert_eq!(lookups, 1);
+}
+
 // ---- errors ----
+
+#[tokio::test]
+async fn interactive_calls_do_not_wait_on_secondary_limit() {
+    let server = MockServer::start_async().await;
+    let calls = flaky_user(
+        &server,
+        100,
+        403,
+        vec![("retry-after", "120")],
+        "You have exceeded a secondary rate limit.",
+    )
+    .await;
+    let (a, clock) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let t0 = std::time::Instant::now();
+    let err = a.test_token().await.unwrap_err();
+    assert!(t0.elapsed() < Duration::from_secs(1));
+    assert!(matches!(
+        err,
+        ForgeError::SecondaryLimit { retry_after: Some(d) } if d == Duration::from_secs(120)
+    ));
+    assert_eq!(err.to_string(), "GitHub rate limit, retry in 120 s");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(clock.slept().is_empty());
+
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET).path("/user/repos");
+            then.status(403)
+                .header("retry-after", "90")
+                .json_body(json!({"message": "secondary rate limit"}));
+        })
+        .await;
+    let err = a.list_repos().await.unwrap_err();
+    assert!(matches!(
+        err,
+        ForgeError::SecondaryLimit { retry_after: Some(d) } if d == Duration::from_secs(90)
+    ));
+    assert!(clock.slept().is_empty());
+    // Background calls still wait.
+    assert!(a.viewer().await.is_err());
+    assert_eq!(clock.slept().len(), 3);
+}
 
 #[tokio::test]
 async fn bad_token_is_token_invalid() {

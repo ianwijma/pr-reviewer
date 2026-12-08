@@ -1,9 +1,12 @@
 //! `GitHubAdapter`: `ForgeAdapter` over the thin client.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use jiff::{SignedDuration, Timestamp};
-use prr_core::model::{Forge, RateBudget, RepoGroup, RepoOption, TokenKind, TokenTestResult};
+use prr_core::model::{
+    Forge, RateBudget, RepoGroup, RepoOption, Section, TokenKind, TokenTestResult,
+};
 use prr_forge::{Caps, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, Viewer};
 use serde_json::{Value, json};
 
@@ -21,24 +24,46 @@ const REQUIRED_CLASSIC_SCOPE: &str = "repo";
 
 const PROBE_QUERY: &str = "query Probe {\n  viewer { login }\n  rateLimit { cost remaining limit resetAt }\n  search(query: \"is:pr involves:@me\", type: ISSUE, first: 1) { issueCount }\n}";
 
+const VIEWER_QUERY: &str = "query ViewerLogin {\n  viewer { login }\n  rateLimit { cost remaining limit resetAt }\n}";
+
 #[derive(Debug, Clone)]
 pub struct GitHubAdapter {
     client: GitHubClient,
+    /// Viewer login, needed as a variable of the inbox query.
+    login: Arc<Mutex<Option<String>>>,
 }
 
 impl GitHubAdapter {
     pub fn new(client: GitHubClient) -> Self {
-        Self { client }
+        Self {
+            client,
+            login: Arc::default(),
+        }
     }
 
     pub fn client(&self) -> &GitHubClient {
         &self.client
     }
 
+    async fn viewer_login(&self) -> ForgeResult<String> {
+        if let Some(l) = self.login.lock().unwrap().clone() {
+            return Ok(l);
+        }
+        let resp = self.client.graphql(VIEWER_QUERY, json!({})).await?;
+        let login = resp
+            .data
+            .as_ref()
+            .and_then(|d| d.pointer("/viewer/login"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| ForgeError::Decode("no viewer login".into()))?
+            .to_owned();
+        *self.login.lock().unwrap() = Some(login.clone());
+        Ok(login)
+    }
+
     /// Repos of the viewer's PRs and review requests from the last 30 days.
-    async fn suggested_repos(&self) -> ForgeResult<Vec<String>> {
-        let since = self
-            .client
+    async fn suggested_repos(&self, client: &GitHubClient) -> ForgeResult<Vec<String>> {
+        let since = client
             .clock()
             .now()
             .checked_sub(SignedDuration::from_hours(30 * 24))
@@ -46,8 +71,7 @@ impl GitHubAdapter {
             .strftime("%Y-%m-%d")
             .to_string();
         let query = "query Suggested($q: String!) {\n  rateLimit { cost remaining limit resetAt }\n  search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest { repository { nameWithOwner } } } }\n}";
-        let resp = self
-            .client
+        let resp = client
             .graphql(
                 query,
                 json!({ "q": format!("is:pr involves:@me updated:>{since}") }),
@@ -101,7 +125,9 @@ impl ForgeAdapter for GitHubAdapter {
     }
 
     async fn test_token(&self) -> ForgeResult<TokenTestResult> {
-        let (viewer, meta) = self.client.get_user().await?;
+        // Interactive: a rate limit must answer at once, not sleep.
+        let client = self.client.no_wait();
+        let (viewer, meta) = client.get_user().await?;
         let mut warnings = Vec::new();
         let optional_scopes = vec![OPTIONAL_CONTENTS_WRITE.to_owned()];
         match meta.oauth_scopes {
@@ -121,7 +147,7 @@ impl ForgeAdapter for GitHubAdapter {
                 })
             }
             None => {
-                let fine = self.client.token_is_fine_grained();
+                let fine = client.token_is_fine_grained();
                 if !fine {
                     warnings.push("No scopes header; treating the token as classic".to_owned());
                 } else {
@@ -129,7 +155,7 @@ impl ForgeAdapter for GitHubAdapter {
                         "Fine-grained token: scopes not listable; access checked by probe"
                             .to_owned(),
                     );
-                    match self.client.graphql(PROBE_QUERY, json!({})).await {
+                    match client.graphql(PROBE_QUERY, json!({})).await {
                         Ok(r) => warnings.extend(r.warnings()),
                         Err(
                             e @ (ForgeError::Http { .. }
@@ -162,13 +188,11 @@ impl ForgeAdapter for GitHubAdapter {
     }
 
     async fn list_repos(&self) -> ForgeResult<Vec<RepoGroup>> {
-        let mut url = format!(
-            "{}/user/repos?per_page=100&sort=pushed",
-            self.client.base_url()
-        );
+        let client = self.client.no_wait();
+        let mut url = format!("{}/user/repos?per_page=100&sort=pushed", client.base_url());
         let mut all: Vec<(String, String, bool)> = Vec::new();
         for _ in 0..MAX_REPO_PAGES {
-            let (v, meta) = self.client.get_json(&url).await?;
+            let (v, meta) = client.get_json(&url).await?;
             let items = v
                 .as_array()
                 .ok_or_else(|| ForgeError::Decode("repos: expected array".into()))?;
@@ -181,12 +205,12 @@ impl ForgeAdapter for GitHubAdapter {
                 }
             }
             match meta.link_next {
-                Some(next) if self.client.is_own_url(&next) => url = next,
+                Some(next) if client.is_own_url(&next) => url = next,
                 _ => break,
             }
         }
         // A failed suggestion search must not hide the repo list.
-        let suggested = match self.suggested_repos().await {
+        let suggested = match self.suggested_repos(&client).await {
             Ok(s) => s,
             Err(ForgeError::Http { .. } | ForgeError::Decode(_) | ForgeError::NotFound) => vec![],
             Err(e) => return Err(e),
@@ -237,8 +261,41 @@ impl ForgeAdapter for GitHubAdapter {
                 query,
             });
         }
-        let fetched = inbox::fetch(&self.client, &searches).await?;
+        let login = match q.viewer_login.clone() {
+            Some(l) => l,
+            None => self.viewer_login().await?,
+        };
+        let mut fetched = inbox::fetch(&self.client, &login, &searches).await?;
         let prs = map_inbox(&fetched.viewer_login, HOST, &fetched.searches)?;
+        let mut failed_sections: Vec<Section> = Vec::new();
+        let mut failed_watched: Vec<(String, String)> = Vec::new();
+        for s in fetched.searches.iter().filter(|s| s.failed) {
+            let section = match search_name(&s.alias) {
+                SEARCH_REVIEW_REQUESTED => Section::ReviewRequested,
+                SEARCH_AUTHORED => Section::Mine,
+                SEARCH_REVIEWED_BY => Section::ChangesSinceReview,
+                _ => Section::Watched,
+            };
+            if !failed_sections.contains(&section) {
+                failed_sections.push(section);
+            }
+            if let Some(search) = searches.iter().find(|x| x.alias == s.alias)
+                && section == Section::Watched
+            {
+                for term in search.query.split(' ') {
+                    if let Some((o, r)) = term
+                        .strip_prefix("repo:")
+                        .and_then(|t| t.split_once('/'))
+                    {
+                        failed_watched.push((o.to_owned(), r.to_owned()));
+                    }
+                }
+            }
+            fetched.warnings.push(format!(
+                "Search {} failed; keeping its last synced results",
+                search_name(&s.alias)
+            ));
+        }
         let mut truncated: Vec<String> = Vec::new();
         for s in &fetched.searches {
             let name = search_name(&s.alias).to_owned();
@@ -251,6 +308,8 @@ impl ForgeAdapter for GitHubAdapter {
             truncated,
             budget: self.client.budget(),
             warnings: fetched.warnings,
+            failed_sections,
+            failed_watched,
         })
     }
 

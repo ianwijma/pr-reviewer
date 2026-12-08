@@ -27,5 +27,14 @@
       }
     ]
   },
+  "myReviews": {
+    "nodes": [
+      {
+        "state": "CHANGES_REQUESTED",
+        "commit": { "oid": "4444444444444444444444444444444444444444" },
+        "submittedAt": "2026-12-05T10:00:00Z"
+      }
+    ]
+  },
   "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "FAILURE" } } } ] }
 }

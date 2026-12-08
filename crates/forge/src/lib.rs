@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use jiff::Timestamp;
-use prr_core::model::{Forge, PrSummary, RateBudget, RepoGroup, TokenTestResult};
+use prr_core::model::{Forge, PrSummary, RateBudget, RepoGroup, Section, TokenTestResult};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -32,9 +32,9 @@ pub enum ForgeError {
     TokenInvalid,
     #[error("SSO authorization required: {url}")]
     SsoRequired { url: String },
-    #[error("rate limited until {reset_at}")]
+    #[error("GitHub rate limit, resets at {reset_at}")]
     RateLimited { reset_at: Timestamp },
-    #[error("secondary rate limit (retry after {retry_after:?})")]
+    #[error("{}", secondary_message(*retry_after))]
     SecondaryLimit { retry_after: Option<Duration> },
     #[error("offline")]
     Offline,
@@ -44,6 +44,13 @@ pub enum ForgeError {
     Http { status: u16, message: String },
     #[error("decode error: {0}")]
     Decode(String),
+}
+
+fn secondary_message(retry_after: Option<Duration>) -> String {
+    match retry_after {
+        Some(d) => format!("GitHub rate limit, retry in {} s", d.as_secs()),
+        None => "GitHub rate limit, retry later".to_owned(),
+    }
 }
 
 pub type ForgeResult<T> = Result<T, ForgeError>;
@@ -62,6 +69,8 @@ pub struct Viewer {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InboxQuery {
     pub watched: Vec<(String, String)>,
+    /// Login of the token's user, when the caller knows it. Saves a lookup.
+    pub viewer_login: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,6 +81,11 @@ pub struct InboxPage {
     pub budget: Option<RateBudget>,
     /// Non-fatal notes, e.g. partial results (SSO) or GraphQL errors next to data.
     pub warnings: Vec<String>,
+    /// Sections whose search errored this cycle (`ChangesSinceReview` stands
+    /// for the reviewed-by search). The caller keeps their previous rows.
+    pub failed_sections: Vec<Section>,
+    /// `(owner, repo)` of watched repos in a failed watched search chunk.
+    pub failed_watched: Vec<(String, String)>,
 }
 
 /// One interface per forge. Usable as `Arc<dyn ForgeAdapter>`.
@@ -124,6 +138,8 @@ mod tests {
                 truncated: vec![],
                 budget: None,
                 warnings: vec![],
+                failed_sections: vec![],
+                failed_watched: vec![],
             })
         }
         fn budget(&self) -> Option<RateBudget> {
@@ -141,6 +157,19 @@ mod tests {
             a.test_token().await,
             Err(ForgeError::TokenInvalid)
         ));
+    }
+
+    #[test]
+    fn rate_limit_messages_name_the_seconds() {
+        let e = ForgeError::SecondaryLimit {
+            retry_after: Some(Duration::from_secs(120)),
+        };
+        assert_eq!(e.to_string(), "GitHub rate limit, retry in 120 s");
+        assert!(
+            ForgeError::SecondaryLimit { retry_after: None }
+                .to_string()
+                .contains("rate limit")
+        );
     }
 
     #[test]
