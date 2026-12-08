@@ -1,0 +1,22 @@
+{
+  "id": "PR_kwDOWidgets0012",
+  "number": 12,
+  "url": "https://github.com/acme/widgets/pull/12",
+  "title": "Add widget cache",
+  "state": "OPEN",
+  "isDraft": false,
+  "createdAt": "2026-12-08T07:00:00Z",
+  "updatedAt": "2026-12-08T09:45:00Z",
+  "headRefOid": "6666666666666666666666666666666666666666",
+  "baseRefOid": "0000000000000000000000000000000000000001",
+  "additions": 120,
+  "deletions": 30,
+  "changedFiles": 5,
+  "totalCommentsCount": 2,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "repository": { "nameWithOwner": "acme/widgets" },
+  "author": { "login": "carol", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/4444?v=4" },
+  "labels": { "nodes": [ { "name": "feature", "color": "a2eeef" } ] },
+  "latestReviews": { "nodes": [] },
+  "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "SUCCESS" } } } ] }
+}

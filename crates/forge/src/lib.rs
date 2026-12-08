@@ -70,6 +70,8 @@ pub struct InboxPage {
     /// Names of searches cut at the forge's result limit.
     pub truncated: Vec<String>,
     pub budget: Option<RateBudget>,
+    /// Non-fatal notes, e.g. partial results (SSO) or GraphQL errors next to data.
+    pub warnings: Vec<String>,
 }
 
 /// One interface per forge. Usable as `Arc<dyn ForgeAdapter>`.
@@ -121,6 +123,7 @@ mod tests {
                 prs: vec![],
                 truncated: vec![],
                 budget: None,
+                warnings: vec![],
             })
         }
         fn budget(&self) -> Option<RateBudget> {

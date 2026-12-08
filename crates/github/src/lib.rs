@@ -1,1 +1,15 @@
-//! prr GitHub client and `GitHubAdapter` (filled in later tasks).
+//! prr GitHub client and `GitHubAdapter`.
+
+mod adapter;
+mod client;
+mod inbox;
+mod mapping;
+mod meta;
+
+pub use adapter::GitHubAdapter;
+pub use client::{
+    BudgetTracker, Clock, DEFAULT_BASE_URL, GitHubClient, GraphqlError, GraphqlResponse,
+    NoSleepClock, TokioClock,
+};
+pub use inbox::{MAX_QUERY_CHARS, RESULT_CAP, chunk_repo_queries};
+pub use meta::{RateInfo, ResponseMeta, Sso};

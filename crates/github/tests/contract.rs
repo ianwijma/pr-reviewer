@@ -1,0 +1,543 @@
+//! Contract tests: `GitHubAdapter` against `httpmock` and the testkit fixtures.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use httpmock::{HttpMockRequest, HttpMockResponse, Method, MockServer};
+use prr_core::model::{
+    BudgetLevel, CiState, MyState, PrSummary, ReviewDecision, Section, TokenKind,
+};
+use prr_forge::{ForgeAdapter, ForgeError, InboxQuery};
+use prr_github::{GitHubAdapter, GitHubClient, NoSleepClock};
+use prr_testkit::{
+    BAD_TOKEN, CLASSIC_TOKEN, FINE_GRAINED_TOKEN, FakeGitHub, RESET_EPOCH, pr_node,
+};
+use serde_json::{Value, json};
+
+fn adapter(base: &str, token: &str) -> (GitHubAdapter, Arc<NoSleepClock>) {
+    let clock = Arc::new(NoSleepClock::default());
+    let client = GitHubClient::with_clock(Some(base), token, clock.clone()).unwrap();
+    (GitHubAdapter::new(client), clock)
+}
+
+fn resp(status: u16, headers: &[(&str, &str)], body: Value) -> HttpMockResponse {
+    let mut b = HttpMockResponse::builder()
+        .status(status)
+        .header("content-type", "application/json");
+    for (k, v) in headers {
+        b = b.header(*k, *v);
+    }
+    b.body(body.to_string()).build()
+}
+
+fn user_json() -> Value {
+    json!({"login": "ianwijma", "id": 1234567, "avatar_url": "https://a/x"})
+}
+
+fn by_key<'a>(prs: &'a [PrSummary], key: &str) -> &'a PrSummary {
+    prs.iter()
+        .find(|p| p.pr_key == key)
+        .unwrap_or_else(|| panic!("no {key}"))
+}
+
+// ---- viewer and token ----
+
+#[tokio::test]
+async fn viewer_and_classic_token() {
+    let fake = FakeGitHub::start().await;
+    let (a, _) = adapter(&fake.base_url(), CLASSIC_TOKEN);
+    let v = a.viewer().await.unwrap();
+    assert_eq!(v.login, "ianwijma");
+    assert_eq!(v.id, "1234567");
+    assert!(v.avatar_url.unwrap().contains("avatars"));
+    let t = a.test_token().await.unwrap();
+    assert_eq!(t.token_kind, TokenKind::Classic);
+    assert_eq!(t.scopes_found, vec!["repo", "read:org"]);
+    assert!(t.missing_scopes.is_empty());
+    assert!(t.optional_scopes.iter().any(|s| s.contains("Contents") && s.contains("merging")));
+}
+
+#[tokio::test]
+async fn classic_token_without_repo_scope_is_missing_repo() {
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET).path("/user");
+            then.status(200)
+                .header("x-oauth-scopes", "read:org")
+                .json_body(user_json());
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let t = a.test_token().await.unwrap();
+    assert_eq!(t.missing_scopes, vec!["repo"]);
+    // Contents write is listed but never counted as missing.
+    assert!(!t.missing_scopes.iter().any(|s| s.contains("Contents")));
+}
+
+#[tokio::test]
+async fn fine_grained_token_is_probed_and_not_listable() {
+    let fake = FakeGitHub::start().await;
+    let (a, _) = adapter(&fake.base_url(), FINE_GRAINED_TOKEN);
+    let t = a.test_token().await.unwrap();
+    assert_eq!(t.token_kind, TokenKind::FineGrained);
+    assert!(t.scopes_found.is_empty());
+    assert!(t.missing_scopes.is_empty());
+    assert!(t.warnings.iter().any(|w| w.contains("not listable")));
+    assert!(!t.warnings.iter().any(|w| w.contains("probe failed")));
+    assert!(t.optional_scopes.iter().any(|s| s.contains("merging")));
+}
+
+// ---- repos ----
+
+#[tokio::test]
+async fn repos_are_paged_grouped_and_suggested_first() {
+    let fake = FakeGitHub::start().await;
+    let (a, _) = adapter(&fake.base_url(), CLASSIC_TOKEN);
+    let groups = a.list_repos().await.unwrap();
+    let owners: Vec<&str> = groups.iter().map(|g| g.owner.as_str()).collect();
+    // Groups with suggested repos first, otherwise in "pushed" order.
+    assert_eq!(owners, vec!["ianwijma", "acme", "other-org"]);
+    let total: usize = groups.iter().map(|g| g.repos.len()).sum();
+    assert_eq!(total, 5, "page 2 was followed");
+    let ian = &groups[0];
+    assert_eq!(ian.repos[0].name, "prr-sandbox");
+    assert!(ian.repos[0].suggested && ian.repos[0].private);
+    assert!(!ian.repos[1].suggested);
+    let acme = &groups[1];
+    assert_eq!(acme.repos[0].name, "widgets");
+    assert!(acme.repos[0].suggested);
+    assert!(!acme.repos[1].suggested);
+}
+
+// ---- inbox ----
+
+#[tokio::test]
+async fn inbox_maps_sections_my_state_and_fields() {
+    let fake = FakeGitHub::start().await;
+    let (a, _) = adapter(&fake.base_url(), CLASSIC_TOKEN);
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: vec![("ianwijma".into(), "prr-sandbox".into())],
+        })
+        .await
+        .unwrap();
+    assert!(page.truncated.is_empty());
+    assert_eq!(page.prs.len(), 6);
+
+    let p1 = by_key(&page.prs, "github:github.com/ianwijma/prr-sandbox#1");
+    assert_eq!(p1.sections, vec![Section::Mine, Section::Watched]);
+    assert_eq!(p1.ci_state, CiState::Success);
+    assert_eq!(p1.my_state, MyState::New);
+    assert_eq!(p1.repo, "ianwijma/prr-sandbox");
+    assert_eq!(p1.url, "https://github.com/ianwijma/prr-sandbox/pull/1");
+
+    // Union of three searches; viewer reviewed at an older commit.
+    let p2 = by_key(&page.prs, "github:github.com/ianwijma/prr-sandbox#2");
+    assert_eq!(
+        p2.sections,
+        vec![Section::ReviewRequested, Section::ChangesSinceReview, Section::Watched]
+    );
+    assert_eq!(p2.my_state, MyState::ChangedSinceReview);
+    assert_eq!(p2.ci_state, CiState::None);
+    assert_eq!(p2.comments_count, 3);
+    assert_eq!(p2.review_decision, ReviewDecision::ReviewRequired);
+
+    let p3 = by_key(&page.prs, "github:github.com/ianwijma/prr-sandbox#3");
+    assert!(p3.draft);
+    assert_eq!(p3.ci_state, CiState::Pending);
+    assert_eq!(p3.files_count, 3100);
+
+    // Reviewed at the current head: reviewed, no changes-since-review.
+    let p4 = by_key(&page.prs, "github:github.com/ianwijma/prr-sandbox#4");
+    assert_eq!(p4.my_state, MyState::Reviewed);
+    assert_eq!(p4.sections, vec![Section::Watched]);
+    assert_eq!(p4.ci_state, CiState::Failure);
+    assert_eq!(p4.additions, 30000);
+
+    let p5 = by_key(&page.prs, "github:github.com/ianwijma/prr-sandbox#5");
+    assert!(p5.author.is_bot);
+    assert_eq!(p5.labels[0].name, "dependencies");
+
+    let p12 = by_key(&page.prs, "github:github.com/acme/widgets#12");
+    assert_eq!(p12.sections, vec![Section::ReviewRequested]);
+    assert!(!p12.author.is_bot);
+
+    let b = page.budget.expect("budget from rateLimit");
+    assert!(b.remaining <= 4990);
+    assert_eq!(b.level, BudgetLevel::Green);
+}
+
+/// Mock `/graphql` that records every `q*` variable and answers with `answer`.
+async fn recording_graphql(
+    server: &MockServer,
+    answer: Value,
+) -> Arc<Mutex<Vec<(String, String)>>> {
+    let seen: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    let s = seen.clone();
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::POST).path("/graphql");
+            then.respond_with(move |req: &HttpMockRequest| {
+                let body: Value = serde_json::from_str(&req.body_string()).unwrap();
+                if let Some(vars) = body["variables"].as_object() {
+                    for (k, v) in vars {
+                        if k.starts_with('q') {
+                            s.lock().unwrap().push((k.clone(), v.as_str().unwrap().to_owned()));
+                        }
+                    }
+                }
+                resp(200, &[], answer.clone())
+            });
+        })
+        .await;
+    seen
+}
+
+fn empty_answer() -> Value {
+    json!({"data": {
+        "viewer": {"login": "ianwijma"},
+        "rateLimit": {"cost": 1, "remaining": 4000, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z"}
+    }})
+}
+
+#[tokio::test]
+async fn watched_repos_are_chunked_under_256_chars() {
+    let server = MockServer::start_async().await;
+    let seen = recording_graphql(&server, empty_answer()).await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let watched: Vec<(String, String)> = (0..40)
+        .map(|i| ("some-org".to_owned(), format!("repository-number-{i}")))
+        .collect();
+    a.list_inbox(InboxQuery {
+        watched: watched.clone(),
+    })
+    .await
+    .unwrap();
+    let seen = seen.lock().unwrap();
+    let queries: Vec<&String> = seen.iter().map(|(_, q)| q).collect();
+    // 3 fixed searches plus several watched chunks, all in one request.
+    assert!(queries.len() > 4);
+    assert!(queries.iter().all(|q| q.len() < 256), "{queries:?}");
+    for (o, r) in &watched {
+        let needle = format!("repo:{o}/{r}");
+        let hits = queries
+            .iter()
+            .filter(|q| q.split(' ').any(|t| t == needle))
+            .count();
+        assert_eq!(hits, 1, "{needle}");
+    }
+}
+
+#[tokio::test]
+async fn more_than_1000_results_flags_truncation() {
+    let server = MockServer::start_async().await;
+    let answer = json!({"data": {
+        "viewer": {"login": "ianwijma"},
+        "rateLimit": {"cost": 1, "remaining": 4000, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z"},
+        "reviewRequested": {"issueCount": 1500, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
+        "watched0": {"issueCount": 1001, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
+        "watched1": {"issueCount": 1200, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
+        "authored": {"issueCount": 3, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []}
+    }});
+    recording_graphql(&server, answer).await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let watched: Vec<(String, String)> = (0..40)
+        .map(|i| ("some-org".to_owned(), format!("repository-number-{i}")))
+        .collect();
+    let page = a.list_inbox(InboxQuery { watched }).await.unwrap();
+    assert_eq!(page.truncated, vec!["reviewRequested", "watched"]);
+}
+
+#[tokio::test]
+async fn searches_are_paged_with_follow_up_queries() {
+    let server = MockServer::start_async().await;
+    let follow_ups = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let f = follow_ups.clone();
+    let rate = json!({"cost": 1, "remaining": 4000, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z"});
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::POST).path("/graphql");
+            then.respond_with(move |req: &HttpMockRequest| {
+                let body: Value = serde_json::from_str(&req.body_string()).unwrap();
+                let query = body["query"].as_str().unwrap();
+                if query.contains("query InboxMore(") {
+                    f.lock().unwrap().push(body["variables"].clone());
+                    resp(200, &[], json!({"data": {
+                        "viewer": {"login": "ianwijma"}, "rateLimit": rate,
+                        "authored": {"issueCount": 2, "pageInfo": {"hasNextPage": false, "endCursor": null},
+                                     "nodes": [pr_node("ianwijma/prr-sandbox#3")]}
+                    }}))
+                } else {
+                    resp(200, &[], json!({"data": {
+                        "viewer": {"login": "ianwijma"}, "rateLimit": rate,
+                        "authored": {"issueCount": 2, "pageInfo": {"hasNextPage": true, "endCursor": "CUR1"},
+                                     "nodes": [pr_node("ianwijma/prr-sandbox#1")]},
+                        "reviewRequested": {"issueCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []}
+                    }}))
+                }
+            });
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let page = a.list_inbox(InboxQuery::default()).await.unwrap();
+    assert_eq!(page.prs.len(), 2);
+    assert!(page.prs.iter().all(|p| p.sections == vec![Section::Mine]));
+    let f = follow_ups.lock().unwrap();
+    assert_eq!(f.len(), 1);
+    assert_eq!(f[0]["a0"], "CUR1");
+    assert_eq!(f[0]["q0"], "is:pr is:open author:@me");
+    assert!(page.truncated.is_empty());
+}
+
+#[tokio::test]
+async fn partial_graphql_data_is_kept_with_a_warning() {
+    let server = MockServer::start_async().await;
+    let mut answer = empty_answer();
+    answer["data"]["authored"] = json!({"issueCount": 1, "pageInfo": {"hasNextPage": false, "endCursor": null},
+                                        "nodes": [pr_node("ianwijma/prr-sandbox#1")]});
+    answer["data"]["reviewRequested"] = Value::Null;
+    answer["errors"] = json!([{"type": "FORBIDDEN", "message": "Resource not accessible by personal access token"}]);
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::POST).path("/graphql");
+            then.status(200)
+                .header("x-github-sso", "partial-results; organizations=12,34")
+                .json_body(answer);
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let page = a.list_inbox(InboxQuery::default()).await.unwrap();
+    assert_eq!(page.prs.len(), 1);
+    assert!(page.warnings.iter().any(|w| w.contains("Resource not accessible")));
+    assert!(page.warnings.iter().any(|w| w.contains("12, 34")));
+}
+
+// ---- errors ----
+
+#[tokio::test]
+async fn bad_token_is_token_invalid() {
+    let fake = FakeGitHub::start().await;
+    let (a, _) = adapter(&fake.base_url(), BAD_TOKEN);
+    assert!(matches!(a.viewer().await, Err(ForgeError::TokenInvalid)));
+    assert!(matches!(a.test_token().await, Err(ForgeError::TokenInvalid)));
+}
+
+#[tokio::test]
+async fn graphql_401_is_token_invalid() {
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST).path("/graphql");
+            then.status(401).json_body(json!({"message": "Bad credentials"}));
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    assert!(matches!(
+        a.list_inbox(InboxQuery::default()).await,
+        Err(ForgeError::TokenInvalid)
+    ));
+}
+
+/// Answers `fails` times with `fail`, then 200 with the user.
+async fn flaky_user(
+    server: &MockServer,
+    fails: usize,
+    status: u16,
+    headers: Vec<(&'static str, &'static str)>,
+    message: &'static str,
+) -> Arc<AtomicUsize> {
+    let n = Arc::new(AtomicUsize::new(0));
+    let c = n.clone();
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::GET).path("/user");
+            then.respond_with(move |_req: &HttpMockRequest| {
+                if c.fetch_add(1, Ordering::SeqCst) < fails {
+                    resp(status, &headers, json!({ "message": message }))
+                } else {
+                    resp(200, &[], user_json())
+                }
+            });
+        })
+        .await;
+    n
+}
+
+#[tokio::test]
+async fn secondary_limit_waits_retry_after_then_succeeds() {
+    let server = MockServer::start_async().await;
+    let calls = flaky_user(
+        &server,
+        1,
+        403,
+        vec![("retry-after", "7")],
+        "You have exceeded a secondary rate limit.",
+    )
+    .await;
+    let (a, clock) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    assert_eq!(a.viewer().await.unwrap().login, "ianwijma");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    let slept = clock.slept();
+    assert_eq!(slept.len(), 1);
+    assert!(slept[0] >= Duration::from_secs(7) && slept[0] < Duration::from_secs(8));
+}
+
+#[tokio::test]
+async fn secondary_limit_without_retry_after_waits_60s_and_gives_up_after_3() {
+    let server = MockServer::start_async().await;
+    let calls = flaky_user(&server, 100, 403, vec![], "You have exceeded a secondary rate limit.").await;
+    let (a, clock) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let err = a.viewer().await.unwrap_err();
+    assert!(matches!(
+        err,
+        ForgeError::SecondaryLimit { retry_after: Some(d) } if d == Duration::from_secs(60)
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 4, "1 try + 3 retries");
+    assert_eq!(clock.slept().len(), 3);
+    assert!(clock.slept().iter().all(|d| *d >= Duration::from_secs(60)));
+}
+
+#[tokio::test]
+async fn exhausted_primary_limit_is_rate_limited_until_reset() {
+    let server = MockServer::start_async().await;
+    flaky_user(
+        &server,
+        100,
+        403,
+        vec![
+            ("x-ratelimit-limit", "5000"),
+            ("x-ratelimit-remaining", "0"),
+            ("x-ratelimit-reset", RESET_EPOCH),
+        ],
+        "API rate limit exceeded",
+    )
+    .await;
+    let (a, clock) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    match a.viewer().await.unwrap_err() {
+        ForgeError::RateLimited { reset_at } => {
+            assert_eq!(reset_at.as_second().to_string(), RESET_EPOCH);
+        }
+        e => panic!("{e:?}"),
+    }
+    assert!(clock.slept().is_empty());
+    assert_eq!(a.budget().unwrap().level, BudgetLevel::Red);
+}
+
+#[tokio::test]
+async fn server_errors_retry_with_jitter_then_fail() {
+    let server = MockServer::start_async().await;
+    let calls = flaky_user(&server, 2, 502, vec![], "Bad gateway").await;
+    let (a, clock) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    assert!(a.viewer().await.is_ok());
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(clock.slept().len(), 2);
+
+    let server = MockServer::start_async().await;
+    let calls = flaky_user(&server, 100, 500, vec![], "boom").await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    assert!(matches!(
+        a.viewer().await,
+        Err(ForgeError::Http { status: 500, .. })
+    ));
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test]
+async fn sso_required_header_gives_sso_required_with_url() {
+    let server = MockServer::start_async().await;
+    let url = "https://github.com/orgs/acme/sso?authorization_request=abc";
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::GET).path("/user");
+            then.status(403)
+                .header("x-github-sso", format!("required; url={url}"))
+                .json_body(json!({"message": "Resource protected by organization SAML enforcement."}));
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    match a.viewer().await.unwrap_err() {
+        ForgeError::SsoRequired { url: u } => assert_eq!(u, url),
+        e => panic!("{e:?}"),
+    }
+}
+
+#[tokio::test]
+async fn unreachable_host_is_offline() {
+    let (a, _) = adapter("http://127.0.0.1:1", CLASSIC_TOKEN);
+    assert!(matches!(a.viewer().await, Err(ForgeError::Offline)));
+}
+
+#[tokio::test]
+async fn lowest_remaining_is_kept() {
+    let server = MockServer::start_async().await;
+    let n = Arc::new(AtomicUsize::new(0));
+    let c = n.clone();
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::GET).path("/user");
+            then.respond_with(move |_req: &HttpMockRequest| {
+                let remaining = ["4500", "1200", "4800"][c.fetch_add(1, Ordering::SeqCst) % 3];
+                resp(
+                    200,
+                    &[
+                        ("x-ratelimit-limit", "5000"),
+                        ("x-ratelimit-remaining", remaining),
+                        ("x-ratelimit-reset", RESET_EPOCH),
+                    ],
+                    user_json(),
+                )
+            });
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    assert!(a.budget().is_none());
+    a.viewer().await.unwrap();
+    assert_eq!(a.budget().unwrap().remaining, 4500);
+    a.viewer().await.unwrap();
+    assert_eq!(a.budget().unwrap().remaining, 1200);
+    assert_eq!(a.budget().unwrap().level, BudgetLevel::Amber);
+    a.viewer().await.unwrap();
+    assert_eq!(a.budget().unwrap().remaining, 1200, "higher value ignored");
+}
+
+#[tokio::test]
+async fn token_never_appears_in_errors_or_debug() {
+    let token = "ghp_FAKEsecretSECRET1234567890";
+    let mut messages: Vec<String> = Vec::new();
+
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET).path("/user");
+            then.status(401).json_body(json!({"message": "Bad credentials"}));
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), token);
+    messages.push(format!("{:?}", a));
+    messages.push(format!("{:?}", a.client()));
+    let e = a.viewer().await.unwrap_err();
+    messages.push(format!("{e} {e:?}"));
+
+    let (a, _) = adapter("http://127.0.0.1:1", token);
+    let e = a.viewer().await.unwrap_err();
+    messages.push(format!("{e} {e:?}"));
+
+    let server = MockServer::start_async().await;
+    flaky_user(&server, 100, 500, vec![], "boom").await;
+    let (a, _) = adapter(&server.base_url(), token);
+    let e = a.viewer().await.unwrap_err();
+    messages.push(format!("{e} {e:?}"));
+
+    let server = MockServer::start_async().await;
+    flaky_user(&server, 100, 403, vec![("retry-after", "1")], "secondary rate limit").await;
+    let (a, _) = adapter(&server.base_url(), token);
+    let e = a.viewer().await.unwrap_err();
+    messages.push(format!("{e} {e:?}"));
+
+    for m in messages {
+        assert!(!m.contains(token), "token leaked: {m}");
+        assert!(!m.contains("SECRET"), "token leaked: {m}");
+    }
+}

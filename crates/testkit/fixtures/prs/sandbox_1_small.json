@@ -1,0 +1,22 @@
+{
+  "id": "PR_kwDOSandbox0001",
+  "number": 1,
+  "url": "https://github.com/ianwijma/prr-sandbox/pull/1",
+  "title": "Small change: two files",
+  "state": "OPEN",
+  "isDraft": false,
+  "createdAt": "2026-12-07T09:00:00Z",
+  "updatedAt": "2026-12-08T08:30:00Z",
+  "headRefOid": "1111111111111111111111111111111111111111",
+  "baseRefOid": "0000000000000000000000000000000000000000",
+  "additions": 12,
+  "deletions": 1,
+  "changedFiles": 2,
+  "totalCommentsCount": 0,
+  "reviewDecision": null,
+  "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
+  "author": { "login": "ianwijma", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/1234567?v=4" },
+  "labels": { "nodes": [] },
+  "latestReviews": { "nodes": [] },
+  "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "SUCCESS" } } } ] }
+}

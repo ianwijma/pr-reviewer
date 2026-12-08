@@ -1,0 +1,31 @@
+{
+  "id": "PR_kwDOSandbox0004",
+  "number": 4,
+  "url": "https://github.com/ianwijma/prr-sandbox/pull/4",
+  "title": "Big lines: one 30,000 line file",
+  "state": "OPEN",
+  "isDraft": false,
+  "createdAt": "2026-12-04T08:00:00Z",
+  "updatedAt": "2026-12-06T08:00:00Z",
+  "headRefOid": "4444444444444444444444444444444444444444",
+  "baseRefOid": "0000000000000000000000000000000000000000",
+  "additions": 30000,
+  "deletions": 0,
+  "changedFiles": 1,
+  "totalCommentsCount": 1,
+  "reviewDecision": "CHANGES_REQUESTED",
+  "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
+  "author": { "login": "bob", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/3333?v=4" },
+  "labels": { "nodes": [ { "name": "bug", "color": "d73a4a" } ] },
+  "latestReviews": {
+    "nodes": [
+      {
+        "author": { "login": "ianwijma" },
+        "state": "CHANGES_REQUESTED",
+        "commit": { "oid": "4444444444444444444444444444444444444444" },
+        "submittedAt": "2026-12-05T10:00:00Z"
+      }
+    ]
+  },
+  "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "FAILURE" } } } ] }
+}
