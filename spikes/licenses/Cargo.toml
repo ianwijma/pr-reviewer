@@ -1,0 +1,32 @@
+[package]
+name = "prr-spike-licenses"
+version = "0.0.1"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-only"
+
+# Throwaway crate: depends on the whole planned Rust set so that
+# `cargo deny check` sees the full transitive tree. Never built into prr.
+[workspace]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "net"] }
+axum = "0.8"
+rust-embed = { version = "8", features = ["mime-guess"] }
+mime_guess = "2"
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2.9"
+tokio-rusqlite = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ts-rs = "12"
+keyring = "4.2"
+self_update = { version = "1.3", features = ["checksums", "signatures"] }
+# chrono is flagged unmaintained (RUSTSEC-2026-0543), so `time` is used.
+time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
+
+[dev-dependencies]
+httpmock = "0.9"

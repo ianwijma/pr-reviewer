@@ -1,0 +1,11 @@
+[package]
+name = "spike-keyring-v3-no-features"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+# What the plan assumed: keyring 3.x with no platform feature enabled.
+keyring = { version = "3.6", default-features = false }

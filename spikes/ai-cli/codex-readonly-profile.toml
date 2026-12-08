@@ -1,0 +1,14 @@
+# Reference only: the same profile is passed as -c overrides (see README.md).
+# Verified with `codex sandbox` (not with a live `codex exec` run: usage limit hit).
+# Do NOT combine with --sandbox / sandbox_mode: the legacy setting wins over profiles.
+default_permissions = "prr-ro"
+
+[permissions.prr-ro]
+extends = ":read-only"
+
+[permissions.prr-ro.filesystem]
+":root" = "deny"
+":minimal" = "read"
+":workspace_roots" = "read"
+# The codex binary itself must stay readable inside the sandbox (path is machine specific).
+"/home/ian/.codex/packages" = "read"

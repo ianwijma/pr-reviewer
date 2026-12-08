@@ -1,0 +1,16 @@
+[package]
+name = "spike-sqlite"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+# refinery 0.10 supports rusqlite <= 0.40 only, so it cannot share a
+# dependency graph with rusqlite 0.43 (libsqlite3-sys `links` conflict).
+# It has its own crate in refinery-check/.
+[dependencies]
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2.9"
+tokio-rusqlite = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

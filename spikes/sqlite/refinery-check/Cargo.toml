@@ -1,0 +1,12 @@
+[package]
+name = "spike-sqlite-refinery"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+# refinery 0.10 accepts rusqlite >=0.23, <=0.40
+rusqlite = { version = "0.40", features = ["bundled"] }
+refinery = { version = "0.10", features = ["rusqlite"] }

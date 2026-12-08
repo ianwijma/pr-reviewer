@@ -1,0 +1,11 @@
+[package]
+name = "spike-keyring-core-only"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+# keyring 4.x ecosystem without any store crate: only the API.
+keyring-core = "1.1"

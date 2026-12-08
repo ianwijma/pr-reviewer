@@ -1,0 +1,37 @@
+fragment PrSummary on PullRequest {
+  id
+  number
+  title
+  state
+  isDraft
+  createdAt
+  updatedAt
+  headRefOid
+  baseRefOid
+  additions
+  deletions
+  changedFiles
+  reviewDecision
+  repository { nameWithOwner }
+  author { login __typename }
+  labels(first: 10) { nodes { name color } }
+  latestReviews(first: 10) { nodes { author { login } state } }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+}
+
+query Inbox($qReview: String!, $qAuthor: String!, $qRepo: String!) {
+  rateLimit { cost remaining limit resetAt nodeCount }
+  reviewRequested: search(query: $qReview, type: ISSUE, first: 50) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes { ...PrSummary }
+  }
+  authored: search(query: $qAuthor, type: ISSUE, first: 50) {
+    issueCount
+    nodes { ...PrSummary }
+  }
+  repo: search(query: $qRepo, type: ISSUE, first: 50) {
+    issueCount
+    nodes { ...PrSummary }
+  }
+}

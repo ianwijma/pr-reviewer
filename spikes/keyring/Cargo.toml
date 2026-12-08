@@ -1,0 +1,19 @@
+[package]
+name = "spike-keyring"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "kr"
+path = "src/main.rs"
+
+[dependencies]
+# keyring 4.x, default feature `v1`: Secret Service (zbus) on Linux,
+# Keychain on macOS, Credential Manager on Windows.
+keyring = "4.2"
+# Fallback path: keyring-core plus the kernel keyutils store (Linux only).
+keyring-core = "1.1"
+linux-keyutils-keyring-store = "1.0"

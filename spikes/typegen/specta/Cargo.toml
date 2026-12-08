@@ -1,0 +1,16 @@
+[package]
+name = "spike-typegen-specta"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+# specta is pre-release (2.0.0-rc.x); exporters pin it with `=`.
+specta = { version = "=2.0.0-rc.28", features = ["derive", "chrono"] }
+specta-serde = "=0.0.15"
+specta-typescript = "=0.0.15"
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
