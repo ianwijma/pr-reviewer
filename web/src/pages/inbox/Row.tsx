@@ -21,6 +21,14 @@ const REVIEW: Record<ReviewDecision, string | null> = {
   none: null,
 };
 
+/** Tinted fill per kind, same tones as the mockup chips (low = ok, med = warn, high = bad). */
+const REVIEW_TONE: Record<ReviewDecision, { cls: string; tone: string }> = {
+  approved: { cls: "low", tone: "low" },
+  changesRequested: { cls: "high", tone: "high" },
+  reviewRequired: { cls: "med", tone: "med" },
+  none: { cls: "outline", tone: "outline" },
+};
+
 const MINE: Record<MyState, string | null> = {
   new: "New",
   reviewed: "Reviewed",
@@ -74,9 +82,9 @@ export function Row({
           <span className="repo" data-prr="inbox.list.row.title.repo">{pr.repo} #{pr.ref.number}</span>
           <b data-prr="inbox.list.row.title.text">{pr.title}</b>
         </span>
-        {pr.draft && <span className="chip outline ml-2" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.draft">Draft</span>}
-        {review && <span className="chip outline ml-2" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.review">{review}</span>}
-        {mine && <span className="chip outline ml-2" data-ui="chip" data-tone="outline" data-state={pr.myState} data-prr="inbox.list.row.title.my-state">{mine}</span>}
+        {pr.draft && <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.draft">Draft</span>}
+        {review && <span className={`chip ${REVIEW_TONE[pr.reviewDecision].cls}`} data-ui="chip" data-tone={REVIEW_TONE[pr.reviewDecision].tone} data-prr="inbox.list.row.title.review">{review}</span>}
+        {mine && <span className={`chip ${pr.myState === "reviewed" ? "outline" : "acc"}`} data-ui="chip" data-tone={pr.myState === "reviewed" ? "outline" : "accent"} data-state={pr.myState} data-prr="inbox.list.row.title.my-state">{mine}</span>}
       </div>
       <div className="who" data-prr="inbox.list.row.author">
         {bot ? (

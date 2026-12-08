@@ -4,11 +4,10 @@
 .steps div { flex: 1; display: flex; align-items: center; gap: 8px; }
 .steps .n { width: 20px; height: 20px; display: grid; place-items: center; font-weight: 700; font-size: 11px; flex: none; }
 .steps .now { font-weight: 650; }
-.steps .counter { font-size: 12px; flex: none; }
 .wb { flex: 1; overflow: auto; padding: 34px 28px 18px; display: flex; flex-direction: column; justify-content: flex-start; }
 .wi { width: 100%; max-width: 1040px; margin: 0 auto; display: grid; gap: 14px; }
 .wi h1 { font-size: 20px; }
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pane-gap, 14px); align-items: start; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pane-gap, 14px); align-items: start; }
 .two.repos { grid-template-columns: 1.7fr 1fr; }
 .two.ai { grid-template-columns: 1.4fr 1fr; }
 .wi .card .cb { padding: 12px 14px; gap: 10px; }

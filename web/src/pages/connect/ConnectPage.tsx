@@ -38,6 +38,11 @@ export function ConnectPage() {
   const [error, setError] = useState<string | undefined>();
   const synced = useRef(false);
 
+  // The top bar shows "Step N of 3" (first-run bar, as in the mockup).
+  useEffect(() => {
+    uiStore.setConnectStep(step);
+  }, [uiStore, step]);
+
   const repos = useGithubRepos(step >= 2);
   const account =
     appState.data?.accounts.find((a) => a.forge === "github") ?? undefined;
@@ -213,7 +218,6 @@ export function ConnectPage() {
             </div>
           );
         })}
-        <span className="counter" data-text="secondary" data-prr={`${P}.steps.counter`}>Step {step} of 3</span>
       </div>
 
       <div className="wb" data-prr={`${P}.body`}>

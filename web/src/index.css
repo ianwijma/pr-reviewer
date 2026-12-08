@@ -5,3 +5,9 @@
 @import "./theme/structure/prr.css";
 @import "./theme/structure/settings.css";
 @import "./theme/base.css";
+
+/* The mockup chip kinds `.chip.outline` and `.chip.filter` share their class names with the Tailwind
+   utilities `outline` (1px outline) and `filter`. The theme paints these chips through data-tone, so the
+   utilities must not apply: no stray black ring, no filter. Keyboard focus keeps its ring. */
+.chip.outline:not(:focus-visible) { outline: 0; }
+.chip.filter { filter: none; }

@@ -3,6 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useLive } from "../api/events";
 import { useInbox } from "../api/hooks";
 import type { RateBudget } from "../generated/RateBudget";
+import { useUi } from "../keys/ui";
 import { useTheme } from "../theme/switch";
 import { clockTime, relativeAgo, relativeIn, useNow } from "./time";
 
@@ -55,6 +56,7 @@ export function TopBar() {
   const inbox = useInbox();
   const theme = useTheme();
   const now = useNow();
+  const { connectStep } = useUi();
 
   const budget = live.budget ?? inbox.data?.budget ?? null;
   const syncedAtMs = live.lastSyncAt ?? (inbox.data?.syncedAt ? Date.parse(inbox.data.syncedAt) : NaN);
@@ -62,6 +64,43 @@ export function TopBar() {
   if (live.syncing) syncText = "Syncing…";
   else if (live.syncError) syncText = "Sync failed";
   else if (!Number.isNaN(syncedAtMs)) syncText = `Synced ${relativeAgo(syncedAtMs, now)}`;
+
+  const firstRun = pathname.startsWith("/connect");
+  const themeToggle = (
+    <span
+      className="chip filter cursor-pointer"
+      data-ui="chip"
+      data-tone="filter"
+      role="button"
+      tabIndex={0}
+      title={`Theme: ${theme.theme}, ${theme.mode}`}
+      onClick={theme.cycleMode}
+      data-prr="app.topbar.status.theme-toggle"
+    >
+      <span data-prr="app.topbar.status.theme-toggle.label">Theme</span>{" "}
+      <span className="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span>
+    </span>
+  );
+
+  if (firstRun) {
+    // First-run bar of the connect mockups: brand, "First run", then "Step N of 3" and the theme toggle.
+    return (
+      <header className="topbar" data-prr="app.topbar">
+        <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true" />
+        <span data-prr="app.topbar.decoration" aria-hidden="true" />
+        <div className="brand" data-prr="app.topbar.brand">
+          <i data-prr="app.topbar.brand.mark" />
+          <span data-prr="app.topbar.brand.name">prr</span>
+        </div>
+        <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="connect.topbar.badge">First run</span>
+        <div className="spacer" data-prr="app.topbar.spacer" />
+        <div className="status" data-prr="app.topbar.status">
+          <span data-text="secondary" data-prr="app.topbar.status.sync">Step {connectStep} of 3</span>
+          {themeToggle}
+        </div>
+      </header>
+    );
+  }
 
   return (
     <header className="topbar" data-prr="app.topbar">
@@ -84,19 +123,7 @@ export function TopBar() {
         {budget && <BudgetStatus budget={budget} now={now} />}
         <span data-prr="app.topbar.status.sync" data-text="secondary" data-syncing={live.syncing ? "" : undefined}>{syncText}</span>
         <span className="chip ai" data-ui="chip" data-tone="ai" data-prr="app.topbar.status.ai-jobs">AI jobs</span>
-        <span
-          className="chip filter cursor-pointer"
-          data-ui="chip"
-          data-tone="filter"
-          role="button"
-          tabIndex={0}
-          title={`Theme: ${theme.theme}, ${theme.mode}`}
-          onClick={theme.cycleMode}
-          data-prr="app.topbar.status.theme-toggle"
-        >
-          <span data-prr="app.topbar.status.theme-toggle.label">Theme</span>{" "}
-          <span className="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span>
-        </span>
+        {themeToggle}
       </div>
     </header>
   );

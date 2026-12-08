@@ -49,6 +49,13 @@ describe("shell", () => {
     await waitFor(() => expect(document.querySelector('[data-prr="inbox.content"]')).not.toBeNull());
   });
 
+  it("shows the first-run bar on connect: no nav, First run and Step 1 of 3", async () => {
+    renderApp({ path: "/connect", state: { ...baseState, accounts: [] } });
+    expect(await screen.findByText("First run")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
+    expect(document.querySelector('[data-prr="app.topbar.nav"]')).toBeNull();
+  });
+
   it("renders the empty box on the later pages", async () => {
     renderApp({ path: "/bulk" });
     expect(await screen.findByText("Comes in a later version")).toBeInTheDocument();
@@ -143,13 +150,13 @@ describe("keys", () => {
     await screen.findByText("Not synced yet");
     const ui = uiStore;
     press("?", { shiftKey: true });
-    expect(ui.getState()).toEqual({ paletteOpen: false, shortcutsOpen: true });
+    expect(ui.getState()).toMatchObject({ paletteOpen: false, shortcutsOpen: true });
     press("Escape");
     expect(ui.getState().shortcutsOpen).toBe(false);
     const input = document.createElement("input");
     document.body.appendChild(input);
     press("k", { ctrlKey: true }, input);
-    expect(ui.getState()).toEqual({ paletteOpen: true, shortcutsOpen: false });
+    expect(ui.getState()).toMatchObject({ paletteOpen: true, shortcutsOpen: false });
     // While the palette owns the scope, page keys stay silent.
     press("g");
     press("b");
