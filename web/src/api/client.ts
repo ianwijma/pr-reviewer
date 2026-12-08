@@ -6,6 +6,7 @@ import type { RepoGroup } from "../generated/RepoGroup";
 import type { Settings } from "../generated/Settings";
 import type { ThemeList } from "../generated/ThemeList";
 import type { TokenTestResult } from "../generated/TokenTestResult";
+import type { WatchedRepoView } from "../generated/WatchedRepoView";
 
 /** Body of PUT /api/watched-repos (the spec names no type; owner/name pairs). */
 export interface WatchedReposBody {
@@ -65,6 +66,7 @@ export const api = {
   addGithubAccount: (token: string) => request<AccountView>("POST", "/api/accounts/github", { token }),
   removeAccount: (id: number) => request<void>("DELETE", `/api/accounts/${id}`),
   githubRepos: () => request<Array<RepoGroup>>("GET", "/api/github/repos"),
+  watchedRepos: () => request<Array<WatchedRepoView>>("GET", "/api/watched-repos"),
   setWatchedRepos: (body: WatchedReposBody) => request<void>("PUT", "/api/watched-repos", body),
   inbox: () => request<InboxResponse>("GET", "/api/inbox"),
   sync: () => request<void>("POST", "/api/sync"),

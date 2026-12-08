@@ -69,7 +69,7 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   { id: "inbox.prev", keys: "k", label: "Previous PR", scope: "inbox", group: INBOX_GROUP },
   { id: "inbox.done", keys: "e", label: "Mark done / undone", scope: "inbox", group: INBOX_GROUP },
   { id: "inbox.snooze", keys: "s", label: "Snooze", scope: "inbox", group: INBOX_GROUP },
-  { id: "inbox.filters", keys: "f", label: "Filters", scope: "inbox", group: INBOX_GROUP },
+  { id: "inbox.filters", keys: "f", label: "Open on GitHub", scope: "inbox", group: INBOX_GROUP },
   ...sections.map<Shortcut>((name, i) => ({
     id: `inbox.section.${i + 1}`,
     keys: String(i + 1),

@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use prr_core::db::{Account, DbError};
 use prr_core::model::{
     AccountView, AppState as AppStateDto, InboxResponse, LocalUpdate, PrSummary, RepoGroup,
-    SecretStoreKind, ServerEvent, TokenTestResult,
+    SecretStoreKind, ServerEvent, TokenTestResult, WatchedRepoView,
 };
 use prr_core::secrets::{SecretError, StoreKind};
 use prr_forge::{ForgeAdapter, ForgeError};
@@ -37,7 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/accounts/github", post(add_account))
         .route("/api/accounts/{id}", delete(remove_account))
         .route("/api/github/repos", get(github_repos))
-        .route("/api/watched-repos", put(put_watched))
+        .route("/api/watched-repos", get(get_watched).put(put_watched))
         .route("/api/inbox", get(get_inbox))
         .route("/api/sync", post(sync_now))
         .route("/api/prs/{key}/local", put(put_local))
@@ -67,7 +67,11 @@ impl ApiError {
     }
 
     fn no_account() -> Self {
-        Self::new(StatusCode::CONFLICT, "noAccount", "no GitHub account connected")
+        Self::new(
+            StatusCode::CONFLICT,
+            "noAccount",
+            "no GitHub account connected",
+        )
     }
 
     fn internal(e: impl std::fmt::Display) -> Self {
@@ -267,6 +271,29 @@ async fn put_watched(
     st.db.replace_watched_repos(account.id, repos).await?;
     st.sync.trigger();
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn get_watched(State(st): State<AppState>) -> ApiResult<Json<Vec<WatchedRepoView>>> {
+    let Some(account) = st
+        .db
+        .list_accounts()
+        .await?
+        .into_iter()
+        .find(|a| a.forge == "github")
+    else {
+        return Ok(Json(Vec::new()));
+    };
+    let repos = st.db.list_watched_repos(account.id).await?;
+    Ok(Json(
+        repos
+            .into_iter()
+            .map(|w| WatchedRepoView {
+                owner: w.owner,
+                name: w.repo,
+                enabled: w.enabled,
+            })
+            .collect(),
+    ))
 }
 
 // ---- inbox ----

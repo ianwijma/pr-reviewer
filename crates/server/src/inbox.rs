@@ -25,7 +25,9 @@ fn is_done(local: &PrLocal, head_sha: &str) -> bool {
 /// Snoozed until a time, or until the PR is updated past the stored `updatedAt`.
 fn is_snoozed(local: &PrLocal, updated_at: Timestamp, now: Timestamp) -> bool {
     local.snoozed_until.is_some_and(|t| now < t)
-        || local.snooze_until_update_at.is_some_and(|u| updated_at <= u)
+        || local
+            .snooze_until_update_at
+            .is_some_and(|u| updated_at <= u)
 }
 
 /// Sections and local fields of one PR after applying its local state.
@@ -42,9 +44,7 @@ pub fn apply_local(mut pr: PrSummary, local: Option<&PrLocal>, now: Timestamp) -
         pr.sections = vec![Section::Done];
     } else if is_snoozed(local, pr.updated_at, now) {
         pr.snoozed_until = local.snoozed_until.filter(|t| now < *t);
-        pr.snooze_until_update_at = local
-            .snooze_until_update_at
-            .filter(|u| pr.updated_at <= *u);
+        pr.snooze_until_update_at = local.snooze_until_update_at.filter(|u| pr.updated_at <= *u);
         pr.sections = vec![Section::Snoozed];
     }
     pr
@@ -61,13 +61,15 @@ pub fn build(
         locals.iter().map(|l| (l.pr_key.as_str(), l)).collect();
     let mut prs: Vec<PrSummary> = rows
         .iter()
-        .filter_map(|r| match serde_json::from_str::<PrSummary>(&r.summary_json) {
-            Ok(pr) => Some(pr),
-            Err(e) => {
-                tracing::warn!("skipping unreadable cache row: {e}");
-                None
-            }
-        })
+        .filter_map(
+            |r| match serde_json::from_str::<PrSummary>(&r.summary_json) {
+                Ok(pr) => Some(pr),
+                Err(e) => {
+                    tracing::warn!("skipping unreadable cache row: {e}");
+                    None
+                }
+            },
+        )
         .map(|pr| {
             let local = local_by_key.get(pr.pr_key.as_str()).copied();
             apply_local(pr, local, now)
@@ -79,8 +81,7 @@ pub fn build(
             .then_with(|| a.pr_key.cmp(&b.pr_key))
     });
 
-    let mut section_counts: HashMap<Section, u32> =
-        ALL_SECTIONS.iter().map(|s| (*s, 0)).collect();
+    let mut section_counts: HashMap<Section, u32> = ALL_SECTIONS.iter().map(|s| (*s, 0)).collect();
     let mut repo_counts: HashMap<String, u32> = HashMap::new();
     for pr in &prs {
         for s in &pr.sections {
@@ -108,9 +109,7 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prr_core::model::{
-        Author, CiState, Forge, MyState, PrRef, PrState, ReviewDecision,
-    };
+    use prr_core::model::{Author, CiState, Forge, MyState, PrRef, PrState, ReviewDecision};
 
     fn ts(s: &str) -> Timestamp {
         s.parse().unwrap()

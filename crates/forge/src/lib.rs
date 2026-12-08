@@ -137,7 +137,10 @@ mod tests {
         assert!(a.caps().labels);
         let v = a.viewer().await.unwrap();
         assert_eq!(serde_json::to_value(&v).unwrap()["id"], "9007199254740993");
-        assert!(matches!(a.test_token().await, Err(ForgeError::TokenInvalid)));
+        assert!(matches!(
+            a.test_token().await,
+            Err(ForgeError::TokenInvalid)
+        ));
     }
 
     #[test]

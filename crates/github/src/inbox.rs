@@ -302,7 +302,8 @@ mod tests {
             assert_eq!(
                 chunks
                     .iter()
-                    .filter(|c| c.contains(&format!("repo:{o}/{r} ")) || c.ends_with(&format!("repo:{o}/{r}")))
+                    .filter(|c| c.contains(&format!("repo:{o}/{r} "))
+                        || c.ends_with(&format!("repo:{o}/{r}")))
                     .count(),
                 1
             );
@@ -313,7 +314,9 @@ mod tests {
     #[test]
     fn query_has_aliases_and_cursors() {
         let q = build_query("InboxMore", &["authored".into(), "watched0".into()], true);
-        assert!(q.starts_with("query InboxMore($q0: String!, $a0: String!, $q1: String!, $a1: String!)"));
+        assert!(q.starts_with(
+            "query InboxMore($q0: String!, $a0: String!, $q1: String!, $a1: String!)"
+        ));
         assert!(q.contains("watched0: search(query: $q1, type: ISSUE, first: 50, after: $a1)"));
         assert!(q.contains("rateLimit { cost remaining limit resetAt }"));
         assert!(q.contains("fragment PrSummary on PullRequest"));

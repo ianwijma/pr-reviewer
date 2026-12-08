@@ -80,7 +80,9 @@ pub struct FileStore {
 
 impl std::fmt::Debug for FileStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FileStore").field("path", &self.path).finish_non_exhaustive()
+        f.debug_struct("FileStore")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
     }
 }
 
@@ -100,8 +102,13 @@ impl FileStore {
         match std::fs::read_to_string(&self.path) {
             Ok(s) if s.trim().is_empty() => Ok(BTreeMap::new()),
             // serde errors can quote file content, so keep only the position
-            Ok(s) => serde_json::from_str(&s)
-                .map_err(|e| self.err(format!("invalid JSON at line {} column {}", e.line(), e.column()))),
+            Ok(s) => serde_json::from_str(&s).map_err(|e| {
+                self.err(format!(
+                    "invalid JSON at line {} column {}",
+                    e.line(),
+                    e.column()
+                ))
+            }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
             Err(e) => Err(self.err(e)),
         }
@@ -184,7 +191,10 @@ impl SecretStore for MemoryStore {
     }
 
     fn set(&self, key: &str, value: &str) -> SecretResult<()> {
-        self.map.lock().unwrap().insert(key.to_owned(), value.to_owned());
+        self.map
+            .lock()
+            .unwrap()
+            .insert(key.to_owned(), value.to_owned());
         Ok(())
     }
 
@@ -303,13 +313,20 @@ mod tests {
         assert!(!format!("{s:?}").contains("FAKE"));
         assert_eq!(s.kind(), StoreKind::File);
         // a second instance reads what the first wrote
-        assert_eq!(FileStore::new(&path).get("k").unwrap().as_deref(), Some(FAKE));
+        assert_eq!(
+            FileStore::new(&path).get("k").unwrap().as_deref(),
+            Some(FAKE)
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600);
-            let dmode = std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777;
+            let dmode = std::fs::metadata(path.parent().unwrap())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
             assert_eq!(dmode, 0o700);
         }
     }

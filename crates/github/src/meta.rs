@@ -145,14 +145,20 @@ mod tests {
         assert_eq!(m.oauth_scopes.unwrap(), vec!["repo", "read:org"]);
         assert_eq!(m.retry_after, Some(Duration::from_secs(7)));
         assert_eq!(m.link_next.as_deref(), Some("https://x/user/repos?page=2"));
-        assert_eq!(m.accepted_permissions.as_deref(), Some("pull_requests=read"));
+        assert_eq!(
+            m.accepted_permissions.as_deref(),
+            Some("pull_requests=read")
+        );
     }
 
     #[test]
     fn sso_variants_and_absent_scopes() {
         let m = parse_meta(
             403,
-            &headers(&[("x-github-sso", "required; url=https://github.com/orgs/o/sso?x=1")]),
+            &headers(&[(
+                "x-github-sso",
+                "required; url=https://github.com/orgs/o/sso?x=1",
+            )]),
         );
         assert_eq!(
             m.sso,
@@ -161,7 +167,10 @@ mod tests {
             })
         );
         assert!(m.oauth_scopes.is_none());
-        let m = parse_meta(200, &headers(&[("x-github-sso", "partial-results; organizations=12,34")]));
+        let m = parse_meta(
+            200,
+            &headers(&[("x-github-sso", "partial-results; organizations=12,34")]),
+        );
         assert_eq!(
             m.sso,
             Some(Sso::PartialResults {

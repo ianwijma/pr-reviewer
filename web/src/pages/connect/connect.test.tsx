@@ -39,7 +39,9 @@ const testResult: TokenTestResult = {
   warnings: ["Org needs SSO approval"],
 };
 
-function setup(opts: { state?: unknown; repos?: RepoGroup[]; reposFail?: boolean } = {}) {
+function setup(
+  opts: { state?: unknown; repos?: RepoGroup[]; reposFail?: boolean; watched?: Array<{ owner: string; name: string; enabled: boolean }> } = {},
+) {
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -53,6 +55,7 @@ function setup(opts: { state?: unknown; repos?: RepoGroup[]; reposFail?: boolean
       let status = 200;
       if (path === "/api/state") data = opts.state ?? noAccountState;
       else if (path === "/api/inbox") data = { prs: [], sectionCounts: {}, repoCounts: {}, budget: null, truncated: [] };
+      else if (path === "/api/watched-repos" && method === "GET") data = opts.watched ?? [];
       else if (path === "/api/accounts/github/test") data = testResult;
       else if (path === "/api/accounts/github") data = { id: 1, forge: "github", host: "github.com", login: "octo", tokenKind: "fineGrained", createdAt: "x" };
       else if (path === "/api/github/repos") {
@@ -131,6 +134,16 @@ describe("connect step 2 and 3", () => {
     await user.type(screen.getByLabelText("Search repos"), "dot");
     expect(await names()).toEqual(["ian/dotfiles"]);
     expectAllHooked(panel());
+  });
+
+  it("preselects the watched repos instead of the suggested ones", async () => {
+    const user = userEvent.setup();
+    setup({ watched: [{ owner: "ian", name: "dotfiles", enabled: true }] });
+    await toStep2(user);
+    await screen.findByText("ian/dotfiles");
+    const checked = () =>
+      [...document.querySelectorAll("[data-prr='connect-repos.group.repo'][aria-checked='true']")].map((e) => e.getAttribute("aria-label"));
+    await waitFor(() => expect(checked()).toEqual(["ian/dotfiles"]));
   });
 
   it("shows an error with retry when repos fail", async () => {

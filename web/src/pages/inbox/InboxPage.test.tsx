@@ -33,7 +33,7 @@ interface Opts {
   inboxStatus?: number;
 }
 
-function renderInbox(opts: Opts = {}) {
+function renderInbox(opts: Opts & { path?: string } = {}) {
   const db = { prs: opts.prs ?? [] };
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
   FakeEventSource.instances = [];
@@ -72,9 +72,9 @@ function renderInbox(opts: Opts = {}) {
     }),
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = makeRouter(createMemoryHistory({ initialEntries: ["/inbox"] }));
+  const router = makeRouter(createMemoryHistory({ initialEntries: [opts.path ?? "/inbox"] }));
   const utils = render(<App router={router} queryClient={queryClient} live={new LiveStore()} />);
-  return { calls, utils, db };
+  return { calls, utils, db, router };
 }
 
 const rowEls = () => Array.from(document.querySelectorAll<HTMLElement>('[data-prr="inbox.list.row"]'));
@@ -379,6 +379,47 @@ describe("done and snooze", () => {
     fireEvent.click(within(picker).getByRole("button", { name: "Unsnooze" }));
     await waitFor(() => expect(rowTitles()).toEqual([]));
     expect(calls.find((c) => c.method === "PUT" && c.path.endsWith("/local"))?.body).toEqual({ snooze: null });
+  });
+});
+
+describe("palette search params", () => {
+  const mixed = () => [
+    makePr(1, { title: "Web review", repo: "acme/web" }),
+    makePr(2, { title: "Api review", repo: "acme/api" }),
+    makePr(3, { title: "Api mine", repo: "acme/api", section: "mine" }),
+  ];
+
+  it("?focus= focuses the row, switching to its section", async () => {
+    const { router } = renderInbox({ prs: mixed(), path: `/inbox?focus=${encodeURIComponent("github:github.com:acme:api:3")}` });
+    await screen.findByText("Api mine");
+    expect(rowTitles()).toEqual(["Api mine"]);
+    expect(focusedTitle()).toBe("Api mine");
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+  });
+
+  it("?focus= moves the focus to a later row of the current section", async () => {
+    renderInbox({
+      prs: [
+        makePr(1, { title: "First", updatedAt: new Date(Date.now() - 1 * HOUR).toISOString() }),
+        makePr(2, { title: "Second", updatedAt: new Date(Date.now() - 2 * HOUR).toISOString() }),
+        makePr(3, { title: "Third", updatedAt: new Date(Date.now() - 3 * HOUR).toISOString() }),
+      ],
+      path: `/inbox?focus=${encodeURIComponent("github:github.com:acme:web:3")}`,
+    });
+    await screen.findByText("Third");
+    expect(focusedTitle()).toBe("Third");
+  });
+
+  it("?repo= sets the repo filter", async () => {
+    renderInbox({ prs: mixed(), path: "/inbox?repo=acme%2Fapi" });
+    await screen.findByText("Api review");
+    expect(rowTitles()).toEqual(["Api review"]);
+  });
+
+  it("?section= opens that section", async () => {
+    renderInbox({ prs: mixed(), path: "/inbox?section=mine" });
+    await screen.findByText("Api mine");
+    expect(rowTitles()).toEqual(["Api mine"]);
   });
 });
 

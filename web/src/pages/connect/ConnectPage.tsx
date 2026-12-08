@@ -6,6 +6,7 @@ import {
   useGithubRepos,
   useSetWatchedRepos,
   useSync,
+  useWatchedRepos,
 } from "../../api/hooks";
 import { useUiStore } from "../../keys/ui";
 import "./connect.css";
@@ -43,12 +44,22 @@ export function ConnectPage() {
   const login = savedLogin ?? account?.login;
   const hasAccount = login !== undefined;
 
-  // Suggested repos start ticked once the list arrives.
+  const watched = useWatchedRepos(step >= 2);
+  const watchedSettled = watched.isSuccess || watched.isError;
+
+  // Already watched repos start ticked; with none, the suggested ones are.
   useEffect(() => {
-    if (selected === null && repos.data) {
-      setSelected(new Set(repos.data.flatMap((g) => g.repos).filter((r) => r.suggested).map(repoKey)));
+    if (selected === null && repos.data && watchedSettled) {
+      const current = (watched.data ?? []).filter((w) => w.enabled).map(repoKey);
+      setSelected(
+        new Set(
+          current.length > 0
+            ? current
+            : repos.data.flatMap((g) => g.repos).filter((r) => r.suggested).map(repoKey),
+        ),
+      );
     }
-  }, [repos.data, selected]);
+  }, [repos.data, watched.data, watchedSettled, selected]);
 
   const toggle = useCallback((key: string) => {
     setSelected((prev) => {

@@ -64,18 +64,40 @@ impl Env {
 #[tokio::test]
 async fn settings_round_trip() {
     let e = start().await;
-    let v: Value = e.get("/api/settings").send().await.unwrap().json().await.unwrap();
-    assert_eq!(v, json!({"theme": "raycast", "modes": {}, "sort": "newestActivity"}));
+    let v: Value = e
+        .get("/api/settings")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        v,
+        json!({"theme": "raycast", "modes": {}, "sort": "newestActivity"})
+    );
 
-    let body = json!({"theme": "linear", "modes": {"linear": "dark", "raycast": "light"}, "sort": "size"});
+    let body =
+        json!({"theme": "linear", "modes": {"linear": "dark", "raycast": "light"}, "sort": "size"});
     let r = e.put_settings(&body).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::OK);
     assert_eq!(r.json::<Value>().await.unwrap(), body);
 
-    let v: Value = e.get("/api/settings").send().await.unwrap().json().await.unwrap();
+    let v: Value = e
+        .get("/api/settings")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(v, body);
 
-    let r = e.put_settings(&json!({"theme": "", "modes": {}, "sort": "size"})).send().await.unwrap();
+    let r = e
+        .put_settings(&json!({"theme": "", "modes": {}, "sort": "size"}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 }
 
@@ -86,27 +108,53 @@ async fn themes_listing_with_user_dir() {
     e.write_theme("my theme.css", "a{}");
     e.write_theme("notes.txt", "x");
     e.write_theme("bad$name.css", "x");
-    let v: Value = e.get("/api/themes").send().await.unwrap().json().await.unwrap();
+    let v: Value = e
+        .get("/api/themes")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let themes = v["themes"].as_array().unwrap();
     assert_eq!(themes.len(), 13);
     let ids: Vec<&str> = themes.iter().map(|t| t["id"].as_str().unwrap()).collect();
-    for b in ["raycast", "linear", "gmail", "arc", "cursor", "chatgpt", "discord", "win95", "aqua", "gnome", "kde"] {
+    for b in [
+        "raycast", "linear", "gmail", "arc", "cursor", "chatgpt", "discord", "win95", "aqua",
+        "gnome", "kde",
+    ] {
         assert!(ids.contains(&b), "{b}");
     }
-    let t = themes.iter().find(|t| t["id"] == "user:twitch.css").unwrap();
+    let t = themes
+        .iter()
+        .find(|t| t["id"] == "user:twitch.css")
+        .unwrap();
     assert_eq!(t["name"], "twitch");
     assert_eq!(t["builtin"], false);
     assert_eq!(t["file"], "twitch.css");
     assert!(ids.contains(&"user:my theme.css"));
-    assert!(!ids.iter().any(|i| i.contains("notes") || i.contains("bad$")));
+    assert!(
+        !ids.iter()
+            .any(|i| i.contains("notes") || i.contains("bad$"))
+    );
     let kde = themes.iter().find(|t| t["id"] == "kde").unwrap();
     assert_eq!(kde["name"], "KDE Plasma 6");
     assert_eq!(kde["builtin"], true);
-    assert_eq!(v["userFolder"], e.dir.path().join("themes").to_string_lossy().as_ref());
+    assert_eq!(
+        v["userFolder"],
+        e.dir.path().join("themes").to_string_lossy().as_ref()
+    );
 
     // Rescanned on each request.
     e.write_theme("late.css", "a{}");
-    let v: Value = e.get("/api/themes").send().await.unwrap().json().await.unwrap();
+    let v: Value = e
+        .get("/api/themes")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(v["themes"].as_array().unwrap().len(), 14);
 }
 
@@ -122,7 +170,11 @@ async fn user_theme_is_served_as_css() {
     let r = e.get("/themes/user/my%20theme.css").send().await.unwrap();
     assert_eq!(r.status(), StatusCode::OK);
     // No cookie: guard says 403.
-    let r = e.c.get(format!("http://{}/themes/user/twitch.css", e.addr)).send().await.unwrap();
+    let r =
+        e.c.get(format!("http://{}/themes/user/twitch.css", e.addr))
+            .send()
+            .await
+            .unwrap();
     assert_eq!(r.status(), StatusCode::FORBIDDEN);
 }
 
@@ -186,7 +238,10 @@ async fn index_builtin_dark() {
     e.put_settings(&body).send().await.unwrap();
     for p in ["/", "/inbox/some/route"] {
         let html = e.get(p).send().await.unwrap().text().await.unwrap();
-        assert!(html.contains("data-prr-theme=\"linear\" data-theme=\"dark\""), "{html}");
+        assert!(
+            html.contains("data-prr-theme=\"linear\" data-theme=\"dark\""),
+            "{html}"
+        );
         assert!(html.contains("href=\"/themes/linear.css\""), "{html}");
         assert!(!html.contains("raycast"));
     }
@@ -199,17 +254,32 @@ async fn index_user_theme_and_fallback() {
     e.write_theme("my theme.css", "a{}");
     let set = |t: &str, m: &str| json!({"theme": t, "modes": {t: m}, "sort": "newestActivity"});
 
-    e.put_settings(&set("user:twitch.css", "light")).send().await.unwrap();
+    e.put_settings(&set("user:twitch.css", "light"))
+        .send()
+        .await
+        .unwrap();
     let html = e.index().await;
-    assert!(html.contains("data-prr-theme=\"user:twitch.css\" data-theme=\"light\""), "{html}");
+    assert!(
+        html.contains("data-prr-theme=\"user:twitch.css\" data-theme=\"light\""),
+        "{html}"
+    );
     assert!(html.contains("href=\"/themes/user/twitch.css\""), "{html}");
 
-    e.put_settings(&set("user:my theme.css", "dark")).send().await.unwrap();
+    e.put_settings(&set("user:my theme.css", "dark"))
+        .send()
+        .await
+        .unwrap();
     let html = e.index().await;
-    assert!(html.contains("href=\"/themes/user/my%20theme.css\""), "{html}");
+    assert!(
+        html.contains("href=\"/themes/user/my%20theme.css\""),
+        "{html}"
+    );
 
     // Missing user theme falls back to raycast; the mode is raycast's own (system).
-    e.put_settings(&set("user:gone.css", "dark")).send().await.unwrap();
+    e.put_settings(&set("user:gone.css", "dark"))
+        .send()
+        .await
+        .unwrap();
     let html = e.index().await;
     assert!(html.contains("data-prr-theme=\"raycast\""), "{html}");
     assert!(!html.contains("data-theme="), "{html}");
@@ -240,8 +310,18 @@ async fn index_system_mode_has_no_data_theme_and_etag_varies() {
     assert_ne!(etag1, etag2);
 
     // Conditional request with the old etag no longer matches.
-    let r = e.get("/").header("if-none-match", &etag1).send().await.unwrap();
+    let r = e
+        .get("/")
+        .header("if-none-match", &etag1)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), StatusCode::OK);
-    let r = e.get("/").header("if-none-match", &etag2).send().await.unwrap();
+    let r = e
+        .get("/")
+        .header("if-none-match", &etag2)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), StatusCode::NOT_MODIFIED);
 }

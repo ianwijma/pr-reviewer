@@ -1,17 +1,15 @@
 import { useMemo, useState } from "react";
-import { useInbox, useSetWatchedRepos } from "../../api/hooks";
+import { useInbox, useSetWatchedRepos, useWatchedRepos } from "../../api/hooks";
 import { LaterTab } from "./LaterTab";
 import { RepoPicker } from "./RepoPicker";
 
-/**
- * The watched list. The server has no GET for it yet, so it is read from the repos the inbox
- * counts (`repoCounts`, keyed `owner/name`).
- */
+/** The watched list (GET /api/watched-repos); open PR counts come from the inbox. */
 export function ReposTab() {
   const inbox = useInbox();
+  const list = useWatchedRepos();
   const save = useSetWatchedRepos();
   const [picking, setPicking] = useState(false);
-  const watched = useMemo(() => Object.keys(inbox.data?.repoCounts ?? {}).sort(), [inbox.data]);
+  const watched = useMemo(() => (list.data ?? []).map((w) => `${w.owner}/${w.name}`).sort(), [list.data]);
   const counts = inbox.data?.repoCounts ?? {};
   const split = (full: string) => ({ owner: full.slice(0, full.indexOf("/")), name: full.slice(full.indexOf("/") + 1) });
 

@@ -18,8 +18,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(tab: string) {
-  const r = renderWithData({ path: `/settings/${tab}` });
+async function open(tab: string, extra: { watched?: Array<{ owner: string; name: string }> } = {}) {
+  const r = renderWithData({ path: `/settings/${tab}`, ...extra });
   await waitFor(() => expect(document.querySelector(`[data-prr="settings.content"][data-tab="${tab}"]`)).not.toBeNull());
   return r;
 }
@@ -94,6 +94,16 @@ describe("settings", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
     const put = calls.find((c) => c.method === "PUT" && c.path === "/api/watched-repos")!;
     expect(put.body).toEqual({ repos: [{ owner: "acme", name: "api" }, { owner: "acme", name: "web" }] });
+  });
+
+  it("Repos keeps a watched repo with zero PRs when another is removed", async () => {
+    const { calls } = await open("repos", {
+      watched: [{ owner: "acme", name: "api" }, { owner: "acme", name: "idle" }],
+    });
+    expect(await screen.findByText("acme/idle")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove acme/api" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ repos: [{ owner: "acme", name: "idle" }] });
   });
 
   it("Repos picker saves the checked set", async () => {

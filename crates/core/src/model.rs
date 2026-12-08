@@ -420,6 +420,16 @@ pub enum SecretStoreKind {
     File,
 }
 
+/// One watched repo as returned by `GET /api/watched-repos`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WatchedRepoView {
+    pub owner: String,
+    pub name: String,
+    pub enabled: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -497,7 +507,10 @@ mod tests {
         assert_eq!(v["author"]["isBot"], true);
         assert_eq!(v["myState"], "changedSinceReview");
         assert_eq!(v["ciState"], "none");
-        assert_eq!(v["sections"], json!(["reviewRequested", "changesSinceReview"]));
+        assert_eq!(
+            v["sections"],
+            json!(["reviewRequested", "changesSinceReview"])
+        );
         assert!(v.get("doneUntilSha").is_some_and(|x| x.is_null()));
         let back: PrSummary = serde_json::from_value(v).unwrap();
         assert_eq!(back, sample_summary());

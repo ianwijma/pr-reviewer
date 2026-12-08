@@ -18,7 +18,11 @@ impl AssetSource for Fake {
     }
 }
 
-async fn start() -> (SocketAddr, tokio::task::JoinHandle<anyhow::Result<()>>, Client) {
+async fn start() -> (
+    SocketAddr,
+    tokio::task::JoinHandle<anyhow::Result<()>>,
+    Client,
+) {
     let db = prr_core::db::Db::open_in_memory().await.unwrap();
     let paths = prr_core::paths::Paths::new(std::env::temp_dir().join("prr-security-test"));
     let cfg = ServerConfig::new(0, TOKEN.into(), Arc::new(Fake), paths, db);
@@ -123,7 +127,11 @@ async fn health_without_cookie_and_no_cors() {
     let (a, _h, c) = start().await;
     let r = c.get(url(a, "/api/health")).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::OK);
-    assert!(r.headers().keys().all(|k| !k.as_str().starts_with("access-control-")));
+    assert!(
+        r.headers()
+            .keys()
+            .all(|k| !k.as_str().starts_with("access-control-"))
+    );
     assert_eq!(r.text().await.unwrap(), r#"{"ok":true}"#);
 }
 
@@ -137,7 +145,11 @@ async fn html_has_csp_and_hardening_headers() {
     assert!(csp.ends_with("frame-ancestors 'none'"));
     assert_eq!(r.headers()["x-content-type-options"], "nosniff");
     assert_eq!(r.headers()["referrer-policy"], "no-referrer");
-    assert!(r.headers().keys().all(|k| !k.as_str().starts_with("access-control-")));
+    assert!(
+        r.headers()
+            .keys()
+            .all(|k| !k.as_str().starts_with("access-control-"))
+    );
 }
 
 #[tokio::test]

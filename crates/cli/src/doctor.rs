@@ -50,7 +50,12 @@ impl Check {
 }
 
 pub fn render(checks: &[Check]) -> String {
-    let w = checks.iter().map(|c| c.name.chars().count()).max().unwrap_or(5).max(5);
+    let w = checks
+        .iter()
+        .map(|c| c.name.chars().count())
+        .max()
+        .unwrap_or(5)
+        .max(5);
     let mut out = String::new();
     let _ = writeln!(out, "{:<w$}  {:<6}  DETAIL", "CHECK", "STATUS");
     let _ = writeln!(out, "{:-<w$}  {:-<6}  {:-<40}", "", "", "");
@@ -76,19 +81,29 @@ pub async fn run() -> Result<bool> {
             Some(db)
         }
         Err(e) => {
-            checks.push(Check::new("database", Level::Fail, format!("cannot open: {e}")));
+            checks.push(Check::new(
+                "database",
+                Level::Fail,
+                format!("cannot open: {e}"),
+            ));
             None
         }
     };
 
     let selection = prr_core::secrets::select_store(&paths.tokens());
-    checks.push(secret_store_check(selection.store.kind(), selection.warning.as_deref()));
+    checks.push(secret_store_check(
+        selection.store.kind(),
+        selection.warning.as_deref(),
+    ));
 
     if let Some(db) = &db {
         account_checks(db, selection.store.as_ref(), &mut checks).await;
     }
 
-    match std::env::var(LIVE_ENV).ok().filter(|t| !t.trim().is_empty()) {
+    match std::env::var(LIVE_ENV)
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+    {
         Some(token) => {
             let repo = std::env::var(LIVE_REPO_ENV)
                 .ok()
@@ -116,7 +131,11 @@ fn config_dir_check(paths: &prr_core::paths::Paths) -> Check {
         std::fs::remove_file(&f)
     };
     match probe() {
-        Ok(()) => Check::new("config dir", Level::Ok, format!("{} is writable", paths.dir().display())),
+        Ok(()) => Check::new(
+            "config dir",
+            Level::Ok,
+            format!("{} is writable", paths.dir().display()),
+        ),
         Err(e) => Check::new(
             "config dir",
             Level::Fail,
@@ -128,9 +147,17 @@ fn config_dir_check(paths: &prr_core::paths::Paths) -> Check {
 fn secret_store_check(kind: StoreKind, warning: Option<&str>) -> Check {
     match (kind, warning) {
         (StoreKind::Keyring, _) => Check::new("secret store", Level::Ok, "system keychain"),
-        (StoreKind::File, Some(w)) => Check::new("secret store", Level::Warn, format!("file fallback: {w}")),
-        (StoreKind::File, None) => Check::new("secret store", Level::Info, "token file (PRR_SECRETS=file)"),
-        (StoreKind::Memory, _) => Check::new("secret store", Level::Info, "memory (PRR_SECRETS=memory, tokens are lost on exit)"),
+        (StoreKind::File, Some(w)) => {
+            Check::new("secret store", Level::Warn, format!("file fallback: {w}"))
+        }
+        (StoreKind::File, None) => {
+            Check::new("secret store", Level::Info, "token file (PRR_SECRETS=file)")
+        }
+        (StoreKind::Memory, _) => Check::new(
+            "secret store",
+            Level::Info,
+            "memory (PRR_SECRETS=memory, tokens are lost on exit)",
+        ),
     }
 }
 
@@ -138,12 +165,20 @@ async fn account_checks(db: &prr_core::db::Db, secrets: &dyn SecretStore, checks
     let accounts = match db.list_accounts().await {
         Ok(a) => a,
         Err(e) => {
-            checks.push(Check::new("account", Level::Fail, format!("cannot read accounts: {e}")));
+            checks.push(Check::new(
+                "account",
+                Level::Fail,
+                format!("cannot read accounts: {e}"),
+            ));
             return;
         }
     };
     let Some(account) = accounts.into_iter().find(|a| a.forge == "github") else {
-        checks.push(Check::new("account", Level::Fail, "none (run `prr auth add github`)"));
+        checks.push(Check::new(
+            "account",
+            Level::Fail,
+            "none (run `prr auth add github`)",
+        ));
         checks.push(Check::new("token", Level::Info, "no account"));
         checks.push(Check::new("watched repos", Level::Info, "0"));
         return;
@@ -166,11 +201,19 @@ async fn account_checks(db: &prr_core::db::Db, secrets: &dyn SecretStore, checks
     let token = match secrets.get(&account.keychain_ref) {
         Ok(Some(t)) => t,
         Ok(None) => {
-            checks.push(Check::new("token", Level::Fail, "missing from the secret store"));
+            checks.push(Check::new(
+                "token",
+                Level::Fail,
+                "missing from the secret store",
+            ));
             return;
         }
         Err(e) => {
-            checks.push(Check::new("token", Level::Fail, format!("secret store: {e}")));
+            checks.push(Check::new(
+                "token",
+                Level::Fail,
+                format!("secret store: {e}"),
+            ));
             return;
         }
     };
@@ -212,7 +255,11 @@ async fn account_checks(db: &prr_core::db::Db, secrets: &dyn SecretStore, checks
             Level::Fail,
             "GitHub rejected it (invalid or revoked); run `prr auth add github`",
         )),
-        Err(e) => checks.push(Check::new("token", Level::Fail, format!("cannot check: {e}"))),
+        Err(e) => checks.push(Check::new(
+            "token",
+            Level::Fail,
+            format!("cannot check: {e}"),
+        )),
     }
 }
 

@@ -54,7 +54,9 @@ impl From<SecretError> for AccountError {
 /// Trim and check a pasted token.
 pub fn clean_token(raw: &str) -> Result<String, AccountError> {
     let t = raw.trim();
-    if t.is_empty() || t.len() > MAX_TOKEN_LEN || t.chars().any(|c| c.is_whitespace() || c.is_control())
+    if t.is_empty()
+        || t.len() > MAX_TOKEN_LEN
+        || t.chars().any(|c| c.is_whitespace() || c.is_control())
     {
         return Err(AccountError::BadToken);
     }

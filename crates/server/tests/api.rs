@@ -108,7 +108,9 @@ async fn start(github: &str, interval: Duration) -> Env {
 }
 
 fn enc(key: &str) -> String {
-    key.replace(':', "%3A").replace('/', "%2F").replace('#', "%23")
+    key.replace(':', "%3A")
+        .replace('/', "%2F")
+        .replace('#', "%23")
 }
 
 impl Env {
@@ -135,20 +137,24 @@ impl Env {
         self.send(self.req(reqwest::Method::GET, path)).await
     }
     async fn post(&self, path: &str, body: &Value) -> (u16, Value) {
-        self.send(self.req(reqwest::Method::POST, path).json(body)).await
+        self.send(self.req(reqwest::Method::POST, path).json(body))
+            .await
     }
     async fn post_empty(&self, path: &str) -> (u16, Value) {
         self.send(self.req(reqwest::Method::POST, path)).await
     }
     async fn put(&self, path: &str, body: &Value) -> (u16, Value) {
-        self.send(self.req(reqwest::Method::PUT, path).json(body)).await
+        self.send(self.req(reqwest::Method::PUT, path).json(body))
+            .await
     }
     async fn delete(&self, path: &str) -> (u16, Value) {
         self.send(self.req(reqwest::Method::DELETE, path)).await
     }
 
     async fn connect(&self, token: &str) {
-        let (s, v) = self.post("/api/accounts/github", &json!({ "token": token })).await;
+        let (s, v) = self
+            .post("/api/accounts/github", &json!({ "token": token }))
+            .await;
         assert_eq!(s, 200, "{v}");
     }
 
@@ -176,17 +182,24 @@ impl Env {
     }
 
     async fn wait_synced(&self) -> Value {
-        self.wait_inbox("first sync", |v| !v["syncedAt"].is_null()).await
+        self.wait_inbox("first sync", |v| !v["syncedAt"].is_null())
+            .await
     }
 
     /// The sync that includes the watched repo (all six fixture PRs).
     async fn wait_all_prs(&self) -> Value {
-        self.wait_inbox("six PRs", |v| v["prs"].as_array().is_some_and(|p| p.len() == 6))
-            .await
+        self.wait_inbox("six PRs", |v| {
+            v["prs"].as_array().is_some_and(|p| p.len() == 6)
+        })
+        .await
     }
 
     async fn events(&self) -> reqwest::Response {
-        let r = self.req(reqwest::Method::GET, "/api/events").send().await.unwrap();
+        let r = self
+            .req(reqwest::Method::GET, "/api/events")
+            .send()
+            .await
+            .unwrap();
         assert_eq!(r.status().as_u16(), 200);
         assert!(
             r.headers()["content-type"]
@@ -334,13 +347,17 @@ async fn connect_watch_inbox() {
     assert_eq!(v["accounts"], json!([]));
     assert_eq!(v["watchedRepoCount"], 0);
     assert_eq!(v["secretStore"], "keychain");
+    assert_eq!(e.get("/api/watched-repos").await, (200, json!([])));
     let (_, empty) = e.get("/api/inbox").await;
     assert_eq!(empty["prs"], json!([]));
     assert_eq!(empty["sectionCounts"]["done"], 0);
 
     // Test does not store.
     let (s, t) = e
-        .post("/api/accounts/github/test", &json!({ "token": CLASSIC_TOKEN }))
+        .post(
+            "/api/accounts/github/test",
+            &json!({ "token": CLASSIC_TOKEN }),
+        )
         .await;
     assert_eq!(s, 200);
     assert_eq!(t["login"], "ianwijma");
@@ -376,11 +393,24 @@ async fn connect_watch_inbox() {
     assert_eq!(s, 200);
     let first = &groups[0]["repos"][0];
     assert_eq!(first["suggested"], true);
-    assert!(groups.as_array().unwrap().iter().any(|g| g["owner"] == "ianwijma"));
+    assert!(
+        groups
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["owner"] == "ianwijma")
+    );
 
     // Watch, then the inbox fills (the account is already syncing).
     e.watch_sandbox().await;
     assert_eq!(e.get("/api/state").await.1["watchedRepoCount"], 1);
+    assert_eq!(
+        e.get("/api/watched-repos").await,
+        (
+            200,
+            json!([{ "owner": "ianwijma", "name": "prr-sandbox", "enabled": true }])
+        )
+    );
     let inbox = e
         .wait_inbox("watched PRs", |v| {
             v["prs"].as_array().is_some_and(|p| p.len() == 6)
@@ -521,12 +551,18 @@ async fn snooze_until_time_and_until_update() {
     assert_eq!(e.put(&path, &body).await.0, 204);
     let inbox = e.get("/api/inbox").await.1;
     assert_eq!(sections(&inbox, SANDBOX1), ["snoozed"]);
-    assert_eq!(pr(&inbox, SANDBOX1)["snoozeUntilUpdateAt"], pr(&inbox, SANDBOX1)["updatedAt"]);
+    assert_eq!(
+        pr(&inbox, SANDBOX1)["snoozeUntilUpdateAt"],
+        pr(&inbox, SANDBOX1)["updatedAt"]
+    );
 
     // Sync without change: still snoozed.
     assert_eq!(e.post_empty("/api/sync").await.0, 202);
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(sections(&e.get("/api/inbox").await.1, SANDBOX1), ["snoozed"]);
+    assert_eq!(
+        sections(&e.get("/api/inbox").await.1, SANDBOX1),
+        ["snoozed"]
+    );
 
     // The PR gets activity: back.
     v1.delete_async().await;
@@ -536,7 +572,9 @@ async fn snooze_until_time_and_until_update() {
     .await;
     assert_eq!(e.post_empty("/api/sync").await.0, 202);
     let inbox = e
-        .wait_inbox("update", |v| pr(v, SANDBOX1)["updatedAt"] == "2026-12-08T11:00:00Z")
+        .wait_inbox("update", |v| {
+            pr(v, SANDBOX1)["updatedAt"] == "2026-12-08T11:00:00Z"
+        })
         .await;
     assert!(sections(&inbox, SANDBOX1).contains(&"mine".to_owned()));
     assert!(pr(&inbox, SANDBOX1)["snoozeUntilUpdateAt"].is_null());
@@ -567,7 +605,10 @@ async fn token_invalid_banner_and_recovery() {
     assert_eq!(e.post_empty("/api/sync").await.0, 202);
     let seen = read_events(&mut ev, |v| v["type"] == "syncDone").await;
     for want in ["syncStarted", "budget", "inboxChanged", "bannerCleared"] {
-        assert!(seen.iter().any(|v| v["type"] == want), "missing {want}: {seen:?}");
+        assert!(
+            seen.iter().any(|v| v["type"] == want),
+            "missing {want}: {seen:?}"
+        );
     }
 }
 
@@ -619,15 +660,18 @@ async fn token_never_in_bodies_or_logs() {
 
     e.connect(CLASSIC_TOKEN).await;
     e.watch_sandbox().await;
-    e.wait_inbox("PRs", |v| v["prs"].as_array().is_some_and(|p| p.len() == 6)).await;
+    e.wait_inbox("PRs", |v| v["prs"].as_array().is_some_and(|p| p.len() == 6))
+        .await;
     e.get("/api/state").await;
     e.get("/api/github/repos").await;
     e.get("/api/themes").await;
     e.get("/api/settings").await;
     // Failures too.
-    e.post("/api/accounts/github/test", &json!({ "token": BAD_TOKEN })).await;
+    e.post("/api/accounts/github/test", &json!({ "token": BAD_TOKEN }))
+        .await;
     e.post("/api/accounts/github", &json!({ "nope": 1 })).await;
-    e.post("/api/accounts/github", &json!({ "token": "has space" })).await;
+    e.post("/api/accounts/github", &json!({ "token": "has space" }))
+        .await;
     e.connect(FINE_GRAINED_TOKEN).await;
     let seen = read_events(&mut ev, |v| v["type"] == "syncDone").await;
     let stream = serde_json::to_string(&seen).unwrap();

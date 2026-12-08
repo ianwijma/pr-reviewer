@@ -72,7 +72,9 @@ export interface Rendered {
 }
 
 /** Like renderApp, but also answers /api/themes, /api/github/repos and the inbox with data. */
-export function renderWithData(opts: { path?: string; inbox?: InboxResponse } = {}): Rendered {
+export function renderWithData(
+  opts: { path?: string; inbox?: InboxResponse; watched?: Array<{ owner: string; name: string }> } = {},
+): Rendered {
   const calls: Rendered["calls"] = [];
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -85,7 +87,13 @@ export function renderWithData(opts: { path?: string; inbox?: InboxResponse } = 
       let data: unknown = {};
       if (method === "GET" && path === "/api/state") data = baseState;
       else if (method === "GET" && path === "/api/inbox") data = opts.inbox ?? inboxWithPrs;
-      else if (method === "GET" && path === "/api/themes") data = themeList;
+      else if (method === "GET" && path === "/api/watched-repos") {
+        const fromInbox = Object.keys((opts.inbox ?? inboxWithPrs).repoCounts).map((full) => {
+          const [owner, name] = full.split("/");
+          return { owner, name };
+        });
+        data = (opts.watched ?? fromInbox).map((r) => ({ ...r, enabled: true }));
+      } else if (method === "GET" && path === "/api/themes") data = themeList;
       else if (method === "GET" && path === "/api/github/repos") data = repoGroups;
       else if (method === "PUT" && path === "/api/settings") data = body;
       return new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });

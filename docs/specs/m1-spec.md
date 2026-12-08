@@ -104,6 +104,7 @@ Done: row hidden from other sections and shown in Done while `head_sha == done_u
 | POST | `/api/accounts/github` | body `{token}`: test, then store in secrets and `account` |
 | DELETE | `/api/accounts/:id` | remove account and its secret |
 | GET | `/api/github/repos` | visible repos, grouped, `suggested` flag |
+| GET | `/api/watched-repos` | the watched set: `[{owner, name, enabled}]` (empty without account) |
 | PUT | `/api/watched-repos` | replace the watched set |
 | GET | `/api/inbox` | all cached PRs with sections, counts per section and repo, `syncedAt`, budget, truncation flags |
 | POST | `/api/sync` | refresh now |

@@ -10,9 +10,7 @@ use prr_core::model::{
 };
 use prr_forge::{ForgeAdapter, ForgeError, InboxQuery};
 use prr_github::{GitHubAdapter, GitHubClient, NoSleepClock};
-use prr_testkit::{
-    BAD_TOKEN, CLASSIC_TOKEN, FINE_GRAINED_TOKEN, FakeGitHub, RESET_EPOCH, pr_node,
-};
+use prr_testkit::{BAD_TOKEN, CLASSIC_TOKEN, FINE_GRAINED_TOKEN, FakeGitHub, RESET_EPOCH, pr_node};
 use serde_json::{Value, json};
 
 fn adapter(base: &str, token: &str) -> (GitHubAdapter, Arc<NoSleepClock>) {
@@ -55,7 +53,11 @@ async fn viewer_and_classic_token() {
     assert_eq!(t.token_kind, TokenKind::Classic);
     assert_eq!(t.scopes_found, vec!["repo", "read:org"]);
     assert!(t.missing_scopes.is_empty());
-    assert!(t.optional_scopes.iter().any(|s| s.contains("Contents") && s.contains("merging")));
+    assert!(
+        t.optional_scopes
+            .iter()
+            .any(|s| s.contains("Contents") && s.contains("merging"))
+    );
 }
 
 #[tokio::test]
@@ -137,7 +139,11 @@ async fn inbox_maps_sections_my_state_and_fields() {
     let p2 = by_key(&page.prs, "github:github.com/ianwijma/prr-sandbox#2");
     assert_eq!(
         p2.sections,
-        vec![Section::ReviewRequested, Section::ChangesSinceReview, Section::Watched]
+        vec![
+            Section::ReviewRequested,
+            Section::ChangesSinceReview,
+            Section::Watched
+        ]
     );
     assert_eq!(p2.my_state, MyState::ChangedSinceReview);
     assert_eq!(p2.ci_state, CiState::None);
@@ -184,7 +190,9 @@ async fn recording_graphql(
                 if let Some(vars) = body["variables"].as_object() {
                     for (k, v) in vars {
                         if k.starts_with('q') {
-                            s.lock().unwrap().push((k.clone(), v.as_str().unwrap().to_owned()));
+                            s.lock()
+                                .unwrap()
+                                .push((k.clone(), v.as_str().unwrap().to_owned()));
                         }
                     }
                 }
@@ -255,7 +263,8 @@ async fn searches_are_paged_with_follow_up_queries() {
     let server = MockServer::start_async().await;
     let follow_ups = Arc::new(Mutex::new(Vec::<Value>::new()));
     let f = follow_ups.clone();
-    let rate = json!({"cost": 1, "remaining": 4000, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z"});
+    let rate =
+        json!({"cost": 1, "remaining": 4000, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z"});
     server
         .mock_async(move |when, then| {
             when.method(Method::POST).path("/graphql");
@@ -310,7 +319,11 @@ async fn partial_graphql_data_is_kept_with_a_warning() {
     let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
     let page = a.list_inbox(InboxQuery::default()).await.unwrap();
     assert_eq!(page.prs.len(), 1);
-    assert!(page.warnings.iter().any(|w| w.contains("Resource not accessible")));
+    assert!(
+        page.warnings
+            .iter()
+            .any(|w| w.contains("Resource not accessible"))
+    );
     assert!(page.warnings.iter().any(|w| w.contains("12, 34")));
 }
 
@@ -321,7 +334,10 @@ async fn bad_token_is_token_invalid() {
     let fake = FakeGitHub::start().await;
     let (a, _) = adapter(&fake.base_url(), BAD_TOKEN);
     assert!(matches!(a.viewer().await, Err(ForgeError::TokenInvalid)));
-    assert!(matches!(a.test_token().await, Err(ForgeError::TokenInvalid)));
+    assert!(matches!(
+        a.test_token().await,
+        Err(ForgeError::TokenInvalid)
+    ));
 }
 
 #[tokio::test]
@@ -330,7 +346,8 @@ async fn graphql_401_is_token_invalid() {
     server
         .mock_async(|when, then| {
             when.method(Method::POST).path("/graphql");
-            then.status(401).json_body(json!({"message": "Bad credentials"}));
+            then.status(401)
+                .json_body(json!({"message": "Bad credentials"}));
         })
         .await;
     let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
@@ -387,7 +404,14 @@ async fn secondary_limit_waits_retry_after_then_succeeds() {
 #[tokio::test]
 async fn secondary_limit_without_retry_after_waits_60s_and_gives_up_after_3() {
     let server = MockServer::start_async().await;
-    let calls = flaky_user(&server, 100, 403, vec![], "You have exceeded a secondary rate limit.").await;
+    let calls = flaky_user(
+        &server,
+        100,
+        403,
+        vec![],
+        "You have exceeded a secondary rate limit.",
+    )
+    .await;
     let (a, clock) = adapter(&server.base_url(), CLASSIC_TOKEN);
     let err = a.viewer().await.unwrap_err();
     assert!(matches!(
@@ -453,7 +477,9 @@ async fn sso_required_header_gives_sso_required_with_url() {
             when.method(Method::GET).path("/user");
             then.status(403)
                 .header("x-github-sso", format!("required; url={url}"))
-                .json_body(json!({"message": "Resource protected by organization SAML enforcement."}));
+                .json_body(
+                    json!({"message": "Resource protected by organization SAML enforcement."}),
+                );
         })
         .await;
     let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
@@ -511,7 +537,8 @@ async fn token_never_appears_in_errors_or_debug() {
     server
         .mock_async(|when, then| {
             when.method(Method::GET).path("/user");
-            then.status(401).json_body(json!({"message": "Bad credentials"}));
+            then.status(401)
+                .json_body(json!({"message": "Bad credentials"}));
         })
         .await;
     let (a, _) = adapter(&server.base_url(), token);
@@ -531,7 +558,14 @@ async fn token_never_appears_in_errors_or_debug() {
     messages.push(format!("{e} {e:?}"));
 
     let server = MockServer::start_async().await;
-    flaky_user(&server, 100, 403, vec![("retry-after", "1")], "secondary rate limit").await;
+    flaky_user(
+        &server,
+        100,
+        403,
+        vec![("retry-after", "1")],
+        "secondary rate limit",
+    )
+    .await;
     let (a, _) = adapter(&server.base_url(), token);
     let e = a.viewer().await.unwrap_err();
     messages.push(format!("{e} {e:?}"));

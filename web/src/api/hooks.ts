@@ -9,6 +9,7 @@ export const queryKeys = {
   settings: ["settings"] as const,
   themes: ["themes"] as const,
   repos: ["github-repos"] as const,
+  watched: ["watched-repos"] as const,
 };
 
 export const useAppState = () => useQuery({ queryKey: queryKeys.state, queryFn: api.state, retry: false });
@@ -17,6 +18,8 @@ export const useSettings = () => useQuery({ queryKey: queryKeys.settings, queryF
 export const useThemes = () => useQuery({ queryKey: queryKeys.themes, queryFn: api.themes });
 export const useGithubRepos = (enabled = true) =>
   useQuery({ queryKey: queryKeys.repos, queryFn: api.githubRepos, enabled });
+export const useWatchedRepos = (enabled = true) =>
+  useQuery({ queryKey: queryKeys.watched, queryFn: api.watchedRepos, enabled });
 
 export function useSaveSettings() {
   const qc = useQueryClient();
@@ -62,6 +65,7 @@ export function useSetWatchedRepos() {
     mutationFn: (body: WatchedReposBody) => api.setWatchedRepos(body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.state });
+      void qc.invalidateQueries({ queryKey: queryKeys.watched });
       void qc.invalidateQueries({ queryKey: queryKeys.inbox });
     },
   });

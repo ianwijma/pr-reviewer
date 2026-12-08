@@ -98,7 +98,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         write(d.path(), &sample()).unwrap();
         assert_eq!(read(d.path()), Some(sample()));
-        let mode = fs::metadata(lock_path(d.path())).unwrap().permissions().mode();
+        let mode = fs::metadata(lock_path(d.path()))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
 

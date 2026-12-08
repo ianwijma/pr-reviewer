@@ -124,9 +124,15 @@ mod tests {
         let xdg = env(&[("XDG_CONFIG_HOME", "/x"), ("HOME", "/h")]);
         assert_eq!(config_dir_from(xdg).unwrap(), PathBuf::from("/x/prr"));
         let home = env(&[("HOME", "/h")]);
-        assert_eq!(config_dir_from(home).unwrap(), PathBuf::from("/h/.config/prr"));
+        assert_eq!(
+            config_dir_from(home).unwrap(),
+            PathBuf::from("/h/.config/prr")
+        );
         let empty = env(&[("PRR_CONFIG_DIR", ""), ("HOME", "/h")]);
-        assert_eq!(config_dir_from(empty).unwrap(), PathBuf::from("/h/.config/prr"));
+        assert_eq!(
+            config_dir_from(empty).unwrap(),
+            PathBuf::from("/h/.config/prr")
+        );
         assert!(matches!(
             config_dir_from(env(&[])),
             Err(PathsError::NoConfigDir)

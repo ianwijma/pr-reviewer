@@ -87,7 +87,10 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(api::routes())
         .merge(extra)
         .fallback(themes::fallback)
-        .layer(middleware::from_fn_with_state(state.clone(), security::guard))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security::guard,
+        ))
         .with_state(state)
 }
 

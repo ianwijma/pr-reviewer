@@ -72,11 +72,13 @@ impl Settings {
     pub async fn set_mode(db: &Db, theme: &str, mode: ThemeMode) -> DbResult<()> {
         let mut s = Self::load(db).await?;
         s.modes.insert(theme.to_owned(), mode);
-        db.set_setting(KEY_MODES, &serde_json::to_value(&s.modes)?).await
+        db.set_setting(KEY_MODES, &serde_json::to_value(&s.modes)?)
+            .await
     }
 
     pub async fn set_inbox_sort(db: &Db, sort: InboxSort) -> DbResult<()> {
-        db.set_setting(KEY_INBOX_SORT, &serde_json::to_value(sort)?).await
+        db.set_setting(KEY_INBOX_SORT, &serde_json::to_value(sort)?)
+            .await
     }
 }
 
@@ -106,9 +108,15 @@ mod tests {
     async fn round_trip() {
         let db = Db::open_in_memory().await.unwrap();
         Settings::set_theme(&db, "github").await.unwrap();
-        Settings::set_mode(&db, "github", ThemeMode::Dark).await.unwrap();
-        Settings::set_mode(&db, "raycast", ThemeMode::Light).await.unwrap();
-        Settings::set_inbox_sort(&db, InboxSort::Size).await.unwrap();
+        Settings::set_mode(&db, "github", ThemeMode::Dark)
+            .await
+            .unwrap();
+        Settings::set_mode(&db, "raycast", ThemeMode::Light)
+            .await
+            .unwrap();
+        Settings::set_inbox_sort(&db, InboxSort::Size)
+            .await
+            .unwrap();
         let s = Settings::load(&db).await.unwrap();
         assert_eq!(s.theme, "github");
         assert_eq!(s.mode_for("github"), ThemeMode::Dark);
@@ -120,13 +128,21 @@ mod tests {
     #[tokio::test]
     async fn bad_value_falls_back() {
         let db = Db::open_in_memory().await.unwrap();
-        db.set_setting("inbox_sort", &serde_json::json!("bogus")).await.unwrap();
-        assert_eq!(Settings::load(&db).await.unwrap().inbox_sort, InboxSort::Newest);
+        db.set_setting("inbox_sort", &serde_json::json!("bogus"))
+            .await
+            .unwrap();
+        assert_eq!(
+            Settings::load(&db).await.unwrap().inbox_sort,
+            InboxSort::Newest
+        );
     }
 
     #[test]
     fn wire_names() {
-        assert_eq!(serde_json::to_string(&ThemeMode::System).unwrap(), "\"system\"");
+        assert_eq!(
+            serde_json::to_string(&ThemeMode::System).unwrap(),
+            "\"system\""
+        );
         assert_eq!(serde_json::to_string(&InboxSort::Repo).unwrap(), "\"repo\"");
     }
 }

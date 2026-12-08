@@ -68,7 +68,10 @@ async fn auth_add_then_doctor() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&tokens).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&tokens).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     // Doctor now passes and reports the pending live checks.
@@ -128,7 +131,14 @@ async fn doctor_live_checks_run_with_env_token_and_never_print_it() {
     let out = run(&mut c, "").await;
     let t = text(&out);
     // The fake has no mocks for the live queries, so rows fail or warn; they must exist.
-    for want in ["live: target", "live 1:", "live 2:", "live 3:", "live 5:", "live 6:"] {
+    for want in [
+        "live: target",
+        "live 1:",
+        "live 2:",
+        "live 3:",
+        "live 5:",
+        "live 6:",
+    ] {
         assert!(t.contains(want), "missing {want:?} in:\n{t}");
     }
     assert!(!t.contains("pending live token"), "{t}");

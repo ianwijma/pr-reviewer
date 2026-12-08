@@ -39,14 +39,17 @@ pub async fn add_github() -> Result<()> {
         eprintln!("warning: {w}");
     }
 
-    let adapter = github_factory(github_api_url_from_env())(&token)
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let adapter =
+        github_factory(github_api_url_from_env())(&token).map_err(|e| anyhow::anyhow!("{e}"))?;
     let (account, test) =
         accounts::connect_github(&db, selection.store.as_ref(), adapter.as_ref(), &token)
             .await
             .map_err(|e| anyhow::anyhow!("{e}"))?;
 
-    println!("Connected GitHub account {} ({:?} token).", account.login, test.token_kind);
+    println!(
+        "Connected GitHub account {} ({:?} token).",
+        account.login, test.token_kind
+    );
     if !test.scopes_found.is_empty() {
         println!("Scopes: {}", test.scopes_found.join(", "));
     }

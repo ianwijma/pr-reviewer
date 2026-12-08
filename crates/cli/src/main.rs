@@ -60,8 +60,7 @@ async fn main() {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
     if let Err(e) = run(Cli::parse()).await {
@@ -97,7 +96,11 @@ fn http() -> Result<reqwest::Client> {
 
 async fn healthy(port: u16) -> bool {
     let Ok(c) = http() else { return false };
-    match c.get(format!("http://127.0.0.1:{port}/api/health")).send().await {
+    match c
+        .get(format!("http://127.0.0.1:{port}/api/health"))
+        .send()
+        .await
+    {
         Ok(r) if r.status().is_success() => r
             .json::<serde_json::Value>()
             .await

@@ -3,19 +3,15 @@
 use std::collections::HashMap;
 
 use jiff::{SignedDuration, Timestamp};
-use prr_core::model::{
-    Forge, RateBudget, RepoGroup, RepoOption, TokenKind, TokenTestResult,
-};
-use prr_forge::{
-    Caps, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, Viewer,
-};
+use prr_core::model::{Forge, RateBudget, RepoGroup, RepoOption, TokenKind, TokenTestResult};
+use prr_forge::{Caps, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, Viewer};
 use serde_json::{Value, json};
 
 use crate::client::GitHubClient;
 use crate::inbox::{self, RESULT_CAP, Search, chunk_repo_queries};
 use crate::mapping::{
-    SEARCH_AUTHORED, SEARCH_REVIEW_REQUESTED, SEARCH_REVIEWED_BY, SEARCH_WATCHED_PREFIX,
-    map_inbox, search_name,
+    SEARCH_AUTHORED, SEARCH_REVIEW_REQUESTED, SEARCH_REVIEWED_BY, SEARCH_WATCHED_PREFIX, map_inbox,
+    search_name,
 };
 
 const HOST: &str = "github.com";
@@ -135,7 +131,11 @@ impl ForgeAdapter for GitHubAdapter {
                     );
                     match self.client.graphql(PROBE_QUERY, json!({})).await {
                         Ok(r) => warnings.extend(r.warnings()),
-                        Err(e @ (ForgeError::Http { .. } | ForgeError::NotFound | ForgeError::Decode(_))) => {
+                        Err(
+                            e @ (ForgeError::Http { .. }
+                            | ForgeError::NotFound
+                            | ForgeError::Decode(_)),
+                        ) => {
                             warnings.push(format!("Access probe failed: {e}"));
                         }
                         Err(e) => return Err(e),
@@ -162,7 +162,10 @@ impl ForgeAdapter for GitHubAdapter {
     }
 
     async fn list_repos(&self) -> ForgeResult<Vec<RepoGroup>> {
-        let mut url = format!("{}/user/repos?per_page=100&sort=pushed", self.client.base_url());
+        let mut url = format!(
+            "{}/user/repos?per_page=100&sort=pushed",
+            self.client.base_url()
+        );
         let mut all: Vec<(String, String, bool)> = Vec::new();
         for _ in 0..MAX_REPO_PAGES {
             let (v, meta) = self.client.get_json(&url).await?;

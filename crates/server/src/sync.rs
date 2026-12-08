@@ -302,7 +302,9 @@ async fn fetch(
         heads.push((pr.pr_key.clone(), pr.head_sha.clone()));
     }
     let db_err = |e: prr_core::db::DbError| ForgeError::Decode(format!("database: {e}"));
-    db.replace_pr_cache(account.id, rows).await.map_err(db_err)?;
+    db.replace_pr_cache(account.id, rows)
+        .await
+        .map_err(db_err)?;
 
     // A done PR whose head moved is no longer done (spec 5.2).
     for local in db.list_pr_local().await.map_err(db_err)? {

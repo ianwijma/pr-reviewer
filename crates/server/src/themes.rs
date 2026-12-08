@@ -86,8 +86,7 @@ async fn get_settings(State(st): State<AppState>) -> Response {
 }
 
 async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) -> Response {
-    if body.theme.is_empty() || body.theme.len() > 255 || body.modes.keys().any(|k| k.len() > 255)
-    {
+    if body.theme.is_empty() || body.theme.len() > 255 || body.modes.keys().any(|k| k.len() > 255) {
         return (StatusCode::BAD_REQUEST, "invalid settings\n").into_response();
     }
     let sort = match body.sort {
@@ -219,13 +218,15 @@ fn href_for(id: &str) -> String {
 async fn index_theme(st: &AppState) -> IndexTheme {
     let settings = store::Settings::load(&st.db).await.unwrap_or_default();
     let known = match settings.theme.strip_prefix(USER_PREFIX) {
-        Some(file) => valid_theme_file(file) && {
-            let dir = st.paths.themes();
-            let file = file.to_owned();
-            tokio::task::spawn_blocking(move || read_user_theme(&dir, &file).is_some())
-                .await
-                .unwrap_or(false)
-        },
+        Some(file) => {
+            valid_theme_file(file) && {
+                let dir = st.paths.themes();
+                let file = file.to_owned();
+                tokio::task::spawn_blocking(move || read_user_theme(&dir, &file).is_some())
+                    .await
+                    .unwrap_or(false)
+            }
+        }
         None => BUILTIN_THEMES.iter().any(|(id, _)| *id == settings.theme),
     };
     let id = if known {

@@ -1,6 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLive } from "../../api/events";
 import { queryKeys, useAppState, useInbox, useSaveSettings, useSettings, useSync, useUpdateLocal } from "../../api/hooks";
@@ -100,6 +101,37 @@ export function InboxPage() {
     setSectionRaw(s);
     setFocusIdx(0);
   };
+
+  // Palette links: /inbox?focus=<prKey>, ?repo=owner/name, ?section=<Section>. Applied once the
+  // inbox is loaded, then removed from the URL so the same link works again.
+  const search = useSearch({ strict: false }) as { focus?: unknown; repo?: unknown; section?: unknown };
+  const navigate = useNavigate();
+  const focusParam = typeof search.focus === "string" ? search.focus : undefined;
+  const repoParam = typeof search.repo === "string" && search.repo ? search.repo : undefined;
+  const sectionParam = SECTIONS.find((s) => s.id === search.section)?.id;
+  const wantsLink = focusParam !== undefined || repoParam !== undefined || sectionParam !== undefined;
+  useEffect(() => {
+    if (!wantsLink || !data) return;
+    let nextSection = sectionParam ?? section;
+    let nextFilters: Filters = repoParam ? { ...filters, repo: repoParam } : filters;
+    let nextIdx = 0;
+    const target = focusParam ? allPrs.find((p) => p.prKey === focusParam) : undefined;
+    if (target) {
+      if (!sectionParam && !target.sections.includes(nextSection)) nextSection = target.sections[0] ?? nextSection;
+      const find = () =>
+        visiblePrs(allPrs, nextSection, nextFilters, sort, now).findIndex((p) => p.prKey === target.prKey);
+      let at = find();
+      if (at < 0) {
+        nextFilters = NO_FILTERS;
+        at = find();
+      }
+      nextIdx = Math.max(0, at);
+    }
+    setSectionRaw(nextSection);
+    setFilters(nextFilters);
+    setFocusIdx(nextIdx);
+    void navigate({ to: "/inbox", search: {}, replace: true } as never);
+  }, [wantsLink, data, focusParam, repoParam, sectionParam, allPrs, section, filters, sort, now, navigate]);
 
   /** Optimistic move, then the server call; a failure refetches the truth. */
   const act = (pr: PrSummary, body: LocalUpdate) => {

@@ -206,7 +206,10 @@ impl FakeGitHub {
                 when.method(Method::GET).path("/user/repos");
                 then.status(200)
                     .header("content-type", "application/json")
-                    .header("link", format!("<{next}>; rel=\"next\", <{next}>; rel=\"last\""))
+                    .header(
+                        "link",
+                        format!("<{next}>; rel=\"next\", <{next}>; rel=\"last\""),
+                    )
                     .header("x-ratelimit-limit", "5000")
                     .header("x-ratelimit-remaining", "4989")
                     .header("x-ratelimit-reset", RESET_EPOCH)
@@ -222,9 +225,7 @@ impl FakeGitHub {
         ] {
             server
                 .mock_async(|when, then| {
-                    when.method(Method::POST)
-                        .path("/graphql")
-                        .body_includes(op);
+                    when.method(Method::POST).path("/graphql").body_includes(op);
                     then.status(200)
                         .header("content-type", "application/json")
                         .header("x-ratelimit-limit", "5000")

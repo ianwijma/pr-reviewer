@@ -54,8 +54,11 @@ pub fn patch_index(html: &str, t: &IndexTheme) -> String {
         Some(m) => format!("data-prr-theme=\"{}\" data-theme=\"{m}\"", t.id),
         None => format!("data-prr-theme=\"{}\"", t.id),
     };
-    html.replacen(PLACEHOLDER_ID, &attrs, 1)
-        .replacen(PLACEHOLDER_HREF, &format!("href=\"{}\"", t.href), 1)
+    html.replacen(PLACEHOLDER_ID, &attrs, 1).replacen(
+        PLACEHOLDER_HREF,
+        &format!("href=\"{}\"", t.href),
+        1,
+    )
 }
 
 /// True when `path` is answered with `index.html` unless a real asset matches

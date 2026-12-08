@@ -105,11 +105,7 @@ fn ts_col_opt(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<Timestamp>> 
     let s: Option<String> = row.get(idx)?;
     s.map(|s| {
         s.parse().map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(
-                idx,
-                rusqlite::types::Type::Text,
-                Box::new(e),
-            )
+            rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
         })
     })
     .transpose()
@@ -413,7 +409,9 @@ impl Db {
 
     pub async fn list_pr_local(&self) -> DbResult<Vec<PrLocal>> {
         self.read(|c| {
-            let mut st = c.prepare(&format!("SELECT {LOCAL_COLS} FROM pr_local ORDER BY pr_key"))?;
+            let mut st = c.prepare(&format!(
+                "SELECT {LOCAL_COLS} FROM pr_local ORDER BY pr_key"
+            ))?;
             st.query_map([], local_row)?.collect()
         })
         .await
@@ -462,8 +460,10 @@ impl Db {
         let key = key.to_owned();
         let raw: Option<String> = self
             .read(move |c| {
-                c.query_row("SELECT value FROM setting WHERE key = ?1", [key], |r| r.get(0))
-                    .optional()
+                c.query_row("SELECT value FROM setting WHERE key = ?1", [key], |r| {
+                    r.get(0)
+                })
+                .optional()
             })
             .await?;
         Ok(raw.map(|s| serde_json::from_str(&s)).transpose()?)
@@ -590,7 +590,11 @@ mod tests {
 
         db.replace_watched_repos(
             id,
-            vec![NewWatchedRepo { owner: "o".into(), repo: "r".into(), enabled: true }],
+            vec![NewWatchedRepo {
+                owner: "o".into(),
+                repo: "r".into(),
+                enabled: true,
+            }],
         )
         .await
         .unwrap();
@@ -620,7 +624,10 @@ mod tests {
             .await
             .unwrap();
         let second = db.list_watched_repos(id).await.unwrap();
-        let names: Vec<_> = second.iter().map(|w| (w.owner.as_str(), w.repo.as_str(), w.enabled)).collect();
+        let names: Vec<_> = second
+            .iter()
+            .map(|w| (w.owner.as_str(), w.repo.as_str(), w.enabled))
+            .collect();
         assert_eq!(names, [("a", "y", false), ("b", "z", true)]);
         // kept row keeps its id
         assert_eq!(second[0].id, first[1].id);
@@ -638,7 +645,9 @@ mod tests {
             sections_json: "[]".into(),
             fetched_at: ts("2026-02-03T04:05:06Z"),
         };
-        db.upsert_pr_cache(vec![row("k1", "s1"), row("k2", "s2")]).await.unwrap();
+        db.upsert_pr_cache(vec![row("k1", "s1"), row("k2", "s2")])
+            .await
+            .unwrap();
         db.upsert_pr_cache(vec![row("k1", "s9")]).await.unwrap();
         let list = db.list_pr_cache(a).await.unwrap();
         assert_eq!(list, vec![row("k1", "s9"), row("k2", "s2")]);
@@ -658,9 +667,16 @@ mod tests {
             sections_json: "[]".into(),
             fetched_at: ts("2026-02-03T04:05:06Z"),
         };
-        db.replace_pr_cache(a, vec![row("k1", "s1"), row("k2", "s2")]).await.unwrap();
-        db.replace_pr_cache(a, vec![row("k2", "s3"), row("k3", "s4")]).await.unwrap();
-        assert_eq!(db.list_pr_cache(a).await.unwrap(), vec![row("k2", "s3"), row("k3", "s4")]);
+        db.replace_pr_cache(a, vec![row("k1", "s1"), row("k2", "s2")])
+            .await
+            .unwrap();
+        db.replace_pr_cache(a, vec![row("k2", "s3"), row("k3", "s4")])
+            .await
+            .unwrap();
+        assert_eq!(
+            db.list_pr_cache(a).await.unwrap(),
+            vec![row("k2", "s3"), row("k3", "s4")]
+        );
         db.replace_pr_cache(a, vec![]).await.unwrap();
         assert!(db.list_pr_cache(a).await.unwrap().is_empty());
         assert_eq!(db.schema_version().await.unwrap(), 1);
@@ -670,10 +686,16 @@ mod tests {
     async fn pr_local_round_trip() {
         let db = Db::open_in_memory().await.unwrap();
         assert!(db.get_pr_local("k").await.unwrap().is_none());
-        db.set_done_until_sha("k", Some("abc".into())).await.unwrap();
-        db.set_snooze("k", Some(ts("2026-03-01T09:00:00Z")), Some(ts("2026-03-02T00:00:00Z")))
+        db.set_done_until_sha("k", Some("abc".into()))
             .await
             .unwrap();
+        db.set_snooze(
+            "k",
+            Some(ts("2026-03-01T09:00:00Z")),
+            Some(ts("2026-03-02T00:00:00Z")),
+        )
+        .await
+        .unwrap();
         let got = db.get_pr_local("k").await.unwrap().unwrap();
         assert_eq!(got.done_until_sha.as_deref(), Some("abc"));
         assert_eq!(got.snoozed_until, Some(ts("2026-03-01T09:00:00Z")));
@@ -682,7 +704,13 @@ mod tests {
         db.set_done_until_sha("k", None).await.unwrap();
         db.set_snooze("k", None, None).await.unwrap();
         let got = db.get_pr_local("k").await.unwrap().unwrap();
-        assert_eq!(got, PrLocal { pr_key: "k".into(), ..Default::default() });
+        assert_eq!(
+            got,
+            PrLocal {
+                pr_key: "k".into(),
+                ..Default::default()
+            }
+        );
         assert_eq!(db.list_pr_local().await.unwrap().len(), 1);
     }
 
@@ -690,8 +718,12 @@ mod tests {
     async fn settings_round_trip() {
         let db = Db::open_in_memory().await.unwrap();
         assert!(db.get_setting("theme").await.unwrap().is_none());
-        db.set_setting("theme", &serde_json::json!("raycast")).await.unwrap();
-        db.set_setting("theme", &serde_json::json!({"a": [1, 2]})).await.unwrap();
+        db.set_setting("theme", &serde_json::json!("raycast"))
+            .await
+            .unwrap();
+        db.set_setting("theme", &serde_json::json!({"a": [1, 2]}))
+            .await
+            .unwrap();
         assert_eq!(
             db.get_setting("theme").await.unwrap(),
             Some(serde_json::json!({"a": [1, 2]}))
@@ -703,6 +735,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(dir.path().join("prr.db")).await.unwrap();
         db.set_setting("k", &serde_json::json!(1)).await.unwrap();
-        assert_eq!(db.get_setting("k").await.unwrap(), Some(serde_json::json!(1)));
+        assert_eq!(
+            db.get_setting("k").await.unwrap(),
+            Some(serde_json::json!(1))
+        );
     }
 }
