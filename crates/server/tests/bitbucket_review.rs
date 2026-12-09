@@ -740,6 +740,60 @@ async fn tags_crud_normalize_and_count() {
 }
 
 #[tokio::test]
+async fn tags_rename_and_delete_across_prs() {
+    let env = start().await;
+    for (key, tags) in [
+        (BB1, json!(["Urgent", "Keep"])),
+        (BB2, json!(["urgent"])),
+        (GH_KEY, json!(["Other"])),
+    ] {
+        env.put(
+            &format!("/api/prs/{}/tags", enc(key)),
+            &json!({ "tags": tags }),
+        )
+        .await;
+    }
+
+    // Rename matches case-insensitively and touches every PR.
+    let (s, v) = env
+        .patch("/api/tags/URGENT", &json!({"name": " Hot "}))
+        .await;
+    assert_eq!((s, &v["prs"]), (200, &json!(2)), "{v}");
+    let (_, d) = env.get(&format!("/api/prs/{}", enc(BB1))).await;
+    assert_eq!(d["localTags"], json!(["Hot", "Keep"]));
+    let (_, d) = env.get(&format!("/api/prs/{}", enc(BB2))).await;
+    assert_eq!(d["localTags"], json!(["Hot"]));
+
+    // Case-only change of the same tag is allowed.
+    let (s, v) = env.patch("/api/tags/Hot", &json!({"name": "HOT"})).await;
+    assert_eq!((s, &v["prs"]), (200, &json!(2)), "{v}");
+
+    // Another existing tag: 409 tag_exists, nothing changed.
+    let (s, v) = env.patch("/api/tags/HOT", &json!({"name": "keep"})).await;
+    assert_eq!((s, &v["code"]), (409, &json!("tag_exists")), "{v}");
+    let (_, d) = env.get(&format!("/api/prs/{}", enc(BB1))).await;
+    assert_eq!(d["localTags"], json!(["HOT", "Keep"]));
+
+    // Invalid name 400, unknown tag 404.
+    for name in ["", "   ", &"x".repeat(33)] {
+        let (s, _) = env.patch("/api/tags/HOT", &json!({"name": name})).await;
+        assert_eq!(s, 400, "{name:?}");
+    }
+    let (s, _) = env.patch("/api/tags/nope", &json!({"name": "a"})).await;
+    assert_eq!(s, 404);
+
+    // Delete removes it everywhere.
+    let (s, v) = env.delete("/api/tags/hot").await;
+    assert_eq!((s, &v["prs"]), (200, &json!(2)), "{v}");
+    let (s, _) = env.delete("/api/tags/hot").await;
+    assert_eq!(s, 404);
+    let (_, d) = env.get(&format!("/api/prs/{}", enc(BB1))).await;
+    assert_eq!(d["localTags"], json!(["Keep"]));
+    let (_, v) = env.get("/api/tags").await;
+    assert_eq!(v["tags"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn tags_are_validated() {
     let env = start().await;
     let url = format!("/api/prs/{}/tags", enc(BB1));

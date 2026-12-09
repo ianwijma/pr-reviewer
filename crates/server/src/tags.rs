@@ -4,11 +4,15 @@
 use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, State};
-use axum::routing::{get, put};
+use axum::http::StatusCode;
+use axum::routing::{get, patch, put};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use prr_core::db::PrCacheRow;
-use prr_core::model::{InboxResponse, PrTagsReply, SetTagsInput, TagsReply, normalize_tags};
+use prr_core::model::{
+    InboxResponse, PrTagsReply, RenameTagInput, RenameTagOutcome, SetTagsInput, TagTouchedReply,
+    TagsReply, normalize_tags,
+};
 
 use crate::api::{ApiError, ApiResult};
 use crate::review::context;
@@ -17,6 +21,7 @@ use crate::state::AppState;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/tags", get(get_tags))
+        .route("/api/tags/{tag}", patch(rename_tag).delete(delete_tag))
         .route("/api/prs/{key}/tags", put(put_tags))
 }
 
@@ -24,6 +29,41 @@ async fn get_tags(State(st): State<AppState>) -> ApiResult<Json<TagsReply>> {
     Ok(Json(TagsReply {
         tags: st.db.tag_counts().await?,
     }))
+}
+
+fn unknown_tag() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "notFound", "no such tag")
+}
+
+/// `PATCH /api/tags/:tag`: rename on every PR (decision 106).
+async fn rename_tag(
+    State(st): State<AppState>,
+    Path(tag): Path<String>,
+    Json(input): Json<RenameTagInput>,
+) -> ApiResult<Json<TagTouchedReply>> {
+    let name = normalize_tags(std::slice::from_ref(&input.name))
+        .map_err(ApiError::bad_request)?
+        .remove(0);
+    match st.db.rename_tag(tag.trim(), &name).await? {
+        RenameTagOutcome::Unknown => Err(unknown_tag()),
+        RenameTagOutcome::Exists => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "tag_exists",
+            "another tag already has this name",
+        )),
+        RenameTagOutcome::Done(prs) => Ok(Json(TagTouchedReply { prs })),
+    }
+}
+
+/// `DELETE /api/tags/:tag`: remove from every PR.
+async fn delete_tag(
+    State(st): State<AppState>,
+    Path(tag): Path<String>,
+) -> ApiResult<Json<TagTouchedReply>> {
+    match st.db.delete_tag(tag.trim()).await? {
+        0 => Err(unknown_tag()),
+        prs => Ok(Json(TagTouchedReply { prs })),
+    }
 }
 
 async fn put_tags(

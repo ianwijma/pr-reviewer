@@ -391,6 +391,33 @@ pub struct PrTagsReply {
     pub tags: Vec<String>,
 }
 
+/// Body of `PATCH /api/tags/:tag`: the new name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RenameTagInput {
+    pub name: String,
+}
+
+/// Answer of `PATCH` and `DELETE /api/tags/:tag`: how many PRs were touched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TagTouchedReply {
+    pub prs: u32,
+}
+
+/// Result of renaming a tag on every PR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenameTagOutcome {
+    /// No PR carries the tag.
+    Unknown,
+    /// The new name is another existing tag.
+    Exists,
+    /// Renamed on this many PRs.
+    Done(u32),
+}
+
 /// Longest tag, in characters.
 pub const MAX_TAG_CHARS: usize = 32;
 
@@ -573,6 +600,50 @@ impl crate::db::Db {
                 )?;
             }
             tx.commit()
+        })
+        .await
+    }
+
+    /// Rename `old` to `new` (already normalized) on every PR, in one transaction. `old` matches
+    /// case-insensitively; a case-only change of the same tag is allowed.
+    pub async fn rename_tag(&self, old: &str, new: &str) -> crate::db::DbResult<RenameTagOutcome> {
+        let (old, new) = (old.to_owned(), new.to_owned());
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let n: u32 = tx.query_row(
+                "SELECT COUNT(*) FROM pr_tag WHERE tag = ?1 COLLATE NOCASE",
+                [&old],
+                |r| r.get(0),
+            )?;
+            if n == 0 {
+                return Ok(RenameTagOutcome::Unknown);
+            }
+            if old.to_lowercase() != new.to_lowercase() {
+                let clash: u32 = tx.query_row(
+                    "SELECT COUNT(*) FROM pr_tag WHERE tag = ?1 COLLATE NOCASE",
+                    [&new],
+                    |r| r.get(0),
+                )?;
+                if clash > 0 {
+                    return Ok(RenameTagOutcome::Exists);
+                }
+            }
+            tx.execute(
+                "UPDATE pr_tag SET tag = ?2 WHERE tag = ?1 COLLATE NOCASE",
+                [&old, &new],
+            )?;
+            tx.commit()?;
+            Ok(RenameTagOutcome::Done(n))
+        })
+        .await
+    }
+
+    /// Remove `tag` (case-insensitive) from every PR; the number of PRs it was on (0: unknown).
+    pub async fn delete_tag(&self, tag: &str) -> crate::db::DbResult<u32> {
+        let tag = tag.to_owned();
+        self.write(move |c| {
+            let n = c.execute("DELETE FROM pr_tag WHERE tag = ?1 COLLATE NOCASE", [&tag])?;
+            Ok(u32::try_from(n).unwrap_or(u32::MAX))
         })
         .await
     }

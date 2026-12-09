@@ -6,7 +6,17 @@ import type { PrDetail } from "../generated/PrDetail";
 import type { Task } from "../generated/Task";
 import { api } from "./client";
 import { queryKeys } from "./hooks";
-import { recount, tagsKey, useCreateTask, useDeleteTask, useSetPrTags, useTags, useUpdateTask } from "./tagsTasks";
+import {
+  recount,
+  tagsKey,
+  useCreateTask,
+  useDeleteTag,
+  useDeleteTask,
+  useRenameTag,
+  useSetPrTags,
+  useTags,
+  useUpdateTask,
+} from "./tagsTasks";
 
 const task = (id: string, over: Partial<Task> = {}): Task => ({
   id,
@@ -93,6 +103,44 @@ describe("tags", () => {
     open();
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(cached(qc).localTags).toEqual(["a"]);
+  });
+});
+
+describe("manage tags", () => {
+  it("renameTag encodes the tag, sends the name and refetches tags, inbox and PR details", async () => {
+    const calls = stubFetch(() => [200, { prs: 3 }]);
+    const { qc, wrapper } = setup();
+    qc.setQueryData(tagsKey, { tags: [] });
+    qc.setQueryData(queryKeys.inbox, { prs: [] });
+    const { result } = renderHook(() => useRenameTag(), { wrapper });
+    act(() => result.current.mutate({ tag: "a/b c", name: "Hot" }));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual({ prs: 3 });
+    expect(calls[0]).toMatchObject({ method: "PATCH", url: "/api/tags/a%2Fb%20c", body: { name: "Hot" } });
+    expect(qc.getQueryState(tagsKey)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(queryKeys.inbox)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(queryKeys.pr("k"))?.isInvalidated).toBe(true);
+  });
+
+  it("renameTag surfaces the 409 tag_exists", async () => {
+    stubFetch(() => [409, { error: "exists", code: "tag_exists" }]);
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useRenameTag(), { wrapper });
+    act(() => result.current.mutate({ tag: "a", name: "b" }));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error).toMatchObject({ status: 409 });
+  });
+
+  it("deleteTag sends DELETE and refetches", async () => {
+    const calls = stubFetch(() => [200, { prs: 2 }]);
+    const { qc, wrapper } = setup();
+    qc.setQueryData(tagsKey, { tags: [] });
+    const { result } = renderHook(() => useDeleteTag(), { wrapper });
+    act(() => result.current.mutate("old"));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(calls[0]).toMatchObject({ method: "DELETE", url: "/api/tags/old" });
+    expect(qc.getQueryState(tagsKey)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(queryKeys.pr("k"))?.isInvalidated).toBe(true);
   });
 });
 

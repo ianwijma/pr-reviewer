@@ -3,8 +3,10 @@ import type { EditTaskInput } from "../generated/EditTaskInput";
 import type { NewTaskInput } from "../generated/NewTaskInput";
 import type { PrDetail } from "../generated/PrDetail";
 import type { PrTagsReply } from "../generated/PrTagsReply";
+import type { RenameTagInput } from "../generated/RenameTagInput";
 import type { SetTagsInput } from "../generated/SetTagsInput";
 import type { TagsReply } from "../generated/TagsReply";
+import type { TagTouchedReply } from "../generated/TagTouchedReply";
 import type { Task } from "../generated/Task";
 import { request } from "./client";
 import { queryKeys } from "./hooks";
@@ -28,6 +30,13 @@ export const getTags = () => request<TagsReply>("GET", "/api/tags");
 /** Replace the whole tag list of one PR; the answer is the list as stored. */
 export const setPrTags = (prKey: string, tags: string[]) =>
   request<PrTagsReply>("PUT", `${pr(prKey)}/tags`, { tags } satisfies SetTagsInput);
+
+/** Rename a tag on every PR (409 `tag_exists`, 400 invalid name, 404 unknown); the answer counts the PRs touched. */
+export const renameTag = (tag: string, name: string) =>
+  request<TagTouchedReply>("PATCH", `/api/tags/${encodeURIComponent(tag)}`, { name } satisfies RenameTagInput);
+
+/** Remove a tag from every PR (404 unknown); the answer counts the PRs touched. */
+export const deleteTag = (tag: string) => request<TagTouchedReply>("DELETE", `/api/tags/${encodeURIComponent(tag)}`);
 
 export const createTask = (prKey: string, input: NewTaskInput) => request<Task>("POST", `${pr(prKey)}/tasks`, input);
 
@@ -98,6 +107,31 @@ export function useSetPrTags(prKey: string) {
       void qc.invalidateQueries({ queryKey: tagsKey });
       void qc.invalidateQueries({ queryKey: queryKeys.inbox });
     },
+  });
+}
+
+/** A rename or delete changes tags on many PRs: refetch the tag list, every inbox and every PR detail. */
+function invalidateAllTags(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: tagsKey });
+  void qc.invalidateQueries({ queryKey: queryKeys.inbox });
+  void qc.invalidateQueries({ queryKey: ["pr"] });
+}
+
+/** Rename a tag everywhere. Not optimistic: the server decides (name clash, validation). */
+export function useRenameTag() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { tag: string; name: string }) => renameTag(v.tag, v.name),
+    onSettled: () => invalidateAllTags(qc),
+  });
+}
+
+/** Delete a tag everywhere. */
+export function useDeleteTag() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (tag: string) => deleteTag(tag),
+    onSettled: () => invalidateAllTags(qc),
   });
 }
 
