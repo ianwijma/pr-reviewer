@@ -479,6 +479,8 @@ function TagContent({
       role="dialog"
       aria-label={bulk ? `Tags for ${targets.length} selected PRs` : `Tags for ${ref}`}
       data-ui="dialog"
+      // The row menu hangs over the list: keep the popover tall enough that it never covers the footer.
+      style={mode.kind === "menu" ? { minHeight: mode.top + 112 } : undefined}
       onKeyDown={onKeyDown}
       onOpenAutoFocus={(e) => {
         e.preventDefault();

@@ -51,6 +51,7 @@
 .tagpop .it:is(:hover, [data-current]) .ra { visibility: visible; }
 .tagpop .it .n + .ra { margin-left: 0; }
 .tagpop .rmenu { position: absolute; z-index: 5; right: 10px; width: 168px; padding: 4px 0; font-size: 13px; box-shadow: var(--shadow-card), 0 3px 8px var(--drop); }
+.tagpop .rmenu + .pfoot { margin-top: auto; }
 .tagpop .rmenu .it { margin: 0 4px; min-height: 28px; padding: 4px 8px; }
 .tagpop .rmenu .it .keys { margin-left: auto; display: flex; gap: 3px; }
 .tagpop .ren { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 2px 8px; min-height: 26px; }

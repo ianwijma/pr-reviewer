@@ -53,7 +53,8 @@ for (const scheme of ["light", "dark"] as const) {
     await page.reload();
     await expect(q("inbox.list.row").filter({ hasText: "Add session token refresh" })).toHaveCount(1, { timeout: 20_000 });
 
-    // inbox: list with a Bitbucket and a GitHub row, preview when the app shows one.
+    // inbox: list with a Bitbucket and a GitHub row; both carry tag chips (seeded above).
+    await expect(q("inbox.list.row.tags.tag").first()).toBeVisible({ timeout: 10_000 }).catch(() => {});
     await shot(page, `${scheme}-inbox`);
 
     // tags-popover: press `l` on the current row.
@@ -62,11 +63,11 @@ for (const scheme of ["light", "dark"] as const) {
     await page.waitForTimeout(300);
     await shot(page, `${scheme}-tags-popover`);
 
-    // tags-manage: open the manage menu on a tag row when it exists, else same as popover.
-    const manage = q("tags.popover.row.menu").first();
+    // tags-manage: open the "⋯" menu (Rename, Delete) on a tag row when it exists, else same as popover.
+    const manage = q("tags.popover.item.actions").first();
     if (await manage.isVisible().catch(() => false)) {
       await manage.click().catch(() => {});
-      await page.waitForTimeout(200);
+      await q("tags.popover.menu").waitFor({ timeout: 2000 }).catch(() => {});
     }
     await shot(page, `${scheme}-tags-manage`);
     await page.keyboard.press("Escape");
