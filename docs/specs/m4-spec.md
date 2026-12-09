@@ -25,8 +25,8 @@ A user connects Bitbucket Cloud next to GitHub. Bitbucket PRs appear in the same
 | C11 | All writes of section 7 work on Bitbucket, each with the disclosure note (decision 10) and an audit log row | 2.4, 4.8 |
 | C12 | Submit review on Bitbucket follows `confirm.html`: post order list (line comments, summary as PR comment, verdict, verdict note), "Approve and post N comments"; posts one by one; on a failure the rest stop, the dialog shows what was posted and Retry posts only the rest, never a duplicate | 3.4, decisions 5, 11, 24, risk 4 |
 | C13 | Merge dialog on Bitbucket: only the strategies the destination branch allows, default preselected, close source branch, message; blockers listed (decision 59); no merge queue switch (decision 61 is GitHub only) | 3.5 |
-| C14 | Tasks: list per PR (open first) with count in the Conversation tab badge, create on the PR or on a comment, resolve / reopen, edit, delete; tasks shown in the timeline. Hidden on GitHub (`caps.tasks`). No disclosure note on tasks (decision 99). Backend, API and data in M4 now; the UI waits for a mockup (decision 98) | 2.4, 3.3, parity |
-| C15 | Local tags on any PR, both forges: add / remove from the inbox row (`l`) and the review header, tag chips on rows, inbox filter "tag". Native GitHub labels shown next to local tags. Backend, API and data in M4 now; the UI waits for a mockup (decision 97) | 2.2, parity |
+| C14 | Tasks: a fifth review tab "Tasks" with the open count as badge (decision 102, variant B of `review-tasks.html`): list per PR (open first), create on the PR or on a comment ("Create task" in the comment actions, "New task" on the tab, key `g t`, decision 105), resolve / reopen, edit, delete; empty state; task events in the Conversation timeline. Hidden on GitHub (`caps.tasks`). No disclosure note on tasks (decision 99) | 2.4, 3.3, parity, section 9 |
+| C15 | Local tags on any PR, both forges, as `tags.html` (decision 101): chips on inbox rows next to native labels, popover with `l` on the inbox row (also bulk) and from "+ Tag" in the review header tag row, inbox filter "Tag", rename and delete a tag on all PRs (decision 106) | 2.2, parity, section 8 |
 | C16 | The UI reads `caps` everywhere a feature differs: reopen, update branch, suggestion apply, merge queue, tasks, native viewed, file comments | 4.3 rules |
 | C17 | Every new element has a `data-prr` hook; new hooks in `docs/designs/theming/hooks.md` | decision 31 |
 | C18 | Built on fixtures. The plan's "Bitbucket real-token checks" run with a scoped token on a throwaway workspace before the M4 PR merges (decision 94, not part of the build); the spike and caps table are updated with the result then | plan 6, decision 94 |
@@ -189,10 +189,19 @@ Body: `**Suggested change**` newline, then a fenced block with the language of t
 Bitbucket merge has no expected-head parameter. Right before POST `/merge` the server calls `head_sha`; if it differs from `expected_head_sha` the merge is refused with the M3 "head moved" error. The small race window is accepted and written in a code comment.
 
 ## 8. Local tags (both forges)
-Table `pr_tag (pr_key, tag, created_at, PRIMARY KEY (pr_key, tag))`. Tag text: 1-32 chars, trimmed, case kept, compared case-insensitively. API: `GET /api/tags` (all tags with counts), `PUT /api/prs/:key/tags` `{tags: []}`. `PrSummary.localTags` filled from the table on every inbox read. Inbox filter "tag" (multi-select): server accepts `tag` (repeatable) on the inbox query. The tags UI (editor, chips, filter control) waits for a mockup round (decision 97); M4 builds table, API, inbox field, filter and tests only.
+Table `pr_tag (pr_key, tag, created_at, PRIMARY KEY (pr_key, tag))`. Tag text: 1-32 chars, trimmed, case kept, compared case-insensitively. API: `GET /api/tags` (all tags with counts), `PUT /api/prs/:key/tags` `{tags: []}`. `PrSummary.localTags` filled from the table on every inbox read. Inbox filter "tag" (multi-select): server accepts `tag` (repeatable) on the inbox query.
+
+Manage (decision 106): `PATCH /api/tags/:tag` `{name}` renames the tag on every PR (match case-insensitive; a case-only change of the same tag is allowed; 409 `tag_exists` when the new name is another existing tag; 400 on an invalid name; 404 unknown). `DELETE /api/tags/:tag` removes it from every PR (204; 404 unknown). One transaction each; the reply carries the number of PRs touched.
+
+UI, built as `docs/designs/tags.html` (decision 101) with existing components and tokens:
+- Inbox rows: local tag chips after the native labels, overflow chip as the legend shows.
+- `l` on the current inbox row (or the selection: mixed state) opens the tag popover: filter-or-create input, list with counts, states create / exists (case-insensitive) / too long (32) / empty / mixed. Changes apply at once, no Save button.
+- Review header: one extra tag row with chips and "+ Tag" opening the same popover; `l` works on every review tab.
+- Inbox filter "Tag" (multi-select) in the Toolbar, and the sidebar as frame 1 shows.
+- Manage (section 4 of the mockup): a popover row shows "⋯" on hover or when current, `→` opens the same menu: Rename (inline edit, error when the name exists) and Delete (inline confirm with the PR count).
 
 ## 9. Tasks
-The tasks UI and its place on the review screen wait for a mockup round (decision 98); M4 builds adapter, data, routes and tests only. Data: `PrDetail.tasks`, routes `POST /api/prs/:key/tasks`, `PATCH /api/prs/:key/tasks/:id` (`state` or `body`), `DELETE /api/prs/:key/tasks/:id`. Audit row per action. Web API client functions and hooks (optimistic update, rollback on error) are built now so the UI only adds components.
+UI, built as variant B of `docs/designs/review-tasks.html` (decision 102; variant A is not built), only when `caps.tasks`: a fifth review tab "Tasks" with the open count as badge; tab header with open / resolved chips and "New task `g t`"; new-task form; rows open first, each with "On comment" (quote + link to the comment) or "On the PR"; resolve / reopen (`⇧X`), edit (`e`, save `⌘⏎`), delete; empty state; task states as the mockup's "Task states" section. "Create task" in the comment actions (pre-linked) and on the PR. `g t` (decision 105) opens the new-task form on the Tasks tab, pre-linked when a comment is focused. The Conversation timeline shows task events (created, resolved) built from `PrDetail.tasks`. No disclosure note (decision 99). Data: `PrDetail.tasks`, routes `POST /api/prs/:key/tasks`, `PATCH /api/prs/:key/tasks/:id` (`state` or `body`), `DELETE /api/prs/:key/tasks/:id`. Audit row per action. Web API client functions and hooks (optimistic update, rollback on error) are built now so the UI only adds components.
 
 ## 10. Tests (no live credentials)
 
@@ -204,7 +213,7 @@ The tasks UI and its place on the review screen wait for a mockup round (decisio
 | Contract (`crates/bitbucket/tests/contract.rs`) | adapter against `FakeBitbucket`: mapping of 6.1, sections of 5.4, lazy files, outdated rule, viewed reset, every write of section 7, sequenced submit and resume, merge async poll, head guard, caps |
 | Server integration | both forges connected at once; per-forge routes; budget banners; tags and tasks routes; audit rows; token never in bodies or logs |
 | Web (Vitest, stubbed `fetch`) | caps gating table (each cap off hides its control), Bitbucket submit dialog post order and counts, retry after partial failure, merge strategies list, tasks list and actions, tag editor and filter, lazy diff loading and 555 notice |
-| e2e (Playwright) | app started with `fake-github` and `fake-bitbucket`: connect Bitbucket, pick repos, inbox shows both forges, open a Bitbucket PR, comment, draft batch submit with one forced failure then Retry, merge (task resolve waits for the tasks UI, decision 98); screenshots Raycast light and dark |
+| e2e (Playwright) | app started with `fake-github` and `fake-bitbucket`: connect Bitbucket, pick repos, inbox shows both forges, open a Bitbucket PR, comment, draft batch submit with one forced failure then Retry, merge, resolve a task on the Tasks tab; screenshots Raycast light and dark |
 | Live (manual, not CI) | `crates/cli/src/live.rs` gains read-only Bitbucket probes behind `PRR_LIVE_BITBUCKET_EMAIL` + `PRR_LIVE_BITBUCKET_TOKEN` + `PRR_LIVE_BITBUCKET_REPO`; the write checks of the spike's re-check list run by hand on a throwaway workspace before merge (decision 94) |
 
 ## 11. Decisions (were open choices Q1-Q7)
@@ -217,6 +226,12 @@ The tasks UI and its place on the review screen wait for a mockup round (decisio
 | Q5 | 98: tasks UI gets a mockup round first | section 9, step 12 builds no tasks UI, step 14 e2e skips task resolve |
 | Q6 | 99: no disclosure note on tasks | section 7 tasks row |
 | Q7 | 100: one rate-budget chip per connected forge in the top bar | C5, step 11 |
+| - | 101: tags mockup accepted, built as shown | C15, section 8, step 17 |
+| - | 102: tasks get a fifth "Tasks" tab (variant B) | C14, section 9, step 16 |
+| - | 103: `prr doctor` keeps FAIL on the row of a forge that is not connected, also when the other forge is connected | C2 |
+| - | 104: when prr cannot check which files changed, a viewed file shows "changed since viewed" | C8, 6.3 |
+| - | 105: new-task key `g t` | C14, section 9 |
+| - | 106: rename and delete a local tag on all PRs is in M4 | C15, section 8, step 15 |
 
 ## 12. Work breakdown
 
@@ -239,6 +254,10 @@ Each step ends with its own checks (`cargo clippy -p <crate> --all-targets -- -D
 | 12 [9,11] | Web review read: caps gating everywhere (C16), lazy diff + 555 notice, local viewed tooltip, `prCommentReplies` reply on Bitbucket PR comments; API client + hooks for tags and tasks (no tags or tasks components: decisions 97, 98) | `web/src/pages/review/*`, `web/src/api/*`, `docs/designs/theming/hooks.md` | Vitest |
 | 13 [10,12] | Web writes: Bitbucket submit dialog (`confirm.html`), partial failure + Retry, merge dialog strategies, decline, withdraw, suggestion as code block | `web/src/pages/review/{SubmitDialog,MergeDialog,MoreMenu,DraftTray,writeModel}.tsx` | Vitest |
 | 14 [all] | e2e on both fakes, screenshots side by side, docs (plan caps table 4.3, risks 1-6 status, this spec status), full CI commands | `web/e2e/*`, `docs/plan.md`, `docs/specs/m4-spec.md` | all green |
+| 15 | Tag rename and delete: core fns, routes, API client + hooks | `crates/core/src/review.rs`, `crates/server/src/tags.rs`, `web/src/api/tagsTasks.ts` | integration, Vitest |
+| 16 | Tasks UI (section 9), `g t`, timeline events, e2e task resolve | `web/src/pages/review/*`, `web/src/keys/registry.ts`, `web/e2e/zbitbucket.spec.ts` | Vitest, e2e |
+| 17 [15,16] | Tags UI (section 8): rows, popover, `l`, header row, filter, manage | `web/src/pages/inbox/*`, `web/src/pages/review/Header.tsx`, new tags components | Vitest |
+| 18 [17] | App screenshots before / after, hooks doc, shortcuts help, full CI | `web/e2e/*`, `docs/designs/theming/hooks.md` | all green |
 
 Parallel lanes:
 - After 1: steps 2, 3, 4 and 11 run in parallel (11 only needs the API shapes of this spec and step 1 types).
