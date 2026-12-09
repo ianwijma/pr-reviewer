@@ -114,7 +114,7 @@ pub(crate) fn since_view_diffstat() -> Vec<Value> {
     list(DIFFSTAT_SINCE)
 }
 
-fn entry(status: &str, added: u64, removed: u64, path: &str) -> Value {
+pub(crate) fn entry(status: &str, added: u64, removed: u64, path: &str) -> Value {
     let side = json!({ "path": path, "escaped_path": path, "type": "commit_file" });
     json!({
         "type": "diffstat", "status": status, "lines_added": added, "lines_removed": removed,

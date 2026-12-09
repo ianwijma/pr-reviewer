@@ -468,6 +468,27 @@ async fn files_are_lazy_and_marked() {
 }
 
 #[tokio::test]
+async fn a_push_changes_the_files_the_same_adapter_lists() {
+    let (f, a) = setup().await;
+    let before = a.list_files(&pr("api", 1), "x").await.unwrap();
+    let detail = a.get_pr(&pr("api", 1)).await.unwrap();
+    assert_eq!(before.len(), 6);
+    assert_eq!(detail.changed_files as usize, before.len());
+    assert!(f.push_commit("api", 1, "0123456789ab"));
+    // The PR-level diffstat redirect names the new commits: it must not be
+    // served from the first answer.
+    let after = a.list_files(&pr("api", 1), "x").await.unwrap();
+    let paths = |v: &[prr_core::model::FileDiff]| {
+        v.iter().map(|f| f.path.clone()).collect::<Vec<_>>()
+    };
+    let mut expected = paths(&before);
+    expected.push("pushed/0123456789ab.txt".into());
+    assert_eq!(paths(&after), expected);
+    let detail = a.get_pr(&pr("api", 1)).await.unwrap();
+    assert_eq!(detail.changed_files as usize, after.len());
+}
+
+#[tokio::test]
 async fn diffstat_pages_are_followed() {
     let (_f, a) = setup().await;
     let files = a.list_files(&pr("api", 3), "x").await.unwrap();

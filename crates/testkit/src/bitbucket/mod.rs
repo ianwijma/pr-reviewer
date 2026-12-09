@@ -132,11 +132,18 @@ impl FakeBitbucket {
     }
 
     /// Move the source branch of a PR to a new commit (a push): `source.commit.hash` becomes
-    /// `short_hash`. Returns false for an unknown PR.
+    /// `short_hash`, and the PR's diffstat gains one added file `pushed/<short_hash>.txt` (the
+    /// push changed the diff). Returns false for an unknown PR.
     pub fn push_commit(&self, repo: &str, id: u64, short_hash: &str) -> bool {
         match self.st().prs.get_mut(&(repo.to_owned(), id)) {
             Some(d) => {
                 d.pr["source"]["commit"]["hash"] = serde_json::json!(short_hash);
+                d.diffstat.push(state::entry(
+                    "added",
+                    1,
+                    0,
+                    &format!("pushed/{short_hash}.txt"),
+                ));
                 true
             }
             None => false,

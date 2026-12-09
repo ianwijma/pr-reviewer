@@ -544,7 +544,8 @@ impl BitbucketClient {
     ) -> ForgeResult<(Vec<u8>, Option<String>)> {
         let is_get = method == Method::GET;
         self.check_blocked()?;
-        let cached = if is_get {
+        let cacheable = is_get && redirect_cacheable(url);
+        let cached = if cacheable {
             self.inner.redirects.lock().unwrap().get(url).cloned()
         } else {
             None
@@ -602,7 +603,7 @@ impl BitbucketClient {
                     .and_then(|u| u.join(&loc))
                     .map_err(|_| ForgeError::Decode("bad redirect location".into()))?
                     .to_string();
-                if hops == 0 && !via_cache {
+                if hops == 0 && !via_cache && cacheable {
                     self.inner
                         .redirects
                         .lock()
@@ -641,6 +642,12 @@ impl BitbucketClient {
         }
     }
 }
+
+/// PR-level `/pullrequests/{id}/diffstat` and `/diff` redirect to a URL that
+/// names the current commits; a cached target would serve the old head after
+/// a push. Those redirects are resolved again on every call.
+fn redirect_cacheable(url: &str) -> bool {
+    !url.split('?').next().unwrap_or(url).contains("/pullrequests/")}
 
 fn with_query(url: &str, key: &str, value: u32) -> String {
     let sep = if url.contains('?') { '&' } else { '?' };
@@ -776,7 +783,38 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn redirect_costs_two_tokens_then_is_called_directly() {
+    async fn pr_level_redirect_is_resolved_on_every_call() {
+        let server = MockServer::start_async().await;
+        let target = server.url("/repo/diff/abc");
+        let hop = server
+            .mock_async(|when, then| {
+                when.method(M::GET).path("/pullrequests/1/diff");
+                then.status(302).header("location", target);
+            })
+            .await;
+        let dest = server
+            .mock_async(|when, then| {
+                when.method(M::GET).path("/repo/diff/abc");
+                then.status(200).body("diff --git a b");
+            })
+            .await;
+        let (c, _) = client(&server);
+        assert_eq!(
+            c.get_text("/pullrequests/1/diff").await.unwrap(),
+            "diff --git a b"
+        );
+        assert_eq!(c.budget().remaining, 898);
+        assert_eq!(
+            c.get_text("/pullrequests/1/diff").await.unwrap(),
+            "diff --git a b"
+        );
+        assert_eq!(c.budget().remaining, 896);
+        hop.assert_calls_async(2).await;
+        dest.assert_calls_async(2).await;
+    }
+
+    #[tokio::test]
+    async fn other_redirect_costs_two_tokens_then_is_called_directly() {
         let server = MockServer::start_async().await;
         let target = server.url("/repo/diff/abc");
         let hop = server
