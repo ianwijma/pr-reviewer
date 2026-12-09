@@ -177,7 +177,11 @@ fn find_draft_comment(
     since: Timestamp,
     used: &HashSet<String>,
 ) -> Option<String> {
-    let want = normalized(&draft.body);
+    // The adapter rewrote suggestion fences before it posted the draft: compare with that.
+    let want = normalized(&prr_bitbucket::write::rewritten_body(
+        &draft.body,
+        Some(&draft.path),
+    ));
     d.threads
         .iter()
         .filter(|t| t.path == draft.path)
@@ -197,6 +201,17 @@ fn find_draft_comment(
                 && normalized(&c.body) == want
         })
         .map(|c| c.id.clone())
+}
+
+/// A failed post whose outcome is unknown: the forge may have applied it and lost the
+/// answer (timeout, dropped connection, gateway error 502 to 504). Other errors, a plain
+/// 500 included, are refusals.
+fn outcome_unknown(e: &ForgeError) -> bool {
+    match e {
+        ForgeError::Offline => true,
+        ForgeError::Http { status, .. } => matches!(*status, 502..=504),
+        _ => false,
+    }
 }
 
 fn comment_of(d: &Draft) -> NewComment {
@@ -341,7 +356,8 @@ impl Run<'_> {
                         continue;
                     }
                     Ok(None) => {}
-                    Err(e) => return Err(self.draft_failed(&picked, i, &e).await),
+                    // The lookup failed: the draft may still be on the forge.
+                    Err(e) => return Err(self.draft_failed(&picked, i, &e, true).await),
                 }
             }
             let r = self
@@ -352,7 +368,10 @@ impl Run<'_> {
             note_budget(self.st, self.cx);
             match r {
                 Ok(p) => self.draft_posted(d, p.id, "posted").await,
-                Err(e) => return Err(self.draft_failed(&picked, i, &e).await),
+                Err(e) => {
+                    let maybe_posted = outcome_unknown(&e);
+                    return Err(self.draft_failed(&picked, i, &e, maybe_posted).await);
+                }
             }
         }
         Ok(())
@@ -379,13 +398,26 @@ impl Run<'_> {
         self.audit(action, summary, true, None).await;
     }
 
-    /// Draft `i` failed: it goes to `failed`, the ones after it back to `draft`.
-    async fn draft_failed(&mut self, picked: &[Draft], i: usize, e: &ForgeError) -> Stop {
+    /// Draft `i` failed: it goes to `failed`, the ones after it back to `draft`. With
+    /// `maybe_posted` (the outcome is unknown) it stays `posting`, with the error, so the
+    /// retry looks for it on the forge before it posts again.
+    async fn draft_failed(
+        &mut self,
+        picked: &[Draft],
+        i: usize,
+        e: &ForgeError,
+        maybe_posted: bool,
+    ) -> Stop {
         let message = forge_message(e);
         let now = Timestamp::now();
         for (j, d) in picked.iter().enumerate().skip(i) {
             let (state, error) = if j == i {
-                (DraftState::Failed, Some(message.clone()))
+                let state = if maybe_posted {
+                    DraftState::Posting
+                } else {
+                    DraftState::Failed
+                };
+                (state, Some(message.clone()))
             } else {
                 (DraftState::Draft, None)
             };
@@ -429,7 +461,7 @@ impl Run<'_> {
                 Ok(None) => {}
                 Err(e) => {
                     return Err(self
-                        .step_failed(kind, AuditAction::CommentPr, label, &e)
+                        .step_failed(kind, AuditAction::CommentPr, label, &e, true)
                         .await);
                 }
             },
@@ -457,9 +489,12 @@ impl Run<'_> {
                     .await;
                 Ok(())
             }
-            Err(e) => Err(self
-                .step_failed(kind, AuditAction::CommentPr, label, &e)
-                .await),
+            Err(e) => {
+                let maybe_posted = outcome_unknown(&e);
+                Err(self
+                    .step_failed(kind, AuditAction::CommentPr, label, &e, maybe_posted)
+                    .await)
+            }
         }
     }
 
@@ -488,10 +523,15 @@ impl Run<'_> {
         action: AuditAction,
         label: &str,
         e: &ForgeError,
+        maybe_posted: bool,
     ) -> Stop {
         let message = forge_message(e);
-        self.put(kind, SubmitStepState::Failed, None, Some(message.clone()))
-            .await;
+        let state = if maybe_posted {
+            SubmitStepState::Posting
+        } else {
+            SubmitStepState::Failed
+        };
+        self.put(kind, state, None, Some(message.clone())).await;
         self.audit(
             action,
             format!("{label} failed"),
@@ -520,7 +560,7 @@ impl Run<'_> {
         match live {
             Ok(h) if h == self.head => {}
             Ok(_) => return Err(Stop::HeadMoved),
-            Err(e) => return Err(self.step_failed(kind, action, label, &e).await),
+            Err(e) => return Err(self.step_failed(kind, action, label, &e, false).await),
         }
         // A verdict left in `posting` is simply sent again: approving twice is a no-op, and
         // there is no comment to look up.
@@ -537,7 +577,8 @@ impl Run<'_> {
                     .await;
                 Ok(())
             }
-            Err(e) => Err(self.step_failed(kind, action, label, &e).await),
+            // The verdict has no comment to look up: a retry simply sends it again.
+            Err(e) => Err(self.step_failed(kind, action, label, &e, false).await),
         }
     }
 

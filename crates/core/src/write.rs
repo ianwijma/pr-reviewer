@@ -556,8 +556,10 @@ impl Db {
                     return Ok(ClaimOutcome::Unknown(*id));
                 };
                 let stale = now.as_second() - d.updated_at.as_second() > stale_secs;
+                // A `posting` draft with an error was left by a post of unknown outcome (lost
+                // answer): no request is in flight for it, the retry may take it at once.
                 let free = matches!(d.state, DraftState::Draft | DraftState::Failed)
-                    || (d.state == DraftState::Posting && stale);
+                    || (d.state == DraftState::Posting && (stale || d.error.is_some()));
                 if !free {
                     return Ok(ClaimOutcome::Busy);
                 }
@@ -1060,6 +1062,31 @@ mod tests {
             matches!(retry, ClaimOutcome::Claimed(ref v) if v[0].error.as_deref() == Some("x"))
         );
         assert_eq!(db.get_draft(c.id).await.unwrap().unwrap().error, None);
+    }
+
+    #[tokio::test]
+    async fn posting_draft_with_an_error_is_claimed_at_once() {
+        let db = Db::open_in_memory().await.unwrap();
+        let a = db.insert_draft(new_draft("k", "a")).await.unwrap();
+        let now = ts("2026-02-01T12:00:00Z");
+        // Left by a post of unknown outcome: `posting` plus the error, no request in flight.
+        db.set_draft_state(a.id, DraftState::Posting, Some("offline".into()), None, now)
+            .await
+            .unwrap();
+        let r = db
+            .claim_drafts_for_posting("k", &[a.id], now, 120)
+            .await
+            .unwrap();
+        assert!(
+            matches!(r, ClaimOutcome::Claimed(ref v) if v[0].state == DraftState::Posting),
+            "{r:?}"
+        );
+        // Now a claim in flight (no error): busy until stale.
+        let again = db
+            .claim_drafts_for_posting("k", &[a.id], now, 120)
+            .await
+            .unwrap();
+        assert_eq!(again, ClaimOutcome::Busy);
     }
 
     #[tokio::test]

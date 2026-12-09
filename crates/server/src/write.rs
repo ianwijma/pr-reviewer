@@ -757,9 +757,20 @@ async fn create_comment(
 }
 
 /// The thread must belong to this PR (from a fresh PR detail), else 404.
-async fn own_thread(st: &AppState, cx: &Ctx, key: &str, thread_id: &str) -> ApiResult<()> {
+/// With `pr_level`, a PR-level comment counts too when the forge has replies to them
+/// (Bitbucket, decision 96).
+async fn own_thread(
+    st: &AppState,
+    cx: &Ctx,
+    key: &str,
+    thread_id: &str,
+    pr_level: bool,
+) -> ApiResult<()> {
     let detail = detail_of(st, cx, key).await?;
-    if detail.threads.iter().any(|t| t.id == thread_id) {
+    let on_pr = pr_level
+        && detail.caps.pr_comment_replies
+        && detail.comments.iter().any(|c| c.id == thread_id);
+    if on_pr || detail.threads.iter().any(|t| t.id == thread_id) {
         Ok(())
     } else {
         Err(not_found("no such thread"))
@@ -774,7 +785,7 @@ async fn reply(
     check_body(&input.body)?;
     check_id(&thread_id, "thread id")?;
     let cx = context(&st, &key).await?;
-    own_thread(&st, &cx, &key, &thread_id).await?;
+    own_thread(&st, &cx, &key, &thread_id, true).await?;
     let body = disclosure::append(&input.body);
     let result = cx.adapter.reply(&cx.pr, &thread_id, &body).await;
     note_budget(&st, &cx);
@@ -803,7 +814,7 @@ async fn set_resolved(
 ) -> ApiResult<Json<WriteOk>> {
     check_id(&thread_id, "thread id")?;
     let cx = context(&st, &key).await?;
-    own_thread(&st, &cx, &key, &thread_id).await?;
+    own_thread(&st, &cx, &key, &thread_id, false).await?;
     let result = cx
         .adapter
         .set_thread_resolved(&cx.pr, &thread_id, input.resolved)

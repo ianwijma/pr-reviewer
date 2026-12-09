@@ -387,8 +387,106 @@ async fn failed_verdict_resumes_at_the_verdict() {
     assert!(env.db.list_submit_steps(KEY).await.unwrap().is_empty());
 }
 
+/// Suggestion drafts are rewritten before posting and `lose_response_of_nth_write` leaves the
+/// draft `posting`, so the retry finds it only when the dedupe compares the rewritten text.
 #[tokio::test]
-async fn crash_while_a_draft_was_posting_does_not_post_it_twice() {
+async fn lost_answer_for_a_suggestion_draft_is_found_not_posted_twice() {
+    let env = start().await;
+    let before = comment_count(&env);
+    let id = env
+        .draft(3, "Use this\n```suggestion\nlet x = 1;\n```")
+        .await;
+    let head = env.head().await;
+
+    env.fake.lose_response_of_nth_write(Some(1));
+    let (s, v) = env.submit("comment", "", &[id], &head).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["ok"], false, "{v}");
+    assert_eq!(comment_count(&env) - before, 1, "the forge has it");
+    let draft = env.db.get_draft(id).await.unwrap().unwrap();
+    assert_eq!(draft.state, DraftState::Posting, "outcome unknown");
+
+    let (s, v) = env.submit("comment", "", &[id], &head).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(comment_count(&env) - before, 1, "posted nothing new");
+    assert_eq!(env.fake.writes().len(), 1);
+    let draft = env.db.get_draft(id).await.unwrap().unwrap();
+    assert_eq!(draft.state, DraftState::Posted);
+}
+
+#[tokio::test]
+async fn lost_answer_for_a_draft_then_retry_leaves_one_comment() {
+    let env = start().await;
+    let before = comment_count(&env);
+    let id = env.draft(3, "Plain remark").await;
+    let head = env.head().await;
+
+    env.fake.lose_response_of_nth_write(Some(1));
+    let (_, v) = env.submit("approve", "Summary", &[id], &head).await;
+    assert_eq!(v["ok"], false, "{v}");
+    assert_eq!(v["failedAt"], "comment");
+    assert_eq!(
+        env.db.get_draft(id).await.unwrap().unwrap().state,
+        DraftState::Posting
+    );
+
+    let (_, v) = env.submit("approve", "Summary", &[id], &head).await;
+    assert_eq!(v["ok"], true, "{v}");
+    let comments = env.fake.comments("api", 1);
+    let live: Vec<_> = comments.iter().filter(|c| c["deleted"] != true).collect();
+    let texts: Vec<_> = live[before..].iter().map(|c| raw_of(c)).collect();
+    let n = |p: &str| texts.iter().filter(|t| t.starts_with(p)).count();
+    assert_eq!(n("Plain remark"), 1, "{texts:?}");
+    assert_eq!(n("Summary"), 1, "{texts:?}");
+}
+
+#[tokio::test]
+async fn lost_answer_for_the_summary_then_retry_leaves_one_summary() {
+    let env = start().await;
+    let before = comment_count(&env);
+    let head = env.head().await;
+
+    // Writes: summary (1, answer lost), approve, note.
+    env.fake.lose_response_of_nth_write(Some(1));
+    let (_, v) = env.submit("approve", "Only once", &[], &head).await;
+    assert_eq!(v["ok"], false, "{v}");
+    assert_eq!(v["failedAt"], "summary");
+    let steps = env.db.list_submit_steps(KEY).await.unwrap();
+    let s = steps.iter().find(|s| s.kind == SubmitStepKind::Summary);
+    assert_eq!(s.map(|s| s.state), Some(SubmitStepState::Posting));
+
+    let (_, v) = env.submit("approve", "Only once", &[], &head).await;
+    assert_eq!(v["ok"], true, "{v}");
+    let comments = env.fake.comments("api", 1);
+    let live: Vec<_> = comments.iter().filter(|c| c["deleted"] != true).collect();
+    let texts: Vec<_> = live[before..].iter().map(|c| raw_of(c)).collect();
+    let once = texts.iter().filter(|t| t.starts_with("Only once")).count();
+    assert_eq!(once, 1, "{texts:?}");
+    assert_eq!(texts.len(), 2, "the summary and the note: {texts:?}");
+}
+
+#[tokio::test]
+async fn lost_answer_for_the_note_then_retry_leaves_one_note() {
+    let env = start().await;
+    let before = comment_count(&env);
+    let head = env.head().await;
+
+    // Writes: approve (1), note (2, answer lost).
+    env.fake.lose_response_of_nth_write(Some(2));
+    let (_, v) = env.submit("approve", "", &[], &head).await;
+    assert_eq!(v["ok"], false, "{v}");
+    assert_eq!(v["failedAt"], "note");
+
+    let (_, v) = env.submit("approve", "", &[], &head).await;
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(comment_count(&env) - before, 1, "one note");
+}
+
+/// Only the process died: the row is `posting` with no error and old, the comment is on the
+/// forge. A path of its own (the claim takes a stale `posting` row), not the lost answer.
+#[tokio::test]
+async fn restart_after_a_crash_finds_a_stale_posting_draft_on_the_forge() {
     let env = start().await;
     let id = env.draft(3, "Dedupe me").await;
     let head = env.head().await;
@@ -422,8 +520,9 @@ async fn crash_while_a_draft_was_posting_does_not_post_it_twice() {
     assert!(draft.remote_id.is_some());
 }
 
+/// Same for a summary step left `posting` by a dead process (hand-seeded run).
 #[tokio::test]
-async fn crash_while_the_summary_was_posting_does_not_post_it_twice() {
+async fn restart_after_a_crash_finds_a_posting_summary_on_the_forge() {
     let env = start().await;
     let head = env.head().await;
     let started = Timestamp::now()
@@ -512,6 +611,38 @@ async fn empty_submit_is_refused_and_nothing_is_posted() {
     let (s, _) = env.submit("comment", "", &[], &head).await;
     assert_eq!(s, 400);
     assert!(env.fake.writes().is_empty());
+}
+
+#[tokio::test]
+async fn reply_to_a_pr_level_comment_reaches_the_adapter() {
+    let env = start().await;
+    env.comment_on_forge("Top level question", None).await;
+    let (s, detail) = env.get(&format!("/api/prs/{}", enc(KEY))).await;
+    assert_eq!(s, 200, "{detail}");
+    let parent = detail["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["body"].as_str() == Some("Top level question"))
+        .unwrap_or_else(|| panic!("{detail}"))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let before = comment_count(&env);
+
+    let url = |id: &str| format!("/api/prs/{}/threads/{id}/replies", enc(KEY));
+    let (s, v) = env.post(&url(&parent), &json!({"body": "An answer"})).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(comment_count(&env) - before, 1);
+    let comments = env.fake.comments("api", 1);
+    let last = comments.last().unwrap();
+    assert!(raw_of(last).starts_with("An answer"));
+    assert_eq!(last["parent"]["id"].to_string(), parent);
+
+    // An id that is on the PR neither as a thread nor as a comment is still a 404.
+    let (s, v) = env.post(&url("999999"), &json!({"body": "Nope"})).await;
+    assert_eq!(s, 404, "{v}");
+    assert_eq!(comment_count(&env) - before, 1);
 }
 
 fn merge_body(head: &str) -> Value {
