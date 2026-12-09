@@ -11,6 +11,10 @@ export const configDir = (): string => process.env.PRR_E2E_CONFIG ?? "";
 /** Fake token that the fake GitHub accepts (classic, with scopes header). */
 export const FAKE_TOKEN = "ghp_FAKEclassic000000000000000000000000";
 
+/** Fake Bitbucket credentials (Atlassian email + API token). */
+export const FAKE_BB_EMAIL = "tester@example.invalid";
+export const FAKE_BB_TOKEN = "ATATT-FAKEvalid00000000000000000000000";
+
 const AVATAR_HOST = "avatars.githubusercontent.com";
 
 export interface Watch {

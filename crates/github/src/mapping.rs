@@ -141,6 +141,8 @@ fn map_node(
             is_bot: is_bot(typename, &login),
             login,
             avatar_url,
+            display_name: None,
+            id: None,
         },
         state,
         draft: node.is_draft,
@@ -170,6 +172,7 @@ fn map_node(
             })
             .unwrap_or_default(),
         sections,
+        local_tags: vec![],
         done_until_sha: None,
         snoozed_until: None,
         snooze_until_update_at: None,

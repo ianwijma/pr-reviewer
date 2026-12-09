@@ -599,6 +599,9 @@ Rules:
 | `pendingReview` | false | No public batch submit. Local drafts stay (decision 5) |
 | `fileComments` | not yet verified | Needs a token |
 | suggestions | false | Risk 6 stands |
+| `prCommentReplies` | true | Native reply threads on PR-level comments (decision 96, M4 spec 4.4). GitHub false (decision 90) |
+| `mergeQueue` | false | No merge queue on Bitbucket (M4 spec 4.4). GitHub true |
+| `atomicReview` | false | Drafts post one by one with Retry (M4 spec 4.4, 7.1). GitHub true |
 
 ### 4.4 Auth per forge
 | Forge | v1 method | Scopes / notes |
@@ -879,12 +882,12 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 
 | # | Risk | Impact | Handling |
 | --- | --- | --- | --- |
-| 1 | Bitbucket API token Basic-auth format and exact scopes (answered from docs; one real-token run left, M4). Token expiry cannot be read from the API | Can't connect BB; token stops working without notice | Email + API token, Bearer also documented, 5 scopes match 4.4; fallback OAuth consumer. No expiry warning: prr reports when the token stops working (decision 66). M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md). |
-| 2 | Bitbucket has no "review requested of me" feed (answered) | BB inbox slow or incomplete | `q=reviewers.account_id` works (anon run), so fan out per watched repo with that filter; no client-side filter needed. Cap repos polled per cycle. M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md). |
-| 3 | Bitbucket 1,000 req/h limit with many repos | Stale inbox | Priority scheduler, lazy detail, `fields=`, adaptive polling, visible budget |
-| 4 | Bitbucket `pending` comments and batch submit not public | No native draft review | Local drafts, sequenced posting with resume on failure (decision 5) |
-| 5 | Bitbucket file-level comments, outdated flag, reopen, update branch | Feature gaps | Answered: reopen false, update branch false, no `outdated` from the API (compute locally or hide). Left: path-only inline comment and outdated signal (need a token, before M4). Hide via `caps`. M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md). |
-| 6 | Bitbucket suggestions not in Cloud API | No one-click apply | Post as fenced code block labelled "Suggested change" |
+| 1 | Bitbucket API token Basic-auth format and exact scopes (answered from docs; one real-token run left, M4). Token expiry cannot be read from the API | Can't connect BB; token stops working without notice | Email + API token, Bearer also documented, 5 scopes match 4.4; fallback OAuth consumer. No expiry warning: prr reports when the token stops working (decision 66). M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md). M4: built on fixtures (Basic email + API token, 5 scopes); live token run after all milestones (decision 107). |
+| 2 | Bitbucket has no "review requested of me" feed (answered) | BB inbox slow or incomplete | `q=reviewers.account_id` works (anon run), so fan out per watched repo with that filter; no client-side filter needed. Cap repos polled per cycle. M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md). M4: built and tested on fixtures; the per-repo fan-out and the repo cap per cycle are in the sync loop. |
+| 3 | Bitbucket 1,000 req/h limit with many repos | Stale inbox | Priority scheduler, lazy detail, `fields=`, adaptive polling, visible budget. M4: built (own token bucket, repo cap, budget chip per forge, decision 100); real-rate behaviour is checked in the live run (decision 94). |
+| 4 | Bitbucket `pending` comments and batch submit not public | No native draft review | Local drafts, sequenced posting with resume on failure (decision 5). M4: built (sequenced submit, Retry without duplicates, e2e with a forced failure). |
+| 5 | Bitbucket file-level comments, outdated flag, reopen, update branch | Feature gaps | Answered: reopen false, update branch false, no `outdated` from the API (compute locally or hide). Left: path-only inline comment and outdated signal (need a token, before M4). Hide via `caps`. M0: answered, see [spikes/bitbucket-api](spikes/bitbucket-api.md). M4: built (reopen and update branch hidden, local outdated, file-comment fallback); path-only inline comment still to verify with a token (decision 94). |
+| 6 | Bitbucket suggestions not in Cloud API | No one-click apply | Post as fenced code block labelled "Suggested change". M4: built (`caps.suggestions` false on Bitbucket, no apply action). |
 | 7 | GitHub org policies (PAT approval, SSO) block private repos | Can't read repos | `prr doctor` detects and explains what the org owner must do |
 | 8 | GitHub search limits and GraphQL point cost | Throttling | Measured: inbox 5 pts, detail 1 pt, 1,000-result cap, GraphQL search separate from the REST search bucket. Cache; budget-aware polling. M0: answered, see [spikes/github-api](spikes/github-api.md). |
 | 9 | Fine-grained PAT endpoint gaps (docs only; not tested with a real token) | Some actions fail | Merge needs Contents W, offered as an optional extra (decision 67). Six items to test with a real fine-grained PAT (M1; Ian provides the token, decision 83); classic PAT fallback. M0: see [spikes/github-api](spikes/github-api.md). |

@@ -12,19 +12,25 @@ interface View {
   body: string;
 }
 
+const FORGE_COPY = {
+  github: { name: "GitHub", host: "github.com", tokenTitle: "GitHub token is not valid" },
+  bitbucket: { name: "Bitbucket", host: "bitbucket.org", tokenTitle: "Bitbucket token stopped working" },
+} as const;
+
 function view(b: BannerState, resetAt: string | undefined, now: number): View {
+  const f = FORGE_COPY[b.forge];
   switch (b.kind) {
     case "tokenInvalid":
-      return { tone: "bad", role: "alert", title: "GitHub token is not valid", body: b.message };
+      return { tone: "bad", role: "alert", title: f.tokenTitle, body: b.message };
     case "rateLimited": {
       const at = resetAt ? Date.parse(resetAt) : NaN;
       const title = Number.isNaN(at)
-        ? "GitHub rate limit used up"
-        : `GitHub rate limit used up. Resets at ${clockTime(at)} (${relativeIn(at, now)}).`;
+        ? `${f.name} rate limit used up`
+        : `${f.name} rate limit used up. Resets at ${clockTime(at)} (${relativeIn(at, now)}).`;
       return { tone: "warn", role: "status", title, body: b.message };
     }
     case "offline":
-      return { tone: "muted", role: "status", title: "Offline: github.com is not answering", body: b.message };
+      return { tone: "muted", role: "status", title: `Offline: ${f.host} is not answering`, body: b.message };
     case "ssoRequired":
       return { tone: "warn", role: "status", title: "SAML SSO authorisation needed", body: b.message };
   }
@@ -32,11 +38,11 @@ function view(b: BannerState, resetAt: string | undefined, now: number): View {
 
 /** Banner area from SSE state; one banner at a time (the server sends the latest). */
 export function Banners() {
-  const { banner, budget } = useLive();
+  const { banner, budgets } = useLive();
   const sync = useSync();
   const now = useNow(30_000);
   if (!banner) return <div data-prr="app.banners" />;
-  const v = view(banner, budget?.resetAt, now);
+  const v = view(banner, budgets[banner.forge]?.resetAt, now);
   const btn = "btn sm primary";
   return (
     <div data-prr="app.banners">

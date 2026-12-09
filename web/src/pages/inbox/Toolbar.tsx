@@ -1,8 +1,10 @@
 import * as Popover from "@radix-ui/react-popover";
 import { useState } from "react";
 import type { CiState } from "../../generated/CiState";
+import type { Forge } from "../../generated/Forge";
 import type { InboxSort } from "../../generated/InboxSort";
 import { useScope } from "../../keys/KeysProvider";
+import { TagFilter } from "../../tags/TagFilter";
 import { relativeAgo } from "../../shell/time";
 import {
   type AgeBucket,
@@ -113,13 +115,19 @@ const DRAFTS: Opt[] = [
   { key: "hide", label: "Hide drafts" },
 ];
 
-const LATER_FILTERS = ["Forge", "Risk", "AI review", "Tag"] as const;
+const FORGE_OPTS: Opt[] = [
+  { key: "github", label: "GitHub" },
+  { key: "bitbucket", label: "Bitbucket" },
+];
+
+const LATER_FILTERS = ["Risk", "AI review"] as const;
 
 export function Toolbar({
   filters,
   setFilters,
   repos,
   authors,
+  tagOptions,
   sort,
   setSort,
   staleSince,
@@ -129,6 +137,8 @@ export function Toolbar({
   setFilters: (f: Filters) => void;
   repos: string[];
   authors: string[];
+  /** Local tags of the PRs in the current view, with counts (the Tag filter list). */
+  tagOptions: { tags: Array<{ tag: string; count: number }>; none: number };
   sort: InboxSort;
   setSort: (s: InboxSort) => void;
   /** ms of the last sync when it is older than two poll intervals, else null. */
@@ -142,6 +152,7 @@ export function Toolbar({
 
   return (
     <div className="toolbar flex-wrap" data-prr="inbox.toolbar">
+      <Menu title="Forge" prr="inbox.toolbar.filter" value={filters.forge ?? ""} options={FORGE_OPTS} onChange={(k) => set("forge", (k || null) as Forge | null)} />
       <Menu title="Repo" prr="inbox.toolbar.filter" value={filters.repo ?? ""} options={repos.map((r) => ({ key: r, label: r }))} onChange={(k) => set("repo", k || null)} />
       <Menu title="Author" prr="inbox.toolbar.filter" value={filters.author ?? ""} options={authors.map((a) => ({ key: a, label: a }))} onChange={(k) => set("author", k || null)} />
       <Menu title="Bot" prr="inbox.toolbar.filter" value={filters.bot === "any" ? "" : filters.bot} options={BOTS} onChange={(k) => set("bot", (k || "any") as Tri)} />
@@ -154,6 +165,7 @@ export function Toolbar({
           {name} ▾
         </span>
       ))}
+      <TagFilter value={{ tags: filters.tags, noTag: filters.noTag }} options={tagOptions} onChange={(v) => setFilters({ ...filters, tags: v.tags, noTag: v.noTag })} />
       {filtersActive(filters) && (
         <button type="button" className="chip outline" data-ui="chip" data-tone="outline" onClick={() => setFilters(NO_FILTERS)} data-prr="inbox.toolbar.filter-clear">
           Clear

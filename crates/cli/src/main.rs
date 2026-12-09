@@ -52,6 +52,12 @@ enum AuthCmd {
 enum Forge {
     /// Add a GitHub account.
     Github,
+    /// Add a Bitbucket account (Atlassian email + API token).
+    Bitbucket {
+        /// Atlassian account email (prompted on a terminal when left out).
+        #[arg(long)]
+        email: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -73,10 +79,11 @@ async fn run(cli: Cli) -> Result<()> {
         None => start(cli.no_open).await,
         Some(Cmd::Stop) => stop().await,
         Some(Cmd::Auth {
-            command: AuthCmd::Add {
-                forge: Forge::Github,
-            },
-        }) => auth::add_github().await,
+            command: AuthCmd::Add { forge },
+        }) => match forge {
+            Forge::Github => auth::add_github().await,
+            Forge::Bitbucket { email } => auth::add_bitbucket(email).await,
+        },
         Some(Cmd::Doctor) => {
             if doctor::run().await? {
                 Ok(())

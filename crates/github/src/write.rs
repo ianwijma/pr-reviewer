@@ -425,11 +425,16 @@ pub async fn set_pr_state(client: &GitHubClient, pr_node_id: &str, close: bool) 
         .map(|_| ())
 }
 
-fn method_name(m: MergeMethod) -> &'static str {
+/// GitHub knows three methods; the Bitbucket strategies are `Unsupported` here.
+fn method_name(m: MergeMethod) -> ForgeResult<&'static str> {
     match m {
-        MergeMethod::Merge => "MERGE",
-        MergeMethod::Squash => "SQUASH",
-        MergeMethod::Rebase => "REBASE",
+        MergeMethod::Merge => Ok("MERGE"),
+        MergeMethod::Squash => Ok("SQUASH"),
+        MergeMethod::Rebase => Ok("REBASE"),
+        MergeMethod::FastForward
+        | MergeMethod::SquashFastForward
+        | MergeMethod::RebaseFastForward
+        | MergeMethod::RebaseMerge => Err(ForgeError::Unsupported),
     }
 }
 
@@ -439,6 +444,7 @@ pub async fn merge(
     req: MergeRequest,
 ) -> ForgeResult<MergeOutcome> {
     check_sha(&req.expected_head_sha)?;
+    let method = method_name(req.method)?;
     // A rebase merge writes no new commit message.
     let text = |s: &str| {
         if req.method == MergeMethod::Rebase || s.is_empty() {
@@ -451,7 +457,7 @@ pub async fn merge(
         .graphql_mutation(
             MERGE_PR,
             json!({
-                "pr": pr_node_id, "method": method_name(req.method),
+                "pr": pr_node_id, "method": method,
                 "headline": text(&req.commit_headline), "body": text(&req.commit_body),
                 "oid": req.expected_head_sha,
             }),

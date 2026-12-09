@@ -34,6 +34,7 @@ export function makePr(n: number, over: Partial<PrSummary> & { section?: Section
     myState: "new",
     labels: [],
     sections: [section ?? "reviewRequested"],
+    localTags: [],
     ...rest,
   };
 }

@@ -7,4 +7,12 @@ export type FileDiff = { path: string, oldPath?: string, status: FileStatus, add
 /**
  * GitHub omitted the patch of a changed file.
  */
-truncated: boolean, noise?: NoiseKind, isTest: boolean, viewed: ViewedState, blobSha?: string, };
+truncated: boolean, noise?: NoiseKind, isTest: boolean, viewed: ViewedState, blobSha?: string, 
+/**
+ * The patch must be fetched per file (Bitbucket).
+ */
+lazy: boolean, 
+/**
+ * The forge refused the diff as too large (Bitbucket 555).
+ */
+tooLarge: boolean, };

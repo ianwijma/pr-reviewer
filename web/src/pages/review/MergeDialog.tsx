@@ -1,21 +1,25 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { ApiError } from "../../api/client";
+import { ApiError, isHeadChanged } from "../../api/client";
 import { queryKeys } from "../../api/hooks";
 import { mergeOptionsKey, useMerge, useMergeOptions } from "../../api/review";
 import type { MergeMethod } from "../../generated/MergeMethod";
 import type { MergeOptionsReply } from "../../generated/MergeOptionsReply";
 import type { PrDetail } from "../../generated/PrDetail";
 import { useScope } from "../../keys/KeysProvider";
-import { GithubForge } from "../inbox/ForgeLogo";
-import { CONTENTS_WRITE_MESSAGE, METHOD_NAME, methodHint } from "./writeModel";
+import { ForgeLogo, forgeName } from "../inbox/ForgeLogo";
+import { CONTENTS_WRITE_MESSAGE, METHOD_NAME, methodHint, methodUsesMessage, textKey } from "./writeModel";
 import "./write.css";
 
 const MERGE_TITLE: Record<MergeMethod, string> = {
   squash: "Squash and merge",
   rebase: "Rebase and merge",
   merge: "Create merge commit",
+  fastForward: "Fast-forward merge",
+  squashFastForward: "Squash and fast-forward",
+  rebaseFastForward: "Rebase and fast-forward",
+  rebaseMerge: "Rebase and create merge commit",
 };
 
 /** The head the merge options describe is not the head the reader is looking at. */
@@ -73,7 +77,7 @@ export function MergeDialog({ prKey, detail, onClose }: MergeDialogProps) {
             ) : (
               <>
                 <div className="dh" data-ui="dialog-header" data-prr="merge.header">
-                  <GithubForge prr="merge.header.forge" />
+                  <ForgeLogo forge={s.ref.forge} prr="merge.header.forge" />
                   <h2 data-prr="merge.header.title">Merge · {s.repo} #{s.ref.number}</h2>
                 </div>
                 {opts.isError ? (
@@ -85,7 +89,7 @@ export function MergeDialog({ prKey, detail, onClose }: MergeDialogProps) {
                     </div>
                   </div>
                 ) : (
-                  <div className="db" aria-busy="true" data-text="secondary" data-prr="merge.loading">Checking what GitHub allows…</div>
+                  <div className="db" aria-busy="true" data-text="secondary" data-prr="merge.loading">Checking what {forgeName(s.ref.forge)} allows…</div>
                 )}
                 <div className="df" data-ui="dialog-footer" data-prr="merge.footer">
                   <span className="spacer" style={{ flex: 1 }} data-prr="merge.footer.spacer" />
@@ -144,18 +148,20 @@ function MergeForm({
   const disabled = blocked || noMethod || merge.isPending;
   const p = blocked ? "merge-blocked" : "merge";
 
-  const text = method ? (edits[method] ?? { headline: opts.headlines[method], body: opts.bodies[method] }) : { headline: "", body: "" };
+  const text = method ? (edits[method] ?? { headline: opts.headlines[textKey(method)], body: opts.bodies[textKey(method)] }) : { headline: "", body: "" };
   const setText = (patch: Partial<{ headline: string; body: string }>) =>
     method && setEdits((e) => ({ ...e, [method]: { ...text, ...patch } }));
-  const usesMessage = method === "merge" || method === "squash";
+  const usesMessage = method !== undefined && methodUsesMessage(method);
+  const bitbucket = s.ref.forge === "bitbucket";
 
   const run = () => {
     if (disabled || !method) return;
     merge.mutate(
       {
         method,
-        commitHeadline: text.headline,
-        commitBody: text.body,
+        // A fast-forward or plain rebase writes no commit: send Bitbucket no message for it.
+        commitHeadline: bitbucket && !usesMessage ? "" : text.headline,
+        commitBody: bitbucket && !usesMessage ? "" : text.body,
         deleteBranch: opts.canDeleteBranch && deleteBranch,
         // The head the reader is looking at, never the one the options happen to describe.
         expectedHeadSha: detail.headSha,
@@ -220,7 +226,7 @@ function MergeForm({
   return (
     <div className="contents" role="presentation" data-prr={`${p}.content`}>
       <div className="dh" data-ui="dialog-header" data-prr={`${p}.header`}>
-        <GithubForge prr={`${p}.header.forge`} />
+        <ForgeLogo forge={s.ref.forge} prr={`${p}.header.forge`} />
         <h2 data-prr={`${p}.header.title`}>Merge · {s.repo} #{s.ref.number}</h2>
         <span className="spacer" style={{ flex: 1 }} data-prr={`${p}.header.spacer`} />
         <span className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${p}.header.branches`}>{detail.headRef} → {detail.baseRef}</span>
@@ -292,16 +298,17 @@ function MergeForm({
               {opts.canDeleteBranch && (
                 <div className="opt" data-prr={`${p}.options.option`}>
                   <div className="d" data-prr={`${p}.options.option.text`}>
-                    Delete the source branch
+                    {bitbucket ? "Close the source branch" : "Delete the source branch"}
                     <small data-text="secondary" data-prr={`${p}.options.option.hint`}>
-                      Removes <span className="mono" data-prr={`${p}.options.option.code`}>{detail.headRef}</span> from the remote after the merge.
+                      {bitbucket ? "Closes" : "Removes"} <span className="mono" data-prr={`${p}.options.option.code`}>{detail.headRef}</span>{" "}
+                      {bitbucket ? "after the merge." : "from the remote after the merge."}
                     </small>
                   </div>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={deleteBranch}
-                    aria-label="Delete the source branch"
+                    aria-label={bitbucket ? "Close the source branch" : "Delete the source branch"}
                     className={`toggle${deleteBranch ? " on" : ""}`}
                     data-ui="toggle"
                     data-checked={deleteBranch ? "" : undefined}
@@ -316,7 +323,16 @@ function MergeForm({
 
             {errText && (
               <div role="alert" style={{ fontSize: 12, padding: "6px 10px" }} data-ui="notice" data-tone="bad" data-prr={`${p}.error`}>
-                <b data-prr={`${p}.error.title`}>Could not merge.</b> <span data-prr={`${p}.error.message`}>{errText}</span>
+                <b data-prr={`${p}.error.title`}>Could not merge.</b>{" "}
+                <span data-prr={`${p}.error.message`}>{isHeadChanged(err) ? HEAD_MOVED_MESSAGE : errText}</span>
+                {isHeadChanged(err) && (
+                  <>
+                    {" "}
+                    <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={reload} data-prr={`${p}.error.reload`}>
+                      Reload
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </>

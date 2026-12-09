@@ -1,4 +1,5 @@
 import type { CiState } from "../../generated/CiState";
+import type { Forge } from "../../generated/Forge";
 import type { InboxSort } from "../../generated/InboxSort";
 import type { LocalUpdate } from "../../generated/LocalUpdate";
 import type { PrSummary } from "../../generated/PrSummary";
@@ -40,6 +41,7 @@ export type AgeBucket = "day" | "week" | "older";
 export type Tri = "any" | "only" | "hide";
 
 export interface Filters {
+  forge: Forge | null;
   repo: string | null;
   author: string | null;
   bot: Tri;
@@ -47,10 +49,15 @@ export interface Filters {
   ci: CiState | null;
   draft: Tri;
   age: AgeBucket | null;
+  /** Local tags (multi-select, matches any, case-insensitive). */
+  tags: string[];
+  /** The "No tag" entry of the Tag filter: PRs without any local tag. */
+  noTag: boolean;
   search: string;
 }
 
 export const NO_FILTERS: Filters = {
+  forge: null,
   repo: null,
   author: null,
   bot: "any",
@@ -58,6 +65,8 @@ export const NO_FILTERS: Filters = {
   ci: null,
   draft: "any",
   age: null,
+  tags: [],
+  noTag: false,
   search: "",
 };
 
@@ -83,7 +92,46 @@ export function ageBucket(pr: PrSummary, now: number): AgeBucket {
 }
 
 export function filtersActive(f: Filters): boolean {
-  return (Object.keys(NO_FILTERS) as Array<keyof Filters>).some((k) => f[k] !== NO_FILTERS[k]);
+  return (Object.keys(NO_FILTERS) as Array<keyof Filters>).some((k) => (k === "tags" ? f.tags.length > 0 : f[k] !== NO_FILTERS[k]));
+}
+
+/** The Tag filter: with tags and/or "No tag" selected a PR must match any of them; none selected keeps every PR. */
+export function matchesTags(pr: PrSummary, f: Pick<Filters, "tags" | "noTag">): boolean {
+  if (f.tags.length === 0 && !f.noTag) return true;
+  if (f.noTag && pr.localTags.length === 0) return true;
+  const wanted = f.tags.map((t) => t.toLowerCase());
+  return pr.localTags.some((t) => wanted.includes(t.toLowerCase()));
+}
+
+/**
+ * A tag was renamed (`to` = the new name) or deleted (`to` = null) on all PRs: the Tag filter follows it, so the
+ * list does not go empty on a name that no longer exists. Returns the same object when the filter does not name it.
+ */
+export function renameInTagFilter<F extends Pick<Filters, "tags">>(f: F, from: string, to: string | null): F {
+  const hit = (t: string) => t.toLowerCase() === from.toLowerCase();
+  if (!f.tags.some(hit)) return f;
+  const next: string[] = [];
+  for (const t of f.tags) {
+    const name = hit(t) ? to : t;
+    if (name !== null && !next.some((n) => n.toLowerCase() === name.toLowerCase())) next.push(name);
+  }
+  return { ...f, tags: next };
+}
+
+/** Tags on the given PRs with how many PRs carry each (spelling of the first PR that has it), sorted by name. */
+export function tagCounts(prs: ReadonlyArray<PrSummary>): { tags: Array<{ tag: string; count: number }>; none: number } {
+  const map = new Map<string, { tag: string; count: number }>();
+  let none = 0;
+  for (const pr of prs) {
+    if (pr.localTags.length === 0) none += 1;
+    for (const tag of new Set(pr.localTags.map((t) => t.toLowerCase()))) {
+      const spelled = pr.localTags.find((t) => t.toLowerCase() === tag) ?? tag;
+      const hit = map.get(tag);
+      if (hit) hit.count += 1;
+      else map.set(tag, { tag: spelled, count: 1 });
+    }
+  }
+  return { tags: [...map.values()].sort((a, b) => a.tag.localeCompare(b.tag)), none };
 }
 
 function matchesSearch(pr: PrSummary, query: string): boolean {
@@ -99,6 +147,7 @@ const triOk = (mode: Tri, value: boolean) => mode === "any" || (mode === "only" 
 export function filterPrs(prs: ReadonlyArray<PrSummary>, f: Filters, now: number): PrSummary[] {
   return prs.filter(
     (pr) =>
+      (f.forge === null || pr.ref.forge === f.forge) &&
       (f.repo === null || pr.repo === f.repo) &&
       (f.author === null || pr.author.login === f.author) &&
       triOk(f.bot, pr.author.isBot) &&
@@ -106,6 +155,7 @@ export function filterPrs(prs: ReadonlyArray<PrSummary>, f: Filters, now: number
       (f.ci === null || pr.ciState === f.ci) &&
       triOk(f.draft, pr.draft) &&
       (f.age === null || ageBucket(pr, now) === f.age) &&
+      matchesTags(pr, f) &&
       matchesSearch(pr, f.search),
   );
 }
@@ -138,10 +188,15 @@ export function sectionCounts(prs: ReadonlyArray<PrSummary>): Record<Section, nu
 }
 
 /** Open PR counts per `owner/name`, over the PRs given (callers pass the active section). */
-export function repoCounts(prs: ReadonlyArray<PrSummary>): Array<{ repo: string; count: number }> {
-  const map = new Map<string, number>();
-  for (const pr of prs) map.set(pr.repo, (map.get(pr.repo) ?? 0) + 1);
-  return [...map.entries()].map(([repo, count]) => ({ repo, count })).sort((a, b) => a.repo.localeCompare(b.repo));
+export function repoCounts(prs: ReadonlyArray<PrSummary>): Array<{ repo: string; count: number; forge: Forge }> {
+  const map = new Map<string, { count: number; forge: Forge }>();
+  for (const pr of prs) {
+    const key = `${pr.ref.forge}:${pr.repo}`;
+    map.set(key, { count: (map.get(key)?.count ?? 0) + 1, forge: pr.ref.forge });
+  }
+  return [...map.entries()]
+    .map(([key, v]) => ({ repo: key.slice(key.indexOf(":") + 1), ...v }))
+    .sort((a, b) => a.repo.localeCompare(b.repo));
 }
 
 export function authorOptions(prs: ReadonlyArray<PrSummary>): string[] {

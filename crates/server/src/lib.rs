@@ -4,13 +4,16 @@ pub mod accounts;
 pub mod api;
 pub mod assets;
 pub mod audit;
+pub mod factory;
 mod hunks;
 pub mod inbox;
 pub mod metrics;
 pub mod review;
 pub mod security;
 pub mod state;
+pub mod submit;
 pub mod sync;
+pub mod tags;
 pub mod themes;
 pub mod write;
 
@@ -56,8 +59,10 @@ pub struct ServerConfig {
     pub secrets: Option<Box<dyn prr_core::secrets::SecretStore>>,
     /// GitHub API base URL. `None` reads env `PRR_GITHUB_API_URL`, else api.github.com.
     pub github_api_url: Option<String>,
-    /// Replaces the GitHub adapter factory (tests).
-    pub adapters: Option<sync::AdapterFactory>,
+    /// Bitbucket API base URL. `None` reads env `PRR_BITBUCKET_API_URL`, else api.bitbucket.org.
+    pub bitbucket_api_url: Option<String>,
+    /// Replaces the adapter factory of every forge (tests).
+    pub adapters: Option<factory::AdapterFactory>,
     /// Inbox poll interval.
     pub poll_interval: Duration,
 }
@@ -80,6 +85,7 @@ impl ServerConfig {
             routes: Router::new(),
             secrets: None,
             github_api_url: None,
+            bitbucket_api_url: None,
             adapters: None,
             poll_interval: sync::DEFAULT_POLL_INTERVAL,
         }
@@ -95,6 +101,7 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(api::routes())
         .merge(review::routes())
         .merge(write::routes())
+        .merge(tags::routes())
         .merge(audit::routes())
         .merge(metrics::routes())
         .merge(extra)
@@ -140,9 +147,14 @@ pub async fn serve(
             (Arc::from(sel.store), sel.warning.map(Arc::<str>::from))
         }
     };
-    let adapters = cfg.adapters.unwrap_or_else(|| {
-        sync::github_factory(cfg.github_api_url.or_else(sync::github_api_url_from_env))
+    let factory = cfg.adapters.unwrap_or_else(|| {
+        factory::default_factory(
+            cfg.github_api_url.or_else(factory::github_api_url_from_env),
+            cfg.bitbucket_api_url
+                .or_else(factory::bitbucket_api_url_from_env),
+        )
     });
+    let adapters = factory::Adapters::new(factory);
     let sync_ctx = sync::SyncCtx::new(cfg.poll_interval);
     let scheduler = sync::spawn(
         sync_ctx.clone(),

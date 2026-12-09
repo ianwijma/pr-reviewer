@@ -13,21 +13,27 @@ import { useMetrics } from "../../metrics/useMetrics";
 import { useNow } from "../../shell/time";
 import { ChecksTab } from "./ChecksTab";
 import { ConversationTab } from "./ConversationTab";
-import { ReviewWriteContext, runFocusOp } from "./context";
+import { ReviewWriteContext, currentTarget, runFocusOp } from "./context";
 import { FilesTab, type FilesActions } from "./FilesTab";
 import { Header } from "./Header";
 import {
   DEFAULT_TAB,
   REVIEW_TABS,
+  applyPatches,
+  lazyWanted,
+  needsPatch,
   filterFiles,
   isViewed,
   nextUnviewed,
   prepareFiles,
+  reviewTabs,
   stepFile,
   treeOrder,
   visibleFiles,
   type ReviewTab,
 } from "./model";
+import { useLazyPatches } from "./lazyPatches";
+import { TasksTab, type TaskRequest, type TasksActions } from "./TasksTab";
 import { OverviewTab } from "./OverviewTab";
 import { DraftTray } from "./DraftTray";
 import { StaleDrafts } from "./StaleDrafts";
@@ -97,7 +103,7 @@ export function ReviewPage({ prKey }: { prKey: string }) {
 function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { tab?: unknown };
-  const tab: ReviewTab = REVIEW_TABS.find((t) => t === search.tab) ?? DEFAULT_TAB;
+  const tab: ReviewTab = reviewTabs(detail.caps).find((t) => t === search.tab) ?? DEFAULT_TAB;
   const now = useNow(60_000);
   const metrics = useMetrics(prKey);
   const diffRef = useRef<DiffViewHandle>(null);
@@ -140,19 +146,39 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     rangeNotice = `The commits since your review are ${resp.range.compareStatus}: changes may include commits from the base branch.`;
   }
 
-  const prepared = useMemo(() => prepareFiles(resp?.files ?? [], hideWhitespace), [resp, hideWhitespace]);
+  // Lazy diffs (Bitbucket): the shown file and the next two fetch their patch; the rest wait until shown.
+  const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
+  const listed0 = resp?.files;
+  const order0 = useMemo(() => treeOrder(visibleFiles(prepareFiles(listed0 ?? [], false), hideNoise)).map((p) => p.file), [listed0, hideNoise]);
+  // "Since my review" fetches the two-commit diff (`from` = the reviewed head, C10).
+  const sinceFrom = useSince ? (resp?.range.fromSha ?? detail.myLastReviewSha) : undefined;
+  const shown = currentPath ?? order0[0]?.path;
+  const lazy = useLazyPatches(prKey, detail.headSha, lazyWanted(order0, shown), sinceFrom);
+  // The PR's own diff (base..head) still decides which lines take a comment: in the since range
+  // only the shown file is fetched for it.
+  const shownInAll = allQ.data?.files.find((f) => f.path === shown);
+  const lazyPr = useLazyPatches(
+    prKey,
+    detail.headSha,
+    sinceFrom && shown && shownInAll && needsPatch(shownInAll) ? [shown] : [],
+    undefined,
+  );
+  const lazyAll = sinceFrom ? lazyPr : lazy;
+  const files = useMemo(() => applyPatches(listed0 ?? [], lazy.results), [listed0, lazy.results]);
+  const allFiles = useMemo(() => applyPatches(allQ.data?.files ?? [], lazyAll.results), [allQ.data, lazyAll.results]);
+
+  const prepared = useMemo(() => prepareFiles(files, hideWhitespace), [files, hideWhitespace]);
   const visible = useMemo(() => treeOrder(visibleFiles(prepared, hideNoise)), [prepared, hideNoise]);
   const [filter, setFilter] = useState("");
   const listedFiles = useMemo(() => filterFiles(visible, filter), [visible, filter]);
   // The PR diff (base..head), whichever range is on screen: only lines inside its hunks take a comment.
   const prRanges = useMemo(() => {
     const m = new Map<string, HunkRanges>();
-    for (const f of allQ.data?.files ?? []) if (f.patch && !f.binary) m.set(f.path, hunkRanges(f.patch));
+    for (const f of allFiles) if (f.patch && !f.binary) m.set(f.path, hunkRanges(f.patch));
     return m;
-  }, [allQ.data]);
+  }, [allFiles]);
   const noiseCount = useMemo(() => prepared.filter((f) => f.noise).length, [prepared]);
 
-  const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
   const current = visible.find((f) => f.file.path === currentPath) ?? visible[0];
   const currentIndex = current ? visible.indexOf(current) : -1;
   const [hunkIndex, setHunkIndex] = useState(0);
@@ -185,7 +211,33 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   // ---- comments (M3) ------------------------------------------------------------------------
   const writes = useCommentWrites(prKey);
   const disclosureNote = appState.data?.disclosureNote ?? DEFAULT_DISCLOSURE;
-  const writeCtx = useMemo(() => ({ prKey, writes, disclosureNote }), [prKey, writes, disclosureNote]);
+  // Tasks (M4, Bitbucket only): a request opens the new-task form on the Tasks tab (g t, New task, a comment's Create task).
+  const hasTasks = detail.caps.tasks;
+  const [taskRequest, setTaskRequest] = useState<TaskRequest | null>(null);
+  const tasksActions = useRef<TasksActions>(null);
+  const requestRef = useRef<(commentId?: string) => void>(() => undefined);
+  requestRef.current = (commentId) => {
+    setTaskRequest((r) => ({ token: (r?.token ?? 0) + 1, commentId }));
+    setTab("tasks");
+  };
+  const goTaskRef = useRef<(id: string) => void>(() => undefined);
+  goTaskRef.current = (id) => {
+    setTaskRequest((r) => ({ token: (r?.token ?? 0) + 1, focusId: id }));
+    setTab("tasks");
+  };
+  const requestTask = useMemo(() => (commentId?: string) => requestRef.current(commentId), []);
+  const clearTaskRequest = useMemo(() => () => setTaskRequest(null), []);
+  const writeCtx = useMemo(
+    () => ({
+      prKey,
+      writes,
+      disclosureNote,
+      createTask: hasTasks ? (id: string) => requestTask(id) : undefined,
+      tasks: hasTasks ? detail.tasks : undefined,
+      goToTask: hasTasks ? (id: string) => goTaskRef.current(id) : undefined,
+    }),
+    [prKey, writes, disclosureNote, hasTasks, requestTask, detail.tasks],
+  );
   const filesActions = useRef<FilesActions>(null);
   const [prCommentToken, setPrCommentToken] = useState(0);
   const commentOnPr = () => {
@@ -195,7 +247,12 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
 
   // ---- keys (B19) ---------------------------------------------------------------------------
   const inFiles = tab === "files";
+  const inTasks = tab === "tasks";
+  const focusFileFilter = () => {
+    if (inFiles) document.querySelector<HTMLElement>('[data-prr-focus="file-filter"]')?.focus();
+  };
   const moveHunk = (delta: 1 | -1) => {
+    if (inTasks) return tasksActions.current?.move(delta);
     if (!inFiles || hunkCount === 0) return;
     const next = Math.max(0, Math.min(hunkCount - 1, hunkIndex + delta));
     setHunkIndex(next);
@@ -231,15 +288,16 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     "review.hunk-prev": () => moveHunk(-1),
     "review.file-next": () => moveFile(1),
     "review.file-prev": () => moveFile(-1),
-    ...Object.fromEntries(REVIEW_TABS.map((t, i) => [`review.tab.${i + 1}`, () => setTab(t)])),
+    ...Object.fromEntries(REVIEW_TABS.map((t, i) => [`review.tab.${i + 1}`, () => (t !== "tasks" || hasTasks) && setTab(t)])),
+    // `g t`: a task on the focused comment, else on the PR (Bitbucket only, decision 105).
+    // Without tasks the chord `g t` is not ours: the `t` after the `g` filters the files, as it always did.
+    "review.task-new": () => (hasTasks ? (currentTarget("task")?.task ?? requestTask)() : focusFileFilter()),
     "review.viewed": () => inFiles && viewedNext(),
     "review.interdiff": toggleRange,
     "review.layout": () => inFiles && update({ diffLayout: layout === "unified" ? "split" : "unified" }),
     "review.whitespace": () => inFiles && update({ hideWhitespace: !hideWhitespace }),
     "review.noise": () => inFiles && update({ hideNoise: !hideNoise }),
-    "review.filter": () => {
-      if (inFiles) document.querySelector<HTMLElement>('[data-prr-focus="file-filter"]')?.focus();
-    },
+    "review.filter": focusFileFilter,
     "review.github": () => {
       window.open(detail.url, "_blank", "noopener,noreferrer");
     },
@@ -249,8 +307,8 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     "review.comment-pr": commentOnPr,
     "review.suggest": () => inFiles && filesActions.current?.suggest(),
     "review.reply": () => runFocusOp("reply"),
-    "review.resolve": () => runFocusOp("resolve"),
-    "review.edit": () => runFocusOp("edit"),
+    "review.resolve": () => (inTasks ? tasksActions.current?.toggle() : runFocusOp("resolve")),
+    "review.edit": () => (inTasks ? tasksActions.current?.edit() : runFocusOp("edit")),
   });
 
   const filesState = active.isError && !resp ? "error" : !resp ? "loading" : "ready";
@@ -273,10 +331,13 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
       />
       {tab === "overview" && <OverviewTab detail={detail} now={now} />}
       {tab === "conversation" && <ConversationTab detail={detail} now={now} onTab={setTab} focusToken={prCommentToken} />}
+      {tab === "tasks" && (
+        <TasksTab detail={detail} prKey={prKey} now={now} onTab={setTab} request={taskRequest} onRequestHandled={clearTaskRequest} actionsRef={tasksActions} />
+      )}
       {tab === "checks" && (
         <ChecksTab
           detail={detail}
-          files={allQ.data?.files ?? []}
+          files={allFiles}
           onOpenFile={(path) => {
             select(path);
             setTab("files");
@@ -293,6 +354,8 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
           noiseCount={noiseCount}
           filesState={filesState}
           onRetry={() => void active.refetch()}
+          lazyStatus={lazy.status}
+          onRetryPatch={lazy.retry}
           shown={resp?.shown ?? 0}
           changedFiles={resp?.changedFiles ?? 0}
           range={resp?.range}

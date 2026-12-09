@@ -1826,14 +1826,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "prr-bitbucket"
+version = "0.0.1"
+dependencies = [
+ "async-trait",
+ "httpmock",
+ "jiff",
+ "prr-core",
+ "prr-forge",
+ "prr-testkit",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "prr-cli"
 version = "0.0.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "clap",
+ "jiff",
  "libc",
  "open",
+ "prr-bitbucket",
  "prr-core",
  "prr-forge",
  "prr-github",
@@ -1910,6 +1929,7 @@ dependencies = [
  "axum",
  "httpmock",
  "jiff",
+ "prr-bitbucket",
  "prr-core",
  "prr-forge",
  "prr-github",
@@ -1929,7 +1949,10 @@ dependencies = [
 name = "prr-testkit"
 version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
  "httpmock",
+ "jiff",
+ "reqwest",
  "serde_json",
  "tokio",
 ]

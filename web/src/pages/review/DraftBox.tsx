@@ -4,6 +4,7 @@ import type { Draft } from "../../generated/Draft";
 import { Composer } from "./Composer";
 import { useFocusTarget, useReviewWrite } from "./context";
 import { Markdown } from "./Markdown";
+import { isFailed } from "./writeModel";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Unknown error");
 
@@ -69,7 +70,7 @@ export function DraftBox({ draft, prKey }: { draft: Draft; prKey: string }) {
           </div>
         </div>
       )}
-      {draft.state === "failed" && draft.error && (
+      {isFailed(draft) && draft.error && (
         <div className="m-2 p-2" role="alert" style={{ fontSize: 12 }} data-ui="notice" data-tone="bad" data-prr={`${prr}.error`}>
           <b data-prr={`${prr}.error.title`}>Could not post.</b> <span data-prr={`${prr}.error.message`}>{draft.error}</span>
         </div>

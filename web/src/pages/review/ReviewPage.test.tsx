@@ -25,6 +25,8 @@ const diffCalls: { props: DiffViewProps }[] = [];
 const scrolled: string[] = [];
 /** `sha:path` of every request to the file-content route. */
 const fileCalls: string[] = [];
+/** Path of every request to the lazy patch route. */
+const patchCalls: string[] = [];
 vi.mock("../../diff/DiffView", () => ({
   DiffView: (props: DiffViewProps & { ref?: Ref<DiffViewHandle> }) => {
     diffCalls.push({ props });
@@ -87,6 +89,8 @@ const file = (path: string, over: Partial<FileDiff> = {}): FileDiff => ({
   truncated: false,
   isTest: false,
   viewed: "unviewed",
+  lazy: false,
+  tooLarge: false,
   ...over,
 });
 
@@ -146,6 +150,14 @@ const detail = (over: Partial<PrDetail> = {}): PrDetail => ({
   url: PR.url,
   viewer: "octo",
   canDismiss: false,
+  caps: {
+    viewedFiles: true, pendingReview: true, suggestions: true, labels: true, reactions: false, tasks: false,
+    reopen: true, fileComments: true, crossRepoSearch: true, autoMerge: false, updateBranch: false,
+    prCommentReplies: false, mergeQueue: true, atomicReview: true,
+  },
+  tasks: [],
+  taskCount: 0,
+  localTags: [],
   ...over,
 });
 
@@ -161,6 +173,8 @@ interface Opts {
   drafts?: Draft[];
   /** The file-content route answers "binary". */
   fileBinary?: boolean;
+  /** Answer of GET .../files/patch for a path; default is a patch. */
+  patchAnswer?: (path: string) => { status: number; body: unknown } | undefined;
   /** Override the paging numbers of the files response. */
   shown?: number;
   changedFiles?: number;
@@ -191,6 +205,14 @@ function renderReview(opts: Opts = {}) {
           status = opts.prStatus;
           data = { message: opts.prStatus === 404 ? "not found" : "boom" };
         } else data = detail(opts.detail);
+      } else if (method === "GET" && path.startsWith(`${prPath}/files/patch`)) {
+        const p = new URL(path, "http://x").searchParams.get("path") ?? "";
+        patchCalls.push(p);
+        const answer = opts.patchAnswer?.(p);
+        if (answer) {
+          status = answer.status;
+          data = answer.body;
+        } else data = file(p, { lazy: true, patch: `@@ -1 +1,2 @@\n a\n+lazy ${p}\n` });
       } else if (method === "GET" && path.startsWith(`${prPath}/files`)) {
         if (opts.filesStatus) {
           status = opts.filesStatus;
@@ -246,6 +268,7 @@ beforeEach(() => {
   diffCalls.length = 0;
   scrolled.length = 0;
   fileCalls.length = 0;
+  patchCalls.length = 0;
 });
 
 afterEach(() => {
@@ -769,6 +792,299 @@ describe("rule 85: later-milestone UI is shown disabled", () => {
       expect(q(prr)[0], prr).toBeEnabled();
     }
     expect(q("review.drafts.title")[0]?.textContent).toBe("Drafts 0");
+  });
+});
+
+describe("Bitbucket (M4 step 12)", () => {
+  const bbCaps = {
+    viewedFiles: false, pendingReview: false, suggestions: false, labels: false, reactions: false, tasks: true,
+    reopen: false, fileComments: false, crossRepoSearch: false, autoMerge: false, updateBranch: false,
+    prCommentReplies: true, mergeQueue: false, atomicReview: false,
+  };
+  const bb = (over: Partial<PrDetail> = {}): Partial<PrDetail> => ({
+    summary: { ...PR, ref: { ...PR.ref, forge: "bitbucket" } },
+    caps: bbCaps,
+    threads: [],
+    ...over,
+  });
+  const lazyFile = (path: string, over: Partial<FileDiff> = {}) => file(path, { patch: undefined, lazy: true, ...over });
+  const four = () => ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"].map((p) => lazyFile(p));
+
+  it("fetches the shown file and the next two, the rest when shown", async () => {
+    renderReview({ detail: bb(), files: four() });
+    await loaded();
+    await waitFor(() => expect(diffPaths()).toEqual(["src/a.ts", "src/b.ts", "src/c.ts"]));
+    await waitFor(() => expect(patchCalls.slice().sort()).toEqual(["src/a.ts", "src/b.ts", "src/c.ts"]));
+    expect(patchCalls).not.toContain("src/d.ts");
+    expect(q("review.viewer.diff.fake.file")[0]?.textContent).toContain("lazy src/a.ts");
+    fireEvent.click(q("review.files.file")[3]!);
+    await waitFor(() => expect(patchCalls).toContain("src/d.ts"));
+    await waitFor(() => expect(diffPaths()).toContain("src/d.ts"));
+  });
+
+  it("shows a skeleton until the patch arrives, then the diff", async () => {
+    renderReview({ detail: bb(), files: four() });
+    await loaded();
+    await waitFor(() => expect(q("review.viewer.patch-loading").length + q("review.viewer.diff.fake").length).toBeGreaterThan(0));
+    await waitFor(() => expect(diffPaths()).toContain("src/a.ts"));
+    expect(q("review.viewer.notice")).toHaveLength(0);
+  });
+
+  it("a 422 diffTooLarge shows the notice with Open on Bitbucket (the PR url)", async () => {
+    renderReview({
+      detail: bb(),
+      files: four(),
+      patchAnswer: (p) => (p === "src/a.ts" ? { status: 422, body: { code: "diffTooLarge", message: "Diff too large to show here" } } : undefined),
+    });
+    await loaded();
+    await waitFor(() => expect(q("review.viewer.notice.title")[0]?.textContent).toBe("Diff too large to show here"));
+    const link = q("review.viewer.notice.action")[0] as HTMLAnchorElement;
+    expect(link.textContent).toContain("Open on Bitbucket");
+    expect(link.getAttribute("href")).toBe(PR.url);
+  });
+
+  it("a failed patch fetch offers Retry", async () => {
+    let fail = true;
+    renderReview({ detail: bb(), files: four(), patchAnswer: (p) => (fail && p === "src/a.ts" ? { status: 500, body: { message: "boom" } } : undefined) });
+    await loaded();
+    await waitFor(() => expect(q("review.viewer.patch-error")).toHaveLength(1));
+    fail = false;
+    fireEvent.click(q("review.viewer.patch-error.action")[0]!);
+    await waitFor(() => expect(diffPaths()).toContain("src/a.ts"));
+  });
+
+  it("continuous scroll lists a lazy file whose diff is too large as a per-file notice with the PR url", async () => {
+    renderReview({
+      detail: bb(),
+      settings: { diffContinuous: true },
+      files: [lazyFile("src/a.ts", { tooLarge: true }), lazyFile("src/b.ts")],
+    });
+    await loaded();
+    await waitFor(() => expect(lastDiff().continuous).toBe(true));
+    const byPath = new Map(lastDiff().files.map((f) => [f.path, f]));
+    expect(byPath.get("src/a.ts")?.notice).toEqual({ text: "Diff too large to show here", href: PR.url });
+    expect(patchCalls).not.toContain("src/a.ts");
+  });
+
+  it("local viewed says it is saved in prr only, and a dismissed file says changed since viewed", async () => {
+    renderReview({ detail: bb(), files: [file("src/a.ts", { viewed: "dismissed" }), file("src/b.ts")] });
+    await loaded();
+    await waitFor(() => expect(treeFiles()).toHaveLength(2));
+    expect(q("review.files.file.viewed")[0]?.getAttribute("title")).toBe("Saved in prr only");
+    expect(q("review.files.file.note")[0]?.getAttribute("title")).toBe("changed since viewed");
+    expect(q("review.viewer.file-header.dismissed")[0]?.textContent).toBe("changed since viewed");
+  });
+
+  it("GitHub keeps no viewed tooltip", async () => {
+    renderReview();
+    await loaded();
+    await waitFor(() => expect(treeFiles().length).toBeGreaterThan(0));
+    expect(q("review.files.file.viewed")[0]?.getAttribute("title")).toBeNull();
+  });
+
+  it("hides Comment on file without caps.fileComments", async () => {
+    renderReview({ detail: bb(), files: [file("src/a.ts")] });
+    await loaded();
+    await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
+    expect(q("review.file.action.comment")).toHaveLength(0);
+    press("C");
+    expect(q("review.composer")).toHaveLength(0);
+  });
+
+  it("the since-my-review range fetches the two-commit patch with from=<reviewed head>", async () => {
+    const { calls } = renderReview({ detail: bb({ myLastReviewSha: "old2222" }), files: [lazyFile("src/a.ts")] });
+    await loaded();
+    await waitFor(() => expect(patchCalls).toContain("src/a.ts"));
+    const patchPaths = () => calls.filter((c) => c.path.includes("/files/patch")).map((c) => c.path);
+    expect(patchPaths().every((p) => !p.includes("from="))).toBe(true);
+    press("i");
+    await waitFor(() => expect(patchPaths().some((p) => p.includes("from=old2222"))).toBe(true));
+    expect(patchPaths().find((p) => p.includes("from="))).toContain("path=src%2Fa.ts");
+  });
+
+  it("the more menu says Bitbucket and offers no reopen without caps.reopen", async () => {
+    renderReview({ detail: bb({ summary: { ...PR, state: "closed", ref: { ...PR.ref, forge: "bitbucket" } } }), files: [file("src/a.ts")] });
+    await loaded();
+    fireEvent.click(q("review.header.action.more")[0]!);
+    await waitFor(() => expect(q("review.header.more.menu")).toHaveLength(1));
+    expect(q("review.header.more.menu.state")).toHaveLength(0);
+    expect(q("review.header.more.menu.github")[0]?.textContent).toContain("Open on Bitbucket");
+  });
+});
+
+describe("Tasks (M4 step 16)", () => {
+  const bbCaps = {
+    viewedFiles: false, pendingReview: false, suggestions: false, labels: false, reactions: false, tasks: true,
+    reopen: false, fileComments: false, crossRepoSearch: false, autoMerge: false, updateBranch: false,
+    prCommentReplies: true, mergeQueue: false, atomicReview: false,
+  };
+  const person = (login: string) => ({ login, isBot: false, avatarUrl: null });
+  const tasks = [
+    { id: "1", body: "Round annual plans per day", state: "open" as const, author: person("octo"), createdAt: iso(3_000_000), commentId: "c1" },
+    { id: "2", body: "Add a renewal-day test", state: "open" as const, author: person("octo"), createdAt: iso(2_000_000) },
+    { id: "3", body: "Rebase on main", state: "resolved" as const, author: person("octo"), createdAt: iso(9_000_000), resolvedBy: person("octo"), resolvedAt: iso(1_000_000) },
+  ];
+  const bb = (over: Partial<PrDetail> = {}): Partial<PrDetail> => ({
+    summary: { ...PR, ref: { ...PR.ref, forge: "bitbucket" } },
+    caps: bbCaps,
+    threads: [],
+    tasks,
+    taskCount: 2,
+    ...over,
+  });
+  const tasksPath = `/pr/${encodeURIComponent(KEY)}?tab=tasks`;
+
+  it("adds a fifth Tasks tab with the open count as badge", async () => {
+    renderReview({ detail: bb(), files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.tabs.tab").map((t) => t.getAttribute("data-tab"))).toEqual(["overview", "files", "conversation", "checks", "tasks"]);
+    const badge = tabEl("Tasks").querySelector('[data-prr="review.tabs.tab.count"]')!;
+    expect(badge.textContent).toBe("2");
+    expect(badge.getAttribute("data-tone")).toBe("warn");
+    expect(tabEl("Tasks").querySelector('[data-prr="review.tabs.tab.key"]')?.textContent).toBe("5");
+  });
+
+  it("has no badge at zero open tasks", async () => {
+    renderReview({ detail: bb({ tasks: [], taskCount: 0 }), files: [file("src/a.ts")] });
+    await loaded();
+    expect(tabEl("Tasks").querySelector('[data-prr="review.tabs.tab.count"]')).toBeNull();
+  });
+
+  it("5 opens the tab and lists the tasks", async () => {
+    renderReview({ detail: bb(), files: [file("src/a.ts")] });
+    await loaded();
+    press("5");
+    await waitFor(() => expect(currentTab()).toBe("tasks"));
+    expect(q("review.tasks.item")).toHaveLength(3);
+    expect(q("review.tasks.header.open")[0]?.textContent).toBe("2 open");
+  });
+
+  it("g t opens the new-task form on the Tasks tab, on the PR when no comment is focused", async () => {
+    renderReview({ detail: bb(), files: [file("src/a.ts")] });
+    await loaded();
+    press("g");
+    press("t");
+    await waitFor(() => expect(currentTab()).toBe("tasks"));
+    await waitFor(() => expect(q("review.tasks.composer")).toHaveLength(1));
+    expect(q("review.tasks.composer.header.kind")[0]?.textContent).toBe("On the PR");
+  });
+
+  it("Create task on a PR comment opens the form linked to that comment", async () => {
+    renderReview({ detail: bb({ comments: [comment("c1", "Looks good overall", 3_000_000)] }), path: `/pr/${encodeURIComponent(KEY)}?tab=conversation`, files: [file("src/a.ts")] });
+    await loaded();
+    fireEvent.click(q("review.conversation.comment.actions.task")[0]!);
+    await waitFor(() => expect(currentTab()).toBe("tasks"));
+    await waitFor(() => expect(q("review.tasks.composer.header.kind")[0]?.textContent).toBe("On comment"));
+    expect(q("review.tasks.composer.context.text")[0]?.textContent).toContain("“Looks good overall”");
+  });
+
+  it("the header warns with the open task count, and not at zero", async () => {
+    renderReview({ detail: bb(), files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.header.mergeable.warn")[0]?.textContent).toBe("2 open tasks");
+    cleanup();
+    renderReview({ detail: bb({ tasks: [], taskCount: 0 }), files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.header.mergeable.warn")).toHaveLength(0);
+  });
+
+  it("a comment shows a task chip and its linked tasks; Go to task opens the Tasks tab, the checkbox resolves", async () => {
+    const { calls } = renderReview({
+      detail: bb({ comments: [comment("c1", "Looks good overall", 3_000_000)] }),
+      path: `/pr/${encodeURIComponent(KEY)}?tab=conversation`,
+      files: [file("src/a.ts")],
+    });
+    await loaded();
+    expect(q("review.conversation.event.tasks")[0]?.textContent).toBe("1 task");
+    const item = q("review.conversation.comment.tasks.item")[0]!;
+    expect(item.textContent).toContain("Round annual plans per day");
+    fireEvent.click(q("review.conversation.comment.tasks.item.check")[0]!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH" && c.path.endsWith("/tasks/1"))).toBe(true));
+    fireEvent.click(q("review.conversation.comment.tasks.item.link")[0]!);
+    await waitFor(() => expect(currentTab()).toBe("tasks"));
+  });
+
+  it("the Conversation timeline shows task events (created, resolved)", async () => {
+    renderReview({ detail: bb(), path: `/pr/${encodeURIComponent(KEY)}?tab=conversation`, files: [file("src/a.ts")] });
+    await loaded();
+    const events = q("review.conversation.event.text").map((e) => e.textContent);
+    expect(events.filter((t) => t === "created task")).toHaveLength(3);
+    expect(events.filter((t) => t === "resolved task")).toHaveLength(1);
+    expect(q("review.conversation.event.task").map((e) => e.textContent)).toContain("“Rebase on main”");
+    expect(q("review.conversation.event.kind").map((e) => e.textContent).sort()).toEqual(["On comment", "On the PR", "On the PR"]);
+  });
+
+  it("on GitHub g then t still reaches the file filter, and the hint bar has no task hints on ?tab=tasks", async () => {
+    renderReview({ path: tasksPath });
+    await loaded();
+    await waitFor(() => expect(treeFiles().length).toBeGreaterThan(0));
+    const labels = () => q("app.hintbar.item.label").map((e) => e.textContent);
+    expect(labels()).not.toContain("new task");
+    expect(labels()).not.toContain("resolve or reopen");
+    press("g");
+    press("t");
+    await waitFor(() => expect(document.activeElement?.getAttribute("data-prr-focus")).toBe("file-filter"));
+    expect(q("review.tasks.composer")).toHaveLength(0);
+  });
+
+  it("on Bitbucket the Tasks tab shows the task hints in the hint bar", async () => {
+    renderReview({ detail: bb(), path: tasksPath, files: [file("src/a.ts")] });
+    await loaded();
+    await waitFor(() => expect(q("app.hintbar.item.label").map((e) => e.textContent)).toContain("new task"));
+  });
+
+  it("on GitHub there is no Tasks tab, no key, no Create task and the URL falls back to Files", async () => {
+    renderReview({ path: tasksPath, files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.tabs.tab").map((t) => t.getAttribute("data-tab"))).toEqual(["overview", "files", "conversation", "checks"]);
+    expect(currentTab()).toBe("files");
+    press("5");
+    press("g");
+    press("t");
+    expect(currentTab()).toBe("files");
+    expect(q("review.tasks")).toHaveLength(0);
+    press("3");
+    await waitFor(() => expect(currentTab()).toBe("conversation"));
+    expect(q("review.conversation.comment.actions.task")).toHaveLength(0);
+  });
+});
+
+describe("Tags (M4 step 17)", () => {
+  const withLabels = { summary: { ...PR, labels: [{ name: "auth", color: "0e8a16" }, { name: "bug", color: "d73a4a" }] }, localTags: ["urgent"] };
+
+  it("the header has a tag row: tags, + Tag and, on GitHub, the native labels", async () => {
+    renderReview({ detail: withLabels, files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.header.tag-row")).toHaveLength(1);
+    expect(q("review.header.tag-row.tag").map((t) => t.textContent)).toEqual(["#urgent"]);
+    expect(q("review.header.tag-row.add")[0]).toHaveTextContent("+ Tag");
+    expect(q("review.header.tag-row.label-chip").map((t) => t.textContent)).toEqual(["auth", "bug"]);
+  });
+
+  it("a Bitbucket PR shows no labels in the tag row", async () => {
+    renderReview({ detail: { ...withLabels, summary: { ...withLabels.summary, ref: { ...PR.ref, forge: "bitbucket" } } }, files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.header.tag-row.tag")).toHaveLength(1);
+    expect(q("review.header.tag-row.label-chip")).toHaveLength(0);
+  });
+
+  it("+ Tag opens the popover; a toggle is saved at once", async () => {
+    const { calls } = renderReview({ detail: withLabels, files: [file("src/a.ts")] });
+    await loaded();
+    fireEvent.click(q("review.header.tag-row.add")[0]!);
+    const dialog = await screen.findByRole("dialog", { name: `Tags for ${PR.repo} #7` });
+    expect(dialog).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Find or create a tag"), { target: { value: "hotfix" } });
+    fireEvent.keyDown(within(dialog).getByLabelText("Find or create a tag"), { key: "Enter" });
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path.endsWith("/tags"))).toBe(true));
+    expect(calls.find((c) => c.method === "PUT" && c.path.endsWith("/tags"))?.body).toEqual({ tags: ["urgent", "hotfix"] });
+  });
+
+  it.each(["files", "overview", "conversation", "checks"])("l opens the tag popover on the %s tab", async (tab) => {
+    renderReview({ path: `/pr/${encodeURIComponent(KEY)}?tab=${tab}`, detail: withLabels, files: [file("src/a.ts")] });
+    await loaded();
+    press("l");
+    expect(await screen.findByRole("dialog", { name: `Tags for ${PR.repo} #7` })).toBeInTheDocument();
   });
 });
 

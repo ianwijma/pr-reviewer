@@ -1,5 +1,6 @@
 import { useTestGithubToken } from "../../api/hooks";
 import type { TokenTestResult } from "../../generated/TokenTestResult";
+import { BitbucketForm } from "../../components/BitbucketForm";
 import { SecretStoreNotice, useTokensInFile } from "../../shell/SecretStoreNotice";
 import { ForgeBadge } from "./ForgeBadge";
 
@@ -13,9 +14,9 @@ const NEEDED = [
   "Commit statuses: read",
   "Metadata: read",
 ];
-const BB_NEEDED = ["read:pullrequest", "write:pullrequest", "read:repository", "read:workspace", "read:user"];
 
 function kindLabel(kind: string): string {
+  if (kind === "apiToken") return "API token";
   return kind === "fineGrained" || kind === "fine-grained" ? "fine-grained token" : `${kind} token`;
 }
 
@@ -61,16 +62,29 @@ function Result({ result }: { result: TokenTestResult }) {
   );
 }
 
+/** State of the Bitbucket card, owned by the wizard (it saves the account on Next). */
+export interface BitbucketCardState {
+  email: string;
+  token: string;
+  onEmail: (v: string) => void;
+  onToken: (v: string) => void;
+  /** Nickname of the connected account, if any. */
+  login?: string;
+  saveError?: string;
+}
+
 export function StepGithub({
   token,
   onToken,
   login,
   saveError,
+  bb,
 }: {
   token: string;
   onToken: (t: string) => void;
   login?: string;
   saveError?: string;
+  bb: BitbucketCardState;
 }) {
   const test = useTestGithubToken();
   const inFile = useTokensInFile();
@@ -155,33 +169,30 @@ export function StepGithub({
           </div>
         </div>
 
-        <div className="card" data-ui="card" data-disabled aria-disabled="true" data-prr={`${P}.bitbucket`}>
+        <div className="card" data-ui="card" data-prr={`${P}.bitbucket`}>
           <div className="ch" data-ui="card-header" data-prr={`${P}.bitbucket.header`}>
             <ForgeBadge forge="bb" prr={`${P}.bitbucket.header.forge`} />
             <h2 data-prr={`${P}.bitbucket.header.title`}>Bitbucket Cloud</h2>
             <span className="spacer" data-prr={`${P}.bitbucket.header.spacer`} />
-            <span className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${P}.bitbucket.header.status`}>Comes in a later version</span>
+            {bb.login && (
+              <span className="chip low" data-ui="chip" data-tone="low" data-prr={`${P}.bitbucket.header.status`}>Connected as {bb.login}</span>
+            )}
           </div>
           <div className="cb" data-prr={`${P}.bitbucket.body`}>
-            <div className="field" data-prr={`${P}.bitbucket.email`}>
-              <label data-ui="field-label" htmlFor="connect-bb-email" data-prr={`${P}.bitbucket.email.label`}>Atlassian email</label>
-              <div className="inp" data-ui="field" data-disabled data-prr={`${P}.bitbucket.email.input`}>
-                <input id="connect-bb-email" type="email" disabled data-prr={`${P}.bitbucket.email.input.value`} />
+            <BitbucketForm
+              prr={`${P}.bitbucket`}
+              email={bb.email}
+              token={bb.token}
+              onEmail={bb.onEmail}
+              onToken={bb.onToken}
+              tokenPlaceholder={bb.login ? "Paste a new token to replace the stored one" : "Atlassian API token"}
+            />
+            {bb.saveError && (
+              <div className="res" data-ui="notice" data-tone="bad" data-prr={`${P}.bitbucket.save-error`}>
+                <b data-prr={`${P}.bitbucket.save-error.title`}>Could not save the token.</b>{" "}
+                <span data-prr={`${P}.bitbucket.save-error.text`}>{bb.saveError}</span>
               </div>
-            </div>
-            <div className="field" data-prr={`${P}.bitbucket.token`}>
-              <label data-ui="field-label" htmlFor="connect-bb-token" data-prr={`${P}.bitbucket.token.label`}>API token</label>
-              <div className="inp" data-ui="field" data-disabled data-prr={`${P}.bitbucket.token.input`}>
-                <input id="connect-bb-token" type="password" disabled data-prr={`${P}.bitbucket.token.input.value`} />
-                <span className="spacer" data-prr={`${P}.bitbucket.token.input.spacer`} />
-                <button type="button" className="btn sm" data-ui="button" data-size="sm" disabled data-disabled aria-disabled="true" data-prr={`${P}.bitbucket.token.test`}>Test</button>
-              </div>
-            </div>
-            <div className="glob" data-prr={`${P}.bitbucket.needed`}>
-              {BB_NEEDED.map((s) => (
-                <span key={s} className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${P}.bitbucket.needed.scope`}>{s}</span>
-              ))}
-            </div>
+            )}
           </div>
         </div>
       </div>

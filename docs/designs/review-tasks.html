@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en" data-prr-screen="review-tasks">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Bitbucket tasks (M4 mockup)</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* review-tasks LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme).
+     This page is a board: two full review frames (1440x900, variants A and B) and the task states below them. */
+  html, body { height: auto; }
+  body.board { overflow: visible; min-width: 0; width: 1440px; }
+  .bh { padding: 20px 16px 6px; display: grid; gap: 10px; }
+  .bh h1 { font-size: 20px; }
+  .bh p { margin: 0; max-width: 1000px; }
+  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .facts .lg { padding: 10px 14px; display: grid; gap: 6px; align-content: start; }
+  .facts .lg h3 { font-size: 13px; }
+  .facts ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; font-size: 12.5px; }
+  .fl { display: grid; gap: 6px; padding: 24px 16px 8px; }
+  .fl .t { display: flex; align-items: center; gap: 10px; }
+  .fl h2 { font-size: 15px; }
+  .fl ul { margin: 0; padding-left: 16px; display: grid; gap: 1px; font-size: 12.5px; }
+  .fl .pc { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; max-width: 1100px; }
+  .frame { position: relative; width: 1440px; height: 900px; overflow: hidden; isolation: isolate; background: var(--bg); }
+  .frame > .app { height: 100%; }
+  .states { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 0 16px; align-items: start; }
+  .sc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; padding: 12px 0 14px; overflow: hidden; }
+  .sc .frag { grid-template-columns: minmax(0, 1fr); }
+  .tcom { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+  .tcom > * { min-width: 0; }
+  .sc h3 { font-size: 13px; display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+  .sc .why { font-size: 12.5px; margin: 0; padding: 0 14px; }
+  .sc .frag { display: grid; align-content: start; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .sc .pad { padding: 10px 14px; display: grid; gap: 8px; }
+  .note { padding: 12px 16px 28px; display: grid; gap: 6px; font-size: 12.5px; }
+  .note p { margin: 0; max-width: 1000px; }
+
+  /* ---- review frame (same as review-conversation.html) ---- */
+  .rcol { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0 var(--app-inset, 0px); }
+  .phead { border-bottom: 1px solid var(--border); padding: 8px 12px 0; }
+  .l1 { display: flex; align-items: center; gap: 8px; }
+  .l1 h1 { font-size: 15px; font-weight: 650; }
+  .l2 { display: flex; align-items: center; gap: 12px; margin: 4px 0 6px; font-size: 12px; flex-wrap: nowrap; white-space: nowrap; }
+  .tabs { display: flex; gap: 2px; }
+  .tabs a { padding: 6px 12px; border-bottom: 2px solid transparent; font-weight: 500; display: flex; gap: 6px; align-items: center; }
+  .tabs a[aria-current="true"] { font-weight: 650; }
+  .tabs .kbd { font-size: 10px; line-height: 15px; }
+  .progress { height: 4px; width: 80px; overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 21%; }
+  .grid { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--pane-gap, 10px); margin-top: var(--pane-gap, 0px); }
+  .grid > .card { min-width: 0; display: flex; flex-direction: column; border: 1px solid transparent; }
+  .grid > .card.fill { flex: 1; min-height: 0; }
+  .card > .ch { padding: 9px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+  .card > .ch h2 { font-size: 14px; }
+  .card > .ch .spacer { flex: 1; }
+  .card .cb2 { padding: 8px 16px; overflow: hidden; flex: 1; min-height: 0; }
+  .ti { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 10px; }
+  .ti .lane { display: flex; flex-direction: column; align-items: center; padding-top: 2px; }
+  .ti .lane .line { flex: 1; width: 2px; margin-top: 3px; background: var(--border); }
+  .ti:last-child .lane .line { display: none; }
+  .ti .body { padding-bottom: 10px; min-width: 0; font-size: 13px; line-height: 1.45; }
+  .ti .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px; }
+  .ti .head .spacer { flex: 1; }
+  .ti .head time { font-size: 12px; }
+  .ti .box { margin-top: 4px; padding: 6px 10px; border: 1px solid transparent; }
+  .ti .ic { width: 22px; height: 22px; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .ti .acts { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+  .ti .quoted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 560px; }
+  .tray { display: flex; align-items: center; gap: 10px; padding: 7px 12px; }
+  .tray .drafts { display: flex; gap: 8px; overflow: hidden; flex: 1; }
+  .dr { border: 1px solid transparent; padding: 3px 8px; font-size: 12px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a[data-ui="link"] { text-decoration: underline; text-underline-offset: 3px; }
+  .chip .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cb { width: 16px; height: 16px; border: 1.5px solid transparent; display: inline-grid; place-items: center; font-size: 11px; line-height: 1; flex: none; }
+
+  /* ---- tasks ---- */
+  .tk { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 10px; align-items: start; padding: 8px 10px; margin: 2px 6px; }
+  .tk .cb { margin-top: 2px; }
+  .tk .tx { font-size: 13px; line-height: 1.45; min-width: 0; }
+  .tk[data-state="resolved"] .tx { text-decoration: line-through; }
+  .tk .meta { grid-column: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; min-height: 20px; }
+  .tk .meta .chip { height: 18px; font-size: 11px; padding: 0 7px; }
+  .tk .qt { grid-column: 2; padding: 3px 8px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tk .acts { grid-column: 3; grid-row: 1 / span 2; display: flex; gap: 6px; align-items: flex-start; }
+  .tk .acts .btn { height: 24px; }
+  .tk-notice { margin: 0 16px 8px 42px; padding: 8px 10px; display: grid; gap: 6px; font-size: 12.5px; }
+  .tk-notice .acts { display: flex; gap: 6px; }
+  .rs { display: flex; align-items: center; gap: 8px; padding: 7px 16px; font-size: 12.5px; border-top: 1px solid var(--border); }
+  .rs .spacer { flex: 1; }
+  .tcom { margin: 6px 10px 8px; padding: 8px 10px; display: grid; gap: 8px; border: 1px solid transparent; }
+  .tcom .h { display: flex; align-items: center; gap: 8px; }
+  .tcom .h b { font-weight: var(--fw-heading); }
+  .tcom .h .spacer { flex: 1; }
+  .tcom .ctx { display: flex; align-items: center; gap: 8px; padding: 5px 8px; font-size: 12px; }
+  .tcom .ctx .qq { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tcom .ta { padding: 7px 10px; min-height: 56px; font-size: 13px; line-height: 1.45; }
+  .tcom .ta.one { min-height: 34px; }
+  .tcom .acts { display: flex; gap: 6px; align-items: center; }
+  .tcom .acts .spacer { flex: 1; }
+  .caret { display: inline-block; width: 2px; height: 15px; vertical-align: -3px; }
+  .tcom .ta[data-placeholder] { color: var(--text-3); }
+  .emp { display: grid; gap: 6px; justify-items: start; padding: 14px 16px; font-size: 12.5px; }
+  .emp b { font-size: 13px; }
+  .menu { width: 236px; padding: 6px 0; font-size: 13px; }
+  .menu.float { position: absolute; z-index: 30; }
+  .menu .it { display: flex; align-items: center; gap: 10px; padding: 5px 10px; margin: 0 6px; min-height: 28px; }
+  .menu .it .keys { margin-left: auto; display: flex; gap: 3px; }
+  .menu .sep { height: 1px; margin: 5px 10px; background: var(--border); }
+  .cmt { padding: 8px 10px; margin: 8px 14px; border: 1px solid transparent; display: grid; gap: 6px; font-size: 13px; }
+  .cmt .head { display: flex; align-items: center; gap: 8px; }
+  .cmt .acts { display: flex; gap: 6px; align-items: center; }
+  .cmt .lk { display: grid; gap: 4px; padding: 6px 10px; font-size: 12.5px; border-top: 1px solid var(--border); margin: 2px -10px -8px; }
+  .cmt .lk .r { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+  .cmt .lk .r .spacer { flex: 1; }
+  .cmt .lk .r .cb { width: 14px; height: 14px; font-size: 10px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="board" data-prr="app.body" data-screen="review-tasks">
+
+<header class="bh" data-prr="review-tasks.intro">
+  <h1 data-prr="review-tasks.intro.title">M4 mockup · Bitbucket tasks on the review screen</h1>
+  <p data-text="secondary" data-prr="review-tasks.intro.text">Tasks are Bitbucket's to-do items on a PR. They are listed, created, resolved, reopened, edited and deleted from prr. Where they live on the review screen was decided in decision 102: variant B, a fifth Tasks tab, is chosen; variant A (a Tasks block at the top of the Conversation tab) is not chosen and stays only for reference. The new-task key is <span class="kbd" data-ui="keycap" data-prr="review-tasks.intro.key">g t</span> (decision 105). The content, the states and the keys are identical in both.</p>
+  <div class="facts" data-prr="review-tasks.facts">
+    <div class="lg" data-ui="card" data-prr="review-tasks.facts.item"><h3 data-prr="review-tasks.facts.item.title">Two kinds of task</h3><ul data-text="secondary" data-prr="review-tasks.facts.item.list"><li><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.facts.item.chip">On comment</span> linked to a comment: shows its quote and a link</li><li><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.facts.item.chip">On the PR</span> standalone, no link</li></ul></div>
+    <div class="lg" data-ui="card" data-prr="review-tasks.facts.item"><h3 data-prr="review-tasks.facts.item.title">Keys</h3><ul data-text="secondary" data-prr="review-tasks.facts.item.list"><li><span class="kbd" data-ui="keycap" data-prr="review-tasks.facts.item.key">g t</span> new task (pre-linked when a comment is focused)</li><li><span class="kbd" data-ui="keycap" data-prr="review-tasks.facts.item.key">⇧X</span> resolve or reopen · <span class="kbd" data-ui="keycap" data-prr="review-tasks.facts.item.key">e</span> edit · <span class="kbd" data-ui="keycap" data-prr="review-tasks.facts.item.key">⌘⏎</span> save</li></ul></div>
+    <div class="lg" data-ui="card" data-prr="review-tasks.facts.item"><h3 data-prr="review-tasks.facts.item.title">Rules from the decisions</h3><ul data-text="secondary" data-prr="review-tasks.facts.item.list"><li>No "Posted with prr" note on tasks (decision 99)</li><li>Only on Bitbucket PRs (<span class="mono">caps.tasks</span>); on GitHub nothing changes</li><li>Optimistic update, rollback on error, one audit row per action</li></ul></div>
+  </div>
+</header>
+
+<!-- ================= VARIANT A ================= -->
+<div class="fl" data-prr="review-tasks.frame-title">
+  <div class="t" data-prr="review-tasks.frame-title.row"><span class="chip acc" data-ui="chip" data-tone="accent" data-prr="review-tasks.frame-title.badge">Variant A</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.frame-title.status">Not chosen</span><h2 data-prr="review-tasks.frame-title.text">Tasks block at the top of the Conversation tab</h2></div>
+  <div class="pc" data-prr="review-tasks.frame-title.proscons"><ul data-text="secondary" data-prr="review-tasks.frame-title.pros"><li>For: tasks sit next to the discussion they come from; no extra tab</li><li>For: the open count is on the Conversation badge, always in view</li></ul><ul data-text="secondary" data-prr="review-tasks.frame-title.cons"><li>Against: the timeline moves down; long task lists push comments off screen</li><li>Shown here: block with 3 open and 2 resolved (collapsed), the comment menu open with "Create task"</li></ul></div>
+</div>
+<div class="frame" data-frame="variant-a" data-prr="review-tasks.frame">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="review-conversation">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" aria-label="Main" data-prr="app.topbar.nav">
+      <a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a>
+      <a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g b</span></a>
+      <a href="ai-jobs.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g j</span></a>
+      <a href="metrics.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g m</span></a>
+      <a href="audit.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Audit log</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g l</span></a>
+      <a href="settings.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a>
+    </nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status">
+      <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="app.topbar.status.queue">2 of 23 in queue</span>
+      <span data-prr="app.topbar.status.prev"><button class="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.prev.button">‹ Prev <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.prev.key">⇧N</span></button></span>
+      <span data-prr="app.topbar.status.next"><button class="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.next.button">Next PR › <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.next.key">n</span></button></span>
+      <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span>
+    </div>
+  </header>
+
+  <div class="rcol" style="min-height:0" data-prr="review.body">
+    <div class="phead" data-prr="review.header">
+      <div class="l1" data-prr="review.header.title-row">
+        <span class="forge bb" data-ui="forge" data-forge="bb" data-prr="review.header.forge">BB</span><span class="mono" data-text="secondary" data-prr="review.header.ref">payco/billing #902</span>
+        <h1 data-prr="review.header.title">Add proration to plan downgrade</h1>
+        <span class="chip low" data-ui="chip" data-tone="low" data-prr="review.header.state">Open</span>
+        <span class="chip high" data-ui="chip" data-tone="high" data-prr="review.header.risk" title="Money path, 305 lines, no renewal-day test">High risk</span>
+        <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.header.mode" title="No checkout: AI reads diff and fetched files only">API only</span>
+        <span class="spacer" data-prr="review.header.spacer"></span>
+        <button class="btn ok" data-ui="button" data-variant="approve" data-prr="review.header.action.approve">Approve… <span class="kbd" data-ui="keycap" data-prr="review.header.action.approve.key">⇧A</span></button>
+        <button class="btn danger" data-ui="button" data-variant="danger" data-prr="review.header.action.request-changes">Request changes… <span class="kbd" data-ui="keycap" data-prr="review.header.action.request-changes.key">⇧R</span></button>
+        <button class="btn" data-ui="button" data-prr="review.header.action.merge">Merge… <span class="kbd" data-ui="keycap" data-prr="review.header.action.merge.key">⇧M</span></button>
+        <button class="btn ghost" data-ui="button" data-variant="ghost" data-prr="review.header.action.more">⋯</button>
+      </div>
+      <div class="l2" data-prr="review.header.meta-row">
+        <span data-prr="review.header.branches"><span class="mono" data-prr="review.header.branches.head">feature/plan-downgrade</span> → <span class="mono" data-prr="review.header.branches.base">main</span></span>
+        <span data-prr="review.header.author">j.kuiper · 1 d ago</span>
+        <span data-prr="review.header.stats"><span class="add" data-ui="stat-add" data-prr="review.header.stats.added">+244</span> <span class="del" data-ui="stat-del" data-prr="review.header.stats.removed">−61</span> · 9 files</span>
+        <span data-prr="review.header.checks"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.header.checks.icon">✓</span> 4 checks</span>
+        <span data-prr="review.header.mergeable"><span data-ui="warn-text" data-prr="review.header.mergeable.warn">3 open tasks</span> · needs 1 more approval</span>
+        <span data-prr="review.header.reviewers">Reviewers: <span class="avatar" data-ui="avatar" data-prr="review.header.reviewers.avatar">SA</span> approved · <span class="avatar" data-ui="avatar" data-author="me" data-prr="review.header.reviewers.avatar">You</span> pending</span>
+        <span class="chip ai" data-ui="chip" data-tone="ai" data-prr="review.header.ai-status">AI review done · Claude Code</span>
+      </div>
+      <nav class="tabs" aria-label="PR tabs" data-prr="review.tabs">
+        <a href="review-overview.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Overview</span> <span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">1</span></a>
+        <a href="review.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Files</span> <span class="chip" data-ui="chip" data-prr="review.tabs.tab.count">9</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">2</span></a>
+        <a href="review-conversation.html" aria-current="true" data-prr="review.tabs.tab" data-ui="tab" data-current><span data-prr="review.tabs.tab.label">Conversation</span> <span class="chip" data-ui="chip" data-prr="review.tabs.tab.count">6</span><span class="chip warn" data-ui="chip" data-tone="warn" title="3 open tasks" data-prr="review.tabs.tab.tasks">3 open</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">3</span></a>
+        <a href="review-checks.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Checks</span> <span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">4</span></a>
+        <span class="spacer" style="flex:1" data-prr="review.tabs.spacer"></span>
+        <span data-text="secondary" style="align-self:center;font-size:12px" data-prr="review.tabs.progress">Viewed 3 of 9 <span class="progress" data-ui="progress" style="display:inline-block;vertical-align:middle" data-prr="review.tabs.progress.bar"><i data-ui="progress-fill" data-prr="review.tabs.progress.bar.fill"></i></span></span>
+      </nav>
+    </div>
+
+    <div class="grid" data-prr="review.grid">
+      <!-- Tasks block -->
+      <div class="card" data-ui="card" data-surface="panel" data-prr="review.tasks">
+        <div class="ch" data-ui="card-header" data-prr="review.tasks.header"><h2 data-prr="review.tasks.header.title">Tasks</h2><span class="chip warn" data-ui="chip" data-tone="warn" data-prr="review.tasks.header.open">3 open</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.header.resolved">2 resolved</span><span class="spacer" data-prr="review.tasks.header.spacer"></span><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.header.new">New task <span class="kbd" data-ui="keycap" data-prr="review.tasks.header.new.key">g t</span></button></div>
+        <div data-prr="review.tasks.list">
+          <div class="tk" data-ui="palette-item" data-current data-state="open" data-link="comment" data-prr="review.tasks.item">
+            <span class="cb" data-ui="checkbox" role="checkbox" aria-checked="false" aria-label="Resolve task" data-prr="review.tasks.item.check"></span>
+            <div class="tx" data-prr="review.tasks.item.text">Round annual plans per day, not per month</div>
+            <div class="acts" data-prr="review.tasks.item.actions"><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.item.actions.resolve">Resolve <span class="kbd" data-ui="keycap" data-prr="review.tasks.item.actions.resolve.key">⇧X</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.item.actions.edit">Edit <span class="kbd" data-ui="keycap" data-prr="review.tasks.item.actions.edit.key">e</span></button><button class="btn sm" data-ui="button" data-variant="danger" data-size="sm" data-prr="review.tasks.item.actions.delete">Delete</button></div>
+            <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-prr="review.tasks.item.meta.avatar">SA</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">s.amrani · 3 h ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On comment</span><a href="#" data-ui="link" data-prr="review.tasks.item.meta.link">billing/proration.ts:88</a></div>
+            <div class="qt" data-ui="quote" data-prr="review.tasks.item.quote">“Annual plans round per month. Is that intended?” · s.amrani</div>
+          </div>
+          <div class="tk" data-ui="palette-item" data-state="open" data-link="pr" data-prr="review.tasks.item">
+            <span class="cb" data-ui="checkbox" role="checkbox" aria-checked="false" aria-label="Resolve task" data-prr="review.tasks.item.check"></span>
+            <div class="tx" data-prr="review.tasks.item.text">Add a test for the renewal day</div>
+            <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-author="me" data-prr="review.tasks.item.meta.avatar">You</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">you · 1 h ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On the PR</span></div>
+          </div>
+          <div class="tk" data-ui="palette-item" data-state="open" data-link="pr" data-prr="review.tasks.item">
+            <span class="cb" data-ui="checkbox" role="checkbox" aria-checked="false" aria-label="Resolve task" data-prr="review.tasks.item.check"></span>
+            <div class="tx" data-prr="review.tasks.item.text">Update the pricing docs before merge</div>
+            <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-prr="review.tasks.item.meta.avatar">JK</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">j.kuiper · 1 d ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On the PR</span></div>
+          </div>
+        </div>
+        <div class="rs" data-prr="review.tasks.resolved-toggle"><span data-prr="review.tasks.resolved-toggle.arrow">▸</span><span data-text="secondary" data-prr="review.tasks.resolved-toggle.label">2 resolved tasks</span><span class="spacer" data-prr="review.tasks.resolved-toggle.spacer"></span><a href="#" data-ui="link" data-prr="review.tasks.resolved-toggle.show">Show</a></div>
+      </div>
+
+      <!-- Timeline -->
+      <div class="card fill" data-ui="card" data-surface="panel" data-prr="review.conversation">
+        <div class="ch" data-ui="card-header" data-prr="review.conversation.header"><h2 data-prr="review.conversation.header.title">Timeline</h2><span class="chip" data-ui="chip" data-prr="review.conversation.header.count">6 comments</span><span class="spacer" data-prr="review.conversation.header.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="review.conversation.header.hint"><span class="kbd" data-ui="keycap" data-prr="review.conversation.header.hint.key">r</span> reply · <span class="kbd" data-ui="keycap" data-prr="review.conversation.header.hint.key2">⇧X</span> resolve</span></div>
+        <div class="cb2" data-ui="scroll" data-prr="review.conversation.body">
+          <div class="ti" data-prr="review.conversation.event">
+            <div class="lane" data-prr="review.conversation.event.lane"><span class="avatar" data-ui="avatar" data-prr="review.conversation.event.avatar">JK</span><span class="line" data-prr="review.conversation.event.line"></span></div>
+            <div class="body" data-prr="review.conversation.event.body">
+              <div class="head" data-prr="review.conversation.event.head"><b data-prr="review.conversation.event.author">j.kuiper</b><span data-text="secondary" data-prr="review.conversation.event.text">opened this pull request</span><span class="spacer" data-prr="review.conversation.event.spacer"></span><time data-text="secondary" data-prr="review.conversation.event.time">1 d ago</time></div>
+              <div class="box" data-surface="well" data-prr="review.conversation.event.box">Adds a proration credit when a plan is downgraded mid-period… <a href="review-overview.html" data-ui="link" data-prr="review.conversation.event.box.link">Show description</a></div>
+            </div>
+          </div>
+          <div class="ti" data-prr="review.conversation.event">
+            <div class="lane" data-prr="review.conversation.event.lane"><span class="avatar" data-ui="avatar" data-prr="review.conversation.event.avatar">SA</span><span class="line" data-prr="review.conversation.event.line"></span></div>
+            <div class="body" data-prr="review.conversation.event.body">
+              <div class="head" data-prr="review.conversation.event.head"><b data-prr="review.conversation.event.author">s.amrani</b><span data-text="secondary" data-prr="review.conversation.event.text">commented on</span><span class="mono" data-prr="review.conversation.event.file">billing/proration.ts:88</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.conversation.event.state">Open thread</span><span class="chip warn" data-ui="chip" data-tone="warn" data-prr="review.conversation.event.tasks" title="1 open task linked to this comment">1 task</span><span class="spacer" data-prr="review.conversation.event.spacer"></span><time data-text="secondary" data-prr="review.conversation.event.time">3 h ago</time></div>
+              <div class="box" data-ui="inline-comment" data-prr="review.conversation.thread">
+                <div data-prr="review.conversation.thread.comment">Annual plans round per month. Is that intended? A downgrade on day 3 loses almost a month.</div>
+                <div class="acts" data-prr="review.conversation.thread.actions"><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.conversation.thread.actions.reply">Reply <span class="kbd" data-ui="keycap" data-prr="review.conversation.thread.actions.reply.key">r</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.conversation.thread.actions.resolve">Resolve <span class="kbd" data-ui="keycap" data-prr="review.conversation.thread.actions.resolve.key">⇧X</span></button><span class="spacer" style="flex:1" data-prr="review.conversation.thread.actions.spacer"></span><button class="btn sm" data-ui="button" data-size="sm" aria-haspopup="menu" aria-expanded="true" data-prr="review.conversation.thread.actions.more">⋯</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="ti" data-prr="review.conversation.event">
+            <div class="lane" data-prr="review.conversation.event.lane"><span class="ic" data-ui="tick" data-prr="review.conversation.event.icon">+</span><span class="line" data-prr="review.conversation.event.line"></span></div>
+            <div class="body" data-prr="review.conversation.event.body">
+              <div class="head" data-prr="review.conversation.event.head"><b data-prr="review.conversation.event.author">s.amrani</b><span data-text="secondary" data-prr="review.conversation.event.text">created task</span><span data-prr="review.conversation.event.task">“Round annual plans per day, not per month”</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.conversation.event.kind">On comment</span><span class="spacer" data-prr="review.conversation.event.spacer"></span><time data-text="secondary" data-prr="review.conversation.event.time">3 h ago</time></div>
+            </div>
+          </div>
+          <div class="ti" data-prr="review.conversation.event">
+            <div class="lane" data-prr="review.conversation.event.lane"><span class="ic" data-ui="tick" data-prr="review.conversation.event.icon">+</span><span class="line" data-prr="review.conversation.event.line"></span></div>
+            <div class="body" data-prr="review.conversation.event.body">
+              <div class="head" data-prr="review.conversation.event.head"><b data-prr="review.conversation.event.author">you</b><span data-text="secondary" data-prr="review.conversation.event.text">created task</span><span data-prr="review.conversation.event.task">“Add a test for the renewal day”</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.conversation.event.kind">On the PR</span><span class="spacer" data-prr="review.conversation.event.spacer"></span><time data-text="secondary" data-prr="review.conversation.event.time">1 h ago</time></div>
+            </div>
+          </div>
+          <div class="ti" data-prr="review.conversation.event">
+            <div class="lane" data-prr="review.conversation.event.lane"><span class="ic" data-ui="tick" data-prr="review.conversation.event.icon">✓</span><span class="line" data-prr="review.conversation.event.line"></span></div>
+            <div class="body" data-prr="review.conversation.event.body">
+              <div class="head" data-prr="review.conversation.event.head"><b data-prr="review.conversation.event.author">j.kuiper</b><span data-text="secondary" data-prr="review.conversation.event.text">resolved task</span><span data-prr="review.conversation.event.task">“Remove debug logging from proration.ts”</span><span class="spacer" data-prr="review.conversation.event.spacer"></span><time data-text="secondary" data-prr="review.conversation.event.time">1 d ago</time></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tray" role="region" aria-label="Draft tray" data-surface="panel" data-prr="review.drafts">
+      <b data-prr="review.drafts.title">Drafts 2</b>
+      <div class="drafts" data-prr="review.drafts.list">
+        <span class="dr" data-ui="draft" data-author="ai" data-prr="review.drafts.item"><span class="chip ai" data-ui="chip" data-tone="ai" style="height:16px" data-prr="review.drafts.item.badge">AI</span> proration.ts:112 Credit is not capped…</span>
+        <span class="dr" data-ui="draft" data-prr="review.drafts.item">me · PR · Summary</span>
+      </div>
+      <span data-text="tertiary" style="font-size:11.5px" data-prr="review.drafts.note">Comments will end with: <i data-prr="review.drafts.note.text">Posted with prr · AI-assisted review</i></span>
+      <button class="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" data-prr="review.drafts.discard">Discard all</button>
+      <button class="btn primary" data-ui="button" data-variant="primary" data-prr="review.drafts.submit">Submit review… <span class="kbd" data-ui="keycap" data-prr="review.drafts.submit.key">⇧S</span></button>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">j</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">k</span><span data-prr="app.hintbar.item.label">move</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">r</span><span data-prr="app.hintbar.item.label">reply</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⇧X</span><span data-prr="app.hintbar.item.label">resolve</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">e</span><span data-prr="app.hintbar.item.label">edit</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">g t</span><span data-prr="app.hintbar.item.label">new task</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">g c</span><span data-prr="app.hintbar.item.label">comment on PR</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span><span data-prr="app.hintbar.item.label">commands</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+
+<!-- comment menu (opened from the ⋯ at the right end of s.amrani's comment). Anchored to the button: it opens to the left of it,
+     top edge level with the button's top (632 px), right edge 10 px from the button's left edge (1373 px). It sits over the empty
+     middle of the timeline, so the task events and their timestamps stay readable. Someone else's comment:
+     no Edit / Delete (those are only on your own comments, as in review-conversation.html). -->
+<div class="menu float" style="left: 1127px; top: 632px" role="menu" aria-label="Comment actions" data-ui="dialog" data-prr="review.conversation.thread.menu">
+  <div class="it" role="menuitem" data-ui="palette-item" data-current data-prr="review.conversation.thread.menu.item"><span data-prr="review.conversation.thread.menu.item.label">Create task</span><span class="keys" data-prr="review.conversation.thread.menu.item.keys"><span class="kbd" data-ui="keycap" data-prr="review.conversation.thread.menu.item.key">g t</span></span></div>
+  <div class="it" role="menuitem" data-ui="palette-item" data-prr="review.conversation.thread.menu.item"><span data-prr="review.conversation.thread.menu.item.label">Copy link</span></div>
+</div>
+</div>
+
+<!-- ================= VARIANT B ================= -->
+<div class="fl" data-prr="review-tasks.frame-title">
+  <div class="t" data-prr="review-tasks.frame-title.row"><span class="chip acc" data-ui="chip" data-tone="accent" data-prr="review-tasks.frame-title.badge">Variant B</span><span class="chip acc" data-ui="chip" data-tone="accent" data-prr="review-tasks.frame-title.status">Chosen (decision 102)</span><h2 data-prr="review-tasks.frame-title.text">A fifth Tasks tab</h2></div>
+  <div class="pc" data-prr="review-tasks.frame-title.proscons"><ul data-text="secondary" data-prr="review-tasks.frame-title.pros"><li>For: tasks get the whole screen; the Conversation tab stays exactly as on GitHub</li><li>For: easy to hide as one unit when <span class="mono">caps.tasks</span> is off</li></ul><ul data-text="secondary" data-prr="review-tasks.frame-title.cons"><li>Against: a fifth tab and key (<span class="kbd" data-ui="keycap" data-prr="review-tasks.frame-title.key">5</span>) for a short list; tasks sit apart from their comments</li><li>Shown here: composer open for a task on the PR, resolved tasks expanded. The comment menu "Create task" and the task events in the timeline are as in A, on the Conversation tab.</li></ul></div>
+</div>
+<div class="frame" data-frame="variant-b" data-prr="review-tasks.frame">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="review-tasks-tab">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" aria-label="Main" data-prr="app.topbar.nav">
+      <a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a>
+      <a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g b</span></a>
+      <a href="ai-jobs.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g j</span></a>
+      <a href="metrics.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g m</span></a>
+      <a href="audit.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Audit log</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g l</span></a>
+      <a href="settings.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a>
+    </nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status">
+      <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="app.topbar.status.queue">2 of 23 in queue</span>
+      <span data-prr="app.topbar.status.prev"><button class="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.prev.button">‹ Prev <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.prev.key">⇧N</span></button></span>
+      <span data-prr="app.topbar.status.next"><button class="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.next.button">Next PR › <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.next.key">n</span></button></span>
+      <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span>
+    </div>
+  </header>
+
+  <div class="rcol" style="min-height:0" data-prr="review.body">
+    <div class="phead" data-prr="review.header">
+      <div class="l1" data-prr="review.header.title-row">
+        <span class="forge bb" data-ui="forge" data-forge="bb" data-prr="review.header.forge">BB</span><span class="mono" data-text="secondary" data-prr="review.header.ref">payco/billing #902</span>
+        <h1 data-prr="review.header.title">Add proration to plan downgrade</h1>
+        <span class="chip low" data-ui="chip" data-tone="low" data-prr="review.header.state">Open</span>
+        <span class="chip high" data-ui="chip" data-tone="high" data-prr="review.header.risk" title="Money path, 305 lines, no renewal-day test">High risk</span>
+        <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.header.mode" title="No checkout: AI reads diff and fetched files only">API only</span>
+        <span class="spacer" data-prr="review.header.spacer"></span>
+        <button class="btn ok" data-ui="button" data-variant="approve" data-prr="review.header.action.approve">Approve… <span class="kbd" data-ui="keycap" data-prr="review.header.action.approve.key">⇧A</span></button>
+        <button class="btn danger" data-ui="button" data-variant="danger" data-prr="review.header.action.request-changes">Request changes… <span class="kbd" data-ui="keycap" data-prr="review.header.action.request-changes.key">⇧R</span></button>
+        <button class="btn" data-ui="button" data-prr="review.header.action.merge">Merge… <span class="kbd" data-ui="keycap" data-prr="review.header.action.merge.key">⇧M</span></button>
+        <button class="btn ghost" data-ui="button" data-variant="ghost" data-prr="review.header.action.more">⋯</button>
+      </div>
+      <div class="l2" data-prr="review.header.meta-row">
+        <span data-prr="review.header.branches"><span class="mono" data-prr="review.header.branches.head">feature/plan-downgrade</span> → <span class="mono" data-prr="review.header.branches.base">main</span></span>
+        <span data-prr="review.header.author">j.kuiper · 1 d ago</span>
+        <span data-prr="review.header.stats"><span class="add" data-ui="stat-add" data-prr="review.header.stats.added">+244</span> <span class="del" data-ui="stat-del" data-prr="review.header.stats.removed">−61</span> · 9 files</span>
+        <span data-prr="review.header.checks"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.header.checks.icon">✓</span> 4 checks</span>
+        <span data-prr="review.header.mergeable"><span data-ui="warn-text" data-prr="review.header.mergeable.warn">3 open tasks</span> · needs 1 more approval</span>
+        <span data-prr="review.header.reviewers">Reviewers: <span class="avatar" data-ui="avatar" data-prr="review.header.reviewers.avatar">SA</span> approved · <span class="avatar" data-ui="avatar" data-author="me" data-prr="review.header.reviewers.avatar">You</span> pending</span>
+        <span class="chip ai" data-ui="chip" data-tone="ai" data-prr="review.header.ai-status">AI review done · Claude Code</span>
+      </div>
+      <nav class="tabs" aria-label="PR tabs" data-prr="review.tabs">
+        <a href="review-overview.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Overview</span> <span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">1</span></a>
+        <a href="review.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Files</span> <span class="chip" data-ui="chip" data-prr="review.tabs.tab.count">9</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">2</span></a>
+        <a href="review-conversation.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Conversation</span> <span class="chip" data-ui="chip" data-prr="review.tabs.tab.count">6</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">3</span></a>
+        <a href="review-checks.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Checks</span> <span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">4</span></a>
+        <a href="#" aria-current="true" data-prr="review.tabs.tab" data-ui="tab" data-current><span data-prr="review.tabs.tab.label">Tasks</span> <span class="chip warn" data-ui="chip" data-tone="warn" title="3 open tasks" data-prr="review.tabs.tab.count">3</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">5</span></a>
+        <span class="spacer" style="flex:1" data-prr="review.tabs.spacer"></span>
+        <span data-text="secondary" style="align-self:center;font-size:12px" data-prr="review.tabs.progress">Viewed 3 of 9 <span class="progress" data-ui="progress" style="display:inline-block;vertical-align:middle" data-prr="review.tabs.progress.bar"><i data-ui="progress-fill" data-prr="review.tabs.progress.bar.fill"></i></span></span>
+      </nav>
+    </div>
+
+    <div class="grid" data-prr="review.grid">
+      <div class="card fill" data-ui="card" data-surface="panel" data-prr="review.tasks">
+        <div class="ch" data-ui="card-header" data-prr="review.tasks.header"><h2 data-prr="review.tasks.header.title">Tasks</h2><span class="chip warn" data-ui="chip" data-tone="warn" data-prr="review.tasks.header.open">3 open</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.header.resolved">2 resolved</span><span class="spacer" data-prr="review.tasks.header.spacer"></span><button class="btn sm" data-ui="button" data-size="sm" aria-expanded="true" data-prr="review.tasks.header.new">New task <span class="kbd" data-ui="keycap" data-prr="review.tasks.header.new.key">g t</span></button></div>
+        <div data-prr="review.tasks.list">
+          <div class="tcom" data-ui="inline-comment" data-prr="review.tasks.composer" data-link="pr">
+            <div class="h" data-prr="review.tasks.composer.header"><b data-prr="review.tasks.composer.header.title">New task</b><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.composer.header.kind">On the PR</span><span class="spacer" data-prr="review.tasks.composer.header.spacer"></span><span class="kbd" data-ui="keycap" data-prr="review.tasks.composer.header.key">Esc</span></div>
+            <div class="ta" data-ui="field" data-prr="review.tasks.composer.input">Check that the proration credit is shown on the invoice preview<span class="caret" data-prr="review.tasks.composer.input.caret"></span></div>
+            <div class="acts" data-prr="review.tasks.composer.actions"><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="review.tasks.composer.actions.create">Create task <span class="kbd" data-ui="keycap" data-prr="review.tasks.composer.actions.create.key">⌘⏎</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.composer.actions.cancel">Cancel</button><span class="spacer" data-prr="review.tasks.composer.actions.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="review.tasks.composer.actions.note">Created on Bitbucket for everyone on this PR</span></div>
+          </div>
+          <div class="tk" data-ui="palette-item" data-current data-state="open" data-link="comment" data-prr="review.tasks.item">
+            <span class="cb" data-ui="checkbox" role="checkbox" aria-checked="false" aria-label="Resolve task" data-prr="review.tasks.item.check"></span>
+            <div class="tx" data-prr="review.tasks.item.text">Round annual plans per day, not per month</div>
+            <div class="acts" data-prr="review.tasks.item.actions"><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.item.actions.resolve">Resolve <span class="kbd" data-ui="keycap" data-prr="review.tasks.item.actions.resolve.key">⇧X</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.item.actions.edit">Edit <span class="kbd" data-ui="keycap" data-prr="review.tasks.item.actions.edit.key">e</span></button><button class="btn sm" data-ui="button" data-variant="danger" data-size="sm" data-prr="review.tasks.item.actions.delete">Delete</button></div>
+            <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-prr="review.tasks.item.meta.avatar">SA</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">s.amrani · 3 h ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On comment</span><a href="#" data-ui="link" data-prr="review.tasks.item.meta.link">billing/proration.ts:88</a></div>
+            <div class="qt" data-ui="quote" data-prr="review.tasks.item.quote">“Annual plans round per month. Is that intended?” · s.amrani</div>
+          </div>
+          <div class="tk" data-ui="palette-item" data-state="open" data-link="pr" data-prr="review.tasks.item">
+            <span class="cb" data-ui="checkbox" role="checkbox" aria-checked="false" aria-label="Resolve task" data-prr="review.tasks.item.check"></span>
+            <div class="tx" data-prr="review.tasks.item.text">Add a test for the renewal day</div>
+            <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-author="me" data-prr="review.tasks.item.meta.avatar">You</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">you · 1 h ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On the PR</span></div>
+          </div>
+          <div class="tk" data-ui="palette-item" data-state="open" data-link="pr" data-prr="review.tasks.item">
+            <span class="cb" data-ui="checkbox" role="checkbox" aria-checked="false" aria-label="Resolve task" data-prr="review.tasks.item.check"></span>
+            <div class="tx" data-prr="review.tasks.item.text">Update the pricing docs before merge</div>
+            <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-prr="review.tasks.item.meta.avatar">JK</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">j.kuiper · 1 d ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On the PR</span></div>
+          </div>
+        </div>
+        <div class="rs" data-prr="review.tasks.resolved-toggle"><span data-prr="review.tasks.resolved-toggle.arrow">▾</span><span data-text="secondary" data-prr="review.tasks.resolved-toggle.label">2 resolved tasks</span><span class="spacer" data-prr="review.tasks.resolved-toggle.spacer"></span><a href="#" data-ui="link" data-prr="review.tasks.resolved-toggle.show">Hide</a></div>
+        <div data-prr="review.tasks.resolved-list">
+          <div class="tk" data-ui="palette-item" data-state="resolved" data-link="comment" data-prr="review.tasks.item">
+            <span class="cb" data-ui="checkbox" data-checked role="checkbox" aria-checked="true" aria-label="Reopen task" data-prr="review.tasks.item.check"><span>✓</span></span>
+            <div class="tx" data-text="secondary" data-prr="review.tasks.item.text">Remove debug logging from proration.ts</div>
+            <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-prr="review.tasks.item.meta.avatar">JK</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">Resolved by j.kuiper · 1 d ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On comment</span><a href="#" data-ui="link" data-prr="review.tasks.item.meta.link">billing/proration.ts:41</a></div>
+          </div>
+          <div class="tk" data-ui="palette-item" data-state="resolved" data-link="pr" data-prr="review.tasks.item">
+            <span class="cb" data-ui="checkbox" data-checked role="checkbox" aria-checked="true" aria-label="Reopen task" data-prr="review.tasks.item.check"><span>✓</span></span>
+            <div class="tx" data-text="secondary" data-prr="review.tasks.item.text">Rebase on main</div>
+            <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-author="me" data-prr="review.tasks.item.meta.avatar">You</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">Resolved by you · 2 d ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On the PR</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tray" role="region" aria-label="Draft tray" data-surface="panel" data-prr="review.drafts">
+      <b data-prr="review.drafts.title">Drafts 2</b>
+      <div class="drafts" data-prr="review.drafts.list">
+        <span class="dr" data-ui="draft" data-author="ai" data-prr="review.drafts.item"><span class="chip ai" data-ui="chip" data-tone="ai" style="height:16px" data-prr="review.drafts.item.badge">AI</span> proration.ts:112 Credit is not capped…</span>
+        <span class="dr" data-ui="draft" data-prr="review.drafts.item">me · PR · Summary</span>
+      </div>
+      <span data-text="tertiary" style="font-size:11.5px" data-prr="review.drafts.note">Comments will end with: <i data-prr="review.drafts.note.text">Posted with prr · AI-assisted review</i></span>
+      <button class="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" data-prr="review.drafts.discard">Discard all</button>
+      <button class="btn primary" data-ui="button" data-variant="primary" data-prr="review.drafts.submit">Submit review… <span class="kbd" data-ui="keycap" data-prr="review.drafts.submit.key">⇧S</span></button>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">j</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">k</span><span data-prr="app.hintbar.item.label">move</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⇧X</span><span data-prr="app.hintbar.item.label">resolve or reopen</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">e</span><span data-prr="app.hintbar.item.label">edit</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">g t</span><span data-prr="app.hintbar.item.label">new task</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span><span data-prr="app.hintbar.item.label">commands</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+</div>
+
+<!-- ================= STATES ================= -->
+<div class="fl" data-prr="review-tasks.states-title"><div class="t" data-prr="review-tasks.states-title.row"><h2 data-prr="review-tasks.states-title.text">Task states (same in A and B)</h2><span data-text="secondary" data-prr="review-tasks.states-title.note">Every change is optimistic: the row updates at once and rolls back if Bitbucket refuses.</span></div></div>
+<div class="states" data-prr="review-tasks.states">
+
+  <section class="sc" data-ui="card" data-prr="review-tasks.state">
+    <h3 data-prr="review-tasks.state.title">1 · Create from a comment <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.state.badge">On comment</span></h3>
+    <div class="frag" data-prr="review-tasks.state.frag">
+      <div class="tcom" data-ui="inline-comment" data-prr="review.tasks.composer" data-link="comment">
+        <div class="h" data-prr="review.tasks.composer.header"><b data-prr="review.tasks.composer.header.title">New task</b><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.composer.header.kind">On comment</span><span class="spacer" data-prr="review.tasks.composer.header.spacer"></span><span class="kbd" data-ui="keycap" data-prr="review.tasks.composer.header.key">Esc</span></div>
+        <div class="ctx" data-ui="quote" data-prr="review.tasks.composer.context"><span class="qq" data-prr="review.tasks.composer.context.text">s.amrani · billing/proration.ts:88 · “Annual plans round per month…”</span><button class="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" style="height:20px;padding:0 6px" data-prr="review.tasks.composer.context.unlink">Unlink</button></div>
+        <div class="ta" data-ui="field" data-prr="review.tasks.composer.input">Round annual plans per day, not per month<span class="caret" data-prr="review.tasks.composer.input.caret"></span></div>
+        <div class="acts" data-prr="review.tasks.composer.actions"><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="review.tasks.composer.actions.create">Create task <span class="kbd" data-ui="keycap" data-prr="review.tasks.composer.actions.create.key">⌘⏎</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.composer.actions.cancel">Cancel</button></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="review-tasks.state.text">Opened from the comment's ⋯ menu or with <span class="kbd" data-ui="keycap" data-prr="review-tasks.state.key">g t</span> on a focused comment. The comment is attached; Unlink makes it a task on the PR.</p>
+  </section>
+
+  <section class="sc" data-ui="card" data-prr="review-tasks.state">
+    <h3 data-prr="review-tasks.state.title">2 · Create on the PR, empty text <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.state.badge">On the PR</span></h3>
+    <div class="frag" data-prr="review-tasks.state.frag">
+      <div class="tcom" data-ui="inline-comment" data-prr="review.tasks.composer" data-link="pr">
+        <div class="h" data-prr="review.tasks.composer.header"><b data-prr="review.tasks.composer.header.title">New task</b><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.composer.header.kind">On the PR</span><span class="spacer" data-prr="review.tasks.composer.header.spacer"></span><span class="kbd" data-ui="keycap" data-prr="review.tasks.composer.header.key">Esc</span></div>
+        <div class="ta" data-ui="field" data-placeholder data-prr="review.tasks.composer.input">What needs to be done?<span class="caret" data-prr="review.tasks.composer.input.caret"></span></div>
+        <div class="acts" data-prr="review.tasks.composer.actions"><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-disabled aria-disabled="true" data-prr="review.tasks.composer.actions.create">Create task <span class="kbd" data-ui="keycap" data-prr="review.tasks.composer.actions.create.key">⌘⏎</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.composer.actions.cancel">Cancel</button></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="review-tasks.state.text">Create stays disabled until there is text. No disclosure line: tasks do not get the "Posted with prr" note.</p>
+  </section>
+
+  <section class="sc" data-ui="card" data-prr="review-tasks.state">
+    <h3 data-prr="review-tasks.state.title">3 · Edit <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.state.badge">e</span></h3>
+    <div class="frag" data-prr="review-tasks.state.frag">
+      <div class="tcom" data-ui="inline-comment" data-prr="review.tasks.composer" data-link="comment" data-mode="edit">
+        <div class="h" data-prr="review.tasks.composer.header"><b data-prr="review.tasks.composer.header.title">Edit task</b><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.composer.header.kind">On comment</span><span class="spacer" data-prr="review.tasks.composer.header.spacer"></span><span class="kbd" data-ui="keycap" data-prr="review.tasks.composer.header.key">Esc</span></div>
+        <div class="ta" data-ui="field" data-prr="review.tasks.composer.input">Round annual plans per day, not per month, and add a test<span class="caret" data-prr="review.tasks.composer.input.caret"></span></div>
+        <div class="acts" data-prr="review.tasks.composer.actions"><button class="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="review.tasks.composer.actions.save">Save <span class="kbd" data-ui="keycap" data-prr="review.tasks.composer.actions.save.key">⌘⏎</span></button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.composer.actions.cancel">Cancel</button><span class="spacer" data-prr="review.tasks.composer.actions.spacer"></span><span data-text="secondary" style="font-size:12px" data-prr="review.tasks.composer.actions.note">Only the text can change</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="review-tasks.state.text">In place, over the row. The link to the comment is fixed by Bitbucket.</p>
+  </section>
+
+  <section class="sc" data-ui="card" data-prr="review-tasks.state">
+    <h3 data-prr="review-tasks.state.title">4 · Delete <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.state.badge">confirm</span></h3>
+    <div class="frag" data-prr="review-tasks.state.frag">
+      <div class="tk" data-ui="palette-item" data-current data-state="open" data-link="pr" data-prr="review.tasks.item" style="margin-bottom:0">
+        <span class="cb" data-ui="checkbox" role="checkbox" aria-checked="false" aria-label="Resolve task" data-prr="review.tasks.item.check"></span>
+        <div class="tx" data-prr="review.tasks.item.text">Update the pricing docs before merge</div>
+        <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-prr="review.tasks.item.meta.avatar">JK</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">j.kuiper · 1 d ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On the PR</span></div>
+      </div>
+      <div class="tk-notice" data-ui="notice" data-tone="bad" data-prr="review.tasks.confirm" style="margin-top:6px;margin-bottom:10px"><span data-prr="review.tasks.confirm.text">Delete this task? It is removed on Bitbucket for everyone and cannot be undone.</span><div class="acts" data-prr="review.tasks.confirm.actions"><button class="btn sm" data-ui="button" data-variant="danger" data-size="sm" data-prr="review.tasks.confirm.actions.delete">Delete task</button><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.confirm.actions.cancel">Cancel <span class="kbd" data-ui="keycap" data-prr="review.tasks.confirm.actions.cancel.key">Esc</span></button></div></div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="review-tasks.state.text">The only destructive step, so it asks first. Delete is a plain button on the row, with no key.</p>
+  </section>
+
+  <section class="sc" data-ui="card" data-prr="review-tasks.state">
+    <h3 data-prr="review-tasks.state.title">5 · Resolve, then reopen <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.state.badge">⇧X</span></h3>
+    <div class="frag" data-prr="review-tasks.state.frag" style="padding:4px 0">
+      <div class="tk" data-ui="palette-item" data-state="resolved" data-link="pr" data-prr="review.tasks.item" data-saving>
+        <span class="cb" data-ui="checkbox" data-checked role="checkbox" aria-checked="true" aria-label="Reopen task" data-prr="review.tasks.item.check"><span>✓</span></span>
+        <div class="tx" data-text="secondary" data-prr="review.tasks.item.text">Add a test for the renewal day</div>
+        <div class="meta" data-prr="review.tasks.item.meta"><span data-ui="status-text" data-tone="warn" data-prr="review.tasks.item.meta.saving">Saving…</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On the PR</span></div>
+      </div>
+      <div class="tk" data-ui="palette-item" data-current data-state="resolved" data-link="comment" data-prr="review.tasks.item">
+        <span class="cb" data-ui="checkbox" data-checked role="checkbox" aria-checked="true" aria-label="Reopen task" data-prr="review.tasks.item.check"><span>✓</span></span>
+        <div class="tx" data-text="secondary" data-prr="review.tasks.item.text">Remove debug logging from proration.ts</div>
+        <div class="acts" data-prr="review.tasks.item.actions"><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.item.actions.reopen">Reopen <span class="kbd" data-ui="keycap" data-prr="review.tasks.item.actions.reopen.key">⇧X</span></button></div>
+        <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-prr="review.tasks.item.meta.avatar">JK</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">Resolved by j.kuiper · 1 d ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On comment</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="review-tasks.state.text">Top: just resolved, request in flight. Bottom: a resolved task shows who closed it and offers Reopen.</p>
+  </section>
+
+  <section class="sc" data-ui="card" data-prr="review-tasks.state">
+    <h3 data-prr="review-tasks.state.title">6 · Error, rolled back <span class="chip high" data-ui="chip" data-tone="high" data-prr="review-tasks.state.badge">error</span></h3>
+    <div class="frag" data-prr="review-tasks.state.frag" style="padding-bottom:6px">
+      <div class="banner" data-ui="banner" data-tone="bad" data-prr="review.tasks.error" style="align-items:flex-start"><span data-prr="review.tasks.error.text">Could not resolve “Add a test for the renewal day”. Bitbucket answered 403: the token cannot write to pull requests. The task is open again.</span><span style="flex:1"></span><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.error.retry">Retry</button></div>
+      <div class="tk" data-ui="palette-item" data-state="open" data-link="pr" data-prr="review.tasks.item">
+        <span class="cb" data-ui="checkbox" role="checkbox" aria-checked="false" aria-label="Resolve task" data-prr="review.tasks.item.check"></span>
+        <div class="tx" data-prr="review.tasks.item.text">Add a test for the renewal day</div>
+        <div class="meta" data-prr="review.tasks.item.meta"><span class="avatar" data-ui="avatar" data-author="me" data-prr="review.tasks.item.meta.avatar">You</span><span data-text="secondary" data-prr="review.tasks.item.meta.who">you · 1 h ago</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.tasks.item.meta.kind">On the PR</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="review-tasks.state.text">Same pattern as other writes: the row snaps back, the banner says why. It is also in the audit log.</p>
+  </section>
+
+  <section class="sc" data-ui="card" data-prr="review-tasks.state">
+    <h3 data-prr="review-tasks.state.title">7 · Empty <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.state.badge">no tasks</span></h3>
+    <div class="frag" data-prr="review-tasks.state.frag">
+      <div class="emp" data-ui="empty" data-prr="review.tasks.empty"><b data-prr="review.tasks.empty.title">No tasks on this PR</b><span data-prr="review.tasks.empty.hint">Tasks are Bitbucket's to-do items. Add one here, or from a comment's ⋯ menu.</span><button class="btn sm" data-ui="button" data-size="sm" data-prr="review.tasks.empty.action">New task <span class="kbd" data-ui="keycap" data-prr="review.tasks.empty.action.key">g t</span></button></div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="review-tasks.state.text">The block (A) or the tab (B) stays, so the way to create a task is always visible. Badges and the "open tasks" warning in the header disappear at zero.</p>
+  </section>
+
+  <section class="sc" data-ui="card" data-prr="review-tasks.state">
+    <h3 data-prr="review-tasks.state.title">8 · Comment menu <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.state.badge">Conversation tab</span></h3>
+    <div class="frag" data-prr="review-tasks.state.frag" style="padding:8px 0 10px">
+      <div class="pad" style="padding-top:0">
+        <span data-text="secondary" style="font-size:12px" data-prr="review-tasks.state.menu-label">Someone else's comment (s.amrani)</span>
+        <div class="menu" role="menu" aria-label="Comment actions" data-ui="dialog" data-prr="review.conversation.thread.menu">
+          <div class="it" role="menuitem" data-ui="palette-item" data-current data-prr="review.conversation.thread.menu.item"><span data-prr="review.conversation.thread.menu.item.label">Create task</span><span class="keys" data-prr="review.conversation.thread.menu.item.keys"><span class="kbd" data-ui="keycap" data-prr="review.conversation.thread.menu.item.key">g t</span></span></div>
+          <div class="it" role="menuitem" data-ui="palette-item" data-prr="review.conversation.thread.menu.item"><span data-prr="review.conversation.thread.menu.item.label">Copy link</span></div>
+        </div>
+        <span data-text="secondary" style="font-size:12px" data-prr="review-tasks.state.menu-label">Your own comment</span>
+        <div class="menu" role="menu" aria-label="Comment actions" data-ui="dialog" data-prr="review.conversation.thread.menu">
+          <div class="it" role="menuitem" data-ui="palette-item" data-prr="review.conversation.thread.menu.item"><span data-prr="review.conversation.thread.menu.item.label">Edit</span><span class="keys" data-prr="review.conversation.thread.menu.item.keys"><span class="kbd" data-ui="keycap" data-prr="review.conversation.thread.menu.item.key">e</span></span></div>
+          <div class="it" role="menuitem" data-ui="palette-item" data-current data-prr="review.conversation.thread.menu.item"><span data-prr="review.conversation.thread.menu.item.label">Create task</span><span class="keys" data-prr="review.conversation.thread.menu.item.keys"><span class="kbd" data-ui="keycap" data-prr="review.conversation.thread.menu.item.key">g t</span></span></div>
+          <div class="it" role="menuitem" data-ui="palette-item" data-prr="review.conversation.thread.menu.item"><span data-prr="review.conversation.thread.menu.item.label">Copy link</span></div>
+          <div class="sep" role="separator" data-prr="review.conversation.thread.menu.sep"></div>
+          <div class="it" role="menuitem" data-ui="palette-item" data-prr="review.conversation.thread.menu.item"><span data-ui="status-text" data-tone="bad" data-prr="review.conversation.thread.menu.item.label">Delete comment</span></div>
+        </div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="review-tasks.state.text">Same menu in A and B. Edit and Delete comment appear only on your own comments, as in the conversation screen. "Create task" is on every comment, only on Bitbucket PRs. It opens state 1.</p>
+  </section>
+
+  <section class="sc" data-ui="card" data-prr="review-tasks.state">
+    <h3 data-prr="review-tasks.state.title">9 · Comment with its tasks <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review-tasks.state.badge">link both ways</span></h3>
+    <div class="frag" data-prr="review-tasks.state.frag">
+      <div class="cmt" data-ui="inline-comment" data-prr="review.conversation.thread">
+        <div class="head" data-prr="review.conversation.thread.head"><span class="avatar" data-ui="avatar" data-prr="review.conversation.thread.avatar">SA</span><b data-prr="review.conversation.thread.author">s.amrani</b><span data-text="secondary" data-prr="review.conversation.thread.where">billing/proration.ts:88</span></div>
+        <div data-prr="review.conversation.thread.comment">Annual plans round per month. Is that intended?</div>
+        <div class="lk" data-ui="inline-comment-footer" data-prr="review.conversation.thread.tasks">
+          <div class="r" data-prr="review.conversation.thread.tasks.item"><span class="cb" data-ui="checkbox" role="checkbox" aria-checked="false" aria-label="Resolve task" data-prr="review.conversation.thread.tasks.item.check"></span><span data-prr="review.conversation.thread.tasks.item.text">Round annual plans per day, not per month</span><span class="spacer" data-prr="review.conversation.thread.tasks.item.spacer"></span><a href="#" data-ui="link" data-prr="review.conversation.thread.tasks.item.link">Go to task</a></div>
+          <div class="r" data-prr="review.conversation.thread.tasks.item"><span class="cb" data-ui="checkbox" data-checked role="checkbox" aria-checked="true" aria-label="Reopen task" data-prr="review.conversation.thread.tasks.item.check"><span>✓</span></span><span data-text="secondary" style="text-decoration:line-through" data-prr="review.conversation.thread.tasks.item.text">Check the rounding in the invoice preview</span><span class="spacer" data-prr="review.conversation.thread.tasks.item.spacer"></span><a href="#" data-ui="link" data-prr="review.conversation.thread.tasks.item.link">Go to task</a></div>
+        </div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="review-tasks.state.text">A comment lists its linked tasks and can resolve them in place. "Go to task" jumps to the task in the Tasks block (A) or tab (B).</p>
+  </section>
+</div>
+
+<div class="note" data-prr="review-tasks.notes">
+  <p data-text="secondary" data-prr="review-tasks.notes.item"><b>Notes.</b> The "open tasks" count in the header warns at merge time (spec section 7: open tasks are a merge warning, not a blocker). Tasks appear only for Bitbucket PRs: on a GitHub PR the block, the tab, the badge, the menu entry and <span class="kbd" data-ui="keycap" data-prr="review-tasks.notes.key">g t</span> do not exist. Tasks never carry the disclosure note (decision 99); the draft tray note is for comments only.</p>
+</div>
+
+</body>
+</html>

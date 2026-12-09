@@ -2,8 +2,11 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shortcuts } from "../../keys/registry";
 import { uiStore } from "../../keys/ui";
-import { renderWithData } from "../../palette/test-utils";
+import { inboxWithPrs, renderWithData } from "../../palette/test-utils";
+import { BITBUCKET_TOKEN_URL } from "../../components/BitbucketForm";
 import type { AppState } from "../../generated/AppState";
+import type { Forge } from "../../generated/Forge";
+import type { InboxResponse } from "../../generated/InboxResponse";
 import { baseState } from "../../test/harness";
 import { expectAllHooked } from "../../test/hooks";
 import { SETTINGS_TABS } from "./tabs";
@@ -20,7 +23,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(tab: string, extra: { watched?: Array<{ owner: string; name: string }>; state?: AppState } = {}) {
+async function open(
+  tab: string,
+  extra: { watched?: Array<{ forge?: Forge; owner: string; name: string }>; state?: AppState; inbox?: InboxResponse } = {},
+) {
   const r = renderWithData({ path: `/settings/${tab}`, ...extra });
   await waitFor(() => expect(document.querySelector(`[data-prr="settings.content"][data-tab="${tab}"]`)).not.toBeNull());
   return r;
@@ -81,12 +87,53 @@ describe("settings", () => {
     await waitFor(() => expect(document.getElementById("prr-theme")?.getAttribute("href")).toBe("/themes/linear.css"));
   });
 
-  it("Accounts shows the account, an inert add-account and a disabled Bitbucket row", async () => {
+  it("Accounts shows the GitHub account, an inert add-account and a live Bitbucket row", async () => {
     await open("accounts");
     expect(await screen.findByText("octo")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add account" })).toBeDisabled();
     expect(screen.getByText("Bitbucket Cloud")).toBeInTheDocument();
+    expect(screen.getByText("Not connected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace token" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
+    expect(screen.getByRole("img", { name: "Bitbucket" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Create an API token/ })).toHaveAttribute("href", BITBUCKET_TOKEN_URL);
+    expect(document.querySelectorAll('[data-prr="settings.accounts.connected.account.bitbucket.needed.scope"]')).toHaveLength(5);
+  });
+
+  it("Accounts connects Bitbucket with email and token", async () => {
+    const { calls } = await open("accounts");
+    await screen.findByText("octo");
+    fireEvent.change(screen.getByLabelText("Atlassian email"), { target: { value: "ian@example.com" } });
+    fireEvent.change(screen.getByLabelText("API token"), { target: { value: "ATATT-fake" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/accounts/bitbucket")).toBe(true));
+    expect(calls.find((c) => c.path === "/api/accounts/bitbucket")!.body).toEqual({ email: "ian@example.com", token: "ATATT-fake" });
+  });
+
+  it("Accounts shows a connected Bitbucket account and removes it by forge", async () => {
+    const bb = { id: 2, forge: "bitbucket" as const, host: "bitbucket.org", login: "ianb", tokenKind: "apiToken" as never, createdAt: "2026-01-01T00:00:00Z" };
+    const { calls } = await open("accounts", { state: { ...baseState, accounts: [...baseState.accounts, bb] } });
+    expect(await screen.findByText("ianb")).toBeInTheDocument();
+    const acct = document.querySelector('[data-forge="bb"][data-prr="settings.accounts.connected.account"]') as HTMLElement;
+    fireEvent.click(within(acct).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(acct).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/accounts/2")).toBe(true));
+  });
+
+  it("Accounts Test shows display name, nickname and workspaces, and a failure names the call", async () => {
+    const { calls } = await open("accounts");
+    await screen.findByText("octo");
+    fireEvent.change(screen.getByLabelText("Atlassian email"), { target: { value: "ian@example.com" } });
+    fireEvent.change(screen.getByLabelText("API token"), { target: { value: "ATATT-fake" } });
+    const acct = document.querySelector('[data-forge="bb"][data-prr="settings.accounts.connected.account"]') as HTMLElement;
+    fireEvent.click(within(acct).getByRole("button", { name: "Test" }));
+    expect(await screen.findByText("Ian W")).toBeInTheDocument();
+    expect(screen.getByText("ianw")).toBeInTheDocument();
+    expect(screen.getByText("prr-sandbox")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/api/accounts/bitbucket/test")!.body).toEqual({ email: "ian@example.com", token: "ATATT-fake" });
+    fireEvent.change(screen.getByLabelText("API token"), { target: { value: "FAIL" } });
+    fireEvent.click(within(acct).getByRole("button", { name: "Test" }));
+    expect(await screen.findByText(/GET \/user\/workspaces failed/)).toBeInTheDocument();
   });
 
   it("Accounts shows the file-fallback warning only when tokens are in a file", async () => {
@@ -110,7 +157,24 @@ describe("settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove acme/infra" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
     const put = calls.find((c) => c.method === "PUT" && c.path === "/api/watched-repos")!;
-    expect(put.body).toEqual({ repos: [{ owner: "acme", name: "api" }, { owner: "acme", name: "web" }] });
+    expect(put.body).toEqual({
+      repos: [{ forge: "github", owner: "acme", name: "api" }, { forge: "github", owner: "acme", name: "web" }],
+    });
+  });
+
+  it("Repos groups by forge, keeps the other forge's repos on remove and shows the cap note", async () => {
+    const bb = { id: 2, forge: "bitbucket" as const, host: "bitbucket.org", login: "ianb", tokenKind: "apiToken" as never, createdAt: "2026-01-01T00:00:00Z" };
+    const { calls } = await open("repos", {
+      state: { ...baseState, accounts: [...baseState.accounts, bb] },
+      watched: [{ owner: "acme", name: "api" }, { forge: "bitbucket", owner: "payco", name: "billing" }],
+      inbox: { ...inboxWithPrs, repoCaps: [{ forge: "bitbucket", polled: 30, total: 45 }] },
+    });
+    expect(await screen.findByText("payco/billing")).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-prr="settings.repos.watched.forge"]')).toHaveLength(2);
+    expect(screen.getByText("Bitbucket: 30 of 45 repos per cycle")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove acme/api" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ repos: [{ forge: "bitbucket", owner: "payco", name: "billing" }] });
   });
 
   it("Repos keeps a watched repo with zero PRs when another is removed", async () => {
@@ -120,7 +184,7 @@ describe("settings", () => {
     expect(await screen.findByText("acme/idle")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove acme/api" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
-    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ repos: [{ owner: "acme", name: "idle" }] });
+    expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ repos: [{ forge: "github", owner: "acme", name: "idle" }] });
   });
 
   it("Repos picker saves the checked set", async () => {

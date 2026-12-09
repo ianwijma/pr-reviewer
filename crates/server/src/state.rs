@@ -8,8 +8,9 @@ use prr_core::secrets::SecretStore;
 use tokio::sync::Notify;
 
 use crate::assets::AssetSource;
+use crate::factory::Adapters;
 use crate::review::ReviewCache;
-use crate::sync::{AdapterFactory, SyncCtx};
+use crate::sync::SyncCtx;
 
 /// Type-keyed bag of shared values. Insert at startup, fetch with [`Extensions::get`].
 #[derive(Default)]
@@ -50,8 +51,8 @@ pub struct AppState {
     pub secrets: Arc<dyn SecretStore>,
     /// Shown in the UI when the file fallback was chosen without being asked for.
     pub secret_warning: Option<Arc<str>>,
-    /// Builds a forge adapter from a token.
-    pub adapters: AdapterFactory,
+    /// Adapter per forge, built from the stored secret of its account.
+    pub adapters: Arc<Adapters>,
     /// Scheduler handle, event channel, latest budget and banner.
     pub sync: Arc<SyncCtx>,
     /// Review screen caches: file lists, last known heads, the adapter.

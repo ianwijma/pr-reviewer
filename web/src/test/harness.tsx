@@ -34,6 +34,8 @@ export const emptyInbox: InboxResponse = {
   sectionCounts: {},
   repoCounts: {},
   budget: null,
+  budgets: [],
+  repoCaps: [],
   truncated: [],
 };
 

@@ -1,0 +1,12 @@
+[
+  {
+    "type": "diffstat", "status": "modified", "lines_added": 3, "lines_removed": 1,
+    "old": { "path": "src/theme.ts", "escaped_path": "src/theme.ts", "type": "commit_file" },
+    "new": { "path": "src/theme.ts", "escaped_path": "src/theme.ts", "type": "commit_file" }
+  },
+  {
+    "type": "diffstat", "status": "added", "lines_added": 12, "lines_removed": 0,
+    "old": null,
+    "new": { "path": "src/DarkToggle.tsx", "escaped_path": "src/DarkToggle.tsx", "type": "commit_file" }
+  }
+]

@@ -3,6 +3,11 @@ import type { Check } from "../../generated/Check";
 import type { FileDiff } from "../../generated/FileDiff";
 import type { Thread } from "../../generated/Thread";
 import {
+  applyPatches,
+  commentTree,
+  filesUrl,
+  lazyWanted,
+  needsPatch,
   checkSummary,
   ciHeadline,
   duration,
@@ -10,12 +15,17 @@ import {
   folderGroups,
   mergeLine,
   nextUnviewed,
+  openTasks,
   outdatedThreads,
   inlineThreads,
   prepareFiles,
+  quoteText,
+  reviewTabs,
   sortChecks,
   stepFile,
+  taskComment,
   testEvidence,
+  timeline,
   visibleFiles,
 } from "./model";
 
@@ -29,6 +39,8 @@ const file = (path: string, over: Partial<FileDiff> = {}): FileDiff => ({
   truncated: false,
   isTest: false,
   viewed: "unviewed",
+  lazy: false,
+  tooLarge: false,
   ...over,
 });
 
@@ -127,5 +139,111 @@ describe("mergeLine", () => {
   it("names the blocking reason", () => {
     expect(mergeLine({ mergeable: "conflicting", mergeState: "dirty", reviewDecision: undefined })).toBe("Has conflicts");
     expect(mergeLine({ mergeable: "mergeable", mergeState: "blocked", reviewDecision: "reviewRequired" })).toBe("Mergeable · needs approval");
+  });
+});
+
+describe("lazy diffs", () => {
+  const lazy = (path: string, over: Partial<FileDiff> = {}) => file(path, { lazy: true, patch: undefined, ...over });
+
+  it("a lazy file without a patch has no notice yet; a refused one is too large", () => {
+    expect(fileNotice(lazy("a.ts"))).toBeNull();
+    expect(needsPatch(lazy("a.ts"))).toBe(true);
+    expect(fileNotice(lazy("a.ts", { tooLarge: true }))).toBe("tooLarge");
+    expect(needsPatch(lazy("a.ts", { tooLarge: true }))).toBe(false);
+    expect(needsPatch(lazy("a.png", { binary: true }))).toBe(false);
+    expect(needsPatch(file("a.ts"))).toBe(false);
+  });
+
+  it("wants the current lazy file and the next two", () => {
+    const order = ["a", "b", "c", "d", "e"].map((p) => lazy(p));
+    expect(lazyWanted(order, "b")).toEqual(["b", "c", "d"]);
+    expect(lazyWanted(order, undefined)).toEqual(["a", "b", "c"]);
+    expect(lazyWanted([lazy("a"), file("b"), lazy("c"), lazy("d")], "a")).toEqual(["a", "c"]);
+  });
+
+  it("applyPatches fills a patch or marks the file too large, and leaves other files alone", () => {
+    const files = [lazy("a"), lazy("b"), file("c")];
+    const out = applyPatches(
+      files,
+      new Map([
+        ["a", { kind: "ok" as const, file: file("a", { patch: "@@ -1 +1 @@\n-x\n+y\n" }) }],
+        ["b", { kind: "tooLarge" as const }],
+        ["c", { kind: "tooLarge" as const }],
+      ]),
+    );
+    expect(out[0]?.patch).toContain("+y");
+    expect(out[1]?.tooLarge).toBe(true);
+    expect(out[2]).toBe(files[2]);
+    expect(applyPatches(files, new Map())).toBe(files);
+  });
+
+  it("Open on forge goes to the GitHub files page or the Bitbucket PR page", () => {
+    const d = (forge: "github" | "bitbucket") => ({ url: "https://x/pr/1", summary: { ref: { forge } } }) as never;
+    expect(filesUrl(d("github"))).toBe("https://x/pr/1/files");
+    expect(filesUrl(d("bitbucket"))).toBe("https://x/pr/1");
+  });
+});
+
+describe("commentTree", () => {
+  const c = (id: string, parentId?: string, at = 0) =>
+    ({ id, parentId, createdAt: new Date(at).toISOString() }) as never;
+
+  it("nests replies under their parent, in time order, and flattens deeper chains to the root", () => {
+    const tree = commentTree([c("1"), c("3", "2", 3), c("2", "1", 2), c("4")]);
+    expect(tree.map((n) => n.comment.id)).toEqual(["1", "4"]);
+    expect(tree[0]?.replies.map((r) => r.id)).toEqual(["2", "3"]);
+  });
+
+  it("keeps a reply whose parent is missing as a root", () => {
+    expect(commentTree([c("2", "gone")]).map((n) => n.comment.id)).toEqual(["2"]);
+  });
+});
+
+describe("tasks", () => {
+  const who = (login: string) => ({ login, isBot: false, avatarUrl: null });
+  const t = (id: string, over: Record<string, unknown> = {}) =>
+    ({ id, body: `task ${id}`, state: "open", author: who("ann"), createdAt: "2026-01-02T00:00:00Z", ...over }) as never;
+  const detail = (tasks: unknown[]) =>
+    ({
+      summary: { createdAt: "2026-01-01T00:00:00Z", author: who("ann") },
+      body: "",
+      commits: [],
+      reviews: [],
+      comments: [],
+      threads: [],
+      tasks,
+    }) as never;
+
+  it("shows the Tasks tab only where the forge has tasks", () => {
+    expect(reviewTabs({ tasks: true })).toEqual(["overview", "files", "conversation", "checks", "tasks"]);
+    expect(reviewTabs({ tasks: false })).toEqual(["overview", "files", "conversation", "checks"]);
+  });
+
+  it("puts a created event for every task and a resolved event for resolved ones into the timeline", () => {
+    const items = timeline(
+      detail([
+        t("1"),
+        t("2", { state: "resolved", resolvedBy: who("bob"), resolvedAt: "2026-01-03T00:00:00Z", createdAt: "2026-01-01T12:00:00Z" }),
+      ]),
+    ).flatMap((i) => (i.kind === "task" ? [`${i.action}:${i.task.id}:${i.author}`] : []));
+    expect(items).toEqual(["created:2:ann", "created:1:ann", "resolved:2:bob"]);
+  });
+
+  it("leaves a task that is not saved yet out of the timeline", () => {
+    expect(timeline(detail([t("tmp-1")])).some((i) => i.kind === "task")).toBe(false);
+  });
+
+  it("counts open tasks and finds the comment a task hangs on", () => {
+    expect(openTasks([t("1"), t("2", { state: "resolved" })]).map((x) => x.id)).toEqual(["1"]);
+    const c = { id: "c1", body: "Round per day,\n  not per month", hasDisclosure: false } as never;
+    const d = {
+      comments: [{ id: "p1" }],
+      threads: [{ id: "th", path: "a/b.ts", line: 8, comments: [c] }],
+    } as never;
+    expect(taskComment(d, "c1")).toMatchObject({ where: "a/b.ts:8", threadId: "th" });
+    expect(taskComment(d, "p1")).toMatchObject({ comment: { id: "p1" } });
+    expect(taskComment(d, "p1")?.where).toBeUndefined();
+    expect(taskComment(d, "gone")).toBeUndefined();
+    expect(quoteText(c)).toBe("“Round per day, not per month”");
   });
 });

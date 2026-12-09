@@ -14,6 +14,8 @@ export interface FileTreeProps {
   onSelect: (path: string) => void;
   onToggleViewed: (path: string, viewed: boolean) => void;
   onToggleNoise: () => void;
+  /** The forge has no viewed flag (caps.viewedFiles false): viewed is kept in prr only. */
+  viewedLocal?: boolean;
 }
 
 export function FileTree(p: FileTreeProps) {
@@ -65,6 +67,7 @@ export function FileTree(p: FileTreeProps) {
                   aria-checked={viewed}
                   aria-label={`Viewed: ${file.path}`}
                   tabIndex={-1}
+                  title={p.viewedLocal ? "Saved in prr only" : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
                     p.onToggleViewed(file.path, !viewed);

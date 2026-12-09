@@ -1,0 +1,31 @@
+diff --git a/src/auth/refresh.rs b/src/auth/refresh.rs
+new file mode 100644
+index 0000000..3b18e51
+--- /dev/null
++++ b/src/auth/refresh.rs
+@@ -0,0 +1,24 @@
++//! Token refresh.
++
++use std::time::Duration;
++
++pub struct Refresher {
++    window: Duration,
++}
++
++impl Refresher {
++    pub fn new(window: Duration) -> Self {
++        Self { window }
++    }
++
++    pub fn due(&self, left: Duration) -> bool {
++        left < self.window
++    }
++
++    pub fn next_delay(&self, left: Duration) -> Duration {
++        if self.due(left) { Duration::ZERO } else { left - self.window - Duration::from_secs(5) }
++    }
++
++    pub fn window(&self) -> Duration {
++        self.window
++    }
++}

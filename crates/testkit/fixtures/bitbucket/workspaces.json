@@ -1,0 +1,13 @@
+[
+  {
+    "type": "workspace_access",
+    "administrator": true,
+    "workspace": {
+      "type": "workspace",
+      "uuid": "{22222222-aaaa-4bbb-8ccc-0000000000a1}",
+      "slug": "prr-sandbox",
+      "name": "prr sandbox",
+      "links": { "html": { "href": "https://bitbucket.org/prr-sandbox/" } }
+    }
+  }
+]

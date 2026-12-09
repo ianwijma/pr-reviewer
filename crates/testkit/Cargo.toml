@@ -8,10 +8,19 @@ publish = false
 repository.workspace = true
 
 [dependencies]
+base64.workspace = true
 httpmock = { workspace = true, features = ["remote"] }
+jiff.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
 
 [[bin]]
 name = "fake-github"
 path = "src/bin/fake-github.rs"
+
+[[bin]]
+name = "fake-bitbucket"
+path = "src/bin/fake-bitbucket.rs"

@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 
 use jiff::Timestamp;
+use prr_bitbucket::{apply_last_reviewed, same_sha};
 use prr_core::db::{PrCacheRow, PrLocal};
-use prr_core::model::{InboxResponse, PrSummary, Section};
+use prr_core::model::{Forge, InboxResponse, PrSummary, Section};
 
 use crate::sync::SyncStatus;
 
@@ -19,7 +20,11 @@ const ALL_SECTIONS: [Section; 6] = [
 
 /// Done while the head is still the one it was marked done at.
 fn is_done(local: &PrLocal, head_sha: &str) -> bool {
-    local.done_until_sha.as_deref() == Some(head_sha)
+    // Bitbucket heads come short or full: compare by prefix.
+    local
+        .done_until_sha
+        .as_deref()
+        .is_some_and(|d| same_sha(d, head_sha))
 }
 
 /// Snoozed until a time, or until the PR is updated past the stored `updatedAt`.
@@ -39,6 +44,11 @@ pub fn apply_local(mut pr: PrSummary, local: Option<&PrLocal>, now: Timestamp) -
     let Some(local) = local else {
         return pr;
     };
+    // Bitbucket has no reviewed-by search: "Changes since my review" compares the
+    // head with the local `last_reviewed_head_sha` (spec 5.4).
+    if pr.pr_ref.forge == Forge::Bitbucket {
+        apply_last_reviewed(&mut pr, local.last_reviewed_head_sha.as_deref());
+    }
     if is_done(local, &pr.head_sha) {
         pr.done_until_sha.clone_from(&local.done_until_sha);
         pr.sections = vec![Section::Done];
@@ -101,7 +111,10 @@ pub fn build(
         section_counts,
         repo_counts,
         synced_at: status.synced_at,
-        budget: status.budget.clone(),
+        // The chips come from the budget events, one per forge; this one is the GitHub value.
+        budget: status.budget().cloned(),
+        budgets: status.budgets.clone(),
+        repo_caps: status.repo_caps.clone(),
         truncated: status.truncated.clone(),
     }
 }
@@ -134,6 +147,8 @@ mod tests {
                 login: "a".into(),
                 is_bot: false,
                 avatar_url: None,
+                display_name: None,
+                id: None,
             },
             state: PrState::Open,
             draft: false,
@@ -150,6 +165,7 @@ mod tests {
             my_state: MyState::New,
             labels: vec![],
             sections,
+            local_tags: vec![],
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,

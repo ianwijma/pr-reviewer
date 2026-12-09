@@ -1,18 +1,20 @@
 import type { PrDetail } from "../../generated/PrDetail";
 import { relativeAgo } from "../../shell/time";
-import { GithubForge } from "../inbox/ForgeLogo";
+import { ForgeLogo } from "../inbox/ForgeLogo";
 import {
   ciHeadline,
   conversationCount,
   mergeLine,
+  openTasks,
   REVIEWER_LABEL,
   reviewerName,
-  REVIEW_TABS,
+  reviewTabs,
   TAB_LABEL,
   type ReviewTab,
 } from "./model";
 import { MoreMenu } from "./MoreMenu";
 import { ActionButton, Avatar, Stat } from "./parts";
+import { TagRow } from "./TagRow";
 import { OWN_PR_TIP, viewerIsAuthor } from "./writeModel";
 
 const STATE_CHIP = {
@@ -21,7 +23,7 @@ const STATE_CHIP = {
   closed: { text: "Closed", tone: "high" },
 } as const;
 
-const TAB_KEY: Record<ReviewTab, string> = { overview: "1", files: "2", conversation: "3", checks: "4" };
+const TAB_KEY: Record<ReviewTab, string> = { overview: "1", files: "2", conversation: "3", checks: "4", tasks: "5" };
 
 export interface HeaderProps {
   detail: PrDetail;
@@ -50,7 +52,7 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
   return (
     <div className="phead" data-prr="review.header">
       <div className="l1" data-prr="review.header.title-row">
-        <GithubForge prr="review.header.forge" />
+        <ForgeLogo forge={s.ref.forge} prr="review.header.forge" />
         <span className="mono" data-text="secondary" data-prr="review.header.ref">{s.repo} #{s.ref.number}</span>
         <h1 className="min-w-0 truncate" title={s.title} data-prr="review.header.title">{s.title}</h1>
         <span className={`chip ${state.tone === "accent" ? "acc" : state.tone}`} data-ui="chip" data-tone={state.tone} data-prr="review.header.state">{state.text}</span>
@@ -89,7 +91,17 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
         <span data-prr="review.header.checks">
           <span className={`ci ${ci.cls}`} data-ui="ci" data-ci={ci.cls} data-prr="review.header.checks.icon">{ci.glyph}</span> {ci.text}
         </span>
-        <span data-prr="review.header.mergeable">{mergeLine(detail)}</span>
+        <span data-prr="review.header.mergeable">
+          {openTasks(detail.tasks).length > 0 && (
+            <>
+              <span data-ui="warn-text" data-prr="review.header.mergeable.warn">
+                {openTasks(detail.tasks).length} open task{openTasks(detail.tasks).length === 1 ? "" : "s"}
+              </span>
+              {" · "}
+            </>
+          )}
+          {mergeLine(detail)}
+        </span>
         <span data-prr="review.header.reviewers">
           Reviewers:{" "}
           {detail.reviewers.length === 0 && <span data-text="secondary" data-prr="review.header.reviewers.none">none</span>}
@@ -104,8 +116,9 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
         </span>
         <span className="chip ai" data-ui="chip" data-tone="ai" data-disabled="" title="AI review comes in a later version" data-prr="review.header.ai-status">AI review · not started</span>
       </div>
+      <TagRow detail={detail} prKey={prKey} />
       <nav className="tabs" aria-label="PR tabs" data-prr="review.tabs">
-        {REVIEW_TABS.map((t) => (
+        {reviewTabs(detail.caps).map((t) => (
           <a
             key={t}
             href={tabHref(t)}
@@ -122,6 +135,9 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
             <span data-prr="review.tabs.tab.label">{TAB_LABEL[t]}</span>
             {t === "files" && <span className="chip" data-ui="chip" data-prr="review.tabs.tab.count">{detail.changedFiles}</span>}
             {t === "conversation" && <span className="chip" data-ui="chip" data-prr="review.tabs.tab.count">{conversationCount(detail)}</span>}
+            {t === "tasks" && openTasks(detail.tasks).length > 0 && (
+              <span className="chip warn" data-ui="chip" data-tone="warn" title={`${openTasks(detail.tasks).length} open tasks`} data-prr="review.tabs.tab.count">{openTasks(detail.tasks).length}</span>
+            )}
             <span className="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">{TAB_KEY[t]}</span>
           </a>
         ))}

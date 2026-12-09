@@ -1,7 +1,10 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useLive } from "../api/events";
-import { useInbox } from "../api/hooks";
+import { useMemo } from "react";
+import type { RepoCap } from "../generated/RepoCap";
+import { useAppState, useInbox } from "../api/hooks";
+import type { Forge } from "../generated/Forge";
 import type { RateBudget } from "../generated/RateBudget";
 import { reviewPrKey } from "../keys/reviewKey";
 import { useUi, useUiStore } from "../keys/ui";
@@ -17,32 +20,56 @@ const NAV = [
   { to: "/settings", label: "Settings", key: "g s", prefix: "/settings" },
 ] as const;
 
+const FORGE_ORDER: ReadonlyArray<Forge> = ["github", "bitbucket"];
+
 const TONE = { green: undefined, amber: "warn", red: "bad" } as const;
 
-function BudgetStatus({ budget, now }: { budget: RateBudget; now: number }) {
+/** GitHub keeps its first hook names; Bitbucket gets the same shape under `bitbucket-rate`. */
+const RATE = {
+  github: { prr: "app.topbar.status.github-rate", short: "GH", name: "GitHub" },
+  bitbucket: { prr: "app.topbar.status.bitbucket-rate", short: "BB", name: "Bitbucket" },
+} as const;
+
+function BudgetStatus({ budget, cap, now }: { budget: RateBudget; cap?: RepoCap | null; now: number }) {
+  const r = RATE[budget.forge];
   const tone = TONE[budget.level];
   const pct = budget.limit > 0 ? Math.round((budget.remaining / budget.limit) * 100) : 0;
   const reset = Date.parse(budget.resetAt);
+  const approx = budget.estimated ? "~" : "";
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
-        <span role="button" tabIndex={0} className="cursor-pointer" aria-label="GitHub rate budget details" data-prr="app.topbar.status.github-rate">
-          <i className={`dot${tone ? ` ${tone}` : ""}`} data-ui="dot" data-tone={tone} data-level={budget.level} data-prr="app.topbar.status.github-rate.dot" />
-          <span data-prr="app.topbar.status.github-rate.label">GH {budget.remaining.toLocaleString("en-US")} left</span>
+        <span role="button" tabIndex={0} className="cursor-pointer" aria-label={`${r.name} rate budget details`} data-forge={budget.forge} data-prr={r.prr}>
+          <i className={`dot${tone ? ` ${tone}` : ""}`} data-ui="dot" data-tone={tone} data-level={budget.level} data-prr={`${r.prr}.dot`} />
+          <span data-prr={`${r.prr}.label`}>{r.short} {approx}{budget.remaining.toLocaleString("en-US")} left</span>
+          {budget.estimated && (
+            <>
+              {" "}
+              <span data-text="secondary" data-prr={`${r.prr}.estimated`}>estimated</span>
+            </>
+          )}
         </span>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} className="z-50 p-3 min-w-56" data-ui="card" data-surface="raised" data-prr="app.topbar.status.github-rate.popover">
-          <b data-prr="app.topbar.status.github-rate.popover.title">GitHub rate budget</b>
-          <div data-prr="app.topbar.status.github-rate.popover.remaining">
-            {budget.remaining.toLocaleString("en-US")} of {budget.limit.toLocaleString("en-US")} left ({pct}%)
+        <Popover.Content align="end" sideOffset={6} className="z-50 p-3 min-w-56" data-ui="card" data-surface="raised" data-prr={`${r.prr}.popover`}>
+          <b data-prr={`${r.prr}.popover.title`}>{r.name} rate budget</b>
+          <div data-prr={`${r.prr}.popover.remaining`}>
+            {approx}{budget.remaining.toLocaleString("en-US")} of {budget.limit.toLocaleString("en-US")} left ({pct}%)
           </div>
+          {budget.estimated && (
+            <div data-text="secondary" data-prr={`${r.prr}.popover.estimated`}>
+              {r.name} does not report this. prr counts its own calls, so the number is an estimate.
+            </div>
+          )}
           {!Number.isNaN(reset) && (
-            <div data-text="secondary" data-prr="app.topbar.status.github-rate.popover.reset">
+            <div data-text="secondary" data-prr={`${r.prr}.popover.reset`}>
               Resets at {clockTime(reset)} ({relativeIn(reset, now)})
             </div>
           )}
-          <div data-text="secondary" data-prr="app.topbar.status.github-rate.popover.note">
+          {cap && cap.forge === budget.forge && (
+            <div data-text="secondary" data-prr={`${r.prr}.popover.cap`}>{repoCapText(cap)}</div>
+          )}
+          <div data-text="secondary" data-prr={`${r.prr}.popover.note`}>
             Refresh slows down as the budget falls and pauses below 15%.
           </div>
         </Popover.Content>
@@ -51,10 +78,14 @@ function BudgetStatus({ budget, now }: { budget: RateBudget; now: number }) {
   );
 }
 
+/** "Bitbucket: 30 of 45 repos per cycle" (spec 5.4). */
+const repoCapText = (cap: RepoCap) => `${RATE[cap.forge].name}: ${cap.polled} of ${cap.total} repos per cycle`;
+
 export function TopBar() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const live = useLive();
   const inbox = useInbox();
+  const appState = useAppState();
   const theme = useTheme();
   const now = useNow();
   const { connectStep, inboxSearch } = useUi();
@@ -65,7 +96,15 @@ export function TopBar() {
   const reviewScreen = pathname.startsWith("/pr/");
   const reviewKey = reviewPrKey(pathname);
 
-  const budget = live.budget ?? inbox.data?.budget ?? null;
+  // One chip per connected forge (decision 100): the live budget wins over the one in the inbox answer.
+  const budgets = useMemo(() => {
+    const all: Partial<Record<Forge, RateBudget>> = {};
+    for (const b of inbox.data?.budgets ?? []) all[b.forge ?? "github"] = b;
+    return { ...all, ...live.budgets };
+  }, [inbox.data?.budgets, live.budgets]);
+  const connected = appState.data?.accounts.map((a) => a.forge);
+  const chips = FORGE_ORDER.filter((f) => budgets[f] && (connected === undefined || connected.includes(f)));
+  const repoCaps = (inbox.data?.repoCaps ?? []).filter((c) => connected?.includes(c.forge));
   const syncedAtMs = live.lastSyncAt ?? (inbox.data?.syncedAt ? Date.parse(inbox.data.syncedAt) : NaN);
   let syncText = "Not synced yet";
   if (live.syncing) syncText = "Syncing…";
@@ -164,7 +203,12 @@ export function TopBar() {
         )}
         {!settingsScreen && !reviewScreen && (
           <>
-            {budget && <BudgetStatus budget={budget} now={now} />}
+            {chips.map((f) => (
+              <BudgetStatus key={f} budget={budgets[f]!} cap={repoCaps.find((c) => c.forge === f) ?? null} now={now} />
+            ))}
+            {repoCaps.map((c) => (
+              <span key={c.forge} data-text="secondary" data-prr="app.topbar.status.repo-cap">{repoCapText(c)}</span>
+            ))}
             <span data-prr="app.topbar.status.sync" data-text="secondary" data-syncing={live.syncing ? "" : undefined}>{syncText}</span>
             <span className="chip ai" data-ui="chip" data-tone="ai" data-prr="app.topbar.status.ai-jobs">AI jobs</span>
           </>

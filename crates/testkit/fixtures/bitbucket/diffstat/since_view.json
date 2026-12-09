@@ -1,0 +1,7 @@
+[
+  {
+    "type": "diffstat", "status": "modified", "lines_added": 2, "lines_removed": 1,
+    "old": { "path": "src/auth/session.rs", "escaped_path": "src/auth/session.rs", "type": "commit_file" },
+    "new": { "path": "src/auth/session.rs", "escaped_path": "src/auth/session.rs", "type": "commit_file" }
+  }
+]

@@ -23,6 +23,9 @@
 [data-screen="inbox"] .row .title .ttl { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-screen="inbox"] .row .title .chip { flex: none; white-space: nowrap; margin-left: 6px; }
 [data-screen="inbox"] .row .title .repo { margin-right: 6px; font-size: 12px; }
+/* Tag and label chips (M4): one group after the title text, the chips inside it sit 4px apart (tags.css). */
+[data-screen="inbox"] .row .title .tags { margin-left: 6px; }
+[data-screen="inbox"] .row .title .tags .chip { margin-left: 0; }
 [data-screen="inbox"] .row .title b { font-weight: 500; }
 [data-screen="inbox"] .row .who { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 [data-screen="inbox"] .row .who .avatar { margin-right: 5px; vertical-align: middle; margin-top: -2px; }

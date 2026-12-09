@@ -1,0 +1,14 @@
+diff --git a/README.md b/README.md
+index 5d1c3aa..7e4f9b0 100644
+--- a/README.md
++++ b/README.md
+@@ -10,3 +10,9 @@ Run the server with `make run`.
+ ## Config
+
+ Set `PORT` to change the port.
++
++## Session refresh
++
++The session token refreshes before it expires.
++Set `REFRESH_WINDOW` (seconds) to change how early.
++Default is 30.

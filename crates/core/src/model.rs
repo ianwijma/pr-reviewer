@@ -62,9 +62,42 @@ impl PrRef {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Author {
+    /// GitHub login, Bitbucket `nickname`.
     pub login: String,
     pub is_bot: bool,
     pub avatar_url: Option<String>,
+    /// Bitbucket `display_name`.
+    #[serde(default)]
+    #[ts(optional)]
+    pub display_name: Option<String>,
+    /// Opaque forge account id (Bitbucket `account_id`).
+    #[serde(default)]
+    #[ts(optional)]
+    pub id: Option<String>,
+}
+
+/// Capability flags (plan 4.3, M4 spec 4.4). The UI reads these and hides
+/// missing features. Re-exported by `prr-forge`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Caps {
+    pub viewed_files: bool,
+    pub pending_review: bool,
+    pub suggestions: bool,
+    pub labels: bool,
+    pub reactions: bool,
+    pub tasks: bool,
+    pub reopen: bool,
+    pub file_comments: bool,
+    pub cross_repo_search: bool,
+    pub auto_merge: bool,
+    pub update_branch: bool,
+    /// Native reply threads on PR-level comments (decisions 90, 96).
+    pub pr_comment_replies: bool,
+    pub merge_queue: bool,
+    /// A review (comments + verdict) is posted in one call.
+    pub atomic_review: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -157,6 +190,9 @@ pub struct PrSummary {
     pub my_state: MyState,
     pub labels: Vec<Label>,
     pub sections: Vec<Section>,
+    /// Local tags (both forges), filled from `pr_tag` on every inbox read.
+    #[serde(default)]
+    pub local_tags: Vec<String>,
     // Local state.
     #[ts(optional)]
     pub done_until_sha: Option<String>,
@@ -174,6 +210,8 @@ pub struct PrSummary {
 pub enum TokenKind {
     Classic,
     FineGrained,
+    /// Atlassian API token (Bitbucket, spec 5.3).
+    ApiToken,
 }
 
 /// Account as shown to the UI. Never carries the token.
@@ -201,6 +239,13 @@ pub struct TokenTestResult {
     /// Extras that are listed but not counted as missing (e.g. Contents write "for merging").
     pub optional_scopes: Vec<String>,
     pub warnings: Vec<String>,
+    /// Bitbucket: the display name next to `login` (the nickname).
+    #[serde(default)]
+    #[ts(optional)]
+    pub display_name: Option<String>,
+    /// Bitbucket: workspace slugs the token can see.
+    #[serde(default)]
+    pub workspaces: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -217,6 +262,7 @@ pub struct RepoOption {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct RepoGroup {
+    pub forge: Forge,
     pub owner: String,
     pub repos: Vec<RepoOption>,
 }
@@ -236,10 +282,14 @@ pub enum BudgetLevel {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct RateBudget {
+    pub forge: Forge,
     pub remaining: u32,
     pub limit: u32,
     pub reset_at: Timestamp,
     pub level: BudgetLevel,
+    /// Bitbucket remaining is our own count.
+    #[serde(default)]
+    pub estimated: bool,
 }
 
 impl RateBudget {
@@ -269,9 +319,26 @@ pub struct InboxResponse {
     pub repo_counts: HashMap<String, u32>,
     #[ts(optional)]
     pub synced_at: Option<Timestamp>,
+    /// The GitHub budget, or the first connected forge's (kept for older callers).
     pub budget: Option<RateBudget>,
+    /// Latest budget of each connected forge (decision 100: one chip per forge).
+    #[serde(default)]
+    pub budgets: Vec<RateBudget>,
+    /// Forges that poll only some of their watched repos per cycle (spec 5.4).
+    #[serde(default)]
+    pub repo_caps: Vec<RepoCap>,
     /// Search names whose results were cut at 1,000.
     pub truncated: Vec<String>,
+}
+
+/// A forge that polls `polled` of `total` watched repos per cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RepoCap {
+    pub forge: Forge,
+    pub polled: u32,
+    pub total: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -452,6 +519,7 @@ pub enum SecretStoreKind {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct WatchedRepoView {
+    pub forge: Forge,
     pub owner: String,
     pub name: String,
     pub enabled: bool,
@@ -498,6 +566,8 @@ mod tests {
                 login: "dependabot[bot]".into(),
                 is_bot: true,
                 avatar_url: None,
+                display_name: None,
+                id: None,
             },
             state: PrState::Open,
             draft: false,
@@ -514,6 +584,7 @@ mod tests {
             my_state: MyState::ChangedSinceReview,
             labels: vec![],
             sections: vec![Section::ReviewRequested, Section::ChangesSinceReview],
+            local_tags: vec![],
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,
@@ -615,6 +686,37 @@ mod tests {
         .unwrap();
         assert_eq!(split.diff_layout, DiffLayout::Split);
         assert!(split.diff_continuous && !split.hide_noise && split.hide_whitespace);
+    }
+
+    #[test]
+    fn caps_json_has_m4_fields() {
+        let v = serde_json::to_value(Caps::default()).unwrap();
+        for k in ["prCommentReplies", "mergeQueue", "atomicReview", "tasks"] {
+            assert_eq!(v[k], false, "{k}");
+        }
+    }
+
+    #[test]
+    fn author_and_summary_m4_fields() {
+        let v = serde_json::to_value(sample_summary()).unwrap();
+        assert_eq!(v["localTags"], json!([]));
+        assert!(v["author"].get("displayName").is_some_and(|x| x.is_null()));
+        // Old rows without the new fields still load.
+        let a: Author =
+            serde_json::from_value(json!({"login": "x", "isBot": false, "avatarUrl": null}))
+                .unwrap();
+        assert_eq!(a.display_name, None);
+        let b = RateBudget {
+            forge: Forge::Bitbucket,
+            remaining: 1,
+            limit: 2,
+            reset_at: "2026-01-02T03:04:05Z".parse().unwrap(),
+            level: BudgetLevel::Red,
+            estimated: true,
+        };
+        let v = serde_json::to_value(&b).unwrap();
+        assert_eq!(v["forge"], "bitbucket");
+        assert_eq!(v["estimated"], true);
     }
 
     #[test]

@@ -49,7 +49,7 @@ async fn auth_add_then_doctor() {
     let t = text(&out);
     assert!(!out.status.success(), "{t}");
     assert!(t.contains("config dir"), "{t}");
-    assert!(t.contains("migration version 3"), "{t}");
+    assert!(t.contains("migration version 4"), "{t}");
     assert!(t.contains("account") && t.contains("FAIL"), "{t}");
 
     // Add the account; the token comes from stdin (not a terminal).
@@ -74,10 +74,14 @@ async fn auth_add_then_doctor() {
         );
     }
 
-    // Doctor now passes and reports the pending live checks.
+    // The GitHub rows pass and report the pending live checks. Doctor still exits
+    // non-zero: no Bitbucket account is connected (decision 108).
     let out = run(prr(dir.path(), &url).arg("doctor"), "").await;
     let t = text(&out);
-    assert!(out.status.success(), "{t}");
+    assert!(!out.status.success(), "{t}");
+    let fails: Vec<&str> = t.lines().filter(|l| l.contains("FAIL")).collect();
+    assert_eq!(fails.len(), 1, "{t}");
+    assert!(fails[0].starts_with("bitbucket account"), "{t}");
     for want in [
         "CHECK",
         "database",
@@ -95,6 +99,30 @@ async fn auth_add_then_doctor() {
         assert!(t.contains(want), "missing {want:?} in:\n{t}");
     }
     assert!(!t.contains(CLASSIC_TOKEN), "token printed");
+}
+
+/// `prr auth add bitbucket` builds the real adapter through the factory (M4 step 7).
+#[tokio::test]
+async fn auth_add_bitbucket_through_the_factory() {
+    use prr_testkit::FakeBitbucket;
+    use prr_testkit::bitbucket::{EMAIL, VALID_TOKEN};
+
+    let fake = FakeBitbucket::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = prr(dir.path(), "http://127.0.0.1:1");
+    c.env("PRR_BITBUCKET_API_URL", fake.base_url()).args([
+        "auth",
+        "add",
+        "bitbucket",
+        "--email",
+        EMAIL,
+    ]);
+    let out = run(&mut c, &format!("{VALID_TOKEN}\n")).await;
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    assert!(!t.contains(VALID_TOKEN), "token printed");
+    let stored = std::fs::read_to_string(dir.path().join("tokens")).unwrap();
+    assert!(stored.contains(VALID_TOKEN) && stored.contains(EMAIL));
 }
 
 #[tokio::test]

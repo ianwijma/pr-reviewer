@@ -12,6 +12,7 @@ import type { Section } from "../../generated/Section";
 import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
 import { useUi, useUiStore } from "../../keys/ui";
 import { useNow } from "../../shell/time";
+import { TagPopover, type TagTarget } from "../../tags/TagPopover";
 import "./inbox.css";
 import { Row } from "./Row";
 import { Sidebar } from "./Sidebar";
@@ -27,6 +28,8 @@ import {
   repoCounts,
   sectionCounts,
   snoozeChoices,
+  renameInTagFilter,
+  tagCounts,
   truncatedNames,
   visiblePrs,
   type Filters,
@@ -43,6 +46,14 @@ const HINTS: Record<Section, string> = {
   done: "Nothing marked done.",
   snoozed: "Nothing snoozed.",
 };
+
+const tagTarget = (pr: PrSummary): TagTarget => ({
+  prKey: pr.prKey,
+  ref: `${pr.repo} #${pr.ref.number}`,
+  forge: pr.ref.forge,
+  tags: pr.localTags,
+  labels: pr.labels,
+});
 
 function ListState({ children }: { children: React.ReactNode }) {
   return <div className="flex-1 min-h-0 overflow-hidden" data-prr="inbox.list.state">{children}</div>;
@@ -79,6 +90,11 @@ export function InboxPage() {
   const [snoozeTarget, setSnoozeTarget] = useState<PrSummary | null>(null);
   useScope("overlay", snoozeOpen);
 
+  // Tag popover (decision 101): on the current row; a selection would pass several targets (none exists yet).
+  const [tagOpen, setTagOpen] = useState(false);
+  const [tagTargets, setTagTargets] = useState<TagTarget[]>([]);
+  const tagAnchor = useRef<{ getBoundingClientRect(): DOMRect } | null>(null);
+
   const baseSettings = settings.data ?? appState.data?.settings;
   const sort =
     saveSettings.isPending && saveSettings.variables
@@ -91,10 +107,11 @@ export function InboxPage() {
   const sectionPrs = useMemo(() => inSection(allPrs, section), [allPrs, section]);
   const repos = useMemo(() => {
     const list = repoCounts(sectionPrs);
-    if (filters.repo && !list.some((r) => r.repo === filters.repo)) list.push({ repo: filters.repo, count: 0 });
+    if (filters.repo && !list.some((r) => r.repo === filters.repo)) list.push({ repo: filters.repo, count: 0, forge: filters.forge ?? "github" });
     return list;
-  }, [sectionPrs, filters.repo]);
+  }, [sectionPrs, filters.repo, filters.forge]);
   const authors = useMemo(() => authorOptions(allPrs), [allPrs]);
+  const tagOptions = useMemo(() => tagCounts(sectionPrs), [sectionPrs]);
   const rows = useMemo(() => visiblePrs(allPrs, section, filters, sort, now), [allPrs, section, filters, sort, now]);
 
   useEffect(() => setFocusIdx(0), [inboxSearch]);
@@ -180,6 +197,14 @@ export function InboxPage() {
     "inbox.filters": () => {
       if (focused) window.open(focused.url, "_blank", "noopener,noreferrer");
     },
+    "inbox.tag": () => {
+      if (!focused) return;
+      // Hang the popover on the title cell of the current row (rows are virtual, so look it up now).
+      const row = scrollRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused.prKey)}"] [data-prr="inbox.list.row.title"]`);
+      tagAnchor.current = row ?? null;
+      setTagTargets([tagTarget(focused)]);
+      setTagOpen(true);
+    },
     "inbox.open": () => openPr(focused),
     "inbox.open-alt": () => openPr(focused),
     ...Object.fromEntries(SECTIONS.map((s, i) => [`inbox.section.${i + 1}`, () => setSection(s.id)])),
@@ -232,6 +257,7 @@ export function InboxPage() {
             }}
             repos={repos.map((r) => r.repo)}
             authors={authors}
+            tagOptions={tagOptions}
             sort={sort}
             setSort={(s) => {
               if (baseSettings) saveSettings.mutate({ ...baseSettings, sort: s });
@@ -349,6 +375,13 @@ export function InboxPage() {
               </Popover.Content>
             </Popover.Portal>
           </Popover.Root>
+
+          <TagPopover open={tagOpen} onOpenChange={setTagOpen} anchor={tagAnchor}
+            targets={tagTargets}
+            alignOffset={150}
+            onRenamed={(from, to) => setBaseFilters((f) => renameInTagFilter(f, from, to))}
+            onDeleted={(tag) => setBaseFilters((f) => renameInTagFilter(f, tag, null))}
+          />
 
           <div className="bulkbar" role="toolbar" aria-label="Bulk actions" data-disabled="" data-prr="inbox.bulkbar">
             <b data-prr="inbox.bulkbar.count">0 selected</b>

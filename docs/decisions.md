@@ -97,3 +97,18 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 91 | Line, range and file comments have two buttons: "Add to drafts" (default) and "Post now". PR comments and replies post at once (Ian, 2026-12-09). | code (M3) |
 | 92 | When the PR head changes while drafts exist, the drafts become stale and are not posted. A banner lets the user move them to the new head (only where the line still exists) or discard them; the rest stay marked stale (Ian, 2026-12-09). | code (M3) |
 | 93 | Withdraw approval or request-changes on GitHub is built in M3 by dismissing the user's own review. It is hidden when the token has no write access to the repo (Ian, 2026-12-09). | code (M3) |
+| 94 | M4 is built on test data. A live Bitbucket check with a scoped token and a throwaway workspace must pass before the M4 PR merges (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 95 | M4 supports one Bitbucket account, like GitHub in decision 77 (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 96 | Bitbucket PR-level comments get native reply threads. GitHub stays as in decision 90 (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 97 | The local tags UI gets a mockup round before it is built (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 98 | The Bitbucket tasks UI gets a mockup round before its place on the review screen is chosen (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 99 | Tasks do not get the disclosure note of decision 10 (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 100 | The top bar shows one rate-budget chip per connected forge (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 101 | The tags mockup `docs/designs/tags.html` is accepted and built as shown (Ian, 2026-12-09). | `docs/designs/tags.html`, code (M4) |
+| 102 | Bitbucket tasks get their own fifth "Tasks" tab on the review screen: variant B in `docs/designs/review-tasks.html` (Ian, 2026-12-09). | `docs/designs/review-tasks.html`, code (M4) |
+| 103 | `prr doctor` keeps FAIL on the row of a forge that is not connected, also when the other forge is connected (Ian, 2026-12-09). | code (M4) |
+| 104 | When prr cannot check which files changed, a file marked viewed shows as "changed since viewed" (Ian, 2026-12-09). | code (M4) |
+| 105 | The key for a new task is `g t` (Ian, 2026-12-09). | code (M4) |
+| 106 | M4 includes renaming and deleting a local tag across all PRs (Ian, 2026-12-09). | `docs/designs/tags.html`, code (M4) |
+| 107 | Replaces the timing in decision 94: M4 merges on test data without the live Bitbucket check. Ian runs the live Bitbucket check after all milestones, like the GitHub one in decision 86 (Ian, 2026-12-09). | `docs/specs/m4-spec.md`, `docs/plan.md` |
+| 108 | `prr doctor` shows FAIL for every forge that is not connected, Bitbucket too (extends decision 103). The tags and tasks screens are accepted as built (Ian, 2026-12-09). | code (M4) |

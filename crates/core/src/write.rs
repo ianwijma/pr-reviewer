@@ -84,6 +84,39 @@ pub enum ClaimOutcome {
     Busy,
 }
 
+/// The non-comment steps of a sequenced submit (M4 spec 7.1). Table `submit_step`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubmitStepKind {
+    /// The summary as a PR comment.
+    Summary,
+    /// The approve / request-changes call.
+    Verdict,
+    /// The short disclosure comment after the verdict (decisions 11, 24).
+    Note,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubmitStepState {
+    Pending,
+    Posting,
+    Posted,
+    Failed,
+}
+
+/// One row of `submit_step`: what a sequenced submit did for a step, so a retry
+/// resumes at the first step that is not posted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubmitStep {
+    pub pr_key: String,
+    pub run_id: String,
+    pub kind: SubmitStepKind,
+    pub state: SubmitStepState,
+    pub remote_id: Option<String>,
+    pub error: Option<String>,
+}
+
 /// Input for a new draft. `now` becomes created_at and updated_at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewDraft {
@@ -147,6 +180,16 @@ pub enum AuditAction {
     PrClose,
     #[serde(rename = "pr.reopen")]
     PrReopen,
+    #[serde(rename = "task.create")]
+    TaskCreate,
+    #[serde(rename = "task.edit")]
+    TaskEdit,
+    #[serde(rename = "task.resolve")]
+    TaskResolve,
+    #[serde(rename = "task.reopen")]
+    TaskReopen,
+    #[serde(rename = "task.delete")]
+    TaskDelete,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -379,7 +422,8 @@ impl Db {
             let n = c.execute(
                 "UPDATE draft_comment SET body = ?3, updated_at = ?4, \
                  state = 'draft', error = NULL \
-                 WHERE id = ?1 AND pr_key = ?2 AND state IN ('draft', 'failed')",
+                 WHERE id = ?1 AND pr_key = ?2 AND (state IN ('draft', 'failed') \
+                 OR (state = 'posting' AND error IS NOT NULL))",
                 params![id, key, body, now.to_string()],
             )?;
             if n == 0 {
@@ -402,7 +446,7 @@ impl Db {
         self.write(move |c| {
             c.execute(
                 "DELETE FROM draft_comment WHERE id = ?1 AND pr_key = ?2 \
-                 AND state IN ('draft', 'failed')",
+                 AND (state IN ('draft', 'failed') OR (state = 'posting' AND error IS NOT NULL))",
                 params![id, key],
             )
             .map(|n| n > 0)
@@ -418,7 +462,7 @@ impl Db {
         self.write(move |c| {
             c.execute(
                 "DELETE FROM draft_comment WHERE pr_key = ?1 AND head_sha != ?2 \
-                 AND state IN ('draft', 'failed')",
+                 AND (state IN ('draft', 'failed') OR (state = 'posting' AND error IS NOT NULL))",
                 params![key, head],
             )
         })
@@ -442,7 +486,8 @@ impl Db {
             c.execute(
                 "UPDATE draft_comment SET head_sha = ?3, line = ?4, start_line = ?5, \
                  state = 'draft', error = NULL, updated_at = ?6 \
-                 WHERE id = ?1 AND head_sha = ?2 AND state IN ('draft', 'failed')",
+                 WHERE id = ?1 AND head_sha = ?2 \
+                 AND (state IN ('draft', 'failed') OR (state = 'posting' AND error IS NOT NULL))",
                 params![id, from, to, line, start_line, now.to_string()],
             )
             .map(|n| n > 0)
@@ -513,8 +558,10 @@ impl Db {
                     return Ok(ClaimOutcome::Unknown(*id));
                 };
                 let stale = now.as_second() - d.updated_at.as_second() > stale_secs;
+                // A `posting` draft with an error was left by a post of unknown outcome (lost
+                // answer): no request is in flight for it, the retry may take it at once.
                 let free = matches!(d.state, DraftState::Draft | DraftState::Failed)
-                    || (d.state == DraftState::Posting && stale);
+                    || (d.state == DraftState::Posting && (stale || d.error.is_some()));
                 if !free {
                     return Ok(ClaimOutcome::Busy);
                 }
@@ -536,6 +583,70 @@ impl Db {
             Ok(ClaimOutcome::Claimed(claimed))
         })
         .await
+    }
+
+    // submit steps (sequenced submit, M4 spec 7.1)
+
+    /// Steps of the PR's open submit run (a run is deleted when it completes), oldest first.
+    pub async fn list_submit_steps(&self, pr_key: &str) -> DbResult<Vec<SubmitStep>> {
+        let key = pr_key.to_owned();
+        self.read(move |c| {
+            let mut st = c.prepare(
+                "SELECT pr_key, run_id, kind, state, remote_id, error FROM submit_step \
+                 WHERE pr_key = ?1 ORDER BY rowid",
+            )?;
+            st.query_map([key], |r| {
+                Ok(SubmitStep {
+                    pr_key: r.get(0)?,
+                    run_id: r.get(1)?,
+                    kind: enum_col(r, 2)?,
+                    state: enum_col(r, 3)?,
+                    remote_id: r.get(4)?,
+                    error: r.get(5)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()
+        })
+        .await
+    }
+
+    /// Insert or update one step of a run (`error` and `remote_id` are overwritten).
+    pub async fn put_submit_step(
+        &self,
+        pr_key: &str,
+        run_id: &str,
+        kind: SubmitStepKind,
+        state: SubmitStepState,
+        remote_id: Option<String>,
+        error: Option<String>,
+    ) -> DbResult<()> {
+        let key = pr_key.to_owned();
+        let run = run_id.to_owned();
+        self.write(move |c| {
+            c.execute(
+                "INSERT INTO submit_step (pr_key, run_id, kind, state, remote_id, error) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (pr_key, run_id, kind) DO UPDATE \
+                 SET state = excluded.state, remote_id = excluded.remote_id, \
+                 error = excluded.error",
+                params![
+                    key,
+                    run,
+                    enum_text(&kind),
+                    enum_text(&state),
+                    remote_id,
+                    error
+                ],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    /// Forget every submit step of the PR (the run finished, or a new one starts).
+    pub async fn delete_submit_steps(&self, pr_key: &str) -> DbResult<usize> {
+        let key = pr_key.to_owned();
+        self.write(move |c| c.execute("DELETE FROM submit_step WHERE pr_key = ?1", [key]))
+            .await
     }
 
     // review draft
@@ -870,6 +981,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_timed_out_posting_draft_can_be_edited_moved_discarded_and_deleted() {
+        let db = Db::open_in_memory().await.unwrap();
+        let now = ts("2026-02-01T12:00:00Z");
+        let lost = |body: &'static str| {
+            let db = db.clone();
+            async move {
+                let d = db.insert_draft(new_draft("k", body)).await.unwrap();
+                db.set_draft_state(
+                    d.id,
+                    DraftState::Posting,
+                    Some("timed out".into()),
+                    None,
+                    now,
+                )
+                .await
+                .unwrap();
+                d
+            }
+        };
+        let (a, b, c, e) = (
+            lost("a").await,
+            lost("b").await,
+            lost("c").await,
+            lost("e").await,
+        );
+        let upd = db
+            .update_draft_body("k", a.id, "x", now)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((upd.state, upd.error), (DraftState::Draft, None));
+        assert!(db.delete_draft("k", b.id).await.unwrap());
+        assert!(
+            db.move_draft(c.id, &c.head_sha, "new", Some(1), None, now)
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            db.get_draft(c.id).await.unwrap().unwrap().state,
+            DraftState::Draft
+        );
+        assert_eq!(db.delete_stale_drafts("k", "new").await.unwrap(), 2);
+        assert!(db.get_draft(e.id).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
     async fn stale_drafts_move_and_discard() {
         let db = Db::open_in_memory().await.unwrap();
         let d = db.insert_draft(new_draft("k", "a")).await.unwrap();
@@ -953,6 +1110,31 @@ mod tests {
             matches!(retry, ClaimOutcome::Claimed(ref v) if v[0].error.as_deref() == Some("x"))
         );
         assert_eq!(db.get_draft(c.id).await.unwrap().unwrap().error, None);
+    }
+
+    #[tokio::test]
+    async fn posting_draft_with_an_error_is_claimed_at_once() {
+        let db = Db::open_in_memory().await.unwrap();
+        let a = db.insert_draft(new_draft("k", "a")).await.unwrap();
+        let now = ts("2026-02-01T12:00:00Z");
+        // Left by a post of unknown outcome: `posting` plus the error, no request in flight.
+        db.set_draft_state(a.id, DraftState::Posting, Some("offline".into()), None, now)
+            .await
+            .unwrap();
+        let r = db
+            .claim_drafts_for_posting("k", &[a.id], now, 120)
+            .await
+            .unwrap();
+        assert!(
+            matches!(r, ClaimOutcome::Claimed(ref v) if v[0].state == DraftState::Posting),
+            "{r:?}"
+        );
+        // Now a claim in flight (no error): busy until stale.
+        let again = db
+            .claim_drafts_for_posting("k", &[a.id], now, 120)
+            .await
+            .unwrap();
+        assert_eq!(again, ClaimOutcome::Busy);
     }
 
     #[tokio::test]

@@ -7,6 +7,7 @@ import type { ReviewDraft } from "../generated/ReviewDraft";
 import type { ReviewDraftInput } from "../generated/ReviewDraftInput";
 import type { SubmitResult } from "../generated/SubmitResult";
 import type { SubmitReviewRequest } from "../generated/SubmitReviewRequest";
+import type { WithdrawInput } from "../generated/WithdrawInput";
 import type { WriteOk } from "../generated/WriteOk";
 import { request } from "./client";
 import { queryKeys } from "./hooks";
@@ -86,6 +87,17 @@ export function useDismissReview(prKey: string) {
       request<WriteOk>("POST", `${pr(prKey)}/reviews/${encodeURIComponent(reviewId)}/dismiss`, {
         message,
       } satisfies DismissInput),
+    retry: false,
+    onSettled: refresh,
+  });
+}
+
+/** Withdraw my approval or change request as its own call (forges without an atomic review). 409 `notWithdrawable` when my state moved. */
+export function useWithdrawVerdict(prKey: string) {
+  const refresh = useRefresh(prKey);
+  return useMutation({
+    mutationFn: (verdict: WithdrawInput["verdict"]) =>
+      request<WriteOk>("POST", `${pr(prKey)}/withdraw`, { verdict } satisfies WithdrawInput),
     retry: false,
     onSettled: refresh,
   });

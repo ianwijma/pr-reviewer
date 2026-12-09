@@ -110,8 +110,22 @@ describe("sections", () => {
   });
   it("repo counts", () => {
     expect(repoCounts(prs)).toEqual([
-      { repo: "acme/api", count: 1 },
-      { repo: "acme/web", count: 3 },
+      { repo: "acme/api", count: 1, forge: "github" },
+      { repo: "acme/web", count: 3, forge: "github" },
+    ]);
+  });
+  it("forge filter keeps one forge", () => {
+    const mixed = [
+      makePr(1, { section: "mine" }),
+      makePr(2, { section: "mine", ref: { forge: "bitbucket", host: "bitbucket.org", owner: "payco", repo: "billing", number: 2 }, repo: "payco/billing" }),
+    ];
+    const f = (forge: "github" | "bitbucket" | null) => visiblePrs(mixed, "mine", { ...NO_FILTERS, forge }, "newestActivity", NOW).map((p) => p.ref.number);
+    expect(f(null).sort()).toEqual([1, 2]);
+    expect(f("bitbucket")).toEqual([2]);
+    expect(f("github")).toEqual([1]);
+    expect(repoCounts(mixed)).toEqual([
+      { repo: "acme/web", count: 1, forge: "github" },
+      { repo: "payco/billing", count: 1, forge: "bitbucket" },
     ]);
   });
 });

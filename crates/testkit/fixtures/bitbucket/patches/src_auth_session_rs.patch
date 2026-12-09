@@ -1,0 +1,16 @@
+diff --git a/src/auth/session.rs b/src/auth/session.rs
+index 91c0a2f..4d2e7b8 100644
+--- a/src/auth/session.rs
++++ b/src/auth/session.rs
+@@ -5,6 +5,8 @@ impl Session {
+     pub fn new() -> Self {
+         let ttl = 3600;
+-        let skew = 30;
+-        if ttl < skew { return None; }
++        let leeway = 30;
++        let window = ttl - leeway;
++        if window < 0 { return None; }
++        log_refresh(window);
+         Self { ttl }
+     }
+ }

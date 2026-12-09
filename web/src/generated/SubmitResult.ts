@@ -5,4 +5,22 @@ import type { SubmitItemResult } from "./SubmitItemResult";
  * Answer of the submit route. A review the forge refused is a 200 with
  * `ok: false`, so the UI gets the per-draft results.
  */
-export type SubmitResult = { ok: boolean, reviewUrl?: string, error?: string, items: Array<SubmitItemResult>, };
+export type SubmitResult = { ok: boolean, reviewUrl?: string, error?: string, items: Array<SubmitItemResult>, 
+/**
+ * Sequenced submit (forges without an atomic review): steps posted so far in this
+ * run, earlier attempts included. Counts drafts, summary, verdict and note.
+ */
+posted: number, 
+/**
+ * Steps the run has in all (`posted` of `total`).
+ */
+total: number, 
+/**
+ * The step that stopped the run: `comment`, `summary`, `verdict` or `note`. A retry
+ * resumes there.
+ */
+failedAt?: string, 
+/**
+ * The PR head moved before the verdict: show the stale banner, then retry.
+ */
+headChanged: boolean, };

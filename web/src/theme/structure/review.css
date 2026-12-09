@@ -91,6 +91,8 @@
 [data-screen="review"] .ti .box { margin-top: 4px; padding: 6px 10px; border: 1px solid transparent; }
 [data-screen="review"] .ti .box + .box { margin-top: 6px; }
 [data-screen="review"] .ti .acts { display: flex; gap: 6px; margin-top: 6px; }
+/* a nested reply's actions are ghost buttons: pull the row left by the button padding so the first label lines up with the reply text */
+[data-screen="review"] .ti .box[data-reply] .acts { margin-left: -10px; }
 [data-screen="review"] .ti .box .inl { margin: 0; }
 [data-screen="review"] .cm { display: grid; gap: 2px; font-family: var(--mono); font-size: 12px; }
 [data-screen="review"] .cm .c { display: flex; gap: 10px; }
@@ -142,3 +144,41 @@
 [data-screen="review"] .inl.draft { border-style: dashed; }
 [data-screen="review"] .filec { flex: none; max-height: 50%; overflow: auto; border-bottom: 1px solid var(--border); padding: 4px 0; }
 [data-screen="review"] .ti.compose .lane { padding-top: 0; }
+
+/* tasks tab (M4, ported from the review-tasks.html variant B and its task states) */
+[data-screen="review"] .grid.tasks { display: flex; }
+[data-screen="review"] .grid.tasks > .card { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+[data-screen="review"] .grid.tasks .ch .spacer { flex: 1; }
+[data-screen="review"] .tkscroll { flex: 1; min-height: 0; overflow: auto; }
+[data-screen="review"] .tk { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 10px; align-items: start; padding: 8px 10px; margin: 2px 6px; }
+[data-screen="review"] .tk .cb { width: 16px; height: 16px; padding: 0; gap: 0; border-width: 1.5px; border-style: solid; display: inline-grid; place-items: center; font-size: 11px; line-height: 1; flex: none; margin-top: 2px; cursor: pointer; }
+[data-screen="review"] .tk .tx { font-size: 13px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
+[data-screen="review"] .tk[data-state="resolved"] .tx { text-decoration: line-through; }
+[data-screen="review"] .tk .meta { grid-column: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; min-height: 20px; }
+[data-screen="review"] .tk .meta .chip { height: 18px; font-size: 11px; padding: 0 7px; }
+[data-screen="review"] .tk .qt { grid-column: 2; padding: 3px 8px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-screen="review"] .tk .acts { grid-column: 3; grid-row: 1 / span 2; display: flex; gap: 6px; align-items: flex-start; }
+[data-screen="review"] .tk .acts .btn { height: 24px; }
+[data-screen="review"] .tk-notice { margin: 0 16px 8px 42px; padding: 8px 10px; display: grid; gap: 6px; font-size: 12.5px; }
+[data-screen="review"] .tk-notice .acts { display: flex; gap: 6px; }
+[data-screen="review"] .rs { display: flex; align-items: center; gap: 8px; padding: 7px 16px; font-size: 12.5px; border-top: 1px solid var(--border); }
+[data-screen="review"] .rs .spacer { flex: 1; }
+[data-screen="review"] .tcom { margin: 6px 10px 8px; padding: 8px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; border: 1px solid transparent; }
+[data-screen="review"] .tcom > * { min-width: 0; }
+[data-screen="review"] .tcom .h { display: flex; align-items: center; gap: 8px; }
+[data-screen="review"] .tcom .h b { font-weight: var(--fw-heading); }
+[data-screen="review"] .tcom .h .spacer { flex: 1; }
+[data-screen="review"] .tcom .ctx { display: flex; align-items: center; gap: 8px; padding: 5px 8px; font-size: 12px; }
+[data-screen="review"] .tcom .ctx .qq { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-screen="review"] .tcom .ta { display: flex; padding: 0; min-height: 56px; }
+[data-screen="review"] .tcom .ta textarea { flex: 1; min-width: 0; min-height: 54px; resize: vertical; padding: 7px 10px; background: transparent; border: 0; outline: 0; color: inherit; font: inherit; font-size: 13px; line-height: 1.45; }
+[data-screen="review"] .tcom .ta:focus-within { outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }
+[data-screen="review"] .tcom .acts { display: flex; gap: 6px; align-items: center; }
+[data-screen="review"] .tcom .acts .spacer { flex: 1; }
+[data-screen="review"] .tkscroll .emp { border: 0; justify-items: start; gap: 6px; padding: 14px 16px; font-size: 12.5px; }
+[data-screen="review"] .tkscroll .emp b { font-size: 13px; }
+[data-screen="review"] .lk { display: grid; gap: 4px; padding: 6px 10px; font-size: 12.5px; border-top: 1px solid var(--border); margin-top: 6px; }
+[data-screen="review"] .lk .r { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+[data-screen="review"] .lk .r .spacer { flex: 1; }
+[data-screen="review"] .lk .r .cb { width: 14px; height: 14px; padding: 0; gap: 0; border-width: 1.5px; border-style: solid; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; flex: none; cursor: pointer; }
+[data-screen="review"] .tkscroll .banner { border-bottom: 0; margin: 6px 10px 0; }

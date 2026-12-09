@@ -3,10 +3,11 @@ import type { DiffRangeKind } from "../generated/DiffRangeKind";
 import type { FileContent } from "../generated/FileContent";
 import type { FileStatus } from "../generated/FileStatus";
 import type { FilesResponse } from "../generated/FilesResponse";
+import type { Forge } from "../generated/Forge";
 import type { LocalUpdate } from "../generated/LocalUpdate";
 import type { Settings } from "../generated/Settings";
 import type { ViewedState } from "../generated/ViewedState";
-import { api, ApiError, type WatchedReposBody } from "./client";
+import { api, ApiError, type BitbucketCredentials, type WatchedReposBody } from "./client";
 
 export const queryKeys = {
   pr: (prKey: string) => ["pr", prKey] as const,
@@ -16,16 +17,18 @@ export const queryKeys = {
   inbox: ["inbox"] as const,
   settings: ["settings"] as const,
   themes: ["themes"] as const,
-  repos: ["github-repos"] as const,
+  repos: (forge: Forge) => ["forge-repos", forge] as const,
   watched: ["watched-repos"] as const,
 };
 
 export const useAppState = () => useQuery({ queryKey: queryKeys.state, queryFn: api.state, retry: false });
-export const useInbox = () => useQuery({ queryKey: queryKeys.inbox, queryFn: api.inbox });
+export const useInbox = (tags: readonly string[] = []) =>
+  useQuery({ queryKey: tags.length ? [...queryKeys.inbox, { tags }] : queryKeys.inbox, queryFn: () => api.inbox(tags) });
 export const useSettings = () => useQuery({ queryKey: queryKeys.settings, queryFn: api.settings });
 export const useThemes = () => useQuery({ queryKey: queryKeys.themes, queryFn: api.themes });
-export const useGithubRepos = (enabled = true) =>
-  useQuery({ queryKey: queryKeys.repos, queryFn: api.githubRepos, enabled });
+/** Repos one forge's token can see, grouped by owner (GitHub) or workspace (Bitbucket). */
+export const useForgeRepos = (forge: Forge, enabled = true) =>
+  useQuery({ queryKey: queryKeys.repos(forge), queryFn: () => api.forgeRepos(forge), enabled, retry: false });
 export const useWatchedRepos = (enabled = true) =>
   useQuery({ queryKey: queryKeys.watched, queryFn: api.watchedRepos, enabled });
 
@@ -59,11 +62,30 @@ export function useAddGithubAccount() {
   });
 }
 
+export function useTestBitbucket() {
+  return useMutation({ mutationFn: (c: BitbucketCredentials) => api.testBitbucket(c) });
+}
+
+export function useAddBitbucketAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (c: BitbucketCredentials) => api.addBitbucketAccount(c),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.repos("bitbucket") });
+      return qc.invalidateQueries({ queryKey: queryKeys.state });
+    },
+  });
+}
+
 export function useRemoveAccount() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => api.removeAccount(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.state }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.watched });
+      void qc.invalidateQueries({ queryKey: queryKeys.inbox });
+      return qc.invalidateQueries({ queryKey: queryKeys.state });
+    },
   });
 }
 

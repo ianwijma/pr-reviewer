@@ -1,0 +1,78 @@
+/* Local tags LAYOUT only, ported from the <style> block of docs/designs/tags.html (decision 101).
+   Colours, surfaces, radii and shadows come from the theme tokens, never from here.
+   The popover is portaled to <body>, so its rules hang on .tagpop, not on a screen. Imported unlayered. */
+
+/* ---- tag + label chips ---- */
+.tags { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.chip[data-kind] .g { font-family: var(--mono, ui-monospace, monospace); font-weight: var(--fw-bold); }
+.chip[data-kind] .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tags .chip { height: 18px; padding: 0 7px; font-size: 11px; max-width: 112px; }
+.chip[data-kind="label"] { font-weight: var(--fw-medium); }
+.chip .dot[data-kind="label"] { width: 8px; height: 8px; flex: none; background: var(--lc, var(--border-strong, var(--border))); box-shadow: none; }
+
+/* ---- review header tag row ---- */
+[data-screen="review"] .l3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 12px; white-space: nowrap; overflow: hidden; }
+[data-screen="review"] .l3 .k { font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); font-weight: var(--fw-bold); }
+[data-screen="review"] .l3 .sep { width: 1px; height: 14px; background: var(--border); margin: 0 6px; }
+[data-screen="review"] .l3 .chip { height: 18px; padding: 0 7px; font-size: 11px; max-width: 160px; }
+[data-screen="review"] .l3 .btn { height: 20px; padding: 0 8px; }
+
+/* ---- popover ---- */
+.tagpop { position: relative; width: 340px; display: flex; flex-direction: column; overflow: hidden; font-size: 13px; padding-top: 2px; }
+.tagpop .ph { display: flex; align-items: center; gap: 8px; padding: 9px 12px 7px; }
+.tagpop .ph b { font-weight: var(--fw-heading); }
+.tagpop .pin { display: flex; align-items: center; gap: 8px; margin: 0 10px 4px; padding: 6px 10px; min-height: 32px; }
+.tagpop .q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; border: 0; outline: 0; padding: 0; font: inherit; color: inherit; box-shadow: none; }
+.tagpop .q::placeholder { color: var(--text-3, var(--text-2)); opacity: 1; }
+.tagpop .ferr { margin: 0 12px 2px; font-size: 12px; }
+.tagpop .fnote { margin: 0 12px 2px; font-size: 12px; }
+.tagpop .gl { padding: 8px 14px 8px; font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); font-weight: var(--fw-bold); display: flex; gap: 8px; align-items: center; }
+.tagpop .gl .spacer { flex: 1; }
+.tagpop .it { display: flex; align-items: center; gap: 10px; padding: 5px 8px; margin: 0 6px; min-height: 30px; cursor: pointer; }
+.tagpop .it[data-disabled] { cursor: not-allowed; }
+.tagpop .it .n { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.tagpop .it .ic { width: 14px; text-align: center; font-family: var(--mono); flex: none; }
+.tagpop .cb { width: 14px; height: 14px; border-width: 1.5px; border-style: solid; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; flex: none; }
+.tagpop .cb[data-mixed] { font-size: 11px; }
+/* long list: the tag list scrolls inside the popover; the last row is cut off and a "N more" line counts the rest */
+.tagpop .scrw { position: relative; }
+.tagpop .scr { position: relative; max-height: 138px; overflow-y: auto; padding-right: 10px; scrollbar-width: none; }
+/* the thin thumb is drawn by .sthumb (position and size set from TagPopover), so the cue also shows where bars are overlaid or hidden */
+.tagpop .sthumb { position: absolute; right: 4px; top: var(--thumb-top, 6px); width: 4px; height: var(--thumb-h, 62px); background: var(--border-strong, var(--border)); border-radius: var(--r-pill, 3px); pointer-events: none; }
+/* a row with a note, an error or the delete confirm under it needs more room than the cut-off list */
+.tagpop .scr[data-editing] { max-height: 216px; }
+.tagpop .more { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 10px 14px 6px; font-size: 11.5px; }
+.tagpop .ro { display: flex; flex-wrap: wrap; gap: 5px; padding: 3px 14px 4px; }
+.tagpop .ro .chip { height: 20px; }
+.tagpop .empty { display: grid; gap: 4px; justify-items: start; padding: 8px 14px 10px; font-size: 12.5px; }
+.tagpop .empty b { font-size: 13px; }
+.tagpop .pfoot { display: flex; align-items: center; gap: 12px; padding: 7px 12px; margin-top: 15px; border-top: 1px solid var(--border); font-size: 12px; white-space: nowrap; }
+.tagpop .pfoot span { display: inline-flex; gap: 4px; align-items: center; }
+.tagpop .pfoot .grow { margin-left: auto; }
+.tagpop .chip { height: 20px; padding: 0 8px; font-size: 11.5px; max-width: 220px; }
+
+/* ---- manage a tag on all PRs (decision 106) ---- */
+.tagpop .it .ra { height: 22px; min-width: 24px; padding: 0 4px; font-size: 14px; line-height: 1; flex: none; margin-left: 2px; visibility: hidden; }
+.tagpop .it:is(:hover, [data-current]) .ra { visibility: visible; }
+.tagpop .it .n + .ra { margin-left: 0; }
+.tagpop .rmenu { position: absolute; z-index: 5; right: 10px; width: 168px; padding: 4px 0; font-size: 13px; box-shadow: var(--shadow-card), 0 3px 8px var(--drop); }
+.tagpop .rmenu + .pfoot { margin-top: auto; }
+.tagpop .rmenu .it { margin: 0 4px; min-height: 28px; padding: 4px 8px; }
+.tagpop .rmenu .it .keys { margin-left: auto; display: flex; gap: 3px; }
+.tagpop .ren { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 2px 8px; min-height: 26px; }
+.tagpop .dconf { margin: 2px 8px 6px; padding: 8px 10px; display: grid; gap: 8px; font-size: 12.5px; cursor: default; }
+.tagpop .dconf .acts { display: flex; gap: 6px; justify-content: flex-end; }
+.tagpop .dconf .chip { height: 18px; padding: 0 7px; font-size: 11px; vertical-align: middle; }
+
+/* ---- inbox filter: Tag ---- */
+.tagfilter { width: 300px; display: flex; flex-direction: column; overflow: hidden; font-size: 13px; padding-top: 2px; }
+.tagfilter .pin { display: flex; align-items: center; gap: 8px; margin: 8px 10px 4px; padding: 6px 10px; min-height: 32px; }
+.tagfilter .q { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; padding: 0; font: inherit; color: inherit; box-shadow: none; }
+.tagfilter .scr { max-height: 220px; overflow-y: auto; scrollbar-width: thin; }
+.tagfilter .it { display: flex; align-items: center; gap: 10px; padding: 5px 8px; margin: 0 6px; min-height: 30px; cursor: pointer; }
+.tagfilter .it .n { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.tagfilter .cb { width: 14px; height: 14px; border-width: 1.5px; border-style: solid; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; flex: none; }
+.tagfilter .chip { height: 20px; padding: 0 8px; font-size: 11.5px; }
+.tagfilter .pfoot { display: flex; align-items: center; gap: 12px; padding: 7px 12px; margin-top: 8px; border-top: 1px solid var(--border); font-size: 12px; white-space: nowrap; }
+.tagfilter .pfoot .grow { margin-left: auto; }
+.tagfilter .none { padding: 8px 14px; font-size: 12.5px; }

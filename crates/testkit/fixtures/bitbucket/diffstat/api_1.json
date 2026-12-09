@@ -1,0 +1,32 @@
+[
+  {
+    "type": "diffstat", "status": "added", "lines_added": 24, "lines_removed": 0,
+    "old": null,
+    "new": { "path": "src/auth/refresh.rs", "escaped_path": "src/auth/refresh.rs", "type": "commit_file" }
+  },
+  {
+    "type": "diffstat", "status": "modified", "lines_added": 4, "lines_removed": 2,
+    "old": { "path": "src/auth/session.rs", "escaped_path": "src/auth/session.rs", "type": "commit_file" },
+    "new": { "path": "src/auth/session.rs", "escaped_path": "src/auth/session.rs", "type": "commit_file" }
+  },
+  {
+    "type": "diffstat", "status": "modified", "lines_added": 6, "lines_removed": 0,
+    "old": { "path": "README.md", "escaped_path": "README.md", "type": "commit_file" },
+    "new": { "path": "README.md", "escaped_path": "README.md", "type": "commit_file" }
+  },
+  {
+    "type": "diffstat", "status": "modified", "lines_added": 120000, "lines_removed": 0,
+    "old": { "path": "data/huge-export.json", "escaped_path": "data/huge-export.json", "type": "commit_file" },
+    "new": { "path": "data/huge-export.json", "escaped_path": "data/huge-export.json", "type": "commit_file" }
+  },
+  {
+    "type": "diffstat", "status": "renamed", "lines_added": 0, "lines_removed": 0,
+    "old": { "path": "src/util.rs", "escaped_path": "src/util.rs", "type": "commit_file" },
+    "new": { "path": "src/util/mod.rs", "escaped_path": "src/util/mod.rs", "type": "commit_file" }
+  },
+  {
+    "type": "diffstat", "status": "removed", "lines_added": 0, "lines_removed": 9,
+    "old": { "path": "docs/old-notes.md", "escaped_path": "docs/old-notes.md", "type": "commit_file" },
+    "new": null
+  }
+]
