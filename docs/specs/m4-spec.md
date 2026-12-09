@@ -214,12 +214,12 @@ UI, built as variant B of `docs/designs/review-tasks.html` (decision 102; varian
 | Server integration | both forges connected at once; per-forge routes; budget banners; tags and tasks routes; audit rows; token never in bodies or logs |
 | Web (Vitest, stubbed `fetch`) | caps gating table (each cap off hides its control), Bitbucket submit dialog post order and counts, retry after partial failure, merge strategies list, tasks list and actions, tag editor and filter, lazy diff loading and 555 notice |
 | e2e (Playwright) | app started with `fake-github` and `fake-bitbucket`: connect Bitbucket, pick repos, inbox shows both forges, open a Bitbucket PR, comment, draft batch submit with one forced failure then Retry, merge, resolve a task on the Tasks tab; screenshots Raycast light and dark |
-| Live (manual, not CI) | `crates/cli/src/live.rs` gains read-only Bitbucket probes behind `PRR_LIVE_BITBUCKET_EMAIL` + `PRR_LIVE_BITBUCKET_TOKEN` + `PRR_LIVE_BITBUCKET_REPO`; the write checks of the spike's re-check list run by hand on a throwaway workspace before merge (decision 94) |
+| Live (manual, not CI) | `crates/cli/src/live.rs` gains read-only Bitbucket probes behind `PRR_LIVE_BITBUCKET_EMAIL` + `PRR_LIVE_BITBUCKET_TOKEN` + `PRR_LIVE_BITBUCKET_REPO`; the write checks of the spike's re-check list run by hand on a throwaway workspace after all milestones (decision 107) |
 
 ## 11. Decisions (were open choices Q1-Q7)
 | Q | Decision | Effect |
 | --- | --- | --- |
-| Q1 | 94: build on fixtures; live Bitbucket check with a scoped token and throwaway workspace before the M4 PR merges | C18, step 0 is a pre-merge check, not a build step |
+| Q1 | 94: build on fixtures; live Bitbucket check with a scoped token and throwaway workspace; timing replaced by 107 (after all milestones) | C18, step 0 is a later manual check, not a build step |
 | Q2 | 95: one Bitbucket account | C1 |
 | Q3 | 96: native reply threads on Bitbucket PR-level comments; GitHub as decision 90 | 4.4 `prCommentReplies` Bitbucket true, section 7 reply row |
 | Q4 | 97: tags UI gets a mockup round first | section 8, step 12 builds no tags UI |
@@ -240,7 +240,7 @@ Each step ends with its own checks (`cargo clippy -p <crate> --all-targets -- -D
 
 | # | Step | Files | Tests |
 | --- | --- | --- | --- |
-| 0 | Live re-check before merge (decision 94, not part of the build): run the spike's 22 calls with Ian's token, save scrubbed fixtures, update caps table and spike | `docs/spikes/bitbucket-api.md`, `crates/testkit/fixtures/bitbucket/` | n/a |
+| 0 | Live re-check after all milestones (decisions 94, 107; not part of the build): run the spike's 22 calls with Ian's token, save scrubbed fixtures, update caps table and spike | `docs/spikes/bitbucket-api.md`, `crates/testkit/fixtures/bitbucket/` | n/a |
 | 1 | Generalise model and trait: 4.1, 4.2, 4.3 (incl. `&PrRef` on writes), caps move and new caps, GitHub adapter updated to the new signatures and caps, migration `V4__bitbucket.sql` (`file_viewed`, `pr_tag`, `submit_step`), regenerate types | `crates/core/src/model.rs`, `crates/core/migrations/V4__bitbucket.sql`, `crates/core/src/db.rs`, `crates/forge/src/lib.rs`, `crates/github/src/{adapter,write}.rs`, `crates/server/src/*.rs` (call sites), `web/src/generated/` | JSON shapes, migration up, GitHub tests still green |
 | 2 [1] | `prr-bitbucket` client: auth, paging, pagelen table, redirects, budget, errors (5.1, 5.2) | `crates/bitbucket/{Cargo.toml,src/client.rs,src/wire.rs,src/lib.rs}`, `Cargo.toml` | client unit tests |
 | 3 [1] | Testkit `FakeBitbucket`, fixtures, `fake-bitbucket` bin (section 10) | `crates/testkit/src/bitbucket/*`, `crates/testkit/src/bin/fake-bitbucket.rs`, `crates/testkit/fixtures/bitbucket/*` | testkit self-tests |
