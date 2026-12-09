@@ -17,4 +17,3 @@ export function LaterPage({ screen, title }: { screen: string; title: string }) 
 export const BulkPage = () => <LaterPage screen="bulk" title="Bulk" />;
 export const JobsPage = () => <LaterPage screen="ai-jobs" title="AI jobs" />;
 export const MetricsPage = () => <LaterPage screen="metrics" title="Metrics" />;
-export const AuditPage = () => <LaterPage screen="audit" title="Audit log" />;

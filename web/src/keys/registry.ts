@@ -1,6 +1,6 @@
 import type { UiStore } from "./ui";
 
-export type ShortcutScope = "global" | "inbox" | "review" | "palette" | "overlay";
+export type ShortcutScope = "global" | "inbox" | "review" | "audit" | "palette" | "overlay";
 
 /** What a global shortcut can do. Pages add their own handlers through useKeyHandlers. */
 export interface KeyContext {
@@ -40,6 +40,7 @@ const nav = (id: string, keys: string, label: string, to: string): Shortcut => (
 export const GLOBAL_GROUP = "Global";
 export const INBOX_GROUP = "Inbox";
 export const REVIEW_GROUP = "PR review";
+export const AUDIT_GROUP = "Audit log";
 
 const sections = [
   "Review requested",
@@ -97,6 +98,12 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
       ["inbox.pin", "p", "Pin"],
     ] as const
   ).map<Shortcut>(([id, keys, label]) => ({ id, keys, label, scope: "inbox", group: INBOX_GROUP, later: true })),
+
+  // Audit log (M3): the page supplies the handlers. `/` focuses the action filter through the
+  // page's own handler for `search.focus`.
+  { id: "audit.next", keys: "j", label: "Next entry", scope: "audit", group: AUDIT_GROUP },
+  { id: "audit.prev", keys: "k", label: "Previous entry", scope: "audit", group: AUDIT_GROUP },
+  { id: "audit.open", keys: "Enter", label: "Open PR", scope: "audit", group: AUDIT_GROUP },
 
   // PR review (M2, B19): definitions only; the review page supplies the handlers (useKeyHandlers).
   { id: "review.hunk-next", keys: "j", label: "Next hunk", scope: "review", group: REVIEW_GROUP },

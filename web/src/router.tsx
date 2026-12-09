@@ -8,7 +8,8 @@ import {
 import { ConnectPage } from "./pages/ConnectPage";
 import { IndexRedirect } from "./pages/IndexRedirect";
 import { InboxPage } from "./pages/InboxPage";
-import { AuditPage, BulkPage, JobsPage, MetricsPage } from "./pages/LaterPage";
+import { AuditPage } from "./pages/audit/AuditPage";
+import { BulkPage, JobsPage, MetricsPage } from "./pages/LaterPage";
 import { ReviewPage } from "./pages/review/ReviewPage";
 import { REVIEW_TABS, type ReviewTab } from "./pages/review/model";
 import { SettingsPage } from "./pages/SettingsPage";

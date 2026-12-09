@@ -1,0 +1,15 @@
+/* Audit log LAYOUT only, ported from the <style> block of docs/designs/audit.html (decision 69).
+   Colours, surfaces, radii and shadows come from the theme tokens, never from here.
+   Scoped to the audit screen. The filter chips hold a native select: it is reset to look like chip text. */
+[data-screen="audit"] .panel { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; margin: calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) calc(var(--app-inset, 8px) - var(--app-inset, 0px)); position: relative; z-index: 2; }
+[data-screen="audit"] .ph { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+[data-screen="audit"] .ph h1 { font-size: 15px; margin-right: 2px; }
+[data-screen="audit"] .tw { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 6px; }
+[data-screen="audit"] table.t td { padding: 6px 8px; }
+[data-screen="audit"] table.t td.pr .forge { margin-right: 8px; vertical-align: middle; }
+[data-screen="audit"] table.t td.pr .mono { margin-right: 8px; }
+[data-screen="audit"] table.t td.link { text-align: right; }
+[data-screen="audit"] .res { display: inline-flex; align-items: center; gap: 8px; }
+[data-screen="audit"] .ph .chip.filter select { appearance: none; background: transparent; border: 0; color: inherit; font: inherit; padding: 0 2px; margin: 0; cursor: pointer; max-width: 16em; }
+[data-screen="audit"] .ph .chip.filter select:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+[data-screen="audit"] .emp { padding: 32px 12px; text-align: center; }
