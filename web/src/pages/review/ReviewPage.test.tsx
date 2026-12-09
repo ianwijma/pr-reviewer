@@ -1014,6 +1014,25 @@ describe("Tasks (M4 step 16)", () => {
     expect(q("review.conversation.event.kind").map((e) => e.textContent).sort()).toEqual(["On comment", "On the PR", "On the PR"]);
   });
 
+  it("on GitHub g then t still reaches the file filter, and the hint bar has no task hints on ?tab=tasks", async () => {
+    renderReview({ path: tasksPath });
+    await loaded();
+    await waitFor(() => expect(treeFiles().length).toBeGreaterThan(0));
+    const labels = () => q("app.hintbar.item.label").map((e) => e.textContent);
+    expect(labels()).not.toContain("new task");
+    expect(labels()).not.toContain("resolve or reopen");
+    press("g");
+    press("t");
+    await waitFor(() => expect(document.activeElement?.getAttribute("data-prr-focus")).toBe("file-filter"));
+    expect(q("review.tasks.composer")).toHaveLength(0);
+  });
+
+  it("on Bitbucket the Tasks tab shows the task hints in the hint bar", async () => {
+    renderReview({ detail: bb(), path: tasksPath, files: [file("src/a.ts")] });
+    await loaded();
+    await waitFor(() => expect(q("app.hintbar.item.label").map((e) => e.textContent)).toContain("new task"));
+  });
+
   it("on GitHub there is no Tasks tab, no key, no Create task and the URL falls back to Files", async () => {
     renderReview({ path: tasksPath, files: [file("src/a.ts")] });
     await loaded();

@@ -222,8 +222,8 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   };
   const goTaskRef = useRef<(id: string) => void>(() => undefined);
   goTaskRef.current = (id) => {
+    setTaskRequest((r) => ({ token: (r?.token ?? 0) + 1, focusId: id }));
     setTab("tasks");
-    window.setTimeout(() => document.querySelector<HTMLElement>(`[data-task-id="${id}"]`)?.scrollIntoView?.({ block: "center" }), 50);
   };
   const requestTask = useMemo(() => (commentId?: string) => requestRef.current(commentId), []);
   const clearTaskRequest = useMemo(() => () => setTaskRequest(null), []);
@@ -248,6 +248,9 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   // ---- keys (B19) ---------------------------------------------------------------------------
   const inFiles = tab === "files";
   const inTasks = tab === "tasks";
+  const focusFileFilter = () => {
+    if (inFiles) document.querySelector<HTMLElement>('[data-prr-focus="file-filter"]')?.focus();
+  };
   const moveHunk = (delta: 1 | -1) => {
     if (inTasks) return tasksActions.current?.move(delta);
     if (!inFiles || hunkCount === 0) return;
@@ -287,15 +290,14 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     "review.file-prev": () => moveFile(-1),
     ...Object.fromEntries(REVIEW_TABS.map((t, i) => [`review.tab.${i + 1}`, () => (t !== "tasks" || hasTasks) && setTab(t)])),
     // `g t`: a task on the focused comment, else on the PR (Bitbucket only, decision 105).
-    "review.task-new": () => hasTasks && (currentTarget("task")?.task ?? requestTask)(),
+    // Without tasks the chord `g t` is not ours: the `t` after the `g` filters the files, as it always did.
+    "review.task-new": () => (hasTasks ? (currentTarget("task")?.task ?? requestTask)() : focusFileFilter()),
     "review.viewed": () => inFiles && viewedNext(),
     "review.interdiff": toggleRange,
     "review.layout": () => inFiles && update({ diffLayout: layout === "unified" ? "split" : "unified" }),
     "review.whitespace": () => inFiles && update({ hideWhitespace: !hideWhitespace }),
     "review.noise": () => inFiles && update({ hideNoise: !hideNoise }),
-    "review.filter": () => {
-      if (inFiles) document.querySelector<HTMLElement>('[data-prr-focus="file-filter"]')?.focus();
-    },
+    "review.filter": focusFileFilter,
     "review.github": () => {
       window.open(detail.url, "_blank", "noopener,noreferrer");
     },

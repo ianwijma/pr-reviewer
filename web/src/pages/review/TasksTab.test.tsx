@@ -262,6 +262,27 @@ describe("resolve, reopen, edit, delete", () => {
   });
 });
 
+describe("Go to task", () => {
+  it("makes that task the current row, so the keys act on it", async () => {
+    await show({ token: 1, focusId: "2" });
+    await waitFor(() => expect(rowOf("renewal day")?.hasAttribute("data-current")).toBe(true));
+    expect(rowOf("Round annual plans")?.hasAttribute("data-current")).toBe(false);
+    expect(q("review.tasks.composer")).toHaveLength(0);
+    act(() => actions.current?.toggle());
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]?.path).toContain("/tasks/2");
+  });
+
+  it("shows the resolved list when the task is a resolved one", async () => {
+    await show();
+    fireEvent.click(one("review.tasks.resolved-toggle.show"));
+    expect(q("review.tasks.resolved-list")).toHaveLength(0);
+    cleanup();
+    await show({ token: 1, focusId: "3" });
+    await waitFor(() => expect(rowOf("Remove debug logging")?.hasAttribute("data-current")).toBe(true));
+  });
+});
+
 describe("new task", () => {
   it("New task opens a form on the PR; Create stays disabled until there is text; no disclosure note", async () => {
     await show();

@@ -1,4 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
+import { queryKeys } from "../api/hooks";
+import type { PrDetail } from "../generated/PrDetail";
+import { reviewPrKey } from "../keys/reviewKey";
 import { displayKeys, shortcutById } from "../keys/registry";
 
 function Item({ keys, label }: { keys: string; label: string }) {
@@ -15,7 +19,11 @@ const hint = (id: string) => displayKeys(shortcutById(id)?.keys ?? "");
 export function HintBar() {
   const review = useRouterState({ select: (s) => s.location.pathname.startsWith("/pr/") });
   const audit = useRouterState({ select: (s) => s.location.pathname.startsWith("/audit") });
-  const tasks = useRouterState({ select: (s) => (s.location.search as { tab?: unknown }).tab === "tasks" });
+  const tabIsTasks = useRouterState({ select: (s) => (s.location.search as { tab?: unknown }).tab === "tasks" });
+  const prKey = useRouterState({ select: (s) => reviewPrKey(s.location.pathname) });
+  // Read the cached PR (the review screen loads it); Tasks hints only where the forge has tasks.
+  const pr = useQuery<PrDetail>({ queryKey: queryKeys.pr(prKey ?? ""), enabled: false });
+  const tasks = tabIsTasks && pr.data?.caps.tasks === true;
   return (
     <footer className="hintbar" data-prr="app.hintbar">
       {audit ? (

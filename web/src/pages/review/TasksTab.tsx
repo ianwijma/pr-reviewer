@@ -19,6 +19,8 @@ export interface TasksActions {
 export interface TaskRequest {
   token: number;
   commentId?: string;
+  /** "Go to task": no form, this task becomes the current row. */
+  focusId?: string;
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Unknown error");
@@ -313,7 +315,14 @@ export function TasksTab({
     if (!request) return;
     setEditingId(null);
     setConfirmId(null);
-    setForm({ token: request.token, commentId: request.commentId });
+    if (request.focusId) {
+      const id = request.focusId;
+      setForm(null);
+      setCurrentId(id);
+      // A resolved task is in the list only while that list is shown.
+      if (detail.tasks.some((t) => t.id === id && t.state !== "open")) setShowDone(true);
+      window.setTimeout(() => document.querySelector<HTMLElement>(`[data-task-id="${id}"]`)?.scrollIntoView?.({ block: "center" }), 50);
+    } else setForm({ token: request.token, commentId: request.commentId });
     onRequestHandled();
   }, [request, onRequestHandled]);
 
