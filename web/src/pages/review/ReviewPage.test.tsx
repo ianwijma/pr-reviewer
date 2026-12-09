@@ -978,6 +978,32 @@ describe("Tasks (M4 step 16)", () => {
     expect(q("review.tasks.composer.context.text")[0]?.textContent).toContain("“Looks good overall”");
   });
 
+  it("the header warns with the open task count, and not at zero", async () => {
+    renderReview({ detail: bb(), files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.header.mergeable.warn")[0]?.textContent).toBe("2 open tasks");
+    cleanup();
+    renderReview({ detail: bb({ tasks: [], taskCount: 0 }), files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.header.mergeable.warn")).toHaveLength(0);
+  });
+
+  it("a comment shows a task chip and its linked tasks; Go to task opens the Tasks tab, the checkbox resolves", async () => {
+    const { calls } = renderReview({
+      detail: bb({ comments: [comment("c1", "Looks good overall", 3_000_000)] }),
+      path: `/pr/${encodeURIComponent(KEY)}?tab=conversation`,
+      files: [file("src/a.ts")],
+    });
+    await loaded();
+    expect(q("review.conversation.event.tasks")[0]?.textContent).toBe("1 task");
+    const item = q("review.conversation.comment.tasks.item")[0]!;
+    expect(item.textContent).toContain("Round annual plans per day");
+    fireEvent.click(q("review.conversation.comment.tasks.item.check")[0]!);
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH" && c.path.endsWith("/tasks/1"))).toBe(true));
+    fireEvent.click(q("review.conversation.comment.tasks.item.link")[0]!);
+    await waitFor(() => expect(currentTab()).toBe("tasks"));
+  });
+
   it("the Conversation timeline shows task events (created, resolved)", async () => {
     renderReview({ detail: bb(), path: `/pr/${encodeURIComponent(KEY)}?tab=conversation`, files: [file("src/a.ts")] });
     await loaded();

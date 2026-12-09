@@ -33,6 +33,10 @@ export const reviewTabs = (caps: Pick<PrDetail["caps"], "tasks">): ReviewTab[] =
 export const openTasks = (tasks: Task[]): Task[] => tasks.filter((t) => t.state === "open");
 export const resolvedTasks = (tasks: Task[]): Task[] => tasks.filter((t) => t.state !== "open");
 
+/** Tasks hanging on any of these comments (a thread has several). */
+export const tasksOnComments = (tasks: Task[], commentIds: string[]): Task[] =>
+  tasks.filter((t) => t.commentId != null && commentIds.includes(t.commentId));
+
 /** The comment a task hangs on, with where it sits. */
 export interface TaskComment {
   comment: Comment;

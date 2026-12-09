@@ -90,7 +90,17 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
         <span data-prr="review.header.checks">
           <span className={`ci ${ci.cls}`} data-ui="ci" data-ci={ci.cls} data-prr="review.header.checks.icon">{ci.glyph}</span> {ci.text}
         </span>
-        <span data-prr="review.header.mergeable">{mergeLine(detail)}</span>
+        <span data-prr="review.header.mergeable">
+          {openTasks(detail.tasks).length > 0 && (
+            <>
+              <span data-ui="warn-text" data-prr="review.header.mergeable.warn">
+                {openTasks(detail.tasks).length} open task{openTasks(detail.tasks).length === 1 ? "" : "s"}
+              </span>
+              {" · "}
+            </>
+          )}
+          {mergeLine(detail)}
+        </span>
         <span data-prr="review.header.reviewers">
           Reviewers:{" "}
           {detail.reviewers.length === 0 && <span data-text="secondary" data-prr="review.header.reviewers.none">none</span>}

@@ -220,11 +220,23 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     setTaskRequest((r) => ({ token: (r?.token ?? 0) + 1, commentId }));
     setTab("tasks");
   };
+  const goTaskRef = useRef<(id: string) => void>(() => undefined);
+  goTaskRef.current = (id) => {
+    setTab("tasks");
+    window.setTimeout(() => document.querySelector<HTMLElement>(`[data-task-id="${id}"]`)?.scrollIntoView?.({ block: "center" }), 50);
+  };
   const requestTask = useMemo(() => (commentId?: string) => requestRef.current(commentId), []);
   const clearTaskRequest = useMemo(() => () => setTaskRequest(null), []);
   const writeCtx = useMemo(
-    () => ({ prKey, writes, disclosureNote, createTask: hasTasks ? (id: string) => requestTask(id) : undefined }),
-    [prKey, writes, disclosureNote, hasTasks, requestTask],
+    () => ({
+      prKey,
+      writes,
+      disclosureNote,
+      createTask: hasTasks ? (id: string) => requestTask(id) : undefined,
+      tasks: hasTasks ? detail.tasks : undefined,
+      goToTask: hasTasks ? (id: string) => goTaskRef.current(id) : undefined,
+    }),
+    [prKey, writes, disclosureNote, hasTasks, requestTask, detail.tasks],
   );
   const filesActions = useRef<FilesActions>(null);
   const [prCommentToken, setPrCommentToken] = useState(0);

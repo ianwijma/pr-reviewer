@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import type { CommentWrites } from "../../api/comments";
+import type { Task } from "../../generated/Task";
 
 // How many comment boxes are open. While one is, its own primary button is the only filled one on the screen.
 let openComposers = 0;
@@ -37,6 +38,10 @@ export interface ReviewWrite {
   disclosureNote: string;
   /** Open the new-task form on the Tasks tab, linked to this comment. Absent where there are no tasks (`caps.tasks`). */
   createTask?: (commentId: string) => void;
+  /** The PR's tasks, for the "task" chip and the linked-task list of a comment. Only with `createTask`. */
+  tasks?: Task[];
+  /** Open the Tasks tab with this task current. */
+  goToTask?: (taskId: string) => void;
 }
 
 export const ReviewWriteContext = createContext<ReviewWrite | null>(null);

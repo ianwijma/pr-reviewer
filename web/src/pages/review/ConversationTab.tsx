@@ -9,7 +9,7 @@ import { Composer } from "./Composer";
 import { useFocusTarget, useReviewWrite } from "./context";
 import { Markdown } from "./Markdown";
 import { conversationCount, shortSha, timeline, type ReviewTab, type TimelineItem } from "./model";
-import { ActionLink, Avatar, CreateTaskButton } from "./parts";
+import { ActionLink, Avatar, CommentTaskChip, CommentTasks, CreateTaskButton } from "./parts";
 import { ThreadBox } from "./ThreadBox";
 
 const REVIEW_CHIP: Record<ReviewerState, { text: string; tone: string }> = {
@@ -142,6 +142,7 @@ function PrComment({
         <>
           <b data-prr="review.conversation.event.author">{c.isMine ? "you" : c.author.login}</b>
           <span data-text="secondary" data-prr="review.conversation.event.text">commented</span>
+          <CommentTaskChip commentIds={[c.id]} />
           <Time at={item.at} now={now} />
         </>
       }
@@ -202,6 +203,7 @@ function PrComment({
             <CreateTaskButton commentId={c.id} prr="review.conversation.comment.actions.task" />
           </div>
         )}
+        <CommentTasks commentIds={[c.id]} prr="review.conversation.comment.tasks" />
       </div>
     </Event>
   );
@@ -356,12 +358,14 @@ function Item({
               {t.outdated && (
                 <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="review.conversation.event.outdated">outdated</span>
               )}
+              <CommentTaskChip commentIds={t.comments.map((x) => x.id)} />
               <Time at={item.at} now={now} />
             </>
           }
         >
           <div className="box" data-prr="review.conversation.thread.box">
             <ThreadBox thread={t} now={now} prr="review.conversation.thread" showAuthor={false} />
+            <CommentTasks commentIds={t.comments.map((x) => x.id)} prr="review.conversation.thread.tasks" />
           </div>
         </Event>
       );
