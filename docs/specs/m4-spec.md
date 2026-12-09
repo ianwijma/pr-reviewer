@@ -1,6 +1,6 @@
 # M4 spec: Bitbucket parity
 
-Status: built on fixtures; live Bitbucket check pending before merge (decision 94); tags UI and tasks UI wait for mockups (decisions 97, 98). Date: 2026-12-09.
+Status: built on fixtures, incl. tags UI and tasks UI (decisions 101, 102); M4 merges without the live Bitbucket check, which Ian runs after all milestones (decision 107). Date: 2026-12-09.
 Sources (binding): `docs/plan.md` section 6 row M4 and what it relies on (2.1-2.4, 3.1-3.5, 3.13, 3.14, 4.3, 4.4, 4.5, 4.6, 4.8, risks 1-6, 19-21, section 8 parity table, "Still to verify" row "Bitbucket real-token checks"), `docs/decisions.md` (esp. 5, 10, 11, 24, 25, 45, 46, 60, 66, 77, 85, 87, 88-93), `docs/spikes/bitbucket-api.md`, `docs/designs/confirm.html` (Bitbucket submit, approved mockup), `docs/designs/connect.html`, `connect-repos.html`, `banners.html`, `docs/specs/m1-spec.md` and `m2-spec.md` (conventions).
 Every coder brief names this file and `docs/decisions.md`. Rules for every agent: create and change files only with the Read/Edit/Write tools, never via shell redirection, `sed`, heredocs or scripts; commands with long output go to the scratchpad; no live Bitbucket token in CI, fixtures only; a choice not covered here or in the decisions: stop and report `QUESTION:`.
 
@@ -29,7 +29,7 @@ A user connects Bitbucket Cloud next to GitHub. Bitbucket PRs appear in the same
 | C15 | Local tags on any PR, both forges, as `tags.html` (decision 101): chips on inbox rows next to native labels, popover with `l` on the inbox row (also bulk) and from "+ Tag" in the review header tag row, inbox filter "Tag", rename and delete a tag on all PRs (decision 106) | 2.2, parity, section 8 |
 | C16 | The UI reads `caps` everywhere a feature differs: reopen, update branch, suggestion apply, merge queue, tasks, native viewed, file comments | 4.3 rules |
 | C17 | Every new element has a `data-prr` hook; new hooks in `docs/designs/theming/hooks.md` | decision 31 |
-| C18 | Built on fixtures. The plan's "Bitbucket real-token checks" run with a scoped token on a throwaway workspace before the M4 PR merges (decision 94, not part of the build); the spike and caps table are updated with the result then | plan 6, decision 94 |
+| C18 | Built on fixtures. The plan's "Bitbucket real-token checks" run with a scoped token on a throwaway workspace after all milestones (decision 107 replaces the timing of 94; not part of the build); the spike and caps table are updated with the result then | plan 6, decisions 94, 107 |
 
 ## 3. Out of scope for M4
 
@@ -232,6 +232,7 @@ UI, built as variant B of `docs/designs/review-tasks.html` (decision 102; varian
 | - | 104: when prr cannot check which files changed, a viewed file shows "changed since viewed" | C8, 6.3 |
 | - | 105: new-task key `g t` | C14, section 9 |
 | - | 106: rename and delete a local tag on all PRs is in M4 | C15, section 8, step 15 |
+| - | 107: M4 merges on test data; the live Bitbucket check runs after all milestones | C18, step 0 |
 
 ## 12. Work breakdown
 
