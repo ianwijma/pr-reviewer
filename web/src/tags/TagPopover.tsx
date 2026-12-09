@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { useDeleteTag, useRenameTag, useTags } from "../api/tagsTasks";
 import type { Forge } from "../generated/Forge";
@@ -331,6 +331,16 @@ function TagContent({
   // "N more · scroll": rows below the visible part of the list.
   const hidden = scroll.height > 0 ? Math.max(0, entries.filter((e) => e.kind === "tag").length - Math.floor((scroll.top + scroll.height + 4) / ROW_H)) : Math.max(0, entries.filter((e) => e.kind === "tag").length - SHOWN_ROWS);
   const tagEntries = entries.filter((e): e is Extract<Entry, { kind: "tag" }> => e.kind === "tag");
+  // Thin scroll thumb (the mockup's cue next to the cut-off row and "N more"): drawn here, so it shows in every browser; the list's own bar is hidden in CSS.
+  const viewH = scroll.height > 0 ? scroll.height : SHOWN_ROWS * ROW_H + 18;
+  const totalH = tagEntries.length * ROW_H;
+  const thumb: CSSProperties | undefined = (() => {
+    if (totalH <= viewH + 4) return undefined;
+    const track = viewH - 12;
+    const size = Math.max(20, Math.round((track * viewH) / totalH));
+    const at = Math.min(1, Math.max(0, scroll.top / (totalH - viewH)));
+    return { "--thumb-top": `${6 + Math.round(at * (track - size))}px`, "--thumb-h": `${size}px` } as CSSProperties;
+  })();
   const createEntry = entries.find((e): e is Extract<Entry, { kind: "create" }> => e.kind === "create");
   const currentEntry = entries[current];
 
@@ -624,18 +634,21 @@ function TagContent({
                 </span>
               )}
             </div>
-            <div
-              ref={listEl}
-              className="scr"
-              role="listbox"
-              aria-label="Your tags"
-              aria-multiselectable="true"
-              data-ui="scroll"
-              data-editing={editedTag ? "" : undefined}
-              onScroll={(ev) => setScroll({ top: ev.currentTarget.scrollTop, height: ev.currentTarget.clientHeight })}
-              data-prr="tags.popover.list"
-            >
-              {tagEntries.map(renderRow)}
+            <div className="scrw" style={thumb} data-prr="tags.popover.list-wrap">
+              <div
+                ref={listEl}
+                className="scr"
+                role="listbox"
+                aria-label="Your tags"
+                aria-multiselectable="true"
+                data-ui="scroll"
+                data-editing={editedTag ? "" : undefined}
+                onScroll={(ev) => setScroll({ top: ev.currentTarget.scrollTop, height: ev.currentTarget.clientHeight })}
+                data-prr="tags.popover.list"
+              >
+                {tagEntries.map(renderRow)}
+              </div>
+              {thumb && <span className="sthumb" aria-hidden="true" data-prr="tags.popover.list.thumb" />}
             </div>
             {hidden > 0 && !editedTag && (
               <div className="more" data-text="tertiary" data-prr="tags.popover.more">

@@ -124,6 +124,8 @@ a:where([data-ui]) { color: inherit; }   /* beats the browser's own blue link co
 [data-ui="draft"] { border-color: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); border-radius: var(--r-md); background: var(--surface-2); color: var(--text); }
 [data-ui="list"] { border-radius: var(--r); }
 [data-ui="quote"] { background: var(--surface-2); border-radius: var(--r-sm); color: var(--text-2); }
+/* the quote on a task row sits on the plain surface, where surface-2 is nearly the same colour: use the recessed well tone, as on the mockup's current row */
+[data-ui="quote"][data-prr="review.tasks.item.quote"] { background: var(--field); }
 [data-ui="code-block"] { background: var(--code-bg, var(--field)); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--border); }
 [data-ui="subbar"] { background: var(--surface-2); }
 [data-prr="chat.drawer.context"] [data-ui="chip"]:not([data-never]), [data-prr="chat.drawer.engine-note"] [data-ui="chip"]:not([data-never]) { background: var(--surface); border-color: var(--border-strong); }

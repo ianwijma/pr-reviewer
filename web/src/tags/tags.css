@@ -26,16 +26,19 @@
 .tagpop .q::placeholder { color: var(--text-3, var(--text-2)); opacity: 1; }
 .tagpop .ferr { margin: 0 12px 2px; font-size: 12px; }
 .tagpop .fnote { margin: 0 12px 2px; font-size: 12px; }
-.tagpop .gl { padding: 8px 14px 3px; font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); font-weight: var(--fw-bold); display: flex; gap: 8px; align-items: center; }
+.tagpop .gl { padding: 8px 14px 8px; font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); font-weight: var(--fw-bold); display: flex; gap: 8px; align-items: center; }
 .tagpop .gl .spacer { flex: 1; }
 .tagpop .it { display: flex; align-items: center; gap: 10px; padding: 5px 8px; margin: 0 6px; min-height: 30px; cursor: pointer; }
 .tagpop .it[data-disabled] { cursor: not-allowed; }
 .tagpop .it .n { margin-left: auto; font-size: 12px; white-space: nowrap; }
 .tagpop .it .ic { width: 14px; text-align: center; font-family: var(--mono); flex: none; }
-.tagpop .cb { width: 14px; height: 14px; border: 1.5px solid transparent; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; flex: none; }
+.tagpop .cb { width: 14px; height: 14px; border-width: 1.5px; border-style: solid; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; flex: none; }
 .tagpop .cb[data-mixed] { font-size: 11px; }
 /* long list: the tag list scrolls inside the popover; the last row is cut off and a "N more" line counts the rest */
-.tagpop .scr { position: relative; max-height: 138px; overflow-y: auto; padding-right: 10px; scrollbar-width: thin; }
+.tagpop .scrw { position: relative; }
+.tagpop .scr { position: relative; max-height: 138px; overflow-y: auto; padding-right: 10px; scrollbar-width: none; }
+/* the thin thumb is drawn by .sthumb (position and size set from TagPopover), so the cue also shows where bars are overlaid or hidden */
+.tagpop .sthumb { position: absolute; right: 4px; top: var(--thumb-top, 6px); width: 4px; height: var(--thumb-h, 62px); background: var(--border-strong, var(--border)); border-radius: var(--r-pill, 3px); pointer-events: none; }
 /* a row with a note, an error or the delete confirm under it needs more room than the cut-off list */
 .tagpop .scr[data-editing] { max-height: 216px; }
 .tagpop .more { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 10px 14px 6px; font-size: 11.5px; }
@@ -68,7 +71,7 @@
 .tagfilter .scr { max-height: 220px; overflow-y: auto; scrollbar-width: thin; }
 .tagfilter .it { display: flex; align-items: center; gap: 10px; padding: 5px 8px; margin: 0 6px; min-height: 30px; cursor: pointer; }
 .tagfilter .it .n { margin-left: auto; font-size: 12px; white-space: nowrap; }
-.tagfilter .cb { width: 14px; height: 14px; border: 1.5px solid transparent; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; flex: none; }
+.tagfilter .cb { width: 14px; height: 14px; border-width: 1.5px; border-style: solid; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; flex: none; }
 .tagfilter .chip { height: 20px; padding: 0 8px; font-size: 11.5px; }
 .tagfilter .pfoot { display: flex; align-items: center; gap: 12px; padding: 7px 12px; margin-top: 8px; border-top: 1px solid var(--border); font-size: 12px; white-space: nowrap; }
 .tagfilter .pfoot .grow { margin-left: auto; }

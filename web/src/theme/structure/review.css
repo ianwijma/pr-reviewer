@@ -91,6 +91,8 @@
 [data-screen="review"] .ti .box { margin-top: 4px; padding: 6px 10px; border: 1px solid transparent; }
 [data-screen="review"] .ti .box + .box { margin-top: 6px; }
 [data-screen="review"] .ti .acts { display: flex; gap: 6px; margin-top: 6px; }
+/* a nested reply's actions are ghost buttons: pull the row left by the button padding so the first label lines up with the reply text */
+[data-screen="review"] .ti .box[data-reply] .acts { margin-left: -10px; }
 [data-screen="review"] .ti .box .inl { margin: 0; }
 [data-screen="review"] .cm { display: grid; gap: 2px; font-family: var(--mono); font-size: 12px; }
 [data-screen="review"] .cm .c { display: flex; gap: 10px; }
