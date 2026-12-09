@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use prr_bitbucket::{BitbucketAdapter, BitbucketClient};
 use prr_core::db::Account;
 use prr_core::model::Forge;
 use prr_core::secrets::SecretStore;
@@ -86,18 +87,17 @@ impl fmt::Debug for BitbucketSecret {
     }
 }
 
-/// HOOK for the Bitbucket crate (`prr-bitbucket`, M4 steps 5 and later): build the adapter
-/// from the account secret. There is no adapter yet, so this answers `Unsupported`.
-/// When the crate lands, replace the body with `BitbucketAdapter::new(...)` and add the
-/// dependency; nothing else in the server changes.
+/// Builds a Bitbucket adapter (Basic auth `email:token`) on `base_url`
+/// (default `api.bitbucket.org/2.0`).
 pub fn bitbucket_adapter(
-    _base_url: Option<&str>,
-    _secret: &BitbucketSecret,
+    base_url: Option<&str>,
+    secret: &BitbucketSecret,
 ) -> ForgeResult<Arc<dyn ForgeAdapter>> {
-    Err(ForgeError::Unsupported)
+    let client = BitbucketClient::new(base_url, secret.email.clone(), secret.token.clone())?;
+    Ok(Arc::new(BitbucketAdapter::new(client)) as Arc<dyn ForgeAdapter>)
 }
 
-/// The production factory: GitHub through `prr-github`, Bitbucket through the hook above.
+/// The production factory: GitHub through `prr-github`, Bitbucket through `prr-bitbucket`.
 pub fn default_factory(github: Option<String>, bitbucket: Option<String>) -> AdapterFactory {
     Arc::new(move |forge, secret| match forge {
         Forge::Github => github_adapter(github.as_deref(), secret),
@@ -198,17 +198,15 @@ mod tests {
     }
 
     #[test]
-    fn bitbucket_hook_is_unsupported_until_the_crate_lands() {
+    fn bitbucket_factory_builds_the_real_adapter() {
         let f = default_factory(None, None);
         let json = BitbucketSecret {
             email: "a@b.c".into(),
             token: "t".into(),
         }
         .to_json();
-        assert!(matches!(
-            f(Forge::Bitbucket, &json),
-            Err(ForgeError::Unsupported)
-        ));
+        let a = f(Forge::Bitbucket, &json).unwrap();
+        assert_eq!(a.forge(), Forge::Bitbucket);
         assert!(matches!(
             f(Forge::Bitbucket, "junk"),
             Err(ForgeError::TokenInvalid)

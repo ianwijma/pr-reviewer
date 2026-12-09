@@ -4,19 +4,22 @@
 //! at once when [`SyncCtx::trigger`] is called. The delay is the poll interval,
 //! doubled while the budget is amber, and "until reset" while it is red.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
+use prr_bitbucket::same_sha;
 use prr_core::db::{Db, PrCacheRow};
 use prr_core::model::{
-    BannerKind, BudgetLevel, Forge, PrSummary, RateBudget, Section, ServerEvent,
+    BannerKind, BudgetLevel, Forge, PrSummary, RateBudget, RepoCap, Section, ServerEvent,
 };
 use prr_core::secrets::SecretStore;
 use prr_forge::{ForgeError, ForgeResult, InboxQuery, forge_name};
 use tokio::sync::{Notify, broadcast};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 use crate::factory::{Adapters, parse_forge};
 
@@ -56,6 +59,8 @@ pub struct SyncStatus {
     pub truncated: Vec<String>,
     /// Truncated searches per forge; `truncated` is their union.
     truncated_by: Vec<(Forge, Vec<String>)>,
+    /// Forges that poll only some of their watched repos per cycle (spec 5.4).
+    pub repo_caps: Vec<RepoCap>,
     pub banner: Option<BannerState>,
 }
 
@@ -76,6 +81,12 @@ impl SyncStatus {
             Some(slot) => *slot = budget,
             None => self.budgets.push(budget),
         }
+    }
+
+    /// `None` clears the cap of `forge` (every repo is polled).
+    fn put_repo_cap(&mut self, forge: Forge, cap: Option<RepoCap>) {
+        self.repo_caps.retain(|c| c.forge != forge);
+        self.repo_caps.extend(cap);
     }
 
     fn put_truncated(&mut self, forge: Forge, names: Vec<String>) {
@@ -189,8 +200,18 @@ pub fn spawn(
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut manual = true;
+        let mut schedule = Schedule::default();
         loop {
-            let delay = run_cycle(&ctx, &db, secrets.as_ref(), &adapters, manual).await;
+            let delay = run_cycle(
+                &ctx,
+                &db,
+                secrets.as_ref(),
+                &adapters,
+                manual,
+                Instant::now(),
+                &mut schedule,
+            )
+            .await;
             tokio::select! {
                 () = tokio::time::sleep(delay) => manual = false,
                 () = ctx.wake.notified() => manual = true,
@@ -216,6 +237,55 @@ pub fn next_delay(budget: Option<&RateBudget>, interval: Duration, now: Timestam
         },
         None => interval,
     }
+}
+
+/// Bitbucket inbox poll: twice the base interval, 120 s at the default 60 s (spec 5.4).
+pub fn bitbucket_inbox_interval(base: Duration) -> Duration {
+    base * 2
+}
+
+/// Open PR poll (P1): half the base interval, 30 s by default. The review routes
+/// use it for the PR on screen; it keeps running below 15 %, see [`below_reserve`].
+pub fn open_pr_interval(base: Duration) -> Duration {
+    base / 2
+}
+
+/// Interval of `forge`'s inbox poll.
+pub fn forge_interval(forge: Forge, base: Duration) -> Duration {
+    match forge {
+        Forge::Github => base,
+        Forge::Bitbucket => bitbucket_inbox_interval(base),
+    }
+}
+
+/// Under 15 % of the bucket left: only writes and the open PR run (spec 5.2).
+pub fn below_reserve(b: &RateBudget) -> bool {
+    u64::from(b.remaining) * 100 < u64::from(b.limit) * 15
+}
+
+/// Delay before the next Bitbucket inbox poll. Below 15 % the inbox pauses
+/// until the bucket (`limit` tokens per hour) has refilled to 15 %. Amber doubles.
+pub fn bitbucket_delay(budget: Option<&RateBudget>, interval: Duration) -> Duration {
+    let Some(b) = budget.filter(|b| b.limit > 0) else {
+        return interval;
+    };
+    if below_reserve(b) {
+        let reserve = (u64::from(b.limit) * 15).div_ceil(100);
+        let missing = reserve.saturating_sub(u64::from(b.remaining));
+        let secs = (missing * 3600).div_ceil(u64::from(b.limit));
+        return Duration::from_secs(secs).clamp(interval, MAX_PAUSE.max(interval));
+    }
+    match b.level {
+        BudgetLevel::Amber => interval * 2,
+        _ => interval,
+    }
+}
+
+/// When each forge polls next and which forges failed their last poll.
+#[derive(Default)]
+pub struct Schedule {
+    due: HashMap<Forge, Instant>,
+    failed: HashMap<Forge, Option<BannerState>>,
 }
 
 fn banner_for(e: &ForgeError, forge: Forge) -> Option<BannerState> {
@@ -253,13 +323,16 @@ fn banner_for(e: &ForgeError, forge: Forge) -> Option<BannerState> {
     Some(BannerState { kind, message, url })
 }
 
-/// One cycle. Returns how long to wait before the next one.
-async fn run_cycle(
+/// One cycle. A forge polls when it is due (`schedule`, `now` is the fake-able
+/// clock) or when `manual`. Returns how long to wait before the next one.
+pub async fn run_cycle(
     ctx: &SyncCtx,
     db: &Db,
     secrets: &dyn SecretStore,
     adapters: &Adapters,
     manual: bool,
+    now: Instant,
+    schedule: &mut Schedule,
 ) -> Duration {
     let interval = ctx.interval;
     // Before reading the accounts, so a reset after this point is noticed.
@@ -276,15 +349,35 @@ async fn run_cycle(
             return interval;
         }
     };
+    schedule
+        .due
+        .retain(|f, _| accounts.iter().any(|(a, _)| a == f));
+    schedule
+        .failed
+        .retain(|f, _| accounts.iter().any(|(a, _)| a == f));
     if accounts.is_empty() {
         return interval;
     }
+    let wait = |schedule: &Schedule| {
+        schedule
+            .due
+            .values()
+            .map(|d| d.saturating_duration_since(now))
+            .min()
+            .unwrap_or(interval)
+    };
+    let is_due = |schedule: &Schedule, f: &Forge| {
+        manual || schedule.due.get(f).is_none_or(|d| *d <= now)
+    };
+    if !accounts.iter().any(|(f, _)| is_due(schedule, f)) {
+        return wait(schedule);
+    }
 
     ctx.emit(ServerEvent::SyncStarted);
-    let mut delay: Option<Duration> = None;
-    let mut banner: Option<BannerState> = None;
-    let mut failed = false;
     for (forge, account) in &accounts {
+        if !is_due(schedule, forge) {
+            continue;
+        }
         let result = fetch(ctx, db, secrets, adapters, account, generation).await;
         if ctx.generation.load(Ordering::SeqCst) != generation {
             // An account was removed or replaced mid-cycle: drop the outcome.
@@ -292,36 +385,41 @@ async fn run_cycle(
             tracing::info!(manual, "sync outcome dropped, account changed");
             return interval;
         }
+        let fi = forge_interval(*forge, interval);
         let d = match result {
             Ok(()) => {
                 tracing::info!(manual, forge = %forge, "sync done");
+                schedule.failed.remove(forge);
                 let status = ctx.status();
-                next_delay(status.budget_of(*forge), interval, Timestamp::now())
+                match forge {
+                    Forge::Github => next_delay(status.budget_of(*forge), fi, Timestamp::now()),
+                    Forge::Bitbucket => bitbucket_delay(status.budget_of(*forge), fi),
+                }
             }
             Err(e) => {
                 tracing::warn!(manual, forge = %forge, "sync failed: {e}");
-                failed = true;
                 ctx.emit(ServerEvent::SyncError {
                     message: e.to_string(),
                 });
-                if banner.is_none() {
-                    banner = banner_for(&e, *forge);
-                }
-                error_delay(ctx, &e, *forge, interval)
+                schedule.failed.insert(*forge, banner_for(&e, *forge));
+                error_delay(ctx, &e, *forge, fi)
             }
         };
-        delay = Some(delay.map_or(d, |p| p.min(d)));
+        schedule.due.insert(*forge, now + d);
     }
-    if !failed {
+    if schedule.failed.is_empty() {
         ctx.clear_banner();
         ctx.emit(ServerEvent::SyncDone);
-    } else if let Some(b) = banner {
+    } else if let Some(b) = accounts
+        .iter()
+        .find_map(|(f, _)| schedule.failed.get(f).cloned().flatten())
+    {
         ctx.set_banner(b);
     }
-    delay.unwrap_or(interval)
+    wait(schedule)
 }
 
-/// How long to wait after a failed cycle of `forge`.
+/// How long to wait after a failed cycle of `forge` (`interval` is its own).
 fn error_delay(ctx: &SyncCtx, e: &ForgeError, forge: Forge, interval: Duration) -> Duration {
     let now = Timestamp::now();
     match e {
@@ -332,7 +430,10 @@ fn error_delay(ctx: &SyncCtx, e: &ForgeError, forge: Forge, interval: Duration) 
         ForgeError::SecondaryLimit { retry_after, .. } => {
             retry_after.map_or(interval * 2, |d| d.max(interval))
         }
-        _ => next_delay(ctx.status().budget_of(forge), interval, now),
+        _ => match forge {
+            Forge::Github => next_delay(ctx.status().budget_of(forge), interval, now),
+            Forge::Bitbucket => bitbucket_delay(ctx.status().budget_of(forge), interval),
+        },
     }
 }
 
@@ -346,7 +447,15 @@ async fn fetch(
 ) -> ForgeResult<()> {
     let forge = parse_forge(&account.forge).ok_or(ForgeError::Unsupported)?;
     let adapter = adapters.for_account(secrets, account)?;
-    let watched = db
+    // Below 15 % only writes and the open PR run: skip the inbox, show the budget.
+    if forge == Forge::Bitbucket
+        && let Some(b) = adapter.budget().filter(below_reserve)
+    {
+        tracing::info!(remaining = b.remaining, "bitbucket inbox paused below 15 %");
+        ctx.record_budget(b);
+        return Ok(());
+    }
+    let watched: Vec<(String, String)> = db
         .list_watched_repos(account.id)
         .await
         .map_err(|e| ForgeError::Decode(format!("database: {e}")))?
@@ -354,6 +463,10 @@ async fn fetch(
         .filter(|w| w.enabled)
         .map(|w| (w.owner, w.repo))
         .collect();
+    let total = watched.len();
+    let cap_before = adapter
+        .budget()
+        .map_or(total, |b| prr_bitbucket::repo_cap(b.remaining));
     let page = adapter
         .list_inbox(InboxQuery {
             watched,
@@ -367,10 +480,24 @@ async fn fetch(
     let fetched_at = Timestamp::now();
     let db_err = |e: prr_core::db::DbError| ForgeError::Decode(format!("database: {e}"));
     let mut prs = page.prs;
-    if !page.failed_sections.is_empty() {
+    // Bitbucket reports repos it left out (cap, quiet) or that failed; their previous rows stay.
+    let (kept_repos, failed_watched) = match forge {
+        Forge::Bitbucket => (page.failed_watched.clone(), Vec::new()),
+        Forge::Github => (Vec::new(), page.failed_watched.clone()),
+    };
+    if !page.failed_sections.is_empty() || !kept_repos.is_empty() {
         let old = db.list_pr_cache(account.id).await.map_err(db_err)?;
-        merge_failed(&old, &mut prs, &page.failed_sections, &page.failed_watched);
+        if !page.failed_sections.is_empty() {
+            merge_failed(&old, &mut prs, &page.failed_sections, &failed_watched);
+        }
+        keep_repo_rows(&old, &mut prs, &kept_repos);
     }
+    // "Bitbucket: 30 of 45 repos per cycle": the cap the adapter planned with.
+    let repo_cap = (forge == Forge::Bitbucket && cap_before < total).then(|| RepoCap {
+        forge,
+        polled: u32::try_from(cap_before).unwrap_or(u32::MAX),
+        total: u32::try_from(total).unwrap_or(u32::MAX),
+    });
     let mut rows = Vec::with_capacity(prs.len());
     let mut heads = Vec::with_capacity(prs.len());
     for pr in &prs {
@@ -386,7 +513,11 @@ async fn fetch(
         let Some(done) = &local.done_until_sha else {
             continue;
         };
-        if heads.iter().any(|(k, h)| *k == local.pr_key && h != done) {
+        // Bitbucket heads come short or full: compare by prefix.
+        if heads
+            .iter()
+            .any(|(k, h)| *k == local.pr_key && !same_sha(h, done))
+        {
             db.set_done_until_sha(&local.pr_key, None)
                 .await
                 .map_err(db_err)?;
@@ -401,6 +532,7 @@ async fn fetch(
         }
         s.synced_at = Some(fetched_at);
         s.put_truncated(forge, page.truncated);
+        s.put_repo_cap(forge, repo_cap);
         if let Some(b) = &budget {
             s.put_budget(b.clone());
         }
@@ -410,6 +542,46 @@ async fn fetch(
     }
     ctx.emit(ServerEvent::InboxChanged);
     Ok(())
+}
+
+/// Repos the forge did not poll this cycle: keep their previous Watched and
+/// Review requested rows (Mine comes from the per-workspace call).
+fn keep_repo_rows(old: &[PrCacheRow], prs: &mut Vec<PrSummary>, repos: &[(String, String)]) {
+    if repos.is_empty() {
+        return;
+    }
+    for row in old {
+        let Ok(prev) = serde_json::from_str::<PrSummary>(&row.summary_json) else {
+            continue;
+        };
+        if !repos
+            .iter()
+            .any(|(o, r)| format!("{o}/{r}").eq_ignore_ascii_case(&prev.repo))
+        {
+            continue;
+        }
+        let kept: Vec<Section> = prev
+            .sections
+            .iter()
+            .copied()
+            .filter(|s| matches!(s, Section::Watched | Section::ReviewRequested))
+            .collect();
+        if kept.is_empty() {
+            continue;
+        }
+        if let Some(cur) = prs.iter_mut().find(|p| p.pr_key == prev.pr_key) {
+            for s in kept {
+                if !cur.sections.contains(&s) {
+                    cur.sections.push(s);
+                }
+            }
+            cur.sections.sort_by_key(|s| section_rank(*s));
+        } else {
+            let mut p = prev;
+            p.sections = kept;
+            prs.push(p);
+        }
+    }
 }
 
 fn section_rank(s: Section) -> u8 {

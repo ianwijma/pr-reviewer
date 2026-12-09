@@ -1929,6 +1929,7 @@ dependencies = [
  "axum",
  "httpmock",
  "jiff",
+ "prr-bitbucket",
  "prr-core",
  "prr-forge",
  "prr-github",
