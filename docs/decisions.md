@@ -104,3 +104,9 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 98 | The Bitbucket tasks UI gets a mockup round before its place on the review screen is chosen (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
 | 99 | Tasks do not get the disclosure note of decision 10 (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
 | 100 | The top bar shows one rate-budget chip per connected forge (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 101 | The tags mockup `docs/designs/tags.html` is accepted and built as shown (Ian, 2026-12-09). | `docs/designs/tags.html`, code (M4) |
+| 102 | Bitbucket tasks get their own fifth "Tasks" tab on the review screen: variant B in `docs/designs/review-tasks.html` (Ian, 2026-12-09). | `docs/designs/review-tasks.html`, code (M4) |
+| 103 | `prr doctor` keeps FAIL on the row of a forge that is not connected, also when the other forge is connected (Ian, 2026-12-09). | code (M4) |
+| 104 | When prr cannot check which files changed, a file marked viewed shows as "changed since viewed" (Ian, 2026-12-09). | code (M4) |
+| 105 | The key for a new task is `g t` (Ian, 2026-12-09). | code (M4) |
+| 106 | M4 includes renaming and deleting a local tag across all PRs (Ian, 2026-12-09). | `docs/designs/tags.html`, code (M4) |

@@ -1,0 +1,803 @@
+<!doctype html>
+<html lang="en" data-prr-screen="tags">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prr · Local tags (M4 mockup)</title>
+<link rel="stylesheet" href="prr.css">
+<style>
+  /* tags LAYOUT only. Colours, surfaces, radii and shadows live in themes/ (base.css + the active theme).
+     This page is a board: several full app frames (1440x900) and popover states stacked in one scrolling page. */
+  html, body { height: auto; }
+  body.board { overflow: visible; min-width: 0; width: 1440px; }
+  .bh { padding: 20px 16px 6px; display: grid; gap: 10px; }
+  .bh h1 { font-size: 20px; }
+  .bh p, .note p { margin: 0; max-width: 980px; }
+  .legend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .legend .lg { padding: 10px 14px; display: grid; gap: 6px; align-content: start; }
+  .legend .lg h3 { font-size: 13px; }
+  .legend .ex { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-height: 22px; }
+  .legend ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; font-size: 12.5px; }
+  .fl { display: flex; align-items: baseline; gap: 10px; padding: 22px 16px 8px; }
+  .fl h2 { font-size: 15px; }
+  .frame { position: relative; width: 1440px; height: 900px; overflow: hidden; isolation: isolate; background: var(--bg); }
+  .frame.short { height: 620px; }
+  .frame > .app { height: 100%; }
+  .states { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 0 16px; align-items: start; }
+  .sc { display: grid; gap: 10px; align-content: start; padding: 12px 14px 14px; }
+  .sc h3 { font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .sc .stage { display: flex; justify-content: center; padding: 4px 0 2px; }
+  .sc .why { font-size: 12.5px; margin: 0; }
+  .note { padding: 8px 16px 28px; display: grid; gap: 6px; font-size: 12.5px; }
+
+  /* ---- inbox frame layout (same as inbox.html) ---- */
+  :root { --cols: 18px 22px minmax(0, 1fr) 88px 70px 50px 16px 142px 28px 38px; }
+  .side { width: 208px; margin-left: calc(var(--app-inset, 6px) - var(--app-inset, 0px)); padding: 10px 5px; }
+  .side a { gap: 6px; padding: 5px 6px; }
+  .content { flex: 1; min-width: 0; display: flex; gap: var(--pane-gap, 0px); }
+  .center { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .toolbar { display: flex; gap: 6px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); overflow: hidden; white-space: nowrap; }
+  .nextup { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; }
+  .nextup b { font-weight: 600; }
+  .list { flex: 1; overflow: hidden; }
+  .gh-row { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--border); border-top: 1px solid var(--border); font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .row { display: grid; grid-template-columns: var(--cols); align-items: center; gap: 6px; height: 31px; margin: 0 6px; padding: 0 6px; }
+  .row > div { white-space: nowrap; min-width: 0; }
+  .row .title { display: flex; align-items: center; gap: 8px; overflow: hidden; }
+  .row .title .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .title .repo { margin-right: 6px; font-size: 12px; }
+  .row .title b { font-weight: 500; }
+  .row .who { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .row .who .avatar { margin-right: 5px; vertical-align: middle; margin-top: -2px; }
+  .row .sz { overflow: hidden; text-overflow: ellipsis; }
+  .cb { width: 14px; height: 14px; border: 1.5px solid transparent; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; flex: none; }
+  .age { text-align: right; font-size: 12px; }
+  .colh { display: grid; grid-template-columns: var(--cols); gap: 6px; padding: 4px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .noai { font-size: 11.5px; border: 1px dashed transparent; padding: 1px 7px; }
+  .prev { width: 288px; flex: none; padding: 0; display: flex; flex-direction: column; }
+  .prev .body { padding: 12px; overflow: hidden; flex: 1; }
+  .prev h3 { font-size: 15px; line-height: 1.3; margin: 6px 0 2px; }
+  .reasons { margin: 0; padding-left: 16px; }
+  .reasons li { margin: 2px 0; }
+  .sumbox { padding: 8px 10px; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--border); }
+  .actions .btn { height: 26px; padding: 0 8px; font-size: 12px; }
+  .airun { flex-wrap: wrap; white-space: nowrap; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid transparent; margin-top: 6px; font-size: 12px; }
+  .mini { font-size: 12px; }
+
+  /* ---- tag + label chips (new) ---- */
+  .tags { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  .chip .g { font-family: var(--mono, ui-monospace, monospace); font-weight: var(--fw-bold); }
+  .chip .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tags .chip { height: 18px; padding: 0 7px; font-size: 11px; max-width: 112px; }
+  .chip[data-kind="label"] { font-weight: var(--fw-medium); }
+  .chip .dot { width: 8px; height: 8px; flex: none; }
+  /* NATIVE FORGE LABEL COLOURS: the only raw hex values on this page, kept in this one block on purpose.
+     GitHub sends a colour with every label, so these are data from the forge, not prr theme colours (a theme cannot and should not restyle them).
+     Real app: the dot reads the label's own colour from the API; here they are sample values. Everything else on this page uses tokens. */
+  .chip .dot[data-lbl] { background: var(--lc); box-shadow: none; }
+  [data-lbl="bug"] { --lc: #d73a4a; }
+  [data-lbl="dependencies"] { --lc: #1d76db; }
+  [data-lbl="ux"] { --lc: #a2eeef; }
+  [data-lbl="a11y"] { --lc: #7057ff; }
+  [data-lbl="auth"] { --lc: #0e8a16; }
+  [data-lbl="performance"] { --lc: #fbca04; }
+  .chip .lock { font-size: 10px; }
+  .pv-tags { display: grid; gap: 6px; margin-top: 8px; }
+  .pv-tags .r { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pv-tags .k { width: 64px; flex: none; font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); font-weight: var(--fw-bold); }
+
+  /* ---- popover ---- */
+  .pop { width: 340px; display: flex; flex-direction: column; overflow: hidden; font-size: 13px; padding-top: 2px; }
+  /* floating popover over dense rows: short, token-based shadow (card ring + a small drop) so the rows under it never look dimmed/disabled */
+  .pop.float { position: absolute; z-index: 30; box-shadow: var(--shadow-card), 0 3px 8px var(--drop); }
+  .pop .ph { display: flex; align-items: center; gap: 8px; padding: 9px 12px 7px; }
+  .pop .ph b { font-weight: var(--fw-heading); }
+  .pop .pin { display: flex; align-items: center; gap: 8px; margin: 0 10px 4px; padding: 6px 10px; min-height: 32px; }
+  .pop .pin .q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pop .pin .ph-t { flex: 1; }
+  .caret { display: inline-block; width: 2px; height: 15px; vertical-align: -3px; }
+  .pop .ferr { margin: 0 12px 2px; font-size: 12px; }
+  .pop .fnote { margin: 0 12px 2px; font-size: 12px; }
+  .pop .gl { padding: 8px 14px 3px; font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); font-weight: var(--fw-bold); display: flex; gap: 8px; align-items: center; }
+  .pop .gl .spacer { flex: 1; }
+  .pop .it { display: flex; align-items: center; gap: 10px; padding: 5px 8px; margin: 0 6px; min-height: 30px; }
+  .pop .it .n { margin-left: auto; font-size: 12px; white-space: nowrap; }
+  .pop .it .ic { width: 14px; text-align: center; font-family: var(--mono); flex: none; }
+  /* long list: the tag list scrolls inside the popover. Cue = last row cut off + a thin scrollbar thumb + a "N more" line. */
+  .pop .scr { position: relative; max-height: 138px; overflow: hidden; padding-right: 10px; }
+  .pop .scr .sthumb { position: absolute; right: 4px; top: 6px; width: 4px; height: 62px; background: var(--border-strong, var(--border)); border-radius: var(--r-pill, 3px); }
+  .pop .more { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 10px 14px 6px; font-size: 11.5px; }
+  .pop .ro { display: flex; flex-wrap: wrap; gap: 5px; padding: 3px 14px 4px; }
+  .pop .ro .chip { height: 20px; }
+  .pop .empty { display: grid; gap: 4px; justify-items: start; padding: 8px 14px 10px; font-size: 12.5px; }
+  .pop .empty b { font-size: 13px; }
+  .pop .pfoot { display: flex; align-items: center; gap: 12px; padding: 7px 12px; margin-top: 15px; border-top: 1px solid var(--border); font-size: 12px; white-space: nowrap; }
+  .pop .pfoot span { display: inline-flex; gap: 4px; align-items: center; }
+  .pop .pfoot .grow { margin-left: auto; }
+  .cb[data-mixed] { font-size: 11px; }
+
+  /* ---- manage tags across all PRs (decision 106): row action, rename, delete confirm ---- */
+  .mgf { width: 1440px; background: var(--bg); padding-bottom: 16px; }
+  .mgf .states { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mgf .pop { position: relative; width: 340px; }
+  .pop .it .ra { height: 22px; min-width: 24px; padding: 0 4px; font-size: 14px; line-height: 1; flex: none; margin-left: 2px; }
+  .pop .it .n + .ra { margin-left: 0; }
+  .pop .rmenu { position: absolute; z-index: 5; right: 10px; width: 168px; padding: 4px 0; font-size: 13px; box-shadow: var(--shadow-card), 0 3px 8px var(--drop); }
+  .pop .rmenu .it { margin: 0 4px; min-height: 28px; padding: 4px 8px; }
+  .pop .rmenu .it .keys { margin-left: auto; display: flex; gap: 3px; }
+  .pop .ren { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 2px 8px; min-height: 26px; }
+  .pop .ren .q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pop .dconf { margin: 2px 8px 6px; padding: 8px 10px; display: grid; gap: 8px; font-size: 12.5px; }
+  .pop .dconf .acts { display: flex; gap: 6px; justify-content: flex-end; }
+  .pop .dconf .chip { height: 18px; padding: 0 7px; font-size: 11px; vertical-align: middle; }
+
+  /* ---- review header frame (same as review-conversation.html + one tag row) ---- */
+  .rcol { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0 var(--app-inset, 0px); }
+  .phead { border-bottom: 1px solid var(--border); padding: 8px 12px 0; }
+  .l1 { display: flex; align-items: center; gap: 8px; }
+  .l1 h1 { font-size: 15px; font-weight: 650; }
+  .l2 { display: flex; align-items: center; gap: 12px; margin: 4px 0 6px; font-size: 12px; flex-wrap: nowrap; white-space: nowrap; }
+  .l3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 12px; white-space: nowrap; }
+  .l3 .k { font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); font-weight: var(--fw-bold); }
+  .l3 .sep { width: 1px; height: 14px; background: var(--border); margin: 0 6px; }
+  .tabs { display: flex; gap: 2px; }
+  .tabs a { padding: 6px 12px; border-bottom: 2px solid transparent; font-weight: 500; display: flex; gap: 6px; align-items: center; }
+  .tabs a[aria-current="true"] { font-weight: 650; }
+  .tabs .kbd { font-size: 10px; line-height: 15px; }
+  .progress { height: 4px; width: 80px; overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 21%; }
+  .grid { flex: 1; min-height: 0; display: flex; margin-top: var(--pane-gap, 0px); }
+  .grid > .card { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid transparent; }
+  .card > .ch { padding: 9px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+  .card > .ch h2 { font-size: 14px; }
+  .card .cb2 { padding: 8px 16px; overflow: hidden; }
+  .ti { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 10px; }
+  .ti .lane { display: flex; flex-direction: column; align-items: center; padding-top: 2px; }
+  .ti .lane .line { flex: 1; width: 2px; margin-top: 3px; background: var(--border); }
+  .ti:last-child .lane .line { display: none; }
+  .ti .body { padding-bottom: 10px; min-width: 0; font-size: 13px; line-height: 1.45; }
+  .ti .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px; }
+  .ti .head .spacer { flex: 1; }
+  .ti .head time { font-size: 12px; }
+  .ti .box { margin-top: 4px; padding: 6px 10px; border: 1px solid transparent; }
+  .ti .ic { width: 22px; height: 22px; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  a[data-ui="link"] { text-decoration: underline; text-underline-offset: 3px; }
+</style>
+<link rel="stylesheet" href="themes/base.css">
+<script src="themes/manifest.js"></script>
+<script src="themes/switch.js"></script>
+<noscript><link rel="stylesheet" href="themes/active.css"></noscript>
+</head>
+<body class="board" data-prr="app.body" data-screen="tags">
+
+<header class="bh" data-prr="tags.intro">
+  <h1 data-prr="tags.intro.title">M4 mockup · Local tags on PRs (both forges)</h1>
+  <p data-text="secondary" data-prr="tags.intro.text">Tags are your own labels. They are stored on this machine only (decision 5), work on GitHub and Bitbucket PRs, and are never sent to a forge. Native GitHub labels stay visible next to them but cannot be changed here. Open the popover with <span class="kbd" data-ui="keycap" data-prr="tags.intro.key">l</span> on a row or in the review header. Decision 97: this mockup round comes before the build.</p>
+  <div class="legend" data-prr="tags.legend">
+    <div class="lg" data-ui="card" data-prr="tags.legend.item">
+      <h3 data-prr="tags.legend.item.title">Local tag</h3>
+      <div class="ex" data-prr="tags.legend.item.example"><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.legend.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.legend.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">needs-follow-up</span></span></div>
+      <ul data-text="secondary" data-prr="tags.legend.item.list"><li>Filled chip with a # mark</li><li>Yours, on this machine only</li><li>Editable on GitHub and Bitbucket PRs</li></ul>
+    </div>
+    <div class="lg" data-ui="card" data-prr="tags.legend.item">
+      <h3 data-prr="tags.legend.item.title">Native forge label</h3>
+      <div class="ex" data-prr="tags.legend.item.example"><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" data-prr="tags.legend.item.chip"><i class="dot" data-ui="dot" data-kind="label" data-lbl="bug"></i><span class="tx">bug</span></span><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" data-prr="tags.legend.item.chip"><i class="dot" data-ui="dot" data-kind="label" data-lbl="dependencies"></i><span class="tx">dependencies</span></span></div>
+      <ul data-text="secondary" data-prr="tags.legend.item.list"><li>Outlined chip with the forge's colour dot</li><li>Dot colour is the forge's own raw value, not a prr theme token</li><li>Read-only, comes from GitHub</li><li>Bitbucket has no labels: none shown</li></ul>
+    </div>
+    <div class="lg" data-ui="card" data-prr="tags.legend.item">
+      <h3 data-prr="tags.legend.item.title">Overflow</h3>
+      <div class="ex" data-prr="tags.legend.item.example"><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.legend.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><span class="chip" data-ui="chip" data-prr="tags.legend.item.chip" title="auth, bug">+2</span></div>
+      <ul data-text="secondary" data-prr="tags.legend.item.list"><li>Rows show 2 items at most, tags first</li><li>With more, one chip and "+N" (hover lists them)</li><li>The preview and the header show all</li></ul>
+    </div>
+  </div>
+</header>
+
+<!-- ================= FRAME 1: inbox ================= -->
+<div class="fl" data-prr="tags.frame-title"><h2 data-prr="tags.frame-title.text">1 · Inbox: tag chips on rows, popover opened with <span class="kbd" data-ui="keycap" data-prr="tags.frame-title.key">l</span> on the current row</h2></div>
+<div class="frame" data-frame="inbox" data-prr="tags.frame">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="inbox">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" aria-label="Main" data-prr="app.topbar.nav">
+      <a href="inbox.html" aria-current="page" data-prr="app.topbar.nav.item" data-ui="nav-item" data-current><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a>
+      <a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g b</span></a>
+      <a href="ai-jobs.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g j</span></a>
+      <a href="metrics.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g m</span></a>
+      <a href="audit.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Audit log</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g l</span></a>
+      <a href="settings.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a>
+    </nav>
+    <div class="search" role="search" data-surface="well" data-prr="app.topbar.search"><span data-prr="app.topbar.search.label">Filter or search PRs…</span><span class="kbd" data-ui="keycap" data-prr="app.topbar.search.key">/</span></div>
+    <div class="status" data-prr="app.topbar.status">
+      <span data-prr="app.topbar.status.github-rate"><i class="dot" data-ui="dot" data-prr="app.topbar.status.github-rate.dot"></i>GH 4,820 left</span>
+      <span data-prr="app.topbar.status.bitbucket-rate"><i class="dot warn" data-ui="dot" data-tone="warn" data-prr="app.topbar.status.bitbucket-rate.dot"></i>BB 310 / 1000 h</span>
+      <span data-prr="app.topbar.status.sync" data-text="secondary">Synced 40 s ago</span>
+      <span class="chip ai" data-ui="chip" data-tone="ai" data-prr="app.topbar.status.ai-jobs">AI 2 running</span>
+      <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span>
+    </div>
+  </header>
+
+  <div class="main" data-prr="app.main">
+    <aside class="side" aria-label="Sections" data-prr="app.sidebar">
+      <a href="#" aria-current="true" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view" data-current><span data-prr="app.sidebar.item.label">Review requested</span> <span class="n" data-prr="app.sidebar.item.count">23</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">1</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Changes since my review</span> <span class="n" data-prr="app.sidebar.item.count">4</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">2</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Mine</span> <span class="n" data-prr="app.sidebar.item.count">6</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">3</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Watched repos</span> <span class="n" data-prr="app.sidebar.item.count">122</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">4</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Saved: Bots only</span> <span class="n" data-prr="app.sidebar.item.count">31</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">5</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Snoozed</span> <span class="n" data-prr="app.sidebar.item.count">9</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">6</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="view"><span data-prr="app.sidebar.item.label">Done</span> <span class="n" data-prr="app.sidebar.item.count">214</span><span class="kbd" data-ui="keycap" data-prr="app.sidebar.item.key">7</span></a>
+      <h4 data-prr="app.sidebar.heading">GitHub</h4>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="gh"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="app.sidebar.item.forge">GH</span><span data-prr="app.sidebar.item.label">acme/web</span> <span class="n" data-prr="app.sidebar.item.count">34</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="gh"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="app.sidebar.item.forge">GH</span><span data-prr="app.sidebar.item.label">acme/api</span> <span class="n" data-prr="app.sidebar.item.count">41</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="gh"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="app.sidebar.item.forge">GH</span><span data-prr="app.sidebar.item.label">acme/infra</span> <span class="n" data-prr="app.sidebar.item.count">12</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="gh"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="app.sidebar.item.forge">GH</span><span data-prr="app.sidebar.item.label">acme/web-admin</span> <span class="n" data-prr="app.sidebar.item.count">7</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="gh"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="app.sidebar.item.forge">GH</span><span data-prr="app.sidebar.item.label">acme/docs</span> <span class="n" data-prr="app.sidebar.item.count">3</span></a>
+      <h4 data-prr="app.sidebar.heading">Bitbucket</h4>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="bb"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="app.sidebar.item.forge">BB</span><span data-prr="app.sidebar.item.label">payco/billing</span> <span class="n" data-prr="app.sidebar.item.count">17</span></a>
+      <a href="#" data-prr="app.sidebar.item" data-ui="nav-item" data-kind="repo" data-forge="bb"><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="app.sidebar.item.forge">BB</span><span data-prr="app.sidebar.item.label">payco/mobile</span> <span class="n" data-prr="app.sidebar.item.count">8</span></a>
+    </aside>
+
+    <div class="content" data-prr="inbox.content">
+    <section class="center" aria-label="Pull requests" data-prr="inbox.center">
+      <div class="toolbar" data-prr="inbox.toolbar">
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">Forge: all ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">Risk ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">AI review ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">CI ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter">Author ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter-tag">Tag ▾</span>
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter-add">+ Filter</span>
+        <span class="spacer" data-prr="inbox.toolbar.spacer"></span>
+        <span data-text="secondary" data-prr="inbox.toolbar.group-label">Group by</span>
+        <span class="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.toolbar.group-value">Cluster ▾</span>
+        <span data-text="secondary" data-prr="inbox.toolbar.sort-label">Sort</span>
+        <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.toolbar.sort-value">Risk + age ▾</span>
+      </div>
+      <div class="nextup" data-prr="inbox.nextup">
+        <span class="kbd" data-ui="keycap" data-prr="inbox.nextup.key">Space</span>
+        <span data-prr="inbox.nextup.target"><b data-prr="inbox.nextup.target.label">Next reviewable:</b> <span class="mono" data-prr="inbox.nextup.target.ref">acme/api #4412</span> · High risk</span>
+        <span class="spacer" data-prr="inbox.nextup.spacer"></span>
+        <span class="mini" data-text="secondary" data-prr="inbox.nextup.hint">12 of 23 not reviewed by AI yet · <span class="kbd" data-ui="keycap" data-prr="inbox.nextup.hint.key">⌘A</span> <span class="kbd" data-ui="keycap" data-prr="inbox.nextup.hint.key">⇧I</span></span>
+      </div>
+
+      <div class="list" data-ui="scroll" data-prr="inbox.list">
+        <div class="colh" data-prr="inbox.list.header"><span data-prr="inbox.list.header.cell"></span><span data-prr="inbox.list.header.cell"></span><span data-prr="inbox.list.header.cell">Pull request</span><span data-prr="inbox.list.header.cell">Author</span><span data-prr="inbox.list.header.cell">Size</span><span data-prr="inbox.list.header.cell">Risk</span><span data-prr="inbox.list.header.cell">CI</span><span data-prr="inbox.list.header.cell">AI review · me</span><span data-prr="inbox.list.header.cell" style="text-align:right">Age</span><span data-prr="inbox.list.header.cell"></span></div>
+
+        <div class="row cur" data-prr="inbox.list.row" data-current data-forge="gh" data-risk="high" data-ci="pass" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">acme/api #4412</span><b data-prr="inbox.list.row.title.text">Rework session refresh and token rotation</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" title="Local tag · stays on this machine" data-prr="inbox.list.row.tags.tag"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><span class="chip" data-ui="chip" title="auth, bug (GitHub labels)" data-prr="inbox.list.row.tags.more">+2</span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">MV</span><span data-prr="inbox.list.row.author.name">m.vries</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+412</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−187</span></div>
+          <span class="chip high" data-ui="chip" data-tone="high" data-prr="inbox.list.row.risk">High</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci" title="CI passing">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">3 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">3 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 8</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-unread data-forge="bb" data-risk="high" data-ci="run" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="inbox.list.row.forge">BB</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">payco/billing #902</span><b data-prr="inbox.list.row.title.text">Add proration to plan downgrade</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" title="Local tag · stays on this machine" data-prr="inbox.list.row.tags.tag"><span class="g" aria-hidden="true">#</span><span class="tx">billing</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" title="Local tag · stays on this machine" data-prr="inbox.list.row.tags.tag"><span class="g" aria-hidden="true">#</span><span class="tx">needs-follow-up</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">JK</span><span data-prr="inbox.list.row.author.name">j.kuiper</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+244</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−61</span></div>
+          <span class="chip high" data-ui="chip" data-tone="high" data-prr="inbox.list.row.risk">High</span><span class="ci run" data-ui="ci" data-ci="run" data-prr="inbox.list.row.ci" title="CI running">●</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">2 findings</span> <span class="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.list.row.ai.flag">new</span></div>
+          <span class="age" data-prr="inbox.list.row.age">1 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 2</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-unread data-forge="gh" data-risk="high" data-ci="pass" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">acme/infra #318</span><b data-prr="inbox.list.row.title.text">Open port 5432 on staging security group</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" title="Local tag · stays on this machine" data-prr="inbox.list.row.tags.tag"><span class="g" aria-hidden="true">#</span><span class="tx">security-review</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">SA</span><span data-prr="inbox.list.row.author.name">s.amrani</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+9</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−2</span></div>
+          <span class="chip high" data-ui="chip" data-tone="high" data-prr="inbox.list.row.risk">High</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">1 finding</span> <span class="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.list.row.ai.flag">changed</span></div>
+          <span class="age" data-prr="inbox.list.row.age">5 h</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="gh" data-risk="none" data-ci="fail" data-ai="running" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">acme/web #2290</span><b data-prr="inbox.list.row.title.text">Checkout: split address form into steps</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="inbox.list.row.tags.label"><i class="dot" data-ui="dot" data-kind="label" data-lbl="bug"></i><span class="tx">bug</span></span><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="inbox.list.row.tags.label"><i class="dot" data-ui="dot" data-kind="label" data-lbl="ux"></i><span class="tx">ux</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">LD</span><span data-prr="inbox.list.row.author.name">l.dekker</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+301</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−144</span></div>
+          <span data-text="secondary" data-prr="inbox.list.row.risk" title="No risk score until AI has reviewed">—</span><span class="ci fail" data-ui="ci" data-ci="fail" data-prr="inbox.list.row.ci" title="CI failing">✕</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">AI review running…</span></div>
+          <span class="age" data-prr="inbox.list.row.age">2 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 5</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-forge="bb" data-risk="med" data-ci="pass" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="inbox.list.row.forge">BB</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">payco/mobile #588</span><b data-prr="inbox.list.row.title.text">Migrate push token storage to keychain</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" title="Local tag · stays on this machine" data-prr="inbox.list.row.tags.tag"><span class="g" aria-hidden="true">#</span><span class="tx">waiting-on-design</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">NB</span><span data-prr="inbox.list.row.author.name">n.bos</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+128</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−96</span></div>
+          <span class="chip med" data-ui="chip" data-tone="med" data-prr="inbox.list.row.risk">Med</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">4 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">4 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 3</span>
+        </div>
+
+        <div class="gh-row" data-prr="inbox.list.cluster" data-expanded><span data-prr="inbox.list.cluster.toggle">▾</span><span class="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.list.cluster.badge">Cluster</span><span data-prr="inbox.list.cluster.title">Bump lodash 4.17.x → 4.17.21</span><span class="mini" data-text="secondary" data-prr="inbox.list.cluster.meta">8 PRs · bot · 7 same, 1 deviates</span><span class="spacer" data-prr="inbox.list.cluster.spacer"></span><button class="btn sm" data-ui="button" data-size="sm" data-prr="inbox.list.cluster.action">Review as group… <span class="kbd" data-ui="keycap" data-prr="inbox.list.cluster.action.key">⇧G</span></button><span class="kbd" data-ui="keycap" data-prr="inbox.list.cluster.key">c</span><span class="mini" data-text="secondary" data-prr="inbox.list.cluster.state">open</span></div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="gh" data-risk="low" data-ci="pass" data-ai="clean" data-author-kind="bot">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">acme/web #2301</span><b data-prr="inbox.list.row.title.text">chore(deps): bump lodash from 4.17.15</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="inbox.list.row.tags.label"><i class="dot" data-ui="dot" data-kind="label" data-lbl="dependencies"></i><span class="tx">dependencies</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar bot" data-ui="avatar" data-kind="bot" data-prr="inbox.list.row.author.avatar">⚙</span><span data-prr="inbox.list.row.author.name">dependabot</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+3</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−3</span></div>
+          <span class="chip low" data-ui="chip" data-tone="low" data-prr="inbox.list.row.risk">Low</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">0 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">6 h</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-forge="gh" data-risk="low" data-ci="pass" data-ai="clean" data-author-kind="bot">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">acme/api #4409</span><b data-prr="inbox.list.row.title.text">chore(deps): bump lodash from 4.17.20</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="inbox.list.row.tags.label"><i class="dot" data-ui="dot" data-kind="label" data-lbl="dependencies"></i><span class="tx">dependencies</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar bot" data-ui="avatar" data-kind="bot" data-prr="inbox.list.row.author.avatar">⚙</span><span data-prr="inbox.list.row.author.name">dependabot</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+3</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−3</span></div>
+          <span class="chip low" data-ui="chip" data-tone="low" data-prr="inbox.list.row.risk">Low</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">0 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">6 h</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="bb" data-risk="low" data-ci="pass" data-ai="clean" data-author-kind="bot">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="inbox.list.row.forge">BB</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">payco/billing #899</span><b data-prr="inbox.list.row.title.text">Bump lodash from 4.17.19 to 4.17.21</b></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar bot" data-ui="avatar" data-kind="bot" data-prr="inbox.list.row.author.avatar">⚙</span><span data-prr="inbox.list.row.author.name">renovate</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+3</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−3</span></div>
+          <span class="chip low" data-ui="chip" data-tone="low" data-prr="inbox.list.row.risk">Low</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">0 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">9 h</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-forge="gh" data-risk="med" data-ci="pass" data-ai="findings" data-author-kind="bot">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">acme/infra #316</span><b data-prr="inbox.list.row.title.text">chore(deps): bump lodash 4.17.21-patch</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="inbox.list.row.tags.label"><i class="dot" data-ui="dot" data-kind="label" data-lbl="dependencies"></i><span class="tx">dependencies</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar bot" data-ui="avatar" data-kind="bot" data-prr="inbox.list.row.author.avatar">⚙</span><span data-prr="inbox.list.row.author.name">dependabot</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+41</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−3</span></div>
+          <span class="chip med" data-ui="chip" data-tone="med" data-prr="inbox.list.row.risk">Med</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">1 finding</span> <span class="chip warn" data-ui="chip" data-tone="warn" data-prr="inbox.list.row.ai.flag">deviates</span></div>
+          <span class="age" data-prr="inbox.list.row.age">9 h</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="gh-row" style="font-weight:500" data-prr="inbox.list.cluster-more"><span style="width:18px" data-prr="inbox.list.cluster-more.indent"></span><span data-prr="inbox.list.cluster-more.label">+ 4 more in this cluster</span><span class="spacer" data-prr="inbox.list.cluster-more.spacer"></span><span class="kbd" data-ui="keycap" data-prr="inbox.list.cluster-more.key">c</span><span class="mini" data-prr="inbox.list.cluster-more.action">see all 8</span></div>
+
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="gh" data-risk="none" data-ci="pass" data-ai="unreviewed" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">acme/web #2284</span><b data-prr="inbox.list.row.title.text">Fix focus trap in command dialog</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" title="Local tag · stays on this machine" data-prr="inbox.list.row.tags.tag"><span class="g" aria-hidden="true">#</span><span class="tx">flaky-test</span></span><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="inbox.list.row.tags.label"><i class="dot" data-ui="dot" data-kind="label" data-lbl="a11y"></i><span class="tx">a11y</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">EH</span><span data-prr="inbox.list.row.author.name">e.hendriks</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+22</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−8</span></div>
+          <span data-text="secondary" data-prr="inbox.list.row.risk">—</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="noai" data-prr="inbox.list.row.ai.unreviewed">not reviewed by AI yet</span></div>
+          <span class="age" data-prr="inbox.list.row.age">3 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 1</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-forge="bb" data-risk="none" data-ci="pass" data-ai="unreviewed" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="inbox.list.row.forge">BB</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">payco/mobile #581</span><b data-prr="inbox.list.row.title.text">Update onboarding copy (NL, DE)</b></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">RT</span><span data-prr="inbox.list.row.author.name">r.tan</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+60</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−60</span></div>
+          <span data-text="secondary" data-prr="inbox.list.row.risk">—</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="noai" data-prr="inbox.list.row.ai.unreviewed">not reviewed by AI yet</span></div>
+          <span class="age" data-prr="inbox.list.row.age">5 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="gh" data-risk="low" data-ci="pass" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">acme/web #2279</span><b data-prr="inbox.list.row.title.text">Lazy-load the settings route</b></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">PW</span><span data-prr="inbox.list.row.author.name">p.wouters</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+57</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−12</span></div>
+          <span class="chip low" data-ui="chip" data-tone="low" data-prr="inbox.list.row.risk">Low</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">1 finding</span></div>
+          <span class="age" data-prr="inbox.list.row.age">6 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 2</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-forge="gh" data-risk="med" data-ci="pass" data-ai="findings" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">acme/api #4398</span><b data-prr="inbox.list.row.title.text">Add rate limit headers to public endpoints</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" title="Local tag · stays on this machine" data-prr="inbox.list.row.tags.tag"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="inbox.list.row.tags.label"><i class="dot" data-ui="dot" data-kind="label" data-lbl="performance"></i><span class="tx">performance</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">TV</span><span data-prr="inbox.list.row.author.name">t.visser</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+174</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−20</span></div>
+          <span class="chip med" data-ui="chip" data-tone="med" data-prr="inbox.list.row.risk">Med</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">2 findings</span></div>
+          <span class="age" data-prr="inbox.list.row.age">6 d</span><span class="age mini" data-prr="inbox.list.row.comments">💬 4</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-alt data-forge="bb" data-risk="none" data-ci="pass" data-ai="queued" data-author-kind="human">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge bb" data-ui="forge" data-forge="bb" data-prr="inbox.list.row.forge">BB</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">payco/billing #890</span><b data-prr="inbox.list.row.title.text">Fix rounding in invoice totals</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" title="Local tag · stays on this machine" data-prr="inbox.list.row.tags.tag"><span class="g" aria-hidden="true">#</span><span class="tx">billing</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">JK</span><span data-prr="inbox.list.row.author.name">j.kuiper</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+31</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−9</span></div>
+          <span data-text="secondary" data-prr="inbox.list.row.risk">—</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.list.row.ai.badge">AI review queued</span></div>
+          <span class="age" data-prr="inbox.list.row.age">1 w</span><span class="age mini" data-prr="inbox.list.row.comments">💬 6</span>
+        </div>
+        <div class="row" data-prr="inbox.list.row" data-forge="gh" data-risk="none" data-ci="pass" data-ai="unreviewed" data-author-kind="bot">
+          <span class="cb" data-ui="checkbox" data-prr="inbox.list.row.checkbox"></span><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.list.row.forge">GH</span>
+          <div class="title" data-prr="inbox.list.row.title"><span class="tt" data-prr="inbox.list.row.title.main"><span class="repo" data-prr="inbox.list.row.title.repo">acme/web #2268</span><b data-prr="inbox.list.row.title.text">Update Storybook to 9</b></span><span class="tags" data-prr="inbox.list.row.tags"><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="inbox.list.row.tags.label"><i class="dot" data-ui="dot" data-kind="label" data-lbl="dependencies"></i><span class="tx">dependencies</span></span></span></div>
+          <div class="who" data-prr="inbox.list.row.author"><span class="avatar bot" data-ui="avatar" data-kind="bot" data-prr="inbox.list.row.author.avatar">⚙</span><span data-prr="inbox.list.row.author.name">renovate</span></div>
+          <div class="sz" data-prr="inbox.list.row.size"><span class="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+210</span> <span class="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−198</span></div>
+          <span data-text="secondary" data-prr="inbox.list.row.risk">—</span><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="inbox.list.row.ci">✓</span>
+          <div data-prr="inbox.list.row.ai"><span class="noai" data-prr="inbox.list.row.ai.unreviewed">not reviewed by AI yet</span></div>
+          <span class="age" data-prr="inbox.list.row.age">1 w</span><span class="age mini" data-prr="inbox.list.row.comments">💬 0</span>
+        </div>
+      </div>
+    </section>
+
+    <aside class="pane prev" aria-label="Preview" data-surface="panel" data-prr="inbox.preview">
+      <div class="pane-h" data-prr="inbox.preview.header"><span class="forge gh" data-ui="forge" data-forge="gh" data-prr="inbox.preview.header.forge">GH</span><span class="mono" data-prr="inbox.preview.header.ref">acme/api #4412</span><span class="spacer" data-prr="inbox.preview.header.spacer"></span><span class="mini" data-text="secondary" data-prr="inbox.preview.header.label">Preview</span><span class="kbd" data-ui="keycap" data-prr="inbox.preview.header.key">p</span></div>
+      <div class="body" data-ui="scroll" data-prr="inbox.preview.body">
+        <div style="display:flex;gap:6px;flex-wrap:wrap" data-prr="inbox.preview.badges"><span class="chip high" data-ui="chip" data-tone="high" data-prr="inbox.preview.badges.risk">High risk</span><span class="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.preview.badges.waiting">3 days waiting</span></div>
+        <h3 data-prr="inbox.preview.title">Rework session refresh and token rotation</h3>
+        <div class="mini" data-text="secondary" data-prr="inbox.preview.meta">m.vries · feature/session-rotate → main · <span class="add" data-ui="stat-add" data-prr="inbox.preview.meta.added">+412</span> <span class="del" data-ui="stat-del" data-prr="inbox.preview.meta.removed">−187</span> · 14 files</div>
+
+        <div class="pv-tags" data-prr="inbox.preview.tags">
+          <div class="r" data-prr="inbox.preview.tags.tags"><span class="k" data-text="secondary" data-prr="inbox.preview.tags.tags.label">Tags</span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" title="Local tag · stays on this machine" data-prr="inbox.preview.tags.tag"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><button class="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" style="height:20px;padding:0 6px" data-prr="inbox.preview.tags.edit">+ Tag <span class="kbd" data-ui="keycap" data-prr="inbox.preview.tags.edit.key">l</span></button></div>
+          <div class="r" data-prr="inbox.preview.tags.labels"><span class="k" data-text="secondary" data-prr="inbox.preview.tags.labels.label">Labels</span><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="inbox.preview.tags.label"><i class="dot" data-ui="dot" data-kind="label" data-lbl="auth"></i><span class="tx">auth</span></span><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="inbox.preview.tags.label"><i class="dot" data-ui="dot" data-kind="label" data-lbl="bug"></i><span class="tx">bug</span></span></div>
+        </div>
+
+        <div class="airun" data-author="ai" data-prr="inbox.preview.airun"><span class="chip ai" data-ui="chip" data-tone="ai" data-prr="inbox.preview.airun.badge">AI review</span><span data-prr="inbox.preview.airun.summary">Claude Code · 3 findings · 12 min ago</span></div>
+
+        <div class="sec-h" data-prr="inbox.preview.section-title">AI summary</div>
+        <div class="sumbox" data-author="ai" data-prr="inbox.preview.summary">Replaces the sliding session with rotating refresh tokens. Touches auth middleware, token store and 3 call sites. Tests cover the happy path only.</div>
+
+        <div class="sec-h" data-prr="inbox.preview.section-title">Why High</div>
+        <ul class="reasons" data-prr="inbox.preview.reasons">
+          <li data-prr="inbox.preview.reasons.item">Touches <span class="mono" data-prr="inbox.preview.reasons.item.code">auth/</span> (sensitive path)</li>
+          <li data-prr="inbox.preview.reasons.item">Large change: 599 lines</li>
+        </ul>
+      </div>
+      <div class="actions" data-prr="inbox.preview.actions">
+        <button class="btn soft" data-ui="button" data-variant="soft" data-prr="inbox.preview.actions.open">Open <span class="kbd" data-ui="keycap" data-prr="inbox.preview.actions.open.key">Enter</span></button>
+        <button class="btn ok" data-ui="button" data-variant="approve" data-prr="inbox.preview.actions.approve">Approve… <span class="kbd" data-ui="keycap" data-prr="inbox.preview.actions.approve.key">⇧A</span></button>
+        <button class="btn ghost" data-ui="button" data-variant="ghost" data-prr="inbox.preview.actions.done">Done <span class="kbd" data-ui="keycap" data-prr="inbox.preview.actions.done.key">e</span></button>
+      </div>
+    </aside>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">j</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">k</span><span data-prr="app.hintbar.item.label">move</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">x</span><span data-prr="app.hintbar.item.label">select</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">l</span><span data-prr="app.hintbar.item.label">tag</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⇧I</span><span data-prr="app.hintbar.item.label">start AI review…</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Enter</span><span data-prr="app.hintbar.item.label">open</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">Space</span><span data-prr="app.hintbar.item.label">next reviewable</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">e</span><span data-prr="app.hintbar.item.label">done</span></span>
+    <span class="spacer" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span><span data-prr="app.hintbar.item.label">commands</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">all shortcuts</span></span>
+  </footer>
+</div>
+
+<!-- popover: opened with l on the current row (acme/api #4412) -->
+<div class="pop float" style="left: 470px; top: 182px" role="dialog" aria-label="Tags for acme/api #4412" data-ui="dialog" data-prr="tags.popover">
+  <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span class="mono" data-text="secondary" data-prr="tags.popover.header.ref">acme/api #4412</span><span class="spacer" style="flex:1" data-prr="tags.popover.header.spacer"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+  <div class="pin" data-ui="field" data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-text="tertiary" data-prr="tags.popover.input.placeholder">Find or create a tag…<span class="caret" data-prr="tags.popover.input.caret"></span></span></div>
+  <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">Your tags · 9<span class="spacer"></span><span style="text-transform:none;letter-spacing:0;font-weight:var(--fw-regular)">this machine only</span></div>
+  <div class="scr" data-ui="scroll" data-prr="tags.popover.list">
+    <i class="sthumb" aria-hidden="true"></i>
+    <div class="it" data-ui="palette-item" data-current data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-checked data-prr="tags.popover.item.checkbox"><span>✓</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">6 PRs</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">billing</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">4 PRs</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">flaky-test</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">2 PRs</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">needs-follow-up</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">3 PRs</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">security-review</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">1 PR</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">waiting-on-design</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">1 PR</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">hotfix</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">2 PRs</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">perf</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">1 PR</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">refactor</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">5 PRs</span></div>
+  </div>
+  <div class="more" data-text="tertiary" data-prr="tags.popover.more"><span aria-hidden="true">▾</span><span data-prr="tags.popover.more.text">5 more · scroll</span></div>
+  <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">GitHub labels<span class="spacer"></span><span style="text-transform:none;letter-spacing:0;font-weight:var(--fw-regular)">read-only</span></div>
+  <div class="ro" data-prr="tags.popover.labels"><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" data-prr="tags.popover.labels.chip"><i class="dot" data-ui="dot" data-kind="label" data-lbl="auth"></i><span class="tx">auth</span></span><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" data-prr="tags.popover.labels.chip"><i class="dot" data-ui="dot" data-kind="label" data-lbl="bug"></i><span class="tx">bug</span></span></div>
+  <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">↑</span><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">↓</span> move</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">⏎</span> toggle</span><span class="grow" data-prr="tags.popover.footer.item"><span data-text="secondary">type to filter or create</span></span></div>
+</div>
+</div>
+
+<!-- ================= STATES ================= -->
+<div class="fl" data-prr="tags.states-title"><h2 data-prr="tags.states-title.text">2 · Popover states</h2><span data-text="secondary" data-prr="tags.states-title.note">Same popover, same width. Changes apply at once and are saved locally; there is no Save button.</span></div>
+<div class="states" data-prr="tags.states">
+
+  <!-- typing: new name -->
+  <section class="sc" data-ui="card" data-prr="tags.state">
+    <h3 data-prr="tags.state.title">Typing a new name <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="tags.state.badge">create</span></h3>
+    <div class="stage" data-prr="tags.state.stage">
+      <div class="pop" role="dialog" aria-label="Tags for acme/api #4412" data-ui="dialog" data-prr="tags.popover">
+        <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span class="mono" data-text="secondary" data-prr="tags.popover.header.ref">acme/api #4412</span><span style="flex:1"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+        <div class="pin" data-ui="field" data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-prr="tags.popover.input.query">sec<span class="caret" data-prr="tags.popover.input.caret"></span></span><span class="mini" data-text="tertiary" style="font-size:11.5px" data-prr="tags.popover.input.count">3 / 32</span></div>
+        <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">Your tags</div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx"><mark data-ui="match" data-prr="tags.popover.item.match">sec</mark>urity-review</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">1 PR</span></div>
+        <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">New</div>
+        <div class="it" data-ui="palette-item" data-current data-prr="tags.popover.item-create"><span class="ic" data-text="secondary" aria-hidden="true">+</span><span data-prr="tags.popover.item-create.label">Create</span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item-create.chip"><span class="g" aria-hidden="true">#</span><span class="tx">sec</span></span><span class="n" data-prr="tags.popover.item-create.key"><span class="kbd" data-ui="keycap" data-prr="tags.popover.item-create.key.cap">⏎</span></span></div>
+        <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">↑</span><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">↓</span> move</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">⏎</span> create and add</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="tags.state.text">The create row is always last and shows the exact chip that will appear.</p>
+  </section>
+
+  <!-- duplicate -->
+  <section class="sc" data-ui="card" data-prr="tags.state">
+    <h3 data-prr="tags.state.title">Name already exists <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="tags.state.badge">case-insensitive</span></h3>
+    <div class="stage" data-prr="tags.state.stage">
+      <div class="pop" role="dialog" aria-label="Tags for acme/api #4412" data-ui="dialog" data-prr="tags.popover">
+        <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span class="mono" data-text="secondary" data-prr="tags.popover.header.ref">acme/api #4412</span><span style="flex:1"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+        <div class="pin" data-ui="field" data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-prr="tags.popover.input.query">Urgent<span class="caret" data-prr="tags.popover.input.caret"></span></span><span class="mini" data-text="tertiary" style="font-size:11.5px" data-prr="tags.popover.input.count">6 / 32</span></div>
+        <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">Your tags</div>
+        <div class="it" data-ui="palette-item" data-current data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-checked data-prr="tags.popover.item.checkbox"><span>✓</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx"><mark data-ui="match" data-prr="tags.popover.item.match">urgent</mark></span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">6 PRs</span></div>
+        <div class="fnote" data-text="secondary" data-prr="tags.popover.note">“Urgent” is the same tag as “urgent”. No duplicate is created.</div>
+        <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">↑</span><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">↓</span> move</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">⏎</span> remove from this PR</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="tags.state.text">Spelling is kept as first written (spec section 8). The match is shown checked; Enter toggles it.</p>
+  </section>
+
+  <!-- too long -->
+  <section class="sc" data-ui="card" data-prr="tags.state">
+    <h3 data-prr="tags.state.title">Name too long <span class="chip high" data-ui="chip" data-tone="high" data-prr="tags.state.badge">error</span></h3>
+    <div class="stage" data-prr="tags.state.stage">
+      <div class="pop" role="dialog" aria-label="Tags for acme/api #4412" data-ui="dialog" data-prr="tags.popover">
+        <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span class="mono" data-text="secondary" data-prr="tags.popover.header.ref">acme/api #4412</span><span style="flex:1"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+        <div class="pin" data-ui="field" data-invalid data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-prr="tags.popover.input.query">needs-a-second-look-from-security<span class="caret" data-prr="tags.popover.input.caret"></span></span><span class="mini" data-ui="status-text" data-tone="bad" style="font-size:11.5px" data-prr="tags.popover.input.count">33 / 32</span></div>
+        <div class="ferr" data-ui="field-error" data-prr="tags.popover.error">Tags can be 1 to 32 characters. Shorten it to create it.</div>
+        <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">New</div>
+        <div class="it" data-ui="palette-item" data-disabled data-prr="tags.popover.item-create"><span class="ic" data-text="secondary" aria-hidden="true">+</span><span data-prr="tags.popover.item-create.label">Create</span><span data-text="secondary" data-prr="tags.popover.item-create.note">unavailable</span></div>
+        <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">⌫</span> edit</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">Esc</span> close</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="tags.state.text">The field turns red, the counter shows the overflow, Enter does nothing.</p>
+  </section>
+
+  <!-- empty -->
+  <section class="sc" data-ui="card" data-prr="tags.state">
+    <h3 data-prr="tags.state.title">No tags yet <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="tags.state.badge">empty</span></h3>
+    <div class="stage" data-prr="tags.state.stage">
+      <div class="pop" role="dialog" aria-label="Tags for acme/api #4412" data-ui="dialog" data-prr="tags.popover">
+        <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span class="mono" data-text="secondary" data-prr="tags.popover.header.ref">acme/api #4412</span><span style="flex:1"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+        <div class="pin" data-ui="field" data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-text="tertiary" data-prr="tags.popover.input.placeholder">Name your first tag…<span class="caret" data-prr="tags.popover.input.caret"></span></span></div>
+        <div class="empty" data-ui="empty" data-prr="tags.popover.empty"><b data-prr="tags.popover.empty.title">No tags yet</b><span data-prr="tags.popover.empty.hint">Type a name and press <span class="kbd" data-ui="keycap" data-prr="tags.popover.empty.key">⏎</span> to create one and add it to this PR. Tags stay on this machine; GitHub and Bitbucket never see them.</span></div>
+        <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">GitHub labels<span class="spacer"></span><span style="text-transform:none;letter-spacing:0;font-weight:var(--fw-regular)">read-only</span></div>
+        <div class="ro" data-prr="tags.popover.labels"><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" data-prr="tags.popover.labels.chip"><i class="dot" data-ui="dot" data-kind="label" data-lbl="auth"></i><span class="tx">auth</span></span><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" data-prr="tags.popover.labels.chip"><i class="dot" data-ui="dot" data-kind="label" data-lbl="bug"></i><span class="tx">bug</span></span></div>
+        <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">⏎</span> create and add</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">Esc</span> close</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="tags.state.text">First use. The labels block stays, so the popover still explains what is native.</p>
+  </section>
+
+  <!-- bulk, bitbucket -->
+  <section class="sc" data-ui="card" data-prr="tags.state">
+    <h3 data-prr="tags.state.title">3 selected, mixed <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="tags.state.badge">bulk · Tag l</span></h3>
+    <div class="stage" data-prr="tags.state.stage">
+      <div class="pop" role="dialog" aria-label="Tags for 3 selected PRs" data-ui="dialog" data-prr="tags.popover">
+        <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span data-text="secondary" data-prr="tags.popover.header.ref">3 selected PRs (GH 2 · BB 1)</span><span style="flex:1"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+        <div class="pin" data-ui="field" data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-text="tertiary" data-prr="tags.popover.input.placeholder">Find or create a tag…<span class="caret" data-prr="tags.popover.input.caret"></span></span></div>
+        <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">Your tags</div>
+        <div class="it" data-ui="palette-item" data-current data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-checked data-prr="tags.popover.item.checkbox"><span>✓</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">billing</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">all 3</span></div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-mixed data-checked data-prr="tags.popover.item.checkbox"><span>–</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">1 of 3</span></div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">flaky-test</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">none</span></div>
+        <div class="fnote" data-text="secondary" data-prr="tags.popover.note" style="margin-top:6px">Toggling a row sets it on all 3. Native labels are not shown in bulk.</div>
+        <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">⏎</span> toggle on all</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">Esc</span> close</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="tags.state.text">Same popover from the bulk bar. A dash means some of the selection has the tag.</p>
+  </section>
+
+  <!-- filter -->
+  <section class="sc" data-ui="card" data-prr="tags.state">
+    <h3 data-prr="tags.state.title">Inbox filter: Tag <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="tags.state.badge">multi-select</span></h3>
+    <div class="stage" data-prr="tags.state.stage">
+      <div style="display:grid;gap:6px;justify-items:start">
+        <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="inbox.toolbar.filter-tag">Tag: 2 ▾</span>
+        <div class="pop" role="dialog" aria-label="Filter by tag" data-ui="dialog" data-prr="tags.filter" style="width:300px">
+          <div class="pin" data-ui="field" data-surface="well" data-prr="tags.filter.input" style="margin-top:8px"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-text="tertiary" data-prr="tags.filter.input.placeholder">Find a tag…</span></div>
+          <div class="it" data-ui="palette-item" data-current data-prr="tags.filter.item"><span class="cb" data-ui="checkbox" data-checked data-prr="tags.filter.item.checkbox"><span>✓</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.filter.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><span class="n" data-text="secondary" data-prr="tags.filter.item.count">6</span></div>
+          <div class="it" data-ui="palette-item" data-prr="tags.filter.item"><span class="cb" data-ui="checkbox" data-checked data-prr="tags.filter.item.checkbox"><span>✓</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.filter.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">billing</span></span><span class="n" data-text="secondary" data-prr="tags.filter.item.count">4</span></div>
+          <div class="it" data-ui="palette-item" data-prr="tags.filter.item"><span class="cb" data-ui="checkbox" data-prr="tags.filter.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.filter.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">flaky-test</span></span><span class="n" data-text="secondary" data-prr="tags.filter.item.count">2</span></div>
+          <div class="it" data-ui="palette-item" data-prr="tags.filter.item"><span class="cb" data-ui="checkbox" data-prr="tags.filter.item.checkbox"></span><span data-text="secondary" data-prr="tags.filter.item.label">No tag</span><span class="n" data-text="secondary" data-prr="tags.filter.item.count">12</span></div>
+          <div class="pfoot" data-ui="dialog-footer" data-prr="tags.filter.footer"><span data-prr="tags.filter.footer.item">Matches any selected tag</span><span class="grow" data-prr="tags.filter.footer.item"><button class="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" data-prr="tags.filter.footer.clear">Clear</button></span></div>
+        </div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="tags.state.text">Counts are PRs in the current view. The chip shows how many tags are active.</p>
+  </section>
+</div>
+
+<!-- ================= FRAME 2: review header ================= -->
+<div class="fl" data-prr="tags.frame-title"><h2 data-prr="tags.frame-title.text">3 · Review header: tag row and the same popover from the <b data-prr="tags.frame-title.btn">+ Tag</b> button</h2><span data-text="secondary" data-prr="tags.frame-title.note">The header gets one extra row (22 px). Hotkey <span class="kbd" data-ui="keycap" data-prr="tags.frame-title.key">l</span> works on every tab.</span></div>
+<div class="frame short" data-frame="review-header" data-prr="tags.frame">
+<div data-prr="app.backdrop" aria-hidden="true"></div>
+<div class="app" data-prr="app.shell" data-screen="review-conversation">
+  <header class="topbar" data-prr="app.topbar">
+    <span data-prr="app.topbar.lights" data-ui="lights" aria-hidden="true"></span>
+    <span data-prr="app.topbar.decoration" aria-hidden="true"></span>
+    <div class="brand" data-prr="app.topbar.brand"><i data-prr="app.topbar.brand.mark"></i><span data-prr="app.topbar.brand.name">prr</span></div>
+    <nav class="nav" aria-label="Main" data-prr="app.topbar.nav">
+      <a href="inbox.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Inbox</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g i</span></a>
+      <a href="bulk.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Bulk</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g b</span></a>
+      <a href="ai-jobs.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">AI jobs</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g j</span></a>
+      <a href="metrics.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Metrics</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g m</span></a>
+      <a href="audit.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Audit log</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g l</span></a>
+      <a href="settings.html" data-prr="app.topbar.nav.item" data-ui="nav-item"><span data-prr="app.topbar.nav.item.label">Settings</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.nav.item.key">g s</span></a>
+    </nav>
+    <div class="spacer" data-prr="app.topbar.spacer"></div>
+    <div class="status" data-prr="app.topbar.status">
+      <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="app.topbar.status.queue">3 of 23 in queue</span>
+      <span data-prr="app.topbar.status.prev"><button class="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.prev.button">‹ Prev <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.prev.key">⇧N</span></button></span>
+      <span data-prr="app.topbar.status.next"><button class="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.next.button">Next PR › <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.next.key">n</span></button></span>
+      <span class="chip filter" data-ui="chip" data-tone="filter" data-prr="app.topbar.status.theme-toggle"><span data-prr="app.topbar.status.theme-toggle.label">Theme</span> <span class="kbd" data-ui="keycap" data-prr="app.topbar.status.theme-toggle.key">⇧T</span></span>
+    </div>
+  </header>
+
+  <div class="rcol" style="min-height:0" data-prr="review.body">
+    <div class="phead" data-prr="review.header">
+      <div class="l1" data-prr="review.header.title-row">
+        <span class="forge gh" data-ui="forge" data-forge="gh" data-prr="review.header.forge">GH</span><span class="mono" data-text="secondary" data-prr="review.header.ref">acme/api #4412</span>
+        <h1 data-prr="review.header.title">Rework session refresh and token rotation</h1>
+        <span class="chip low" data-ui="chip" data-tone="low" data-prr="review.header.state">Open</span>
+        <span class="chip high" data-ui="chip" data-tone="high" data-prr="review.header.risk" title="Auth path, 599 lines, no expiry tests">High risk</span>
+        <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="review.header.mode" title="No checkout: AI reads diff and fetched files only">API only</span>
+        <span class="spacer" data-prr="review.header.spacer"></span>
+        <button class="btn ok" data-ui="button" data-variant="approve" data-prr="review.header.action.approve">Approve… <span class="kbd" data-ui="keycap" data-prr="review.header.action.approve.key">⇧A</span></button>
+        <button class="btn danger" data-ui="button" data-variant="danger" data-prr="review.header.action.request-changes">Request changes… <span class="kbd" data-ui="keycap" data-prr="review.header.action.request-changes.key">⇧R</span></button>
+        <button class="btn" data-ui="button" data-prr="review.header.action.merge">Merge… <span class="kbd" data-ui="keycap" data-prr="review.header.action.merge.key">⇧M</span></button>
+        <button class="btn ghost" data-ui="button" data-variant="ghost" data-prr="review.header.action.more">⋯</button>
+      </div>
+      <div class="l2" data-prr="review.header.meta-row">
+        <span data-prr="review.header.branches"><span class="mono" data-prr="review.header.branches.head">feature/session-rotate</span> → <span class="mono" data-prr="review.header.branches.base">main</span></span>
+        <span data-prr="review.header.author">m.vries · 3 d ago</span>
+        <span data-prr="review.header.stats"><span class="add" data-ui="stat-add" data-prr="review.header.stats.added">+412</span> <span class="del" data-ui="stat-del" data-prr="review.header.stats.removed">−187</span> · 14 files</span>
+        <span data-prr="review.header.checks"><span class="ci pass" data-ui="ci" data-ci="pass" data-prr="review.header.checks.icon">✓</span> 12 checks</span>
+        <span data-prr="review.header.mergeable">Mergeable · needs 1 more approval</span>
+        <span data-prr="review.header.reviewers">Reviewers: <span class="avatar" data-ui="avatar" data-prr="review.header.reviewers.avatar">SA</span> approved · <span class="avatar" data-ui="avatar" data-author="me" data-prr="review.header.reviewers.avatar">You</span> pending</span>
+        <span class="chip ai" data-ui="chip" data-tone="ai" data-prr="review.header.ai-status">AI review done · Claude Code</span>
+      </div>
+      <div class="l3" data-prr="review.header.tag-row">
+        <span class="k" data-text="secondary" data-prr="review.header.tag-row.label">Tags</span>
+        <span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" title="Local tag · stays on this machine" data-prr="review.header.tag-row.tag"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span>
+        <button class="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" style="height:20px;padding:0 8px" data-prr="review.header.tag-row.add" aria-haspopup="dialog" aria-expanded="true">+ Tag <span class="kbd" data-ui="keycap" data-prr="review.header.tag-row.add.key">l</span></button>
+        <span class="sep" aria-hidden="true"></span>
+        <span class="k" data-text="secondary" data-prr="review.header.tag-row.label">GitHub labels</span>
+        <span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="review.header.tag-row.label-chip"><i class="dot" data-ui="dot" data-kind="label" data-lbl="auth"></i><span class="tx">auth</span></span>
+        <span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" title="GitHub label · read-only" data-prr="review.header.tag-row.label-chip"><i class="dot" data-ui="dot" data-kind="label" data-lbl="bug"></i><span class="tx">bug</span></span>
+      </div>
+      <nav class="tabs" aria-label="PR tabs" data-prr="review.tabs">
+        <a href="review-overview.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Overview</span> <span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">1</span></a>
+        <a href="review.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Files</span> <span class="chip" data-ui="chip" data-prr="review.tabs.tab.count">14</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">2</span></a>
+        <a href="review-conversation.html" aria-current="true" data-prr="review.tabs.tab" data-ui="tab" data-current><span data-prr="review.tabs.tab.label">Conversation</span> <span class="chip" data-ui="chip" data-prr="review.tabs.tab.count">8</span><span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">3</span></a>
+        <a href="review-checks.html" aria-current="false" data-prr="review.tabs.tab" data-ui="tab"><span data-prr="review.tabs.tab.label">Checks</span> <span class="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">4</span></a>
+        <span class="spacer" style="flex:1" data-prr="review.tabs.spacer"></span>
+        <span data-text="secondary" style="align-self:center;font-size:12px" data-prr="review.tabs.progress">Viewed 3 of 12 <span class="progress" data-ui="progress" style="display:inline-block;vertical-align:middle" data-prr="review.tabs.progress.bar"><i data-ui="progress-fill" data-prr="review.tabs.progress.bar.fill"></i></span></span>
+      </nav>
+    </div>
+
+    <div class="grid" data-prr="review.grid">
+      <div class="card" data-ui="card" data-surface="panel" data-prr="review.conversation">
+        <div class="ch" data-ui="card-header" data-prr="review.conversation.header"><h2 data-prr="review.conversation.header.title">Timeline</h2><span class="chip" data-ui="chip" data-prr="review.conversation.header.count">8 comments</span></div>
+        <div class="cb2" data-ui="scroll" data-prr="review.conversation.body">
+          <div class="ti" data-prr="review.conversation.event">
+            <div class="lane" data-prr="review.conversation.event.lane"><span class="avatar" data-ui="avatar" data-prr="review.conversation.event.avatar">MV</span><span class="line" data-prr="review.conversation.event.line"></span></div>
+            <div class="body" data-prr="review.conversation.event.body">
+              <div class="head" data-prr="review.conversation.event.head"><b data-prr="review.conversation.event.author">m.vries</b><span data-text="secondary" data-prr="review.conversation.event.text">opened this pull request</span><span class="spacer" data-prr="review.conversation.event.spacer"></span><time data-text="secondary" data-prr="review.conversation.event.time">3 d ago</time></div>
+              <div class="box" data-surface="well" data-prr="review.conversation.event.box">Refresh tokens now rotate on every use. The old token stays valid for a short grace period… <a href="review-overview.html" data-ui="link" data-prr="review.conversation.event.box.link">Show description</a></div>
+            </div>
+          </div>
+          <div class="ti" data-prr="review.conversation.event">
+            <div class="lane" data-prr="review.conversation.event.lane"><span class="ic" data-ui="tick" data-prr="review.conversation.event.icon">⎇</span><span class="line" data-prr="review.conversation.event.line"></span></div>
+            <div class="body" data-prr="review.conversation.event.body">
+              <div class="head" data-prr="review.conversation.event.head"><b data-prr="review.conversation.event.author">m.vries</b><span data-text="secondary" data-prr="review.conversation.event.text">pushed 7 commits</span><span class="spacer" data-prr="review.conversation.event.spacer"></span><time data-text="secondary" data-prr="review.conversation.event.time">3 d ago</time></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="hintbar" data-prr="app.hintbar">
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">j</span><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">k</span><span data-prr="app.hintbar.item.label">move</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">l</span><span data-prr="app.hintbar.item.label">tag</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">r</span><span data-prr="app.hintbar.item.label">reply</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⇧X</span><span data-prr="app.hintbar.item.label">resolve</span></span>
+    <span class="spacer" style="flex:1" data-prr="app.hintbar.spacer"></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">⌘K</span><span data-prr="app.hintbar.item.label">commands</span></span>
+    <span data-prr="app.hintbar.item"><span class="kbd" data-ui="keycap" data-prr="app.hintbar.item.key">?</span><span data-prr="app.hintbar.item.label">shortcuts</span></span>
+  </footer>
+</div>
+
+<div class="pop float" style="left: 120px; top: 184px" role="dialog" aria-label="Tags for acme/api #4412" data-ui="dialog" data-prr="tags.popover">
+  <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span class="mono" data-text="secondary" data-prr="tags.popover.header.ref">acme/api #4412</span><span class="spacer" style="flex:1" data-prr="tags.popover.header.spacer"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+  <div class="pin" data-ui="field" data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-text="tertiary" data-prr="tags.popover.input.placeholder">Find or create a tag…<span class="caret" data-prr="tags.popover.input.caret"></span></span></div>
+  <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">Your tags · 9<span class="spacer"></span><span style="text-transform:none;letter-spacing:0;font-weight:var(--fw-regular)">this machine only</span></div>
+  <div class="scr" data-ui="scroll" data-prr="tags.popover.list">
+    <i class="sthumb" aria-hidden="true"></i>
+    <div class="it" data-ui="palette-item" data-current data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-checked data-prr="tags.popover.item.checkbox"><span>✓</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">6 PRs</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">billing</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">4 PRs</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">flaky-test</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">2 PRs</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">needs-follow-up</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">3 PRs</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">security-review</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">1 PR</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">waiting-on-design</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">1 PR</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">hotfix</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">2 PRs</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">perf</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">1 PR</span></div>
+    <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">refactor</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">5 PRs</span></div>
+  </div>
+  <div class="more" data-text="tertiary" data-prr="tags.popover.more"><span aria-hidden="true">▾</span><span data-prr="tags.popover.more.text">5 more · scroll</span></div>
+  <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">GitHub labels<span class="spacer"></span><span style="text-transform:none;letter-spacing:0;font-weight:var(--fw-regular)">read-only</span></div>
+  <div class="ro" data-prr="tags.popover.labels"><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" data-prr="tags.popover.labels.chip"><i class="dot" data-ui="dot" data-kind="label" data-lbl="auth"></i><span class="tx">auth</span></span><span class="chip outline" data-ui="chip" data-tone="outline" data-kind="label" data-prr="tags.popover.labels.chip"><i class="dot" data-ui="dot" data-kind="label" data-lbl="bug"></i><span class="tx">bug</span></span></div>
+  <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">↑</span><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">↓</span> move</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">⏎</span> toggle</span><span class="grow" data-prr="tags.popover.footer.item"><span data-text="secondary">type to filter or create</span></span></div>
+</div>
+</div>
+
+<!-- ================= MANAGE (decision 106) ================= -->
+<div class="mgf" data-frame="manage" data-prr="tags.manage">
+<div class="fl" data-prr="tags.states-title"><h2 data-prr="tags.states-title.text">4 · Manage a tag: rename or delete it on all PRs</h2><span data-text="secondary" data-prr="tags.states-title.note">Decision 106. Same popover. A row shows a “⋯” button on hover or when it is the current row; <span class="kbd" data-ui="keycap" data-prr="tags.states-title.key">→</span> opens the same menu.</span></div>
+<div class="states" data-prr="tags.states">
+
+  <!-- row action menu -->
+  <section class="sc" data-ui="card" data-prr="tags.state">
+    <h3 data-prr="tags.state.title">Row actions <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="tags.state.badge">hover · ⋯ · →</span></h3>
+    <div class="stage" data-prr="tags.state.stage">
+      <div class="pop" role="dialog" aria-label="Tags for acme/api #4412" data-ui="dialog" data-prr="tags.popover">
+        <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span class="mono" data-text="secondary" data-prr="tags.popover.header.ref">acme/api #4412</span><span style="flex:1"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+        <div class="pin" data-ui="field" data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-text="tertiary" data-prr="tags.popover.input.placeholder">Find or create a tag…</span></div>
+        <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">Your tags · 9<span class="spacer"></span><span style="text-transform:none;letter-spacing:0;font-weight:var(--fw-regular)">this machine only</span></div>
+        <div class="it" data-ui="palette-item" data-current data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-checked data-prr="tags.popover.item.checkbox"><span>✓</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">6 PRs</span><button class="btn sm ghost ra" data-ui="button" data-variant="ghost" data-size="sm" aria-label="Actions for tag urgent" aria-haspopup="menu" aria-expanded="true" data-prr="tags.popover.item.actions">⋯</button></div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">billing</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">4 PRs</span></div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">flaky-test</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">2 PRs</span></div>
+        <div class="rmenu" role="menu" aria-label="Actions for tag urgent" data-ui="dialog" style="top: 134px" data-prr="tags.popover.menu">
+          <div class="it" role="menuitem" data-ui="palette-item" data-current data-prr="tags.popover.menu.item"><span data-prr="tags.popover.menu.item.label">Rename…</span><span class="keys" data-prr="tags.popover.menu.item.keys"><span class="kbd" data-ui="keycap" data-prr="tags.popover.menu.item.key">F2</span></span></div>
+          <div class="it" role="menuitem" data-ui="palette-item" data-prr="tags.popover.menu.item"><span data-ui="status-text" data-tone="bad" data-prr="tags.popover.menu.item.label">Delete tag…</span></div>
+        </div>
+        <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">↑</span><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">↓</span> move</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">→</span> actions</span><span class="grow" data-prr="tags.popover.footer.item"><span data-text="secondary">applies to all PRs</span></span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="tags.state.text">The button is hidden until hover, so the list looks the same as before. Rename and delete change the tag everywhere, not only on this PR.</p>
+  </section>
+
+  <!-- rename -->
+  <section class="sc" data-ui="card" data-prr="tags.state">
+    <h3 data-prr="tags.state.title">Rename in the row <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="tags.state.badge">inline edit</span></h3>
+    <div class="stage" data-prr="tags.state.stage">
+      <div class="pop" role="dialog" aria-label="Tags for acme/api #4412" data-ui="dialog" data-prr="tags.popover">
+        <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span class="mono" data-text="secondary" data-prr="tags.popover.header.ref">acme/api #4412</span><span style="flex:1"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+        <div class="pin" data-ui="field" data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-text="tertiary" data-prr="tags.popover.input.placeholder">Find or create a tag…</span></div>
+        <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">Your tags · 9<span class="spacer"></span><span style="text-transform:none;letter-spacing:0;font-weight:var(--fw-regular)">this machine only</span></div>
+        <div class="it" data-ui="palette-item" data-current data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-checked data-prr="tags.popover.item.checkbox"><span>✓</span></span><span class="ren" data-ui="field" data-surface="well" data-prr="tags.popover.rename"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-prr="tags.popover.rename.value">urgent-now<span class="caret" data-prr="tags.popover.rename.caret"></span></span><span class="mini" data-text="tertiary" style="font-size:11.5px" data-prr="tags.popover.rename.count">10 / 32</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">6 PRs</span></div>
+        <div class="fnote" data-text="secondary" style="margin-top:4px" data-prr="tags.popover.note">Renames “urgent” on all 6 PRs. Nothing is sent to GitHub or Bitbucket.</div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">billing</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">4 PRs</span></div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">flaky-test</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">2 PRs</span></div>
+        <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">⏎</span> save</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">Esc</span> cancel</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="tags.state.text">The chip turns into a field with the old name selected. Enter saves, Esc cancels and puts the old chip back. The same 1 to 32 character rule applies.</p>
+  </section>
+
+  <!-- rename: duplicate -->
+  <section class="sc" data-ui="card" data-prr="tags.state">
+    <h3 data-prr="tags.state.title">Rename to a name that exists <span class="chip high" data-ui="chip" data-tone="high" data-prr="tags.state.badge">error</span></h3>
+    <div class="stage" data-prr="tags.state.stage">
+      <div class="pop" role="dialog" aria-label="Tags for acme/api #4412" data-ui="dialog" data-prr="tags.popover">
+        <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span class="mono" data-text="secondary" data-prr="tags.popover.header.ref">acme/api #4412</span><span style="flex:1"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+        <div class="pin" data-ui="field" data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-text="tertiary" data-prr="tags.popover.input.placeholder">Find or create a tag…</span></div>
+        <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">Your tags · 9<span class="spacer"></span><span style="text-transform:none;letter-spacing:0;font-weight:var(--fw-regular)">this machine only</span></div>
+        <div class="it" data-ui="palette-item" data-current data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-checked data-prr="tags.popover.item.checkbox"><span>✓</span></span><span class="ren" data-ui="field" data-invalid data-surface="well" data-prr="tags.popover.rename"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-prr="tags.popover.rename.value">Billing<span class="caret" data-prr="tags.popover.rename.caret"></span></span><span class="mini" data-ui="status-text" data-tone="bad" style="font-size:11.5px" data-prr="tags.popover.rename.count">7 / 32</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">6 PRs</span></div>
+        <div class="ferr" data-ui="field-error" style="margin-top:4px" data-prr="tags.popover.error">“billing” already exists (names are compared without case). Pick another name.</div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">billing</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">4 PRs</span></div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">flaky-test</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">2 PRs</span></div>
+        <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">⏎</span> save (unavailable)</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">Esc</span> cancel</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="tags.state.text">The field turns red and Enter does nothing. Merging two tags is not offered: delete one, or add the other to those PRs.</p>
+  </section>
+
+  <!-- delete confirm -->
+  <section class="sc" data-ui="card" data-prr="tags.state">
+    <h3 data-prr="tags.state.title">Delete a tag <span class="chip outline" data-ui="chip" data-tone="outline" data-prr="tags.state.badge">inline confirm</span></h3>
+    <div class="stage" data-prr="tags.state.stage">
+      <div class="pop" role="dialog" aria-label="Tags for acme/api #4412" data-ui="dialog" data-prr="tags.popover">
+        <div class="ph" data-prr="tags.popover.header"><b data-prr="tags.popover.header.title">Tags</b><span class="mono" data-text="secondary" data-prr="tags.popover.header.ref">acme/api #4412</span><span style="flex:1"></span><span class="kbd" data-ui="keycap" data-prr="tags.popover.header.key">Esc</span></div>
+        <div class="pin" data-ui="field" data-surface="well" data-prr="tags.popover.input"><span data-text="tertiary" aria-hidden="true">#</span><span class="q" data-text="tertiary" data-prr="tags.popover.input.placeholder">Find or create a tag…</span></div>
+        <div class="gl" data-text="tertiary" data-prr="tags.popover.group-title">Your tags · 9<span class="spacer"></span><span style="text-transform:none;letter-spacing:0;font-weight:var(--fw-regular)">this machine only</span></div>
+        <div class="it" data-ui="palette-item" data-current data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-checked data-prr="tags.popover.item.checkbox"><span>✓</span></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">6 PRs</span><button class="btn sm ghost ra" data-ui="button" data-variant="ghost" data-size="sm" aria-label="Actions for tag urgent" data-prr="tags.popover.item.actions">⋯</button></div>
+        <div class="dconf" data-ui="notice" data-tone="bad" role="alertdialog" aria-label="Delete tag urgent" data-prr="tags.popover.delete-confirm">
+          <span data-prr="tags.popover.delete-confirm.text">Delete <span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag"><span class="g" aria-hidden="true">#</span><span class="tx">urgent</span></span> everywhere? It is removed from <b>6 PRs</b> (GH 4 · BB 2) on this machine. GitHub and Bitbucket are not touched. This cannot be undone.</span>
+          <div class="acts" data-prr="tags.popover.delete-confirm.actions"><button class="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" data-prr="tags.popover.delete-confirm.cancel">Cancel <span class="kbd" data-ui="keycap" data-prr="tags.popover.delete-confirm.cancel.key">Esc</span></button><button class="btn sm danger" data-ui="button" data-variant="danger" data-size="sm" data-prr="tags.popover.delete-confirm.confirm">Delete tag <span class="kbd" data-ui="keycap" data-prr="tags.popover.delete-confirm.confirm.key">⏎</span></button></div>
+        </div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">billing</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">4 PRs</span></div>
+        <div class="it" data-ui="palette-item" data-prr="tags.popover.item"><span class="cb" data-ui="checkbox" data-prr="tags.popover.item.checkbox"></span><span class="chip acc" data-ui="chip" data-tone="accent" data-kind="tag" data-prr="tags.popover.item.chip"><span class="g" aria-hidden="true">#</span><span class="tx">flaky-test</span></span><span class="n" data-text="secondary" data-prr="tags.popover.item.count">2 PRs</span></div>
+        <div class="pfoot" data-ui="dialog-footer" data-prr="tags.popover.footer"><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">⇥</span> switch button</span><span data-prr="tags.popover.footer.item"><span class="kbd" data-ui="keycap" data-prr="tags.popover.footer.item.key">Esc</span> keep it</span></div>
+      </div>
+    </div>
+    <p class="why" data-text="secondary" data-prr="tags.state.text">The confirm opens under the row and names the PR count. Focus starts on Cancel, so Enter alone never deletes. A tag on one PR says “1 PR”; a tag on none says it is not used and deletes at once.</p>
+  </section>
+</div>
+</div>
+
+<div class="note" data-prr="tags.notes">
+  <p data-text="secondary" data-prr="tags.notes.item"><b>Notes.</b> A Bitbucket PR shows no "GitHub labels" block anywhere (Bitbucket has no labels; the forge reports it through <span class="mono">caps</span>). Tag text is 1 to 32 characters, trimmed, case kept, compared case-insensitively. Tags have no colour on purpose: colour is already used for risk, CI and AI.</p>
+  <p data-text="secondary" data-prr="tags.notes.item"><b>Label colours.</b> The small dots on native GitHub labels use raw colour values (sample values here). GitHub sends a colour with every label, so they come from the forge and are not prr theme tokens; a theme does not restyle them. They are kept in one commented block in this file's style section (the "NATIVE FORGE LABEL COLOURS" comment); every other colour on this page is a token. Long tag lists scroll inside the popover (inbox and review header use the same popover): the last row is cut off, a thin scrollbar shows and a "N more" line counts the hidden tags.</p>
+</div>
+
+</body>
+</html>
