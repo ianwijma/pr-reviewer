@@ -4,6 +4,7 @@ import type { CiState } from "../../generated/CiState";
 import type { Forge } from "../../generated/Forge";
 import type { InboxSort } from "../../generated/InboxSort";
 import { useScope } from "../../keys/KeysProvider";
+import { TagFilter } from "../../tags/TagFilter";
 import { relativeAgo } from "../../shell/time";
 import {
   type AgeBucket,
@@ -119,13 +120,14 @@ const FORGE_OPTS: Opt[] = [
   { key: "bitbucket", label: "Bitbucket" },
 ];
 
-const LATER_FILTERS = ["Risk", "AI review", "Tag"] as const;
+const LATER_FILTERS = ["Risk", "AI review"] as const;
 
 export function Toolbar({
   filters,
   setFilters,
   repos,
   authors,
+  tagOptions,
   sort,
   setSort,
   staleSince,
@@ -135,6 +137,8 @@ export function Toolbar({
   setFilters: (f: Filters) => void;
   repos: string[];
   authors: string[];
+  /** Local tags of the PRs in the current view, with counts (the Tag filter list). */
+  tagOptions: { tags: Array<{ tag: string; count: number }>; none: number };
   sort: InboxSort;
   setSort: (s: InboxSort) => void;
   /** ms of the last sync when it is older than two poll intervals, else null. */
@@ -161,6 +165,7 @@ export function Toolbar({
           {name} ▾
         </span>
       ))}
+      <TagFilter value={{ tags: filters.tags, noTag: filters.noTag }} options={tagOptions} onChange={(v) => setFilters({ ...filters, tags: v.tags, noTag: v.noTag })} />
       {filtersActive(filters) && (
         <button type="button" className="chip outline" data-ui="chip" data-tone="outline" onClick={() => setFilters(NO_FILTERS)} data-prr="inbox.toolbar.filter-clear">
           Clear

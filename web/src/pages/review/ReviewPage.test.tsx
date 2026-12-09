@@ -1030,6 +1030,45 @@ describe("Tasks (M4 step 16)", () => {
   });
 });
 
+describe("Tags (M4 step 17)", () => {
+  const withLabels = { summary: { ...PR, labels: [{ name: "auth", color: "0e8a16" }, { name: "bug", color: "d73a4a" }] }, localTags: ["urgent"] };
+
+  it("the header has a tag row: tags, + Tag and, on GitHub, the native labels", async () => {
+    renderReview({ detail: withLabels, files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.header.tag-row")).toHaveLength(1);
+    expect(q("review.header.tag-row.tag").map((t) => t.textContent)).toEqual(["#urgent"]);
+    expect(q("review.header.tag-row.add")[0]).toHaveTextContent("+ Tag");
+    expect(q("review.header.tag-row.label-chip").map((t) => t.textContent)).toEqual(["auth", "bug"]);
+  });
+
+  it("a Bitbucket PR shows no labels in the tag row", async () => {
+    renderReview({ detail: { ...withLabels, summary: { ...withLabels.summary, ref: { ...PR.ref, forge: "bitbucket" } } }, files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.header.tag-row.tag")).toHaveLength(1);
+    expect(q("review.header.tag-row.label-chip")).toHaveLength(0);
+  });
+
+  it("+ Tag opens the popover; a toggle is saved at once", async () => {
+    const { calls } = renderReview({ detail: withLabels, files: [file("src/a.ts")] });
+    await loaded();
+    fireEvent.click(q("review.header.tag-row.add")[0]!);
+    const dialog = await screen.findByRole("dialog", { name: `Tags for ${PR.repo} #7` });
+    expect(dialog).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Find or create a tag"), { target: { value: "hotfix" } });
+    fireEvent.keyDown(within(dialog).getByLabelText("Find or create a tag"), { key: "Enter" });
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path.endsWith("/tags"))).toBe(true));
+    expect(calls.find((c) => c.method === "PUT" && c.path.endsWith("/tags"))?.body).toEqual({ tags: ["urgent", "hotfix"] });
+  });
+
+  it.each(["files", "overview", "conversation", "checks"])("l opens the tag popover on the %s tab", async (tab) => {
+    renderReview({ path: `/pr/${encodeURIComponent(KEY)}?tab=${tab}`, detail: withLabels, files: [file("src/a.ts")] });
+    await loaded();
+    press("l");
+    expect(await screen.findByRole("dialog", { name: `Tags for ${PR.repo} #7` })).toBeInTheDocument();
+  });
+});
+
 describe("hooks", () => {
   it.each(["files", "overview", "conversation", "checks"])("every element of the %s tab carries a data-prr hook", async (tab) => {
     const { utils } = renderReview({ path: `/pr/${encodeURIComponent(KEY)}?tab=${tab}`, detail: { myLastReviewSha: "old2222" } });

@@ -3,6 +3,7 @@ import type { CiState } from "../../generated/CiState";
 import type { MyState } from "../../generated/MyState";
 import type { PrSummary } from "../../generated/PrSummary";
 import type { ReviewDecision } from "../../generated/ReviewDecision";
+import { RowTags } from "../../tags/TagChips";
 import { ForgeLogo } from "./ForgeLogo";
 import { shortAge } from "./model";
 
@@ -87,7 +88,8 @@ export function Row({
           <span className="repo" data-prr="inbox.list.row.title.repo">{pr.repo} #{pr.ref.number}</span>
           <b className="cursor-pointer" onClick={onOpen} data-prr="inbox.list.row.title.text">{pr.title}</b>
         </span>
-        {pr.draft && <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.draft">Draft</span>}
+        <RowTags tags={pr.localTags} labels={pr.labels} />
+        {pr.draft &&<span className="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.draft">Draft</span>}
         {review && <span className={`chip ${REVIEW_TONE[pr.reviewDecision].cls}`} data-ui="chip" data-tone={REVIEW_TONE[pr.reviewDecision].tone} data-prr="inbox.list.row.title.review">{review}</span>}
       </div>
       <div className="who" data-prr="inbox.list.row.author">

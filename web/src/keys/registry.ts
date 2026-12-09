@@ -41,6 +41,7 @@ export const GLOBAL_GROUP = "Global";
 export const INBOX_GROUP = "Inbox";
 export const REVIEW_GROUP = "PR review";
 export const AUDIT_GROUP = "Audit log";
+export const TAGS_GROUP = "Tag popover";
 
 const sections = [
   "Review requested",
@@ -72,6 +73,8 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   { id: "inbox.done", keys: "e", label: "Mark done / undone", scope: "inbox", group: INBOX_GROUP },
   { id: "inbox.snooze", keys: "s", label: "Snooze", scope: "inbox", group: INBOX_GROUP },
   { id: "inbox.filters", keys: "f", label: "Open on GitHub", scope: "inbox", group: INBOX_GROUP },
+  // Local tags (M4, decision 101): `l` opens the tag popover on the current row (or the selection).
+  { id: "inbox.tag", keys: "l", label: "Tag the PR (local tags)", scope: "inbox", group: INBOX_GROUP },
   ...sections.map<Shortcut>((name, i) => ({
     id: `inbox.section.${i + 1}`,
     keys: String(i + 1),
@@ -94,10 +97,13 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
       ["inbox.request-changes", "Shift+R", "Request changes"],
       ["inbox.merge", "Shift+M", "Merge"],
       ["inbox.comment", "c", "Comment"],
-      ["inbox.label", "l", "Label"],
       ["inbox.pin", "p", "Pin"],
     ] as const
   ).map<Shortcut>(([id, keys, label]) => ({ id, keys, label, scope: "inbox", group: INBOX_GROUP, later: true })),
+
+  // Tag popover (M4, decision 106): `→` on a tag row opens Rename / Delete for that tag on all PRs. The popover
+  // handles the key itself (it only acts at the end of the text box), so this entry is listed, never bound.
+  { id: "tags.actions", keys: "ArrowRight", label: "Tag popover: actions for the tag (rename, delete)", scope: "overlay", group: TAGS_GROUP },
 
   // Audit log (M3): the page supplies the handlers. `/` focuses the action filter through the
   // page's own handler for `search.focus`.
@@ -120,6 +126,8 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   })),
   // Tasks (M4, decision 105; Bitbucket only). The chord comes before `t` (filter files), as `g c` does before `c`.
   { id: "review.task-new", keys: "g t", label: "New task (on the focused comment, Bitbucket)", scope: "review", group: REVIEW_GROUP },
+  // Local tags (M4, decision 101): `l` works on every tab; the popover is the same as in the inbox.
+  { id: "review.tag", keys: "l", label: "Tag the PR (local tags)", scope: "review", group: REVIEW_GROUP },
   { id: "review.viewed", keys: "v", label: "Mark file viewed, jump to next unviewed", scope: "review", group: REVIEW_GROUP },
   { id: "review.interdiff", keys: "i", label: "Toggle since my review / all", scope: "review", group: REVIEW_GROUP },
   { id: "review.layout", keys: "u", label: "Toggle split / unified", scope: "review", group: REVIEW_GROUP },
@@ -167,7 +175,8 @@ export function displayKeys(keys: string): string {
       press
         .replace(/^\$mod\+/, isMac() ? "⌘" : "Ctrl ")
         .replace(/Shift\+/, "⇧")
-        .replace("Escape", "Esc"),
+        .replace("Escape", "Esc")
+        .replace("ArrowRight", "→"),
     )
     .join(" ");
 }

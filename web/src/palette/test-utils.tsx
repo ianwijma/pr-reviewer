@@ -48,6 +48,7 @@ export function pr(n: number, repo: string, title: string): PrSummary {
     reviewDecision: "none",
     myState: "new",
     labels: [],
+    localTags: [],
     sections: ["reviewRequested"],
   } as unknown as PrSummary;
 }

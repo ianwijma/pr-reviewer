@@ -49,6 +49,10 @@ export interface Filters {
   ci: CiState | null;
   draft: Tri;
   age: AgeBucket | null;
+  /** Local tags (multi-select, matches any, case-insensitive). */
+  tags: string[];
+  /** The "No tag" entry of the Tag filter: PRs without any local tag. */
+  noTag: boolean;
   search: string;
 }
 
@@ -61,6 +65,8 @@ export const NO_FILTERS: Filters = {
   ci: null,
   draft: "any",
   age: null,
+  tags: [],
+  noTag: false,
   search: "",
 };
 
@@ -86,7 +92,31 @@ export function ageBucket(pr: PrSummary, now: number): AgeBucket {
 }
 
 export function filtersActive(f: Filters): boolean {
-  return (Object.keys(NO_FILTERS) as Array<keyof Filters>).some((k) => f[k] !== NO_FILTERS[k]);
+  return (Object.keys(NO_FILTERS) as Array<keyof Filters>).some((k) => (k === "tags" ? f.tags.length > 0 : f[k] !== NO_FILTERS[k]));
+}
+
+/** The Tag filter: with tags and/or "No tag" selected a PR must match any of them; none selected keeps every PR. */
+export function matchesTags(pr: PrSummary, f: Pick<Filters, "tags" | "noTag">): boolean {
+  if (f.tags.length === 0 && !f.noTag) return true;
+  if (f.noTag && pr.localTags.length === 0) return true;
+  const wanted = f.tags.map((t) => t.toLowerCase());
+  return pr.localTags.some((t) => wanted.includes(t.toLowerCase()));
+}
+
+/** Tags on the given PRs with how many PRs carry each (spelling of the first PR that has it), sorted by name. */
+export function tagCounts(prs: ReadonlyArray<PrSummary>): { tags: Array<{ tag: string; count: number }>; none: number } {
+  const map = new Map<string, { tag: string; count: number }>();
+  let none = 0;
+  for (const pr of prs) {
+    if (pr.localTags.length === 0) none += 1;
+    for (const tag of new Set(pr.localTags.map((t) => t.toLowerCase()))) {
+      const spelled = pr.localTags.find((t) => t.toLowerCase() === tag) ?? tag;
+      const hit = map.get(tag);
+      if (hit) hit.count += 1;
+      else map.set(tag, { tag: spelled, count: 1 });
+    }
+  }
+  return { tags: [...map.values()].sort((a, b) => a.tag.localeCompare(b.tag)), none };
 }
 
 function matchesSearch(pr: PrSummary, query: string): boolean {
@@ -110,6 +140,7 @@ export function filterPrs(prs: ReadonlyArray<PrSummary>, f: Filters, now: number
       (f.ci === null || pr.ciState === f.ci) &&
       triOk(f.draft, pr.draft) &&
       (f.age === null || ageBucket(pr, now) === f.age) &&
+      matchesTags(pr, f) &&
       matchesSearch(pr, f.search),
   );
 }

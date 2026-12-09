@@ -14,6 +14,7 @@ import {
 } from "./model";
 import { MoreMenu } from "./MoreMenu";
 import { ActionButton, Avatar, Stat } from "./parts";
+import { TagRow } from "./TagRow";
 import { OWN_PR_TIP, viewerIsAuthor } from "./writeModel";
 
 const STATE_CHIP = {
@@ -115,6 +116,7 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
         </span>
         <span className="chip ai" data-ui="chip" data-tone="ai" data-disabled="" title="AI review comes in a later version" data-prr="review.header.ai-status">AI review · not started</span>
       </div>
+      <TagRow detail={detail} prKey={prKey} />
       <nav className="tabs" aria-label="PR tabs" data-prr="review.tabs">
         {reviewTabs(detail.caps).map((t) => (
           <a

@@ -244,9 +244,11 @@ describe("toolbar", () => {
     renderInbox({ prs: three() });
     await screen.findByText("Newest activity");
     const chips = Array.from(document.querySelectorAll('[data-prr="inbox.toolbar.filter"]'));
-    for (const name of ["Risk", "AI review", "Tag"]) {
+    for (const name of ["Risk", "AI review"]) {
       expect(chips.find((c) => c.textContent?.startsWith(name))).toHaveAttribute("data-disabled");
     }
+    // M4: the Tag filter is live (decision 101).
+    expect(document.querySelector('[data-prr="inbox.toolbar.filter-tag"]')).not.toHaveAttribute("data-disabled");
     for (const g of document.querySelectorAll('[data-prr="inbox.toolbar.group-value"]')) expect(g).toHaveAttribute("data-disabled");
     const ai = document.querySelector('[data-prr="inbox.bulkbar.action.ai-review"]');
     expect(ai).toBeDisabled();
@@ -523,5 +525,43 @@ describe("states", () => {
     const { utils } = renderInbox({ prs: [], syncedAt: null });
     await screen.findByLabelText("Loading pull requests");
     expectAllHooked(utils.container);
+  });
+});
+
+describe("local tags (M4)", () => {
+  const tagged = () => [
+    makePr(1, { title: "Tagged one", localTags: ["urgent"], labels: [{ name: "bug", color: "d73a4a" }] }),
+    makePr(2, { title: "Plain two" }),
+  ];
+
+  it("rows show tag chips before the native labels", async () => {
+    renderInbox({ prs: tagged() });
+    await screen.findByText("Tagged one");
+    const row = document.querySelector('[data-key="github:github.com:acme:web:1"]')!;
+    const chips = Array.from(row.querySelectorAll('[data-prr="inbox.list.row.tags"] > [data-ui="chip"]')).map((c) => c.getAttribute("data-kind"));
+    expect(chips).toEqual(["tag", "label"]);
+    expect(document.querySelector('[data-key="github:github.com:acme:web:2"] [data-prr="inbox.list.row.tags"]')).toBeNull();
+  });
+
+  it("l opens the tag popover on the current row", async () => {
+    renderInbox({ prs: tagged() });
+    await screen.findByText("Tagged one");
+    press("l");
+    const dialog = await screen.findByRole("dialog", { name: "Tags for acme/web #1" });
+    expect(within(dialog).getByText("Tags")).toBeInTheDocument();
+    expect(within(dialog).getByText("bug")).toBeInTheDocument();
+  });
+
+  it("the Tag filter narrows the list to PRs with any selected tag", async () => {
+    renderInbox({ prs: tagged() });
+    await screen.findByText("Plain two");
+    fireEvent.click(document.querySelector('[data-prr="inbox.toolbar.filter-tag"]')!);
+    const dialog = await screen.findByRole("dialog", { name: "Filter by tag" });
+    fireEvent.click(within(dialog).getByRole("option", { name: /urgent/ }));
+    await waitFor(() => expect(screen.queryByText("Plain two")).toBeNull());
+    expect(screen.getByText("Tagged one")).toBeInTheDocument();
+    expect(document.querySelector('[data-prr="inbox.toolbar.filter-tag"]')).toHaveTextContent("Tag: 1");
+    fireEvent.click(within(dialog).getByRole("option", { name: /No tag/ }));
+    await waitFor(() => expect(screen.getByText("Plain two")).toBeInTheDocument());
   });
 });
