@@ -74,7 +74,7 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
         <span className="spacer" data-prr="review.header.spacer" />
         <ActionButton prr="review.header.action.approve" variant="ok" keyHint="⇧A" disabled={!open || own} title={own ? OWN_PR_TIP : undefined} onClick={onApprove}>Approve…</ActionButton>
         <ActionButton prr="review.header.action.request-changes" variant="danger" keyHint="⇧R" disabled={!open || own} title={own ? OWN_PR_TIP : undefined} onClick={onRequestChanges}>Request changes…</ActionButton>
-        <ActionButton prr="review.header.action.merge" keyHint="⇧M" disabled={!open} title={open ? undefined : "Only an open pull request can be merged"} onClick={onMerge}>Merge…</ActionButton>
+        <ActionButton prr="review.header.action.merge" variant="ghost" keyHint="⇧M" disabled={!open} title={open ? undefined : "Only an open pull request can be merged"} onClick={onMerge}>Merge…</ActionButton>
         <MoreMenu detail={detail} prKey={prKey} />
       </div>
       <div className="l2" data-prr="review.header.meta-row">

@@ -10,6 +10,12 @@
 [data-screen="audit"] table.t td.pr .mono { margin-right: 8px; }
 [data-screen="audit"] table.t td.link { text-align: right; }
 [data-screen="audit"] .res { display: inline-flex; align-items: center; gap: 8px; }
-[data-screen="audit"] .ph .chip.filter select { appearance: none; background: transparent; border: 0; color: inherit; font: inherit; padding: 0 2px; margin: 0; cursor: pointer; max-width: 16em; }
-[data-screen="audit"] .ph .chip.filter select:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+/* A filter is a drop-down control: a bordered chip with a chevron, sized to its current choice (audit.html: "Action: all ▾"). */
+[data-screen="audit"] .ph .chip.filter { cursor: pointer; box-shadow: inset 0 0 0 1px var(--border); }
+[data-screen="audit"] .ph .chip.filter:hover { box-shadow: inset 0 0 0 1px var(--text-3, var(--border)); }
+[data-screen="audit"] .ph .chip.filter:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+[data-screen="audit"] .ph .chip.filter label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+[data-screen="audit"] .ph .chip.filter label::after { content: "▾"; font-size: 10px; color: var(--text-3, currentColor); pointer-events: none; }
+[data-screen="audit"] .ph .chip.filter select { appearance: none; background: transparent; border: 0; color: inherit; font: inherit; padding: 0 2px; margin: 0; cursor: pointer; max-width: 16em; field-sizing: content; outline: 0; }
+[data-screen="audit"] .ph .chip.filter select option { background: var(--surface); color: var(--text); }
 [data-screen="audit"] .emp { padding: 32px 12px; text-align: center; }

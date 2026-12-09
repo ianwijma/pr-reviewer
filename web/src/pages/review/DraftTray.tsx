@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useDeleteDraft, useDiscardDrafts, useDrafts, useUpdateDraft } from "../../api/drafts";
 import { useAppState } from "../../api/hooks";
 import type { Draft } from "../../generated/Draft";
+import { useComposerOpen } from "./context";
 import { draftLocation, firstLine, noteText, STALE_REASON } from "./writeModel";
 
 const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -27,7 +28,7 @@ function Chip({ d }: { d: Draft }) {
   );
 }
 
-function Row({ prKey, d }: { prKey: string; d: Draft }) {
+function Row({ prKey, d, note }: { prKey: string; d: Draft; note: string }) {
   const update = useUpdateDraft(prKey);
   const del = useDeleteDraft(prKey);
   const [editing, setEditing] = useState(false);
@@ -106,6 +107,7 @@ function Row({ prKey, d }: { prKey: string; d: Draft }) {
       ) : (
         <div className="body" data-prr="review.drafts.row.text">{d.body}</div>
       )}
+      <div className="disclosure" data-text="tertiary" style={{ fontSize: 11.5, fontStyle: "italic" }} data-prr="review.drafts.row.disclosure">{note}</div>
       {d.state === "failed" && d.error && (
         <div role="alert" style={{ fontSize: 12, padding: "4px 8px" }} data-ui="notice" data-tone="bad" data-prr="review.drafts.row.failure">{d.error}</div>
       )}
@@ -123,6 +125,8 @@ export function DraftTray({ prKey, onSubmit }: DraftTrayProps) {
   const drafts = useDrafts(prKey).data ?? [];
   const discard = useDiscardDrafts(prKey);
   const note = noteText(useAppState().data?.disclosureNote);
+  // One filled button per view: an open comment box owns it.
+  const composerOpen = useComposerOpen();
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const n = drafts.length;
@@ -133,7 +137,7 @@ export function DraftTray({ prKey, onSubmit }: DraftTrayProps) {
       {expanded && (
         <div className="dlist" data-prr="review.drafts.rows">
           {drafts.map((d) => (
-            <Row key={d.id} prKey={prKey} d={d} />
+            <Row key={d.id} prKey={prKey} d={d} note={note} />
           ))}
         </div>
       )}
@@ -158,9 +162,6 @@ export function DraftTray({ prKey, onSubmit }: DraftTrayProps) {
           !expanded && drafts.map((d) => <Chip key={d.id} d={d} />)
         )}
       </div>
-      <span data-text="tertiary" style={{ fontSize: 11.5 }} data-prr="review.drafts.note">
-        Each will end with: <i data-prr="review.drafts.note.text">{note}</i>
-      </span>
       {confirming ? (
         <span className="confirm" role="group" aria-label="Confirm discard" data-prr="review.drafts.discard.confirm">
           <span style={{ fontSize: 12 }} data-prr="review.drafts.discard.confirm.text">Discard {n} {n === 1 ? "draft" : "drafts"}?</span>
@@ -192,7 +193,14 @@ export function DraftTray({ prKey, onSubmit }: DraftTrayProps) {
           Discard all
         </button>
       )}
-      <button type="button" className="btn primary" data-ui="button" data-variant="primary" onClick={onSubmit} data-prr="review.drafts.submit">
+      <button
+        type="button"
+        className={`btn${composerOpen ? "" : " primary"}`}
+        data-ui="button"
+        data-variant={composerOpen ? undefined : "primary"}
+        onClick={onSubmit}
+        data-prr="review.drafts.submit"
+      >
         Submit review… <span className="kbd" data-ui="keycap" data-prr="review.drafts.submit.key">⇧S</span>
       </button>
     </div>

@@ -48,6 +48,12 @@ const PAT_MESSAGE: &str = "Resource not accessible by personal access token";
 const MERGE_PERMISSION_MESSAGE: &str = "Your token lacks Contents: write (for merging). Add it to \
      the token on GitHub, then replace the token in Settings > Accounts.";
 
+/// GitHub's `mergePullRequest` error when `expectedHeadOid` no longer matches the head.
+const HEAD_MODIFIED_MESSAGE: &str = "Head branch was modified";
+
+const MERGE_HEAD_MOVED_MESSAGE: &str =
+    "New commits were pushed since you loaded this PR. Reload to see them.";
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -1110,7 +1116,19 @@ async fn merge(
             {
                 tracing::warn!("could not set the contents-write flag: {db_err}");
             }
+            // GitHub refuses a merge whose expectedHeadOid is no longer the head.
+            let head_moved = matches!(
+                &e,
+                ForgeError::Http { message, .. } if message.contains(HEAD_MODIFIED_MESSAGE)
+            );
             let err = failed(&st, &cx, AuditAction::PrMerge, "Merge failed".to_owned(), e).await;
+            if head_moved {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "headChanged",
+                    MERGE_HEAD_MOVED_MESSAGE,
+                ));
+            }
             if permission {
                 return Err(ApiError::new(
                     StatusCode::FORBIDDEN,

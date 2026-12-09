@@ -919,6 +919,27 @@ async fn merge_options_and_merge() {
 }
 
 #[tokio::test]
+async fn a_merge_on_a_moved_head_is_a_409_with_the_reload_message() {
+    let (fake, env) = ready().await;
+    mount(
+        &fake,
+        "mutation MergePr",
+        None,
+        gql_err("Head branch was modified. Review and try the merge again."),
+    )
+    .await;
+    let (s, v) = env.post(&pr("/merge"), &merge_request("squash")).await;
+    assert_eq!(s, 409, "{v}");
+    assert_eq!(v["code"], "headChanged");
+    assert_eq!(
+        v["error"],
+        "New commits were pushed since you loaded this PR. Reload to see them."
+    );
+    let rows = env.audit().await;
+    assert_eq!(rows[0].result, AuditResult::Failed);
+}
+
+#[tokio::test]
 async fn a_merge_denied_by_the_token_sets_the_flag_until_the_token_is_replaced() {
     let (fake, env) = ready().await;
     mount(&fake, "query MergeOptions", None, merge_options_answer()).await;

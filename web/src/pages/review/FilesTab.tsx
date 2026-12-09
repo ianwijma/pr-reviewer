@@ -3,7 +3,7 @@ import { useCallback, useImperativeHandle, useMemo, useState, type KeyboardEvent
 import { useCreateDraft, useDrafts } from "../../api/drafts";
 import { fetchFileSides, useFileSides, useReloadPr, type FileSidesRequest } from "../../api/hooks";
 import { DiffView, type DiffAnnotationInput, type DiffFile, type DiffLineRange, type DiffViewHandle } from "../../diff/DiffView";
-import { hunkStarts } from "../../diff/patch";
+import { commentableLine, hunkStarts, type HunkRanges } from "../../diff/patch";
 import type { DiffLayout } from "../../generated/DiffLayout";
 import type { DiffRange } from "../../generated/DiffRange";
 import type { DiffRangeKind } from "../../generated/DiffRangeKind";
@@ -138,6 +138,8 @@ export interface FilesTabProps {
   /** What the keys `c`, Shift+C and `s` call. */
   actionsRef?: Ref<FilesActions>;
   threads: Thread[];
+  /** Hunk ranges of the PR diff (base..head) per file: the only lines GitHub takes a comment on. */
+  prRanges: ReadonlyMap<string, HunkRanges>;
   now: number;
 }
 
@@ -234,11 +236,17 @@ export function FilesTab(p: FilesTabProps) {
   };
   const openRange = (r: DiffLineRange, suggest = false) => open(rangeTarget(r), suggest);
   /** The line `c` acts on: the selection, else the first line of the current hunk. */
+  const sinceReview = p.rangeKind === "sinceReview";
+  const commentable = useCallback(
+    (path: string, side: "left" | "right", line: number) => commentableLine(p.prRanges, sinceReview, path, side, line),
+    [p.prRanges, sinceReview],
+  );
   const keyRange = (): DiffLineRange | null => {
     if (selection && selection.path === curPath) return selection;
     const start = cur?.patch ? hunkStarts(cur.patch)[p.hunk.index] : undefined;
     if (!cur || !start) return null;
     const side = start.side === "deletions" ? "left" : "right";
+    if (!commentable(cur.file.path, side, start.line)) return null;
     return { path: cur.file.path, side, start: start.line, end: start.line, endSide: side };
   };
   useImperativeHandle(
@@ -382,6 +390,7 @@ export function FilesTab(p: FilesTabProps) {
         continuous={p.continuous}
         currentPath={cur?.file.path}
         annotations={annotations}
+        commentable={commentable}
         onVisibleFileChange={p.onVisibleFileChange}
         onComment={(r) => openRange(r)}
         onSelectionChange={setSelection}

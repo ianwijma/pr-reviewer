@@ -59,8 +59,9 @@ const entry = (id: number, at: string, over: Record<string, unknown>) => ({
   ...over,
 });
 
-test("@shots audit log screenshot", async ({ browser }) => {
-  const { context, page } = await openApp(browser);
+for (const scheme of ["light", "dark"] as const) {
+test(`@shots audit log screenshot ${scheme}`, async ({ browser }) => {
+  const { context, page } = await openApp(browser, scheme);
   await connect(page);
   const entries = [
     entry(5, "2026-12-08T10:42:18", {}),
@@ -84,6 +85,7 @@ test("@shots audit log screenshot", async ({ browser }) => {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(300);
   fs.mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: path.join(dir, `${process.env.AUDIT_SHOT ?? "audit-log"}.png`) });
+  await page.screenshot({ path: path.join(dir, `${process.env.AUDIT_SHOT ?? "audit-log"}${scheme === "dark" ? "-dark" : ""}.png`) });
   await context.close();
 });
+}

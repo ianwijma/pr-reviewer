@@ -52,6 +52,35 @@ for (const scheme of ["light", "dark"] as const) {
     await q("review.drafts.toggle").click();
     await expect(q("review.drafts.row")).toHaveCount(2);
     await shot(page, `draft-tray${sfx}`);
+    await q("review.drafts.toggle").click();
+
+    // Drafts that were written on an older head (the fake cannot push a commit, so the list answer is marked).
+    const staleList = /\/api\/prs\/[^/]+\/drafts$/;
+    await page.route(staleList, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const res = await route.fetch();
+      const list = (await res.json()) as Array<Record<string, unknown>>;
+      return route.fulfill({ response: res, json: list.map((d) => ({ ...d, stale: true })) });
+    });
+    await page.reload();
+    await expect(q("review.stale")).toBeVisible();
+    await shot(page, `stale-drafts-banner${sfx}`);
+    await page.unroute(staleList);
+    await page.reload();
+    await expect(q("review.drafts.title")).toContainText("Drafts 2");
+
+    // The comment box on a line: its Add to drafts is the only filled button on the screen.
+    await page.goto(`/pr/${pk}?tab=files`);
+    await expect(q("review.header.title")).toBeVisible();
+    await expect(page.locator("diffs-container [data-line]").first()).toBeVisible();
+    await page.locator("body").click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press("c");
+    await expect(q("review.composer")).toBeVisible();
+    await q("review.composer.input.field").fill("Could this be a const?");
+    await shot(page, `composer-line${sfx}`);
+    await page.keyboard.press("Escape");
+    await page.goto(`/pr/${pk}?tab=overview`);
+    await expect(q("review.drafts.title")).toContainText("Drafts 2");
 
     await page.keyboard.press("Shift+S");
     await expect(q("confirm.dialog")).toBeVisible();
@@ -68,11 +97,34 @@ for (const scheme of ["light", "dark"] as const) {
     await shot(page, `merge-dialog${sfx}`);
     await page.keyboard.press("Escape");
 
+    // The options describe a newer head than the one on screen (answer rewritten in the browser).
+    const optsUrl = /\/api\/prs\/[^/]+\/merge-options$/;
+    await page.route(optsUrl, async (route) => {
+      const res = await route.fetch();
+      const body = (await res.json()) as Record<string, unknown>;
+      return route.fulfill({ response: res, json: { ...body, headSha: "9".repeat(40) } });
+    });
+    await page.keyboard.press("Shift+M");
+    await expect(q("merge-blocked.gates.item.reload")).toBeVisible();
+    await shot(page, `merge-head-changed${sfx}`);
+    await page.keyboard.press("Escape");
+    await page.unroute(optsUrl);
+
     await page.goto(`/pr/${key(2)}?tab=overview`);
     await expect(q("review.header.title")).toBeVisible();
     await page.keyboard.press("Shift+M");
     await expect(q("merge-blocked.footer.merge")).toBeVisible();
     await shot(page, `merge-blocked${sfx}`);
+    await page.keyboard.press("Escape");
+
+    // Sandbox #4: the viewer approved it, so the More menu offers to withdraw the approval.
+    await page.goto(`/pr/${key(4)}?tab=overview`);
+    await expect(q("review.header.title")).toBeVisible();
+    await q("review.header.action.more").click();
+    await q("review.header.more.menu.withdraw").click();
+    await expect(q("review.header.more.menu.withdraw.dialog")).toBeVisible();
+    await q("review.header.more.menu.withdraw.input").fill("Found a problem in the retry loop, withdrawing until it is fixed.");
+    await shot(page, `withdraw-dialog${sfx}`);
     await context.close();
   });
 }

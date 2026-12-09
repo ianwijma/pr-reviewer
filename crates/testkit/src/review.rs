@@ -757,15 +757,27 @@ async fn mount_write(server: &MockServer) {
                         );
                     }
                 };
+                // The squash headline is the PR's own title, like GitHub's viewerMergeHeadlineText.
+                let (title, squash_body) = if number == 2 {
+                    (
+                        "Threads: inline review conversation",
+                        "* Start an inline review thread\n* Answer it",
+                    )
+                } else {
+                    (
+                        "Small change: two files",
+                        "* Add the first file\n* Add the second file",
+                    )
+                };
                 let pr = json!({
                     "state": "OPEN", "isDraft": false,
                     "mergeable": "MERGEABLE", "mergeStateStatus": state, "reviewDecision": decision,
                     "headRefOid": head, "isCrossRepository": false, "headRef": {"id": "REF_fake1"},
                     "mergeHeadline": format!("Merge pull request #{number} from ianwijma/sandbox"),
-                    "squashHeadline": format!("Small change: two files (#{number})"),
+                    "squashHeadline": format!("{title} (#{number})"),
                     "rebaseHeadline": "",
                     "mergeBody": "ianwijma/sandbox",
-                    "squashBody": "* Add the first file\n* Add the second file",
+                    "squashBody": squash_body,
                     "rebaseBody": "",
                     "commits": {"nodes": []}
                 });

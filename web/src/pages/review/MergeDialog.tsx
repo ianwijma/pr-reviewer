@@ -1,7 +1,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { ApiError } from "../../api/client";
-import { useMerge, useMergeOptions } from "../../api/review";
+import { queryKeys } from "../../api/hooks";
+import { mergeOptionsKey, useMerge, useMergeOptions } from "../../api/review";
 import type { MergeMethod } from "../../generated/MergeMethod";
 import type { MergeOptionsReply } from "../../generated/MergeOptionsReply";
 import type { PrDetail } from "../../generated/PrDetail";
@@ -16,14 +18,21 @@ const MERGE_TITLE: Record<MergeMethod, string> = {
   merge: "Create merge commit",
 };
 
-/** Something stops the merge: a blocker from the forge, or a token that cannot write contents. */
-const isBlocked = (o: MergeOptionsReply) => o.blockers.length > 0 || o.contentsWrite === "no";
+/** The head the merge options describe is not the head the reader is looking at. */
+const headMoved = (o: MergeOptionsReply, d: PrDetail) => o.headSha !== d.headSha;
+
+export const HEAD_MOVED_MESSAGE = "New commits were pushed since you loaded this PR. Reload to see them.";
+
+/** Something stops the merge: a blocker from the forge, a token that cannot write contents, or a moved head. */
+const isBlocked = (o: MergeOptionsReply, d: PrDetail) =>
+  o.blockers.length > 0 || o.contentsWrite === "no" || headMoved(o, d);
 
 interface Gate {
   key: string;
   tone: "bad" | "warn";
   title: string;
   detail?: string;
+  reload?: boolean;
 }
 
 export interface MergeDialogProps {
@@ -37,7 +46,7 @@ export function MergeDialog({ prKey, detail, onClose }: MergeDialogProps) {
   const opts = useMergeOptions(prKey, true);
   const ref = useRef<HTMLDivElement>(null);
   // The blocked mockup has its own hook family (merge-blocked.*); the screen is known once the options are in.
-  const p = opts.data && isBlocked(opts.data) ? "merge-blocked" : "merge";
+  const p = opts.data && isBlocked(opts.data, detail) ? "merge-blocked" : "merge";
   /** The form's key handler; it sits on the dialog itself because the dialog is what holds focus. */
   const keys = useRef<(e: React.KeyboardEvent) => void>(undefined);
   const s = detail.summary;
@@ -116,14 +125,21 @@ function MergeForm({
   const [deleteBranch, setDeleteBranch] = useState(opts.deleteBranchDefault);
   const [warning, setWarning] = useState<string | null>(null);
 
+  const qc = useQueryClient();
+  const reload = () => {
+    void qc.invalidateQueries({ queryKey: queryKeys.pr(prKey) });
+    void qc.invalidateQueries({ queryKey: mergeOptionsKey(prKey) });
+  };
   const noContents = opts.contentsWrite === "no";
+  const moved = headMoved(opts, detail);
   const gates: Gate[] = [
+    ...(moved ? [{ key: "head", tone: "bad" as const, title: HEAD_MOVED_MESSAGE, reload: true }] : []),
     ...opts.blockers.map<Gate>((b, i) => ({ key: `b${i}`, tone: "bad", title: b.label, detail: b.detail })),
     ...(noContents ? [{ key: "contents", tone: "bad" as const, title: CONTENTS_WRITE_MESSAGE }] : []),
   ];
   const blocking = gates.length;
   const warnings = opts.warnings;
-  const blocked = isBlocked(opts);
+  const blocked = isBlocked(opts, detail);
   const noMethod = method === undefined;
   const disabled = blocked || noMethod || merge.isPending;
   const p = blocked ? "merge-blocked" : "merge";
@@ -141,7 +157,8 @@ function MergeForm({
         commitHeadline: text.headline,
         commitBody: text.body,
         deleteBranch: opts.canDeleteBranch && deleteBranch,
-        expectedHeadSha: opts.headSha,
+        // The head the reader is looking at, never the one the options happen to describe.
+        expectedHeadSha: detail.headSha,
       },
       {
         onSuccess: (r) => {
@@ -169,6 +186,11 @@ function MergeForm({
               <span data-prr={`${p}.gates.item.text`}><b data-prr={`${p}.gates.item.title`}>{g.title}</b></span>
               <span className="spacer" style={{ flex: 1 }} data-prr={`${p}.gates.item.spacer`} />
               {g.detail && <span data-text="secondary" data-prr={`${p}.gates.item.detail`}>{g.detail}</span>}
+              {g.reload && (
+                <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={reload} data-prr={`${p}.gates.item.reload`}>
+                  Reload
+                </button>
+              )}
             </div>
           ))}
           {warnings.map((w, i) => (
@@ -288,24 +310,6 @@ function MergeForm({
                   />
                 </div>
               )}
-              <div className="opt" data-prr={`${p}.options.option`}>
-                <div className="d" data-prr={`${p}.options.option.text`}>
-                  Add to the merge queue
-                  <small data-text="secondary" data-prr={`${p}.options.option.hint`}>Comes in a later version.</small>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={false}
-                  aria-label="Add to the merge queue"
-                  disabled
-                  title="Comes in a later version"
-                  className="toggle"
-                  data-ui="toggle"
-                  data-disabled=""
-                  data-prr={`${p}.options.option.toggle`}
-                />
-              </div>
             </div>
 
             {!blocked && gateRows}

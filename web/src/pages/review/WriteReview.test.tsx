@@ -211,11 +211,16 @@ describe("draft tray", () => {
     renderReview({ drafts: two });
     await loaded();
     await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 2"));
-    expect(one("review.drafts.note.text").textContent).toBe("Posted with prr · AI-assisted review");
+    expect(q("review.drafts.note")).toHaveLength(0); // no shared footer line any more
     expect(q("review.drafts.item")).toHaveLength(2);
     expect(q("review.drafts.row")).toHaveLength(0);
     click("review.drafts.toggle");
     expect(q("review.drafts.row")).toHaveLength(2);
+    // Each draft shows what it will end with, under itself.
+    expect(q("review.drafts.row.disclosure").map((e) => e.textContent)).toEqual([
+      "Posted with prr · AI-assisted review",
+      "Posted with prr · AI-assisted review",
+    ]);
     expect(q("review.drafts.row.location").map((e) => e.textContent)).toEqual(["src/app.ts:11", "src/app.ts:12"]);
     expect(q("review.drafts.row.failure")[0]!.textContent).toBe("Line 5 is not part of the diff");
   });
@@ -466,12 +471,33 @@ describe("merge dialog", () => {
     await waitFor(() => expect(q("merge.dialog")).toHaveLength(0));
   });
 
-  it("hides the delete-branch switch for a fork and keeps the merge queue switch disabled", async () => {
+  it("sends the head being viewed with the merge", async () => {
+    const { calls } = renderReview({ detail: { headSha: "head222" }, merge: readyOptions({ headSha: "head222" }) });
+    await open();
+    click("merge.footer.merge");
+    await waitFor(() => expect(writes(calls).find((c) => c.path === `${PR_PATH}/merge`)).toBeTruthy());
+    expect((writes(calls).find((c) => c.path === `${PR_PATH}/merge`)!.body as { expectedHeadSha: string }).expectedHeadSha).toBe("head222");
+  });
+
+  it("blocks the merge when the options describe a newer head than the one on screen", async () => {
+    const { calls } = renderReview({ merge: readyOptions({ headSha: "head999" }) });
+    await open();
+    expect(mergeButton().disabled).toBe(true);
+    expect(one("merge-blocked.gates.list").textContent).toContain("New commits were pushed since you loaded this PR. Reload to see them.");
+    expect(q("merge-blocked.gates.item.reload")).toHaveLength(1);
+    press("Enter", { ctrlKey: true });
+    click("merge-blocked.footer.merge");
+    expect(writes(calls)).toHaveLength(0);
+    const before = calls.filter((c) => c.method === "GET" && c.path === PR_PATH).length;
+    click("merge-blocked.gates.item.reload");
+    await waitFor(() => expect(calls.filter((c) => c.method === "GET" && c.path === PR_PATH).length).toBeGreaterThan(before));
+  });
+
+  it("has no merge queue switch, and hides the delete-branch switch for a fork", async () => {
     const { calls } = renderReview({ merge: readyOptions({ canDeleteBranch: false, deleteBranchDefault: true }) });
     await open();
-    const switches = q("merge.options.option.toggle");
-    expect(switches).toHaveLength(1);
-    expect((switches[0] as HTMLButtonElement).disabled).toBe(true);
+    expect(q("merge.options.option.toggle")).toHaveLength(0);
+    expect(one("merge.dialog").textContent).not.toContain("merge queue");
     click("merge.footer.merge");
     await waitFor(() => expect(writes(calls).find((c) => c.path === `${PR_PATH}/merge`)).toBeTruthy());
     expect((writes(calls).find((c) => c.path === `${PR_PATH}/merge`)!.body as { deleteBranch: boolean }).deleteBranch).toBe(false);

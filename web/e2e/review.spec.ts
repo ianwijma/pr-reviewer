@@ -334,7 +334,9 @@ test("submit a review with one draft, then merge from the dialog", async () => {
 
   await openPr(1, "overview");
   await expect(q("review.drafts.title")).toHaveText("Drafts 1");
-  await expect(q("review.drafts.note.text")).toHaveText("Posted with prr · AI-assisted review");
+  await q("review.drafts.toggle").click();
+  await expect(q("review.drafts.row.disclosure")).toHaveText("Posted with prr · AI-assisted review");
+  await q("review.drafts.toggle").click();
   await page.keyboard.press("Shift+S");
   await expect(q("confirm.dialog")).toBeVisible();
   // Sandbox #1 is the viewer's own PR: only a plain comment review is allowed.

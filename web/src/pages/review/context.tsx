@@ -1,5 +1,33 @@
-import { createContext, useContext, useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import type { CommentWrites } from "../../api/comments";
+
+// How many comment boxes are open. While one is, its own primary button is the only filled one on the screen.
+let openComposers = 0;
+const composerListeners = new Set<() => void>();
+const composerChanged = () => composerListeners.forEach((l) => l());
+
+/** Count this component as an open comment box for as long as it is mounted. */
+export function useRegisterComposer() {
+  useEffect(() => {
+    openComposers += 1;
+    composerChanged();
+    return () => {
+      openComposers -= 1;
+      composerChanged();
+    };
+  }, []);
+}
+
+/** True while any comment box is open. */
+export const useComposerOpen = () =>
+  useSyncExternalStore(
+    (l) => {
+      composerListeners.add(l);
+      return () => composerListeners.delete(l);
+    },
+    () => openComposers > 0,
+    () => false,
+  );
 
 /** What a comment box needs from the review screen. Absent in places that only read (no buttons shown). */
 export interface ReviewWrite {

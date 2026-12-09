@@ -7,7 +7,7 @@ import { parseDiffFromFile, parsePatchFiles } from "@pierre/diffs";
 import { CodeView } from "@pierre/diffs/react";
 import type { CodeViewHandle, CodeViewItem, DiffLineAnnotation } from "@pierre/diffs/react";
 import type { FileDiffContentsLoader } from "@pierre/diffs";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { langFor } from "./language";
 import { hunkStarts, toGitPatch, type DiffFile } from "./patch";
 import { useDiffThemeCss } from "./themeBridge";
@@ -50,6 +50,11 @@ export interface DiffViewProps {
   annotations?: DiffAnnotationInput[];
   /** Continuous mode: the file at the top of the viewport changed. */
   onVisibleFileChange?: (path: string) => void;
+  /**
+   * Can GitHub place a comment on this line? The gutter "+" and line selection exist only where it says yes.
+   * Omitted = every line.
+   */
+  commentable?: (path: string, side: "left" | "right", line: number) => boolean;
   /** The gutter "+" was clicked: comment on this line (or on the selected range it sits in). */
   onComment?: (range: DiffLineRange) => void;
   /** The line selection changed (click or drag on the line numbers); `null` = cleared. */
@@ -117,8 +122,22 @@ function parseFull(file: DiffFile, sides: DiffFileSides): Parsed | null {
  * (`line-info`); the layout and item paddings are 0 so the first line sits right under the header
  * (the library defaults add 8px + 8px above the first row).
  */
-export function buildDiffOptions(o: { layout: "unified" | "split"; continuous: boolean; css: string; loadDiffFiles?: FileDiffContentsLoader }) {
+export function buildDiffOptions(o: {
+  layout: "unified" | "split";
+  continuous: boolean;
+  css: string;
+  loadDiffFiles?: FileDiffContentsLoader;
+  /** A pointer entered a line of a file (`path`, which side, line number). */
+  onHover?: (path: string, side: "left" | "right", line: number) => void;
+}) {
+  const hover = o.onHover;
   return {
+    ...(hover
+      ? {
+          onLineEnter: (p: { lineNumber: number; annotationSide?: LibSide }, ctx: { item: { id: string } }) =>
+            hover(ctx.item.id, sideOf(p.annotationSide), p.lineNumber),
+        }
+      : {}),
     diffStyle: o.layout,
     lineDiffType: "word" as const,
     overflow: "scroll" as const,
@@ -148,6 +167,7 @@ export function DiffView({
   currentPath,
   annotations,
   onVisibleFileChange,
+  commentable,
   onComment,
   onSelectionChange,
   ref,
@@ -155,6 +175,30 @@ export function DiffView({
   const handle = useRef<CodeViewHandle<Meta, undefined> | null>(null);
   const commentRef = useRef(onComment);
   commentRef.current = onComment;
+  const commentableRef = useRef(commentable);
+  commentableRef.current = commentable;
+  const canComment = (path: string, side: "left" | "right", line: number) => commentableRef.current?.(path, side, line) ?? true;
+  // Whether the line under the pointer takes a comment; the gutter "+" hides itself when it does not.
+  const hoverStore = useMemo(() => {
+    let ok = true;
+    const listeners = new Set<() => void>();
+    return {
+      get: () => ok,
+      set(next: boolean) {
+        if (next === ok) return;
+        ok = next;
+        listeners.forEach((l) => l());
+      },
+      subscribe(l: () => void) {
+        listeners.add(l);
+        return () => void listeners.delete(l);
+      },
+    };
+  }, []);
+  const onHover = useCallback(
+    (path: string, side: "left" | "right", line: number) => hoverStore.set(commentableRef.current?.(path, side, line) ?? true),
+    [hoverStore],
+  );
   const selectionRef = useRef<DiffLineRange | null>(null);
   const selectionCbRef = useRef(onSelectionChange);
   selectionCbRef.current = onSelectionChange;
@@ -191,6 +235,7 @@ export function DiffView({
         layout,
         continuous,
         css,
+        onHover,
         loadDiffFiles: hasLoader
           ? async (fileDiff) => {
               const f = filesRef.current.find((x) => x.path === fileDiff.name);
@@ -204,7 +249,7 @@ export function DiffView({
             }
           : undefined,
       }),
-    [layout, continuous, css, hasLoader],
+    [layout, continuous, css, hasLoader, onHover],
   );
 
   useImperativeHandle(
@@ -274,22 +319,25 @@ export function DiffView({
         options={options}
         onScroll={onScroll}
         onSelectedLinesChange={(sel) => {
-          const next: DiffLineRange | null = sel
+          let next: DiffLineRange | null = sel
             ? { path: sel.id, side: sideOf(sel.range.side), start: sel.range.start, end: sel.range.end, endSide: sideOf(sel.range.endSide ?? sel.range.side) }
             : null;
+          // A selection that touches a line GitHub cannot take a comment on is dropped.
+          if (next && !(canComment(next.path, next.side, next.start) && canComment(next.path, next.endSide, next.end))) {
+            handle.current?.clearSelectedLines();
+            next = null;
+          }
           selectionRef.current = next;
           selectionCbRef.current?.(next);
         }}
         renderGutterUtility={(getHoveredLine, item) => (
-          <button
-            type="button"
-            aria-label="Add a comment on this line"
-            title="Add a comment"
-            style={{ position: "relative", zIndex: 4, display: "flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, padding: 0, border: 0, borderRadius: 4, background: "var(--accent)", color: "var(--on-accent, #fff)", font: "700 13px/18px var(--font, sans-serif)", cursor: "pointer" }}
+          <GutterButton
+            store={hoverStore}
             onClick={() => {
               const hovered = getHoveredLine() as { lineNumber: number; side?: LibSide } | undefined;
               if (!hovered) return;
               const side = sideOf(hovered.side);
+              if (!canComment(item.id, side, hovered.lineNumber)) return;
               const sel = selectionRef.current;
               // A click inside the selected range comments on the whole range.
               if (sel && sel.path === item.id && sel.start !== sel.end) {
@@ -302,10 +350,7 @@ export function DiffView({
               }
               commentRef.current?.({ path: item.id, side, start: hovered.lineNumber, end: hovered.lineNumber, endSide: side });
             }}
-            data-prr="review.composer.gutter"
-          >
-            +
-          </button>
+          />
         )}
         style={{ height: "100%", overflow: "auto" }}
         renderAnnotation={(...args) => args[0].metadata as ReactNode}
@@ -328,6 +373,24 @@ export function DiffView({
         }}
       />
     </div>
+  );
+}
+
+/** The gutter "+". Invisible (and inert) while the hovered line takes no comment. */
+function GutterButton({ store, onClick }: { store: { get(): boolean; subscribe(l: () => void): () => void }; onClick: () => void }) {
+  const ok = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return (
+    <button
+      type="button"
+      aria-label="Add a comment on this line"
+      title="Add a comment"
+      hidden={!ok}
+      style={{ position: "relative", zIndex: 4, display: ok ? "flex" : "none", alignItems: "center", justifyContent: "center", width: 18, height: 18, padding: 0, border: 0, borderRadius: 4, background: "var(--accent)", color: "var(--on-accent, #fff)", font: "700 13px/18px var(--font, sans-serif)", cursor: "pointer" }}
+      onClick={onClick}
+      data-prr="review.composer.gutter"
+    >
+      +
+    </button>
   );
 }
 

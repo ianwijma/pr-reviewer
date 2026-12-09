@@ -4,7 +4,7 @@ import { ApiError } from "../../api/client";
 import { useCommentWrites } from "../../api/comments";
 import { usePr, usePrFiles, useSaveSettings, useSetViewed, useSettings, useAppState } from "../../api/hooks";
 import type { DiffViewHandle } from "../../diff/DiffView";
-import { countHunks } from "../../diff/patch";
+import { countHunks, hunkRanges, type HunkRanges } from "../../diff/patch";
 import type { DiffRangeKind } from "../../generated/DiffRangeKind";
 import type { PrDetail } from "../../generated/PrDetail";
 import type { Settings } from "../../generated/Settings";
@@ -144,6 +144,12 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   const visible = useMemo(() => treeOrder(visibleFiles(prepared, hideNoise)), [prepared, hideNoise]);
   const [filter, setFilter] = useState("");
   const listedFiles = useMemo(() => filterFiles(visible, filter), [visible, filter]);
+  // The PR diff (base..head), whichever range is on screen: only lines inside its hunks take a comment.
+  const prRanges = useMemo(() => {
+    const m = new Map<string, HunkRanges>();
+    for (const f of allQ.data?.files ?? []) if (f.patch && !f.binary) m.set(f.path, hunkRanges(f.patch));
+    return m;
+  }, [allQ.data]);
   const noiseCount = useMemo(() => prepared.filter((f) => f.noise).length, [prepared]);
 
   const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
@@ -314,6 +320,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
           diffRef={diffRef}
           actionsRef={filesActions}
           threads={detail.threads}
+          prRanges={prRanges}
           now={now}
         />
       )}

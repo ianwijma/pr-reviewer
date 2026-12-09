@@ -425,8 +425,8 @@ function FormBody({
           const stale = d.stale;
           const checked = !stale && !unchecked.has(d.id);
           return (
+            <div key={d.id} data-prr="confirm.drafts.entry">
             <button
-              key={d.id}
               type="button"
               role="checkbox"
               aria-checked={checked}
@@ -456,6 +456,8 @@ function FormBody({
                 <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="confirm.drafts.item.source">me</span>
               )}
             </button>
+            <div className="disclosure" data-text="tertiary" style={{ padding: "0 8px 4px", marginTop: 0, fontSize: 11.5 }} data-prr="confirm.drafts.item.disclosure">{note}</div>
+            </div>
           );
         })}
       </div>

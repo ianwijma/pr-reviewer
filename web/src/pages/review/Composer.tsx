@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { isHeadChanged } from "../../api/client";
 import { displayKeys } from "../../keys/registry";
 import { disclosureText, hasSuggestion, withSuggestion, withoutSuggestion } from "./compose";
+import { useRegisterComposer } from "./context";
 
 export interface ComposerProps {
   /** Hook prefix; `review.composer` unless the box sits in another region. */
@@ -73,6 +74,7 @@ export function Composer({
     if (stashKey) stash.set(stashKey, v);
     setBodyState(v);
   };
+  useRegisterComposer();
   const [busy, setBusy] = useState<"draft" | "post" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [headChanged, setHeadChanged] = useState(false);
