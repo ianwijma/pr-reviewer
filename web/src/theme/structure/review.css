@@ -149,7 +149,7 @@
 [data-screen="review"] .grid.tasks .ch .spacer { flex: 1; }
 [data-screen="review"] .tkscroll { flex: 1; min-height: 0; overflow: auto; }
 [data-screen="review"] .tk { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 10px; align-items: start; padding: 8px 10px; margin: 2px 6px; }
-[data-screen="review"] .tk .cb { width: 16px; height: 16px; border: 1.5px solid transparent; display: inline-grid; place-items: center; font-size: 11px; line-height: 1; flex: none; margin-top: 2px; cursor: pointer; }
+[data-screen="review"] .tk .cb { width: 16px; height: 16px; padding: 0; gap: 0; border-width: 1.5px; border-style: solid; display: inline-grid; place-items: center; font-size: 11px; line-height: 1; flex: none; margin-top: 2px; cursor: pointer; }
 [data-screen="review"] .tk .tx { font-size: 13px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
 [data-screen="review"] .tk[data-state="resolved"] .tx { text-decoration: line-through; }
 [data-screen="review"] .tk .meta { grid-column: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; min-height: 20px; }

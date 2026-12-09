@@ -3,7 +3,6 @@ import { FAKE_BB_EMAIL, FAKE_BB_TOKEN, FAKE_TOKEN, openApp, origin, type Watch }
 
 // Bitbucket next to GitHub, against fake-github and fake-bitbucket: connect, pick repos, inbox with both
 // forges, open a PR, comment, draft batch with one forced failure then Retry, merge.
-// Task resolve is not here: the tasks UI waits for a mockup (decision 98).
 // The file name sorts last so the GitHub-only counts of the other specs stay valid when the whole suite runs.
 test.describe.configure({ mode: "serial" });
 
@@ -89,6 +88,25 @@ test("open a Bitbucket PR and post a PR comment", async () => {
   await compose.locator("textarea").fill("Looks plausible, one question below.");
   await compose.locator('[data-prr$="action.post"]').click();
   await expect(q("review.conversation.comment").filter({ hasText: "Looks plausible, one question below." })).toHaveCount(1);
+});
+
+test("resolve a task on the Tasks tab, it stays resolved after a reload", async () => {
+  await openPr("api", 1, "tasks");
+  await expect(q("review.tasks.header.open")).toHaveText("1 open");
+  await expect(q("review.tabs.tab.count").filter({ hasText: /^1$/ })).toHaveCount(1);
+  const row = q("review.tasks.item").filter({ hasText: "Update the changelog" });
+  await expect(row).toHaveAttribute("data-state", "open");
+  const patch = page.waitForResponse((r) => /\/tasks\/\d+$/.test(r.url()) && r.request().method() === "PATCH");
+  await row.locator('[data-prr="review.tasks.item.actions.resolve"]').click();
+  expect((await patch).status()).toBe(200);
+  await expect(q("review.tasks.item").filter({ hasText: "Update the changelog" })).toHaveAttribute("data-state", "resolved");
+  await expect(q("review.tasks.header.resolved")).toHaveText("2 resolved");
+
+  await page.reload();
+  await expect(q("review.tasks.header.open")).toHaveText("0 open");
+  await expect(q("review.tasks.item").filter({ hasText: "Update the changelog" })).toHaveAttribute("data-state", "resolved");
+  const audit = (await (await page.request.get(`${origin()}/api/audit?limit=100`)).json()) as { entries: { action: string }[] };
+  expect(audit.entries.some((e) => e.action.startsWith("task"))).toBe(true);
 });
 
 test("draft batch: one forced failure stops the run, Retry posts only the rest", async () => {

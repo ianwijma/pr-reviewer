@@ -81,6 +81,13 @@ for (const scheme of ["light", "dark"] as const) {
     // tasks-tab: whatever renders for ?tab=tasks before the tab exists.
     await page.goto(`/pr/${encodeURIComponent(BB_KEY)}?tab=tasks`);
     await expect(q("review.header.title")).toContainText("Add session token refresh");
+    await q("review.tasks").waitFor({ timeout: 3000 }).catch(() => {});
+    // After: the form open on the PR with some text, as the mockup frame shows it.
+    const newTask = q("review.tasks.header.new");
+    if (await newTask.isVisible().catch(() => false)) {
+      await newTask.click();
+      await q("review.tasks.composer.input.field").fill("Check that the proration credit is shown on the invoice preview");
+    }
     await page.waitForTimeout(500);
     await shot(page, `${scheme}-tasks-tab`);
     await context.close();
