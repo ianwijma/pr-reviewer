@@ -131,6 +131,12 @@ impl FakeBitbucket {
         self.st().fail_in = n;
     }
 
+    /// The `n`th write from now on (1 = the next one) is applied, but its answer is lost: the
+    /// client gets `504`. One shot, `None` clears it. The write shows in [`Self::writes`].
+    pub fn lose_response_of_nth_write(&self, n: Option<u32>) {
+        self.st().lose_in = n;
+    }
+
     /// Move the source branch of a PR to a new commit (a push): `source.commit.hash` becomes
     /// `short_hash`, and the PR's diffstat gains one added file `pushed/<short_hash>.txt` (the
     /// push changed the diff). Returns false for an unknown PR.

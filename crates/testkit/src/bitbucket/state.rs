@@ -208,6 +208,8 @@ pub(crate) struct State {
     pub writes: Vec<WriteRecord>,
     pub attempts: u32,
     pub fail_in: Option<u32>,
+    /// Countdown to the write whose answer is lost (applied, then `504`).
+    pub lose_in: Option<u32>,
     /// `Some(None)` = 429 without `Retry-After`.
     pub rate_limit: Option<Option<u64>>,
     pub near_limit: bool,
@@ -242,6 +244,7 @@ impl State {
             writes: Vec::new(),
             attempts: 0,
             fail_in: None,
+            lose_in: None,
             rate_limit: None,
             near_limit: false,
             file_comments: true,

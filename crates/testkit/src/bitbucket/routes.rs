@@ -213,9 +213,20 @@ fn route(st: &mut State, req: &HttpMockRequest) -> Resp {
     let body: Value = serde_json::from_str(&req.body_string()).unwrap_or(Value::Null);
     let path = c.path.clone();
     let segs: Vec<&str> = path.trim_matches('/').split('/').collect();
-    let resp = dispatch(st, &c, &method, &segs, &body);
+    let mut resp = dispatch(st, &c, &method, &segs, &body);
 
-    if is_write && resp.status.is_some_and(|s| s < 400) {
+    let applied = is_write && resp.status.is_some_and(|s| s < 400);
+    // The write is applied and logged below; only the answer is replaced.
+    let mut lose = false;
+    if applied && let Some(k) = st.lose_in {
+        if k <= 1 {
+            st.lose_in = None;
+            lose = true;
+        } else {
+            st.lose_in = Some(k - 1);
+        }
+    }
+    if applied {
         st.writes.push(WriteRecord {
             method,
             path: match &c.raw_query {
@@ -224,6 +235,9 @@ fn route(st: &mut State, req: &HttpMockRequest) -> Resp {
             },
             body,
         });
+    }
+    if lose {
+        resp = err(&c, 504, "Gateway Timeout");
     }
     resp
 }

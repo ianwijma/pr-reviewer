@@ -650,6 +650,18 @@ async fn fail_nth_write_switch() {
 }
 
 #[tokio::test]
+async fn lose_response_applies_the_write_and_answers_504() {
+    let t = T::new().await;
+    t.fake.lose_response_of_nth_write(Some(1));
+    let base = format!("{PR1}/comments");
+    let body = || json!({"content": {"raw": "c"}});
+    assert_eq!(t.post(&base, body()).await.status(), 504);
+    assert_eq!(t.fake.writes().len(), 1, "the write was applied");
+    assert_eq!(t.fake.comments("api", 1).len(), 11);
+    assert_eq!(t.post(&base, body()).await.status(), 201, "one shot");
+}
+
+#[tokio::test]
 async fn rate_limit_and_near_limit() {
     let t = T::new().await;
     t.fake.near_limit(true);
