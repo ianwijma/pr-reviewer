@@ -882,13 +882,24 @@ describe("Bitbucket (M4 step 12)", () => {
     expect(q("review.files.file.viewed")[0]?.getAttribute("title")).toBeNull();
   });
 
-  it("hides Comment on file without caps.fileComments and the suggestion key without caps.suggestions", async () => {
+  it("hides Comment on file without caps.fileComments", async () => {
     renderReview({ detail: bb(), files: [file("src/a.ts")] });
     await loaded();
     await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
     expect(q("review.file.action.comment")).toHaveLength(0);
     press("C");
     expect(q("review.composer")).toHaveLength(0);
+  });
+
+  it("the since-my-review range fetches the two-commit patch with from=<reviewed head>", async () => {
+    const { calls } = renderReview({ detail: bb({ myLastReviewSha: "old2222" }), files: [lazyFile("src/a.ts")] });
+    await loaded();
+    await waitFor(() => expect(patchCalls).toContain("src/a.ts"));
+    const patchPaths = () => calls.filter((c) => c.path.includes("/files/patch")).map((c) => c.path);
+    expect(patchPaths().every((p) => !p.includes("from="))).toBe(true);
+    press("i");
+    await waitFor(() => expect(patchPaths().some((p) => p.includes("from=old2222"))).toBe(true));
+    expect(patchPaths().find((p) => p.includes("from="))).toContain("path=src%2Fa.ts");
   });
 
   it("the more menu says Bitbucket and offers no reopen without caps.reopen", async () => {

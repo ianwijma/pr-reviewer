@@ -33,6 +33,16 @@ export function withdrawableReview(d: PrDetail): ReviewInfo | undefined {
   return latest && (latest.state === "approved" || latest.state === "changesRequested") ? latest : undefined;
 }
 
+/**
+ * Forges without an atomic review withdraw by a call of its own (`POST /withdraw`); it is offered
+ * per my participant state: approved or changes requested.
+ */
+export function withdrawableVerdict(d: PrDetail): "approve" | "requestChanges" | undefined {
+  if (d.caps.atomicReview) return undefined;
+  const me = d.reviewers.find((r) => r.isMe);
+  return me?.state === "approved" ? "approve" : me?.state === "changesRequested" ? "requestChanges" : undefined;
+}
+
 export const OWN_PR_TIP = "You cannot approve or request changes on your own pull request";
 
 export const VERDICT_LABEL: Record<ReviewVerdict, string> = {
@@ -65,19 +75,65 @@ export const METHOD_NAME: Record<MergeMethod, string> = {
   rebaseMerge: "Rebase, merge commit",
 };
 
-/** `MergeTexts` has one text per GitHub method; the Bitbucket strategies use the nearest one. */
+/**
+ * `MergeTexts` has one text per kind of commit the merge writes: the squash text for a method that
+ * squashes, the merge-commit text for a method that adds a merge commit (also Bitbucket's
+ * "rebase, merge commit"), the rebase text for a plain rebase.
+ */
 export function textKey(m: MergeMethod): "merge" | "squash" | "rebase" {
   if (m === "squash" || m === "squashFastForward") return "squash";
-  if (m === "rebase" || m === "rebaseFastForward" || m === "rebaseMerge") return "rebase";
+  if (m === "rebase" || m === "rebaseFastForward") return "rebase";
   return "merge";
 }
 
+/** Methods that write a commit whose message the user can set (a plain rebase or fast-forward writes none). */
+export const methodUsesMessage = (m: MergeMethod): boolean =>
+  m === "merge" || m === "squash" || m === "rebaseMerge" || m === "squashFastForward";
+
 export function methodHint(m: MergeMethod, commits: number, base: string): string {
   const n = `${commits} commit${commits === 1 ? "" : "s"}`;
-  if (m === "squash") return `${n} become${commits === 1 ? "s" : ""} one commit on ${base}`;
-  if (m === "rebase") return `Replays ${commits === 1 ? "the commit" : `all ${commits} commits`} on top of ${base}`;
-  return `Keeps ${commits === 1 ? "the commit" : `all ${commits} commits`} and adds a merge commit on ${base}`;
+  const all = commits === 1 ? "the commit" : `all ${commits} commits`;
+  switch (m) {
+    case "squash":
+      return `${n} become${commits === 1 ? "s" : ""} one commit on ${base}`;
+    case "rebase":
+      return `Replays ${all} on top of ${base}`;
+    case "fastForward":
+      return `Moves ${base} forward to ${all}, no merge commit`;
+    case "squashFastForward":
+      return `${n} become${commits === 1 ? "s" : ""} one commit, then ${base} moves forward`;
+    case "rebaseFastForward":
+      return `Replays ${all} on top of ${base}, then ${base} moves forward`;
+    case "rebaseMerge":
+      return `Replays ${all} on top of ${base} and adds a merge commit`;
+    default:
+      return `Keeps ${all} and adds a merge commit on ${base}`;
+  }
 }
+
+/**
+ * What a forge without an atomic review posts, in order (M4 spec 7.1): the line comments, the summary as
+ * a PR comment, the verdict call, and the verdict note as a short PR comment (always for an approval,
+ * decision 11; for a change request only without a summary, decision 24).
+ */
+export function sequence(verdict: ReviewVerdict, drafts: number, hasSummary: boolean) {
+  const verdictStep = verdict !== "comment";
+  const noteStep = verdict === "approve" || (verdict === "requestChanges" && !hasSummary);
+  return {
+    drafts,
+    summary: hasSummary,
+    verdict: verdictStep,
+    note: noteStep,
+    /** The PR comments the run writes: drafts, summary and note. */
+    comments: drafts + (hasSummary ? 1 : 0) + (noteStep ? 1 : 0),
+  };
+}
+
+export const VERDICT_STEP_LABEL: Record<ReviewVerdict, string> = {
+  approve: "Approval",
+  requestChanges: "Change request",
+  comment: "Comment only",
+};
 
 export const CONTENTS_WRITE_MESSAGE =
   "Your token lacks Contents: write (for merging). Add it to the token on GitHub, then replace the token in Settings > Accounts.";

@@ -415,6 +415,9 @@ describe("submit dialog", () => {
     const failing: SubmitResult = {
       ok: false,
       error: "Line 12 is not part of the diff",
+      posted: 0,
+      total: 3,
+      headChanged: false,
       items: [
         { draftId: 1, ok: false },
         { draftId: 2, ok: false, error: "Line 12 is not part of the diff" },
@@ -423,7 +426,10 @@ describe("submit dialog", () => {
     let attempt = 0;
     const { calls } = renderReview({
       drafts: two,
-      submit: (b) => (++attempt === 1 ? failing : { ok: true, items: (b as { draftIds: number[] }).draftIds.map((draftId) => ({ draftId, ok: true })) }),
+      submit: (b) =>
+        ++attempt === 1
+          ? failing
+          : { ok: true, posted: 3, total: 3, headChanged: false, items: (b as { draftIds: number[] }).draftIds.map((draftId) => ({ draftId, ok: true })) },
     });
     await loaded();
     await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 2"));
@@ -769,5 +775,290 @@ describe("withdraw (decision 93)", () => {
     fireEvent.change(one("review.header.more.menu.withdraw.input"), { target: { value: "why" } });
     click("review.header.more.menu.withdraw.yes");
     await waitFor(() => expect(one("review.header.more.menu.withdraw.error").textContent).toContain("needs write access"));
+  });
+});
+
+describe("Bitbucket writes (M4 step 13)", () => {
+  const bbCaps = {
+    viewedFiles: false, pendingReview: false, suggestions: false, labels: false, reactions: false, tasks: true,
+    reopen: false, fileComments: false, crossRepoSearch: false, autoMerge: false, updateBranch: false,
+    prCommentReplies: true, mergeQueue: false, atomicReview: false,
+  };
+  const bb = (over: Partial<PrDetail> = {}): Partial<PrDetail> => ({
+    summary: { ...PR, ref: { ...PR.ref, forge: "bitbucket" } },
+    caps: bbCaps,
+    ...over,
+  });
+  const two = [draft(1, "First"), draft(2, "Second")];
+  const rowStates = () => q("confirm-progress.list.item").map((r) => r.querySelector('[data-prr="confirm-progress.list.item.state"]')?.textContent);
+  const reviewBodies = (calls: Call[]) => writes(calls).filter((c) => c.path === `${PR_PATH}/review`).map((c) => c.body);
+  const result = (over: Partial<SubmitResult>): SubmitResult => ({ ok: true, items: [], posted: 0, total: 0, headChanged: false, ...over });
+  const openSubmit = async () => {
+    await loaded();
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 2"));
+    shift("S");
+    await waitFor(() => expect(q("confirm.verdict.option")).toHaveLength(3));
+  };
+
+  describe("submit dialog", () => {
+    it("lists the post order and names Bitbucket; Approve counts drafts, summary and note", async () => {
+      renderReview({ detail: bb(), drafts: two, reviewDraft: { summary: "Looks right." } });
+      await openSubmit();
+      press("a");
+      expect(one("confirm.header.forge-name").textContent).toBe("Bitbucket Cloud");
+      expect(one("confirm.post-order.label").textContent).toBe("What will be posted on Bitbucket");
+      expect(q("confirm.post-order.list.step.text").map((e) => e.textContent)).toEqual([
+        "2 line comments, each ending with the note",
+        "Summary as a PR comment, ending with the note",
+        "Approval",
+        "Approval note as a short comment:",
+      ]);
+      expect(one("confirm.post-order.list.step.note").textContent).toBe("Posted with prr · AI-assisted review");
+      expect(one("confirm.post-order.hint").textContent).toContain("Posts are sent one by one");
+      expect(one("confirm.footer.submit").textContent).toContain("Approve and post 4 comments");
+      expect(q("confirm.post-order.hint")[0]!.textContent).not.toContain("GitHub");
+    });
+
+    it("Request changes without a summary still gets the note; Comment only has no verdict step", async () => {
+      renderReview({ detail: bb(), drafts: two });
+      await openSubmit();
+      press("r");
+      expect(q("confirm.post-order.list.step.text").map((e) => e.textContent)).toEqual([
+        "2 line comments, each ending with the note",
+        "Change request",
+        "Change request note as a short comment:",
+      ]);
+      expect(one("confirm.footer.submit").textContent).toContain("Request changes and post 3 comments");
+      press("m");
+      expect(q("confirm.post-order.list.step.note")).toHaveLength(0);
+      expect(one("confirm.footer.submit").textContent).toContain("Post review with 2 comments");
+    });
+
+    it("a partial failure shows what was posted, and Retry sends the same request", async () => {
+      let attempt = 0;
+      const { calls } = renderReview({
+        detail: bb(),
+        drafts: two,
+        reviewDraft: { summary: "Looks right." },
+        submit: (b) =>
+          ++attempt === 1
+            ? result({
+                ok: false,
+                error: "Bitbucket said no",
+                failedAt: "verdict",
+                posted: 3,
+                total: 5,
+                items: [{ draftId: 1, ok: true }, { draftId: 2, ok: true }],
+              })
+            : result({ ok: true, posted: 5, total: 5, items: (b as { draftIds: number[] }).draftIds.map((draftId) => ({ draftId, ok: true })) }),
+      });
+      await openSubmit();
+      press("a");
+      click("confirm.footer.submit");
+      await waitFor(() => expect(one("confirm-progress.header.state").textContent).toBe("Failed"));
+      expect(rowStates()).toEqual(["Posted", "Posted", "Posted", "Failed", "Not posted"]);
+      expect(q("confirm-progress.list.item.title").map((e) => e.textContent).slice(2)).toEqual(["Summary as a PR comment", "Approval", "Approval note"]);
+      expect(one("confirm-progress.summary.count").textContent).toBe("3 of 5 posted");
+      expect(one("confirm-progress.error.message").textContent).toBe("Bitbucket said no");
+      expect(one("confirm-progress.footer.note").textContent).toContain("What is already on Bitbucket stays there");
+      click("confirm-progress.footer.retry");
+      await waitFor(() => expect(one("confirm-progress.header.state").textContent).toBe("Posted"));
+      expect(rowStates()).toEqual(["Posted", "Posted", "Posted", "Posted", "Posted"]);
+      const bodies = reviewBodies(calls);
+      expect(bodies).toHaveLength(2);
+      expect(bodies[1]).toEqual(bodies[0]);
+      expect(bodies[0]).toMatchObject({ verdict: "approve", draftIds: [1, 2], expectedHeadSha: "head111" });
+    });
+
+    it("a draft that failed is marked and the later steps are not posted", async () => {
+      renderReview({
+        detail: bb(),
+        drafts: two,
+        submit: result({
+          ok: false,
+          error: "Line is not in the diff",
+          failedAt: "comment",
+          posted: 1,
+          total: 4,
+          items: [{ draftId: 1, ok: true }, { draftId: 2, ok: false, error: "Line is not in the diff" }],
+        }),
+      });
+      await openSubmit();
+      press("a");
+      click("confirm.footer.submit");
+      await waitFor(() => expect(one("confirm-progress.header.state").textContent).toBe("Failed"));
+      expect(rowStates()).toEqual(["Posted", "Failed", "Not posted", "Not posted"]);
+    });
+
+    it("a moved head before step 1 (409) shows the head-moved error with Reload and posts nothing", async () => {
+      const { calls } = renderReview({
+        detail: bb(),
+        drafts: two,
+        submitRefused: { status: 409, body: { error: "New commits were pushed since you loaded this PR.", code: "headChanged" } },
+      });
+      await openSubmit();
+      press("a");
+      click("confirm.footer.submit");
+      await waitFor(() => expect(one("confirm-progress.error.message").textContent).toContain("New commits were pushed"));
+      expect(q("confirm-progress.error.reload")).toHaveLength(1);
+      expect(rowStates()).toEqual(["Not posted", "Not posted", "Not posted", "Not posted"]);
+      click("confirm-progress.error.reload");
+      await waitFor(() => expect(q("confirm.verdict.option")).toHaveLength(3));
+      expect(reviewBodies(calls)).toHaveLength(1);
+    });
+
+    it("a 200 with headChanged offers Reload", async () => {
+      renderReview({ detail: bb(), drafts: two, submit: result({ ok: false, headChanged: true, posted: 0, total: 4 }) });
+      await openSubmit();
+      press("a");
+      click("confirm.footer.submit");
+      await waitFor(() => expect(q("confirm-progress.error.reload")).toHaveLength(1));
+    });
+
+    it("GitHub keeps its one-review wording", async () => {
+      renderReview({ drafts: two });
+      await openSubmit();
+      expect(one("confirm.header.forge-name").textContent).toBe("GitHub");
+      expect(one("confirm.post-order.label").textContent).toBe("What will be posted on GitHub");
+    });
+  });
+
+  describe("merge dialog", () => {
+    const bbOptions = (over: Partial<MergeOptionsReply> = {}) =>
+      readyOptions({
+        allowed: ["fastForward", "squashFastForward", "rebaseMerge"],
+        defaultMethod: "squashFastForward",
+        headlines: { merge: "Merged in feat/retry (pull request #7)", squash: "Add retry (#7)", rebase: "Add retry (#7)" },
+        bodies: { merge: "", squash: "", rebase: "" },
+        ...over,
+      });
+    const open = async () => {
+      await loaded();
+      shift("M");
+      await waitFor(() => expect(q("merge.footer.merge").length + q("merge-blocked.footer.merge").length).toBe(1));
+    };
+
+    it("offers only the allowed strategies, the default preselected, and says Bitbucket", async () => {
+      renderReview({ detail: bb(), merge: bbOptions() });
+      await open();
+      expect(q("merge.strategy.option.name").map((e) => e.textContent)).toEqual(["Fast-forward", "Squash, fast-forward", "Rebase, merge commit"]);
+      expect(q("merge.strategy.option").map((e) => e.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+      expect(one("merge.options.option.text").textContent).toContain("Close the source branch");
+      expect(q("merge.options.option.toggle")).toHaveLength(1);
+      expect(one("merge.header.forge").getAttribute("data-forge")).toBe("bb");
+    });
+
+    it("sends the chosen method's text, and no message for a fast-forward", async () => {
+      const { calls } = renderReview({ detail: bb(), merge: bbOptions() });
+      await open();
+      // Squash, fast-forward: the squash text.
+      expect((one("merge.message.title") as HTMLInputElement).value).toBe("Add retry (#7)");
+      // Rebase, merge commit: the merge commit text.
+      fireEvent.click(q("merge.strategy.option")[2]!);
+      expect((one("merge.message.title") as HTMLInputElement).value).toBe("Merged in feat/retry (pull request #7)");
+      click("merge.footer.merge");
+      await waitFor(() => expect(writes(calls).find((c) => c.path === `${PR_PATH}/merge`)?.body).toMatchObject({ method: "rebaseMerge", commitHeadline: "Merged in feat/retry (pull request #7)" }));
+    });
+
+    it("a plain fast-forward has no message fields and sends none", async () => {
+      const { calls } = renderReview({ detail: bb(), merge: bbOptions() });
+      await open();
+      fireEvent.click(q("merge.strategy.option")[0]!);
+      expect(q("merge.message.title")).toHaveLength(0);
+      click("merge.footer.merge");
+      await waitFor(() =>
+        expect(writes(calls).find((c) => c.path === `${PR_PATH}/merge`)?.body).toMatchObject({ method: "fastForward", commitHeadline: "", commitBody: "" }),
+      );
+    });
+
+    it("lists blockers and warnings and disables Merge", async () => {
+      const { calls } = renderReview({
+        detail: bb(),
+        merge: bbOptions({ blockers: [{ kind: "conflicts", label: "Merge conflicts" }], warnings: ["1 open task"] }),
+      });
+      await open();
+      expect(q("merge-blocked.gates.item")).toHaveLength(2);
+      expect((one("merge-blocked.footer.merge") as HTMLButtonElement).disabled).toBe(true);
+      press("Enter", { ctrlKey: true });
+      expect(writes(calls)).toHaveLength(0);
+    });
+
+    it("has no merge queue switch", async () => {
+      renderReview({ detail: bb(), merge: bbOptions() });
+      await open();
+      expect(one("merge.dialog").textContent).not.toContain("queue");
+    });
+
+    it("a 409 headChanged shows the head-moved error with Reload", async () => {
+      const { calls } = renderReview({
+        detail: bb(),
+        merge: bbOptions(),
+        mergeAnswer: { status: 409, body: { error: "head moved", code: "headChanged" } },
+      });
+      await open();
+      click("merge.footer.merge");
+      await waitFor(() => expect(one("merge.error.message").textContent).toBe("New commits were pushed since you loaded this PR. Reload to see them."));
+      const before = calls.filter((c) => c.method === "GET" && c.path === PR_PATH).length;
+      click("merge.error.reload");
+      await waitFor(() => expect(calls.filter((c) => c.method === "GET" && c.path === PR_PATH).length).toBeGreaterThan(before));
+    });
+  });
+
+  describe("more menu", () => {
+    const openMenu = async () => {
+      fireEvent.pointerDown(one("review.header.action.more"), { button: 0, ctrlKey: false });
+      fireEvent.click(one("review.header.action.more"));
+      await waitFor(() => expect(q("review.header.more.menu")).toHaveLength(1));
+    };
+    const me = (state: "approved" | "changesRequested" | "requested") => [{ login: "reviewer", isBot: false, state, isMe: true }];
+
+    it("Decline asks first and posts the state change; a declined PR offers no reopen", async () => {
+      const { calls } = renderReview({ detail: bb() });
+      await loaded();
+      await openMenu();
+      expect(one("review.header.more.menu.state").textContent).toBe("Decline pull request");
+      click("review.header.more.menu.state");
+      expect(one("review.header.more.menu.confirm.text").textContent).toContain("cannot reopen");
+      expect(writes(calls)).toHaveLength(0);
+      click("review.header.more.menu.confirm.yes");
+      await waitFor(() => expect(writes(calls)).toContainEqual({ method: "POST", path: `${PR_PATH}/state`, body: { action: "close" } }));
+    });
+
+    it("no reopen on a declined PR", async () => {
+      renderReview({ detail: bb({ summary: { ...PR, state: "closed", ref: { ...PR.ref, forge: "bitbucket" } } }) });
+      await loaded();
+      await openMenu();
+      expect(q("review.header.more.menu.state")).toHaveLength(0);
+    });
+
+    it.each([
+      ["approved", "approve", "Withdraw approval"],
+      ["changesRequested", "requestChanges", "Withdraw change request"],
+    ] as const)("my %s state offers a withdraw that posts /withdraw", async (state, verdict, label) => {
+      const { calls } = renderReview({ detail: bb({ reviewers: me(state) }) });
+      await loaded();
+      await openMenu();
+      expect(one("review.header.more.menu.withdraw").textContent).toBe(label);
+      click("review.header.more.menu.withdraw");
+      expectAllHooked(one("review.header.more.menu.withdraw-verdict"));
+      expect(one("review.header.more.menu.withdraw-verdict.text").textContent).toContain("on Bitbucket");
+      expect(writes(calls)).toHaveLength(0);
+      click("review.header.more.menu.withdraw-verdict.yes");
+      await waitFor(() => expect(writes(calls)).toContainEqual({ method: "POST", path: `${PR_PATH}/withdraw`, body: { verdict } }));
+    });
+
+    it("hides withdraw without an approval or change request of mine", async () => {
+      renderReview({ detail: bb({ reviewers: me("requested") }) });
+      await loaded();
+      await openMenu();
+      expect(q("review.header.more.menu.withdraw")).toHaveLength(0);
+    });
+
+    it("Open on Bitbucket names the forge", async () => {
+      renderReview({ detail: bb() });
+      await loaded();
+      await openMenu();
+      expect(one("review.header.more.menu.github").textContent).toContain("Open on Bitbucket");
+    });
   });
 });

@@ -147,9 +147,16 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
   const listed0 = resp?.files;
   const order0 = useMemo(() => treeOrder(visibleFiles(prepareFiles(listed0 ?? [], false), hideNoise)).map((p) => p.file), [listed0, hideNoise]);
-  const lazy = useLazyPatches(prKey, detail.headSha, lazyWanted(order0, currentPath ?? order0[0]?.path));
+  // "Since my review" fetches the two-commit diff (`from` = the reviewed head, C10).
+  const sinceFrom = useSince ? (resp?.range.fromSha ?? detail.myLastReviewSha) : undefined;
+  const shown = currentPath ?? order0[0]?.path;
+  const lazy = useLazyPatches(prKey, detail.headSha, lazyWanted(order0, shown), sinceFrom);
+  // The PR's own diff (base..head) still decides which lines take a comment: in the since range
+  // only the shown file is fetched for it.
+  const lazyPr = useLazyPatches(prKey, detail.headSha, sinceFrom ? (shown ? [shown] : []) : [], undefined);
+  const lazyAll = sinceFrom ? lazyPr : lazy;
   const files = useMemo(() => applyPatches(listed0 ?? [], lazy.results), [listed0, lazy.results]);
-  const allFiles = useMemo(() => applyPatches(allQ.data?.files ?? [], lazy.results), [allQ.data, lazy.results]);
+  const allFiles = useMemo(() => applyPatches(allQ.data?.files ?? [], lazyAll.results), [allQ.data, lazyAll.results]);
 
   const prepared = useMemo(() => prepareFiles(files, hideWhitespace), [files, hideWhitespace]);
   const visible = useMemo(() => treeOrder(visibleFiles(prepared, hideNoise)), [prepared, hideNoise]);

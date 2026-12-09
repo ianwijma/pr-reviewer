@@ -43,8 +43,8 @@ pub(crate) struct PrMeta {
 
 type FilesKey = (String, String, DiffRangeKind);
 
-/// `(prKey, headSha, path)`.
-type PatchKey = (String, String, String);
+/// `(prKey, headSha, path, fromSha)`; `fromSha` is empty for the PR's own base..head patch.
+type PatchKey = (String, String, String, String);
 
 /// `(prKey, fromSha, toSha)`.
 type ChangedKey = (String, String, String);
@@ -129,7 +129,7 @@ impl ReviewCache {
         if g.accounts.get(&forge) != Some(&account_id) {
             let prefix = format!("{forge}:");
             g.files.retain(|(k, _, _), _| !k.starts_with(&prefix));
-            g.patches.retain(|(k, _, _), _| !k.starts_with(&prefix));
+            g.patches.retain(|(k, _, _, _), _| !k.starts_with(&prefix));
             g.changed.retain(|(k, _, _), _| !k.starts_with(&prefix));
             g.meta.retain(|k, _| !k.starts_with(&prefix));
             g.accounts.insert(forge, account_id);
@@ -225,7 +225,7 @@ impl ReviewCache {
             return;
         }
         g.files.retain(|(k, _, _), _| k != pr_key);
-        g.patches.retain(|(k, _, _), _| k != pr_key);
+        g.patches.retain(|(k, _, _, _), _| k != pr_key);
         g.meta.remove(pr_key);
     }
 
@@ -570,9 +570,12 @@ async fn apply_local_viewed(
 #[derive(Deserialize)]
 struct PatchQuery {
     path: String,
+    /// Diff from this commit instead of the PR base: the "since my review" range (C10).
+    from: Option<String>,
 }
 
-/// Patch of one file of a forge that lists files without patches (spec 6.2).
+/// Patch of one file of a forge that lists files without patches (spec 6.2). With `from`,
+/// the two-commit diff `from..head`.
 async fn get_patch(
     State(st): State<AppState>,
     Path(key): Path<String>,
@@ -581,9 +584,18 @@ async fn get_patch(
     if q.path.is_empty() || q.path.len() > 4096 {
         return Err(ApiError::bad_request("invalid path"));
     }
+    let from = q.from.as_deref().filter(|f| !f.is_empty());
+    if from.is_some_and(|f| f.len() > 64 || !f.chars().all(|c| c.is_ascii_alphanumeric())) {
+        return Err(ApiError::bad_request("invalid from"));
+    }
     let cx = context(&st, &key).await?;
     let m = meta(&st, &cx, &key).await?;
-    let ck: PatchKey = (key.clone(), m.head_sha.clone(), q.path.clone());
+    let ck: PatchKey = (
+        key.clone(),
+        m.head_sha.clone(),
+        q.path.clone(),
+        from.unwrap_or_default().to_owned(),
+    );
     match st.review.get_patch(&ck) {
         Some(PatchEntry::Patch(f)) => return Ok(Json(*f)),
         Some(PatchEntry::TooLarge) => return Err(forge_error(ForgeError::DiffTooLarge)),
@@ -591,7 +603,7 @@ async fn get_patch(
     }
     let fetched = cx
         .adapter
-        .file_patch(&cx.pr, &m.head_sha, &m.base_sha, &q.path)
+        .file_patch(&cx.pr, &m.head_sha, from.unwrap_or(&m.base_sha), &q.path)
         .await;
     note_budget(&st, &cx);
     match fetched {

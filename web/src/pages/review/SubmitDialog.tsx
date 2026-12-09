@@ -9,7 +9,7 @@ import type { PrDetail } from "../../generated/PrDetail";
 import type { ReviewVerdict } from "../../generated/ReviewVerdict";
 import type { SubmitResult } from "../../generated/SubmitResult";
 import { useScope } from "../../keys/KeysProvider";
-import { GithubForge } from "../inbox/ForgeLogo";
+import { ForgeLogo, forgeName } from "../inbox/ForgeLogo";
 import { LaterButton } from "./parts";
 import {
   asVerdict,
@@ -18,10 +18,12 @@ import {
   isTyping,
   noteText,
   OWN_PR_TIP,
+  sequence,
   STALE_REASON,
   submitLabel,
   VERDICT_KEY,
   VERDICT_LABEL,
+  VERDICT_STEP_LABEL,
   viewerIsAuthor,
 } from "./writeModel";
 import "./write.css";
@@ -55,7 +57,10 @@ export interface SubmitDialogProps {
   onClose: () => void;
 }
 
-/** Submit review (confirm.html, confirm-progress.html). GitHub posts it as one review. */
+/**
+ * Submit review (confirm.html, confirm-progress.html). A forge with an atomic review (GitHub) posts it as one
+ * review; one without (`caps.atomicReview` false, Bitbucket) posts the steps one by one and Retry resumes.
+ */
 export function SubmitDialog({ prKey, detail, initialVerdict, onClose }: SubmitDialogProps) {
   const rd = useReviewDraft(prKey);
   const ref = useRef<HTMLDivElement>(null);
@@ -176,20 +181,27 @@ function SubmitForm({
   const selected = useMemo(() => drafts.filter((d) => !d.stale && !unchecked.has(d.id)), [drafts, unchecked]);
   const hasSummary = summary.trim() !== "";
   const canSubmit = verdict === "approve" || hasSummary || selected.length > 0;
+  const forge = detail.summary.ref.forge;
+  const seq = !detail.caps.atomicReview;
+  const plan = sequence(verdict, selected.length, hasSummary);
 
   const submit = () => {
-    if (phase === "posting" || !canSubmit) return;
-    setSnapshot(selected);
+    // A retry re-sends the same request: the drafts already posted are gone from the list by now.
+    const retrying = phase === "result";
+    if (phase === "posting" || (!retrying && !canSubmit)) return;
+    const sent = retrying ? snapshot : selected;
+    setSnapshot(sent);
     setPhase("posting");
     setResult(null);
     setNetError(null);
     setHeadChanged(false);
     onLock(true);
-    const body = { verdict, summary, draftIds: selected.map((d) => d.id), expectedHeadSha: detail.headSha };
+    const body = { verdict, summary, draftIds: sent.map((d) => d.id), expectedHeadSha: detail.headSha };
     void flush().then(() =>
       submitMutation.mutate(body, {
         onSuccess: (r) => {
           setResult(r);
+          setHeadChanged(r.headChanged);
           setPhase("result");
           onLock(false);
         },
@@ -223,8 +235,10 @@ function SubmitForm({
 
   keys.current = onKeyDown;
 
-  const label = submitLabel(verdict, selected.length);
+  const label = submitLabel(verdict, seq ? plan.comments : selected.length);
   const title = `${phase === "form" ? "Submit review" : "Posting review"} · ${detail.summary.repo} #${detail.summary.ref.number}`;
+  const where = forgeName(forge);
+  const chipName = forge === "bitbucket" ? "Bitbucket Cloud" : where;
 
   return (
     <div
@@ -233,11 +247,11 @@ function SubmitForm({
       data-prr="confirm.content"
     >
       <div className="dh" data-ui="dialog-header" data-prr={phase === "form" ? "confirm.header" : "confirm-progress.header"}>
-        <GithubForge prr={phase === "form" ? "confirm.header.forge" : "confirm-progress.header.forge"} />
+        <ForgeLogo forge={forge} prr={phase === "form" ? "confirm.header.forge" : "confirm-progress.header.forge"} />
         <h2 data-prr={phase === "form" ? "confirm.header.title" : "confirm-progress.header.title"}>{title}</h2>
         <span className="spacer" style={{ flex: 1 }} data-prr={phase === "form" ? "confirm.header.spacer" : "confirm-progress.header.spacer"} />
         {phase === "form" && (
-          <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="confirm.header.forge-name">GitHub</span>
+          <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="confirm.header.forge-name">{chipName}</span>
         )}
         {phase === "posting" && (
           <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="confirm-progress.header.state">Posting</span>
@@ -268,9 +282,14 @@ function SubmitForm({
             })
           }
           selectedCount={selected.length}
+          forge={where}
+          seq={seq}
         />
       ) : (
         <ProgressBody
+          seq={seq}
+          forge={where}
+          note={note}
           phase={phase}
           verdict={verdict}
           summary={summary}
@@ -294,16 +313,19 @@ function SubmitForm({
       <div className="df" data-ui="dialog-footer" data-prr={phase === "form" ? "confirm.footer" : "confirm-progress.footer"}>
         <span data-text="secondary" style={{ fontSize: 12 }} data-prr={phase === "form" ? "confirm.footer.note" : "confirm-progress.footer.note"}>
           {phase === "form" && (canSubmit ? "Nothing is posted until you confirm." : "Add a summary or select at least one draft.")}
-          {phase === "posting" && "Sending to GitHub. Please keep this open."}
+          {phase === "posting" && `Sending to ${where}. Please keep this open.`}
           {ok && (
             <>
-              Your review is on GitHub.{" "}
+              Your review is on {where}.{" "}
               {result?.reviewUrl && (
                 <a href={result.reviewUrl} target="_blank" rel="noopener noreferrer" data-ui="link" data-prr="confirm-progress.footer.link">View it ↗</a>
               )}
             </>
           )}
-          {failed && "Closing keeps your drafts. Nothing was published."}
+          {failed &&
+            (seq
+              ? `Closing keeps your drafts. What is already on ${where} stays there; Retry continues where it stopped.`
+              : "Closing keeps your drafts. Nothing was published.")}
         </span>
         <span className="spacer" style={{ flex: 1 }} data-prr={phase === "form" ? "confirm.footer.spacer" : "confirm-progress.footer.spacer"} />
         {phase === "form" && (
@@ -352,7 +374,12 @@ function FormBody({
   unchecked,
   onToggle,
   selectedCount,
+  forge,
+  seq,
 }: {
+  forge: string;
+  /** No atomic review: the steps are posted one by one (Bitbucket). */
+  seq: boolean;
   verdict: ReviewVerdict;
   own: boolean;
   onVerdict: (v: ReviewVerdict) => void;
@@ -365,6 +392,8 @@ function FormBody({
   selectedCount: number;
 }) {
   const hasSummary = summary.trim() !== "";
+  const plan = sequence(verdict, selectedCount, hasSummary);
+  let step = 0;
   return (
     <div className="db" data-prr="confirm.body">
       <div className="verd" role="radiogroup" aria-label="Verdict" data-prr="confirm.verdict">
@@ -463,7 +492,50 @@ function FormBody({
       </div>
 
       <div data-prr="confirm.post-order">
-        <div className="lbl" data-prr="confirm.post-order.label">What will be posted on GitHub</div>
+        <div className="lbl" data-prr="confirm.post-order.label">What will be posted on {forge}</div>
+        {seq ? (
+          <>
+            <div className="order" data-ui="list" data-prr="confirm.post-order.list">
+              <div data-prr="confirm.post-order.list.step">
+                <span className="n" data-prr="confirm.post-order.list.step.number">{++step}</span>
+                <span data-prr="confirm.post-order.list.step.text">
+                  {selectedCount} {selectedCount === 1 ? "line comment" : "line comments"}, each ending with the note
+                </span>
+              </div>
+              {hasSummary && (
+                <div data-prr="confirm.post-order.list.step">
+                  <span className="n" data-prr="confirm.post-order.list.step.number">{++step}</span>
+                  <span data-prr="confirm.post-order.list.step.text">Summary as a PR comment, ending with the note</span>
+                </div>
+              )}
+              {plan.verdict && (
+                <div className="hl" data-highlight="" data-prr="confirm.post-order.list.step">
+                  <span className="n" data-prr="confirm.post-order.list.step.number">{++step}</span>
+                  <b data-prr="confirm.post-order.list.step.text">{VERDICT_STEP_LABEL[verdict]}</b>
+                </div>
+              )}
+              {plan.note && (
+                <div className="hl" data-highlight="" data-prr="confirm.post-order.list.step">
+                  <span className="n" data-prr="confirm.post-order.list.step.number">{++step}</span>
+                  <b data-prr="confirm.post-order.list.step.text">
+                    {verdict === "approve" ? "Approval" : "Change request"} note as a short comment:
+                  </b>{" "}
+                  <i data-prr="confirm.post-order.list.step.note">{note}</i>
+                </div>
+              )}
+              {!plan.verdict && (
+                <div className="hl" data-highlight="" data-prr="confirm.post-order.list.step">
+                  <span className="n" data-prr="confirm.post-order.list.step.number">{++step}</span>
+                  <b data-prr="confirm.post-order.list.step.text">{VERDICT_LABEL[verdict]}</b>
+                </div>
+              )}
+            </div>
+            <div className="hint" data-text="secondary" data-prr="confirm.post-order.hint">
+              {forge} has no review with a body, so approving also leaves a short comment. Posts are sent one by one. If one fails you can retry it.
+            </div>
+          </>
+        ) : (
+        <>
         <div className="order" data-ui="list" data-prr="confirm.post-order.list">
           <div data-prr="confirm.post-order.list.step">
             <span className="n" data-prr="confirm.post-order.list.step.number">1</span>
@@ -485,9 +557,74 @@ function FormBody({
         <div className="hint" data-text="secondary" data-prr="confirm.post-order.hint">
           Posted as one review. If any part fails, nothing is published and you can retry.
         </div>
+        </>
+        )}
       </div>
     </div>
   );
+}
+
+const STEP_ORDER = ["comment", "summary", "verdict", "note"] as const;
+
+/**
+ * Rows of a run posted step by step (no atomic review): the drafts, then summary, verdict and verdict
+ * note as far as the plan has them. The server reports the step that stopped the run (`failedAt`);
+ * everything before it is posted, everything after it is not.
+ */
+function sequencedRows({
+  phase,
+  verdict,
+  summary,
+  drafts,
+  result,
+  note,
+  netError,
+}: {
+  phase: Phase;
+  verdict: ReviewVerdict;
+  summary: string;
+  drafts: Draft[];
+  result: SubmitResult | null;
+  note: string;
+  netError: string | null;
+}): Row[] {
+  const plan = sequence(verdict, drafts.length, summary.trim() !== "");
+  const ok = result?.ok === true;
+  const stopped = result?.failedAt ? STEP_ORDER.indexOf(result.failedAt as (typeof STEP_ORDER)[number]) : -1;
+  const stepError = result?.error ?? netError ?? undefined;
+  const stateOf = (idx: number): RowState => {
+    if (phase === "posting") return "posting";
+    if (ok) return "posted";
+    if (stopped < 0) return "notPosted";
+    return idx < stopped ? "posted" : idx === stopped ? "failed" : "notPosted";
+  };
+  const out: Row[] = drafts.map((d) => {
+    const it = result?.items.find((x) => x.draftId === d.id);
+    const state: RowState =
+      phase === "posting" || ok
+        ? stateOf(0)
+        : it?.error
+          ? "failed"
+          : it?.ok || stopped > 0
+            ? "posted"
+            : "notPosted";
+    return {
+      key: `d${d.id}`,
+      title: `${d.subject === "file" ? "File comment" : "Line comment"} · ${draftLocation(d)}`,
+      detail: it?.error ?? firstLine(d.body),
+      state,
+      error: it?.error,
+    };
+  });
+  const step = (key: string, idx: number, title: string, detail: string) => {
+    const state = stateOf(idx);
+    out.push({ key, title, detail: state === "failed" && stepError ? stepError : detail, state, error: state === "failed" ? stepError : undefined });
+  };
+  if (plan.summary) step("summary", 1, "Summary as a PR comment", firstLine(summary));
+  if (plan.verdict) step("verdict", 2, VERDICT_STEP_LABEL[verdict], `Your ${VERDICT_LABEL[verdict].toLowerCase()} on the pull request`);
+  if (plan.note) step("note", 3, `${verdict === "approve" ? "Approval" : "Change request"} note`, note);
+  if (!plan.verdict && !plan.summary && drafts.length === 0) step("empty", 0, VERDICT_LABEL[verdict], "Nothing to post");
+  return out;
 }
 
 function ProgressBody({
@@ -499,7 +636,13 @@ function ProgressBody({
   netError,
   onRetry,
   onReload,
+  seq,
+  forge,
+  note,
 }: {
+  seq: boolean;
+  forge: string;
+  note: string;
   phase: Phase;
   verdict: ReviewVerdict;
   summary: string;
@@ -512,6 +655,7 @@ function ProgressBody({
 }) {
   const rows = useMemo<Row[]>(() => {
     const ok = result?.ok === true;
+    if (seq) return sequencedRows({ phase, verdict, summary, drafts, result, note, netError });
     const anyItemError = result?.items.some((i) => i.error) ?? false;
     const base = (failedState: RowState): RowState => (phase === "posting" ? "posting" : ok ? "posted" : failedState);
     const out: Row[] = drafts.map((d) => {
@@ -535,11 +679,14 @@ function ProgressBody({
       error: reviewFailed ? reviewError : undefined,
     });
     return out;
-  }, [phase, drafts, result, netError, verdict, summary]);
+  }, [seq, note, phase, drafts, result, netError, verdict, summary]);
 
   const posted = rows.filter((r) => r.state === "posted").length;
   const pct = phase === "posting" ? 50 : Math.round((posted / rows.length) * 100);
-  const topError = result && !result.ok ? result.error : netError;
+  const topError =
+    result && !result.ok
+      ? (result.error ?? (result.headChanged ? "New commits were pushed since you loaded this PR. Reload to see them." : undefined))
+      : netError;
 
   return (
     <div className="db" data-prr="confirm-progress.body">
@@ -550,7 +697,7 @@ function ProgressBody({
         <span className="progress bar" data-ui="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} data-prr="confirm-progress.summary.bar">
           <i data-ui="progress-fill" style={{ width: `${pct}%` }} data-prr="confirm-progress.summary.bar.fill" />
         </span>
-        <span data-text="secondary" style={{ fontSize: 12 }} data-prr="confirm-progress.summary.note">Sent as one review</span>
+        <span data-text="secondary" style={{ fontSize: 12 }} data-prr="confirm-progress.summary.note">{seq ? "Posted one by one" : "Sent as one review"}</span>
       </div>
       {topError && (
         <div role="alert" style={{ fontSize: 12, padding: "6px 10px" }} data-ui="notice" data-tone="bad" data-prr="confirm-progress.error">
@@ -595,7 +742,9 @@ function ProgressBody({
         })}
       </div>
       <div className="hint" data-text="secondary" data-prr="confirm-progress.hint">
-        Nothing is posted twice. A failed review publishes nothing, so Retry sends it again as a whole.
+        {seq
+          ? `Nothing is posted twice. What is already on ${forge} stays there, and Retry continues with the first step that is not posted.`
+          : "Nothing is posted twice. A failed review publishes nothing, so Retry sends it again as a whole."}
       </div>
     </div>
   );

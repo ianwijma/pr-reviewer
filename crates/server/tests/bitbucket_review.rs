@@ -60,6 +60,8 @@ struct World {
     /// Paths `changed_paths` reports.
     changed: Mutex<Vec<String>>,
     patch_calls: AtomicUsize,
+    /// The `base` the last `file_patch` was asked for.
+    patch_base: Mutex<String>,
     changed_calls: AtomicUsize,
     tasks: Mutex<Vec<Task>>,
     next_task: AtomicUsize,
@@ -290,10 +292,11 @@ impl ForgeAdapter for Fake {
         &self,
         _pr: &PrRef,
         _head: &str,
-        _base: &str,
+        base: &str,
         path: &str,
     ) -> ForgeResult<FileDiff> {
         self.world.patch_calls.fetch_add(1, Ordering::SeqCst);
+        *self.world.patch_base.lock().unwrap() = base.to_owned();
         if path == "huge.txt" {
             return Err(ForgeError::DiffTooLarge);
         }
@@ -376,6 +379,7 @@ async fn start() -> Env {
         head: Mutex::new("head1".into()),
         changed: Mutex::new(vec![]),
         patch_calls: AtomicUsize::new(0),
+        patch_base: Mutex::new(String::new()),
         changed_calls: AtomicUsize::new(0),
         tasks: Mutex::new(vec![]),
         next_task: AtomicUsize::new(1),
@@ -540,6 +544,34 @@ async fn patch_route_fetches_once_per_head_and_path() {
     assert_eq!(s, 400);
     let (s, _) = env
         .get(&format!("/api/prs/{}/files/patch?path=", enc(BB1)))
+        .await;
+    assert_eq!(s, 400);
+}
+
+#[tokio::test]
+async fn patch_route_with_from_fetches_the_two_commit_diff_and_caches_it_apart() {
+    let env = start().await;
+    let plain = format!("/api/prs/{}/files/patch?path=a.rs", enc(BB1));
+    let since = format!("/api/prs/{}/files/patch?path=a.rs&from=abc123", enc(BB1));
+    let (s, _) = env.get(&plain).await;
+    assert_eq!(s, 200);
+    let plain_base = env.world.patch_base.lock().unwrap().clone();
+    assert_ne!(plain_base, "abc123");
+    // `from` is a separate cache entry and becomes the diff base.
+    let (s, v) = env.get(&since).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(env.world.patch_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(*env.world.patch_base.lock().unwrap(), "abc123");
+    let (s, _) = env.get(&since).await;
+    assert_eq!(s, 200);
+    assert_eq!(env.world.patch_calls.load(Ordering::SeqCst), 2, "cached");
+    // The plain entry still answers from its own key.
+    let (s, _) = env.get(&plain).await;
+    assert_eq!(s, 200);
+    assert_eq!(env.world.patch_calls.load(Ordering::SeqCst), 2);
+    // Not a sha.
+    let (s, _) = env
+        .get(&format!("/api/prs/{}/files/patch?path=a.rs&from=a..b", enc(BB1)))
         .await;
     assert_eq!(s, 400);
 }

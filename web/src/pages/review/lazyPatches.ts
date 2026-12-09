@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api, isDiffTooLarge } from "../../api/client";
 import type { PatchResult } from "./model";
 
-export const filePatchKey = (prKey: string, headSha: string, path: string) => ["filePatch", prKey, headSha, path] as const;
+export const filePatchKey = (prKey: string, headSha: string, path: string, from = "") =>
+  ["filePatch", prKey, headSha, path, from] as const;
 
 export type LazyStatus = "loading" | "error";
 
@@ -18,28 +19,30 @@ export interface LazyPatches {
 /**
  * Fetch the patch of lazy files (`GET /files/patch?path=`) once they are wanted (shown, or one of the
  * next two). Every path asked for stays asked for until the head changes; answers are cached for good.
- * A 422 `diffTooLarge` is a result, not an error.
+ * A 422 `diffTooLarge` is a result, not an error. With `from` (the "since my review" range) the
+ * patch is the two-commit diff `from..head`; it is cached apart from the PR's own patch.
  */
-export function useLazyPatches(prKey: string, headSha: string, wanted: string[]): LazyPatches {
-  const [asked, setAsked] = useState<{ sha: string; paths: string[] }>({ sha: headSha, paths: [] });
+export function useLazyPatches(prKey: string, headSha: string, wanted: string[], from?: string): LazyPatches {
+  const scope = `${headSha}|${from ?? ""}`;
+  const [asked, setAsked] = useState<{ sha: string; paths: string[] }>({ sha: scope, paths: [] });
   const wantedKey = wanted.join("\n");
   useEffect(() => {
     setAsked((a) => {
-      const paths = a.sha === headSha ? a.paths : [];
+      const paths = a.sha === scope ? a.paths : [];
       const fresh = wanted.filter((p) => !paths.includes(p));
-      return a.sha === headSha && fresh.length === 0 ? a : { sha: headSha, paths: [...paths, ...fresh] };
+      return a.sha === scope && fresh.length === 0 ? a : { sha: scope, paths: [...paths, ...fresh] };
     });
     // `wantedKey` stands for `wanted`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantedKey, headSha]);
-  const paths = asked.sha === headSha ? asked.paths : [];
+  }, [wantedKey, scope]);
+  const paths = asked.sha === scope ? asked.paths : [];
 
   const queries = useQueries({
     queries: paths.map((path) => ({
-      queryKey: filePatchKey(prKey, headSha, path),
+      queryKey: filePatchKey(prKey, headSha, path, from),
       queryFn: async (): Promise<PatchResult> => {
         try {
-          return { kind: "ok", file: await api.filePatch(prKey, path) };
+          return { kind: "ok", file: await api.filePatch(prKey, path, from) };
         } catch (e) {
           if (isDiffTooLarge(e)) return { kind: "tooLarge" };
           throw e;

@@ -128,8 +128,12 @@ export const api = {
   prFiles: (prKey: string, range: DiffRangeKind) =>
     request<FilesResponse>("GET", `/api/prs/${encodeURIComponent(prKey)}/files?range=${range}`),
   /** The patch of one file of a forge that lists files without patches (`FileDiff.lazy`). */
-  filePatch: (prKey: string, path: string) =>
-    request<FileDiff>("GET", `/api/prs/${encodeURIComponent(prKey)}/files/patch?path=${encodeURIComponent(path)}`),
+  /** With `from`, the two-commit diff `from..head` (the "since my review" range). */
+  filePatch: (prKey: string, path: string, from?: string) =>
+    request<FileDiff>(
+      "GET",
+      `/api/prs/${encodeURIComponent(prKey)}/files/patch?path=${encodeURIComponent(path)}${from ? `&from=${encodeURIComponent(from)}` : ""}`,
+    ),
   fileContent: (prKey: string, path: string, sha: string) =>
     request<FileContent>(
       "GET",

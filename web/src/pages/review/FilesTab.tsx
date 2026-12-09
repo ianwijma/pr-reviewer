@@ -281,7 +281,8 @@ export function FilesTab(p: FilesTabProps) {
       },
       suggest() {
         const r = keyRange();
-        if (caps.suggestions && r &&rangeTarget(r).side === "right" && (rangeTarget(r).startSide ?? "right") === "right") openRange(r, true);
+        // Also without caps.suggestions: the server posts the block as a labelled code block (spec 7.3).
+        if (r && rangeTarget(r).side === "right" && (rangeTarget(r).startSide ?? "right") === "right") openRange(r, true);
       },
     }),
   );
@@ -297,7 +298,7 @@ export function FilesTab(p: FilesTabProps) {
   const composerNode = (c: ComposerState): React.ReactNode => {
     if (!rw) return null;
     const t = c.target;
-    const canSuggest = caps.suggestions && t.subject === "line" && t.side === "right" && (t.startSide ?? "right") === "right";
+    const canSuggest = t.subject === "line" && t.side === "right" && (t.startSide ?? "right") === "right";
     const seed = canSuggest ? (newSideLines(patchOf(t.path), t.startLine ?? t.line ?? 0, t.line ?? 0) ?? "") : undefined;
     return (
       <Composer
@@ -305,6 +306,7 @@ export function FilesTab(p: FilesTabProps) {
         disclosureNote={rw.disclosureNote}
         stashKey={`${prKey}|${targetLabel(t)}|${t.side ?? ""}`}
         suggestionSeed={seed}
+        suggestAsCode={!caps.suggestions}
         startWithSuggestion={c.suggest}
         onDraft={async (body) => {
           await createDraft.mutateAsync({ ...draftOf(t), body, expectedHeadSha: newSha });

@@ -22,6 +22,8 @@ export interface ComposerProps {
   postLabel?: string;
   /** The new-side text of the selection: shows the suggestion toggle and prefills the block. */
   suggestionSeed?: string;
+  /** The forge has no suggestion blocks (`caps.suggestions` false): the block is posted as a labelled code block and cannot be applied. */
+  suggestAsCode?: boolean;
   /** Start with the suggestion block already in. */
   startWithSuggestion?: boolean;
   onCancel: () => void;
@@ -57,6 +59,7 @@ export function Composer({
   onPost,
   postLabel = "Post now",
   suggestionSeed,
+  suggestAsCode,
   startWithSuggestion,
   onCancel,
   onReload,
@@ -237,7 +240,7 @@ export function Composer({
             data-size="sm"
             aria-pressed={suggestOn}
             data-selected={suggestOn ? "" : undefined}
-            title="Suggest a change to the selected lines"
+            title={suggestAsCode ? "Adds a code block labelled Suggested change. It cannot be applied from here." : "Suggest a change to the selected lines"}
             onClick={toggleSuggest}
             data-prr={`${prr}.suggest`}
           >
