@@ -47,7 +47,11 @@
     "inline": { "path": "src/auth/session.rs", "from": 7 },
     "resolution": null,
     "pullrequest": { "type": "pullrequest", "id": 1 },
-    "links": { "self": { "href": "https://api.bitbucket.org/2.0/repositories/prr-sandbox/api/pullrequests/1/comments/5" }, "html": { "href": "https://bitbucket.org/prr-sandbox/api/pull-requests/1/_/diff#comment-5" } }
+    "links": {
+      "self": { "href": "https://api.bitbucket.org/2.0/repositories/prr-sandbox/api/pullrequests/1/comments/5" },
+      "html": { "href": "https://bitbucket.org/prr-sandbox/api/pull-requests/1/_/diff#comment-5" },
+      "code": { "href": "https://api.bitbucket.org/2.0/repositories/prr-sandbox/api/diff/9f8e7d6c5b4a..0f1e2d3c4b5a?path=src/auth/session.rs" }
+    }
   },
   {
     "type": "pullrequest_comment", "id": 6, "deleted": false, "pending": false,
