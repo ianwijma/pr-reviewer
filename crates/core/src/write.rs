@@ -422,7 +422,8 @@ impl Db {
             let n = c.execute(
                 "UPDATE draft_comment SET body = ?3, updated_at = ?4, \
                  state = 'draft', error = NULL \
-                 WHERE id = ?1 AND pr_key = ?2 AND state IN ('draft', 'failed')",
+                 WHERE id = ?1 AND pr_key = ?2 AND (state IN ('draft', 'failed') \
+                 OR (state = 'posting' AND error IS NOT NULL))",
                 params![id, key, body, now.to_string()],
             )?;
             if n == 0 {
@@ -445,7 +446,7 @@ impl Db {
         self.write(move |c| {
             c.execute(
                 "DELETE FROM draft_comment WHERE id = ?1 AND pr_key = ?2 \
-                 AND state IN ('draft', 'failed')",
+                 AND (state IN ('draft', 'failed') OR (state = 'posting' AND error IS NOT NULL))",
                 params![id, key],
             )
             .map(|n| n > 0)
@@ -461,7 +462,7 @@ impl Db {
         self.write(move |c| {
             c.execute(
                 "DELETE FROM draft_comment WHERE pr_key = ?1 AND head_sha != ?2 \
-                 AND state IN ('draft', 'failed')",
+                 AND (state IN ('draft', 'failed') OR (state = 'posting' AND error IS NOT NULL))",
                 params![key, head],
             )
         })
@@ -485,7 +486,8 @@ impl Db {
             c.execute(
                 "UPDATE draft_comment SET head_sha = ?3, line = ?4, start_line = ?5, \
                  state = 'draft', error = NULL, updated_at = ?6 \
-                 WHERE id = ?1 AND head_sha = ?2 AND state IN ('draft', 'failed')",
+                 WHERE id = ?1 AND head_sha = ?2 \
+                 AND (state IN ('draft', 'failed') OR (state = 'posting' AND error IS NOT NULL))",
                 params![id, from, to, line, start_line, now.to_string()],
             )
             .map(|n| n > 0)
@@ -976,6 +978,52 @@ mod tests {
         assert_eq!(db.delete_stale_drafts("k", "new").await.unwrap(), 0);
         let kept = db.get_draft(d.id).await.unwrap().unwrap();
         assert_eq!((kept.state, kept.body.as_str()), (DraftState::Posting, "a"));
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_posting_draft_can_be_edited_moved_discarded_and_deleted() {
+        let db = Db::open_in_memory().await.unwrap();
+        let now = ts("2026-02-01T12:00:00Z");
+        let lost = |body: &'static str| {
+            let db = db.clone();
+            async move {
+                let d = db.insert_draft(new_draft("k", body)).await.unwrap();
+                db.set_draft_state(
+                    d.id,
+                    DraftState::Posting,
+                    Some("timed out".into()),
+                    None,
+                    now,
+                )
+                .await
+                .unwrap();
+                d
+            }
+        };
+        let (a, b, c, e) = (
+            lost("a").await,
+            lost("b").await,
+            lost("c").await,
+            lost("e").await,
+        );
+        let upd = db
+            .update_draft_body("k", a.id, "x", now)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((upd.state, upd.error), (DraftState::Draft, None));
+        assert!(db.delete_draft("k", b.id).await.unwrap());
+        assert!(
+            db.move_draft(c.id, &c.head_sha, "new", Some(1), None, now)
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            db.get_draft(c.id).await.unwrap().unwrap().state,
+            DraftState::Draft
+        );
+        assert_eq!(db.delete_stale_drafts("k", "new").await.unwrap(), 2);
+        assert!(db.get_draft(e.id).await.unwrap().is_none());
     }
 
     #[tokio::test]

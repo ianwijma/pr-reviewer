@@ -414,6 +414,10 @@ pub async fn run_cycle(
         .find_map(|(f, _)| schedule.failed.get(f).cloned().flatten())
     {
         ctx.set_banner(b);
+    } else {
+        // Only forges without a banner kind (a 500) are failing: a banner left by a forge
+        // that has recovered since must not stay.
+        ctx.clear_banner();
     }
     wait(schedule)
 }

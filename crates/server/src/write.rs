@@ -566,7 +566,10 @@ async fn move_drafts(
         .await?
         .into_iter()
         .filter(|d| {
-            d.head_sha != m.head_sha && matches!(d.state, DraftState::Draft | DraftState::Failed)
+            d.head_sha != m.head_sha
+                && (matches!(d.state, DraftState::Draft | DraftState::Failed)
+                    // A post of unknown outcome (timeout): nothing is in flight.
+                    || (d.state == DraftState::Posting && d.error.is_some()))
         })
         .collect();
     if stale.is_empty() {

@@ -60,6 +60,11 @@ struct Mode {
     missing_scope: AtomicBool,
     /// Bitbucket `list_inbox` answers 401.
     bitbucket_inbox_401: AtomicBool,
+    /// GitHub `list_inbox` answers Offline.
+    github_inbox_offline: AtomicBool,
+    /// Bitbucket `list_inbox` answers a plain 500, and counts the calls that did.
+    bitbucket_inbox_500: AtomicBool,
+    bitbucket_500_calls: std::sync::atomic::AtomicUsize,
 }
 
 fn ts(s: &str) -> Timestamp {
@@ -206,6 +211,16 @@ impl ForgeAdapter for Fake {
     async fn list_inbox(&self, _q: InboxQuery) -> ForgeResult<InboxPage> {
         if self.forge == Forge::Bitbucket && self.mode.bitbucket_inbox_401.load(Ordering::SeqCst) {
             return Err(ForgeError::TokenInvalid);
+        }
+        if self.forge == Forge::Github && self.mode.github_inbox_offline.load(Ordering::SeqCst) {
+            return Err(ForgeError::Offline);
+        }
+        if self.forge == Forge::Bitbucket && self.mode.bitbucket_inbox_500.load(Ordering::SeqCst) {
+            self.mode.bitbucket_500_calls.fetch_add(1, Ordering::SeqCst);
+            return Err(ForgeError::Http {
+                status: 500,
+                message: "boom".to_owned(),
+            });
         }
         Ok(InboxPage {
             prs: vec![self.summary()],
@@ -756,6 +771,42 @@ async fn bitbucket_token_failure_shows_a_bitbucket_banner_and_keeps_github() {
     // GitHub's rows stay, and so do Bitbucket's last known ones.
     let (_, inbox) = env.get("/api/inbox").await;
     assert!(keys(&inbox).contains(&GH_KEY.to_owned()));
+}
+
+#[tokio::test]
+async fn a_banner_of_a_recovered_forge_clears_while_the_other_forge_fails_without_one() {
+    let env = start().await;
+    env.connect_github().await;
+    env.connect_bitbucket().await;
+    env.wait_inbox("both synced", |v| {
+        v["prs"].as_array().is_some_and(|p| p.len() == 2)
+    })
+    .await;
+
+    env.mode.github_inbox_offline.store(true, Ordering::SeqCst);
+    assert_eq!(env.post("/api/sync", &json!({})).await.0, 202);
+    env.events_until(|e| e["type"] == "banner" && e["kind"] == "offline")
+        .await;
+
+    // GitHub recovers, Bitbucket answers 500 (no banner kind of its own).
+    env.mode.github_inbox_offline.store(false, Ordering::SeqCst);
+    env.mode.bitbucket_inbox_500.store(true, Ordering::SeqCst);
+    assert_eq!(env.post("/api/sync", &json!({})).await.0, 202);
+    for _ in 0..200 {
+        if env.mode.bitbucket_500_calls.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // A new subscriber replays the banner first, if there still is one.
+    let seen = env
+        .events_until(|e| e["type"] == "budget" && e["budget"]["forge"] == "bitbucket")
+        .await;
+    assert!(
+        seen.iter().all(|e| e["type"] != "banner"),
+        "stale banner: {seen:?}"
+    );
 }
 
 #[tokio::test]
