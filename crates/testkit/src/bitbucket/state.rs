@@ -1,0 +1,251 @@
+//! Fixtures and the in-memory write state of the fake Bitbucket.
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde_json::{Value, json};
+
+use super::{MANY_FILES, VIEWER_ACCOUNT_ID, VIEWER_NICKNAME, VIEWER_UUID};
+
+const USER: &str = include_str!("../../fixtures/bitbucket/user.json");
+const WORKSPACES: &str = include_str!("../../fixtures/bitbucket/workspaces.json");
+const REPOS: &str = include_str!("../../fixtures/bitbucket/repos.json");
+const PR_API_1: &str = include_str!("../../fixtures/bitbucket/prs/api_1.json");
+const PR_API_2: &str = include_str!("../../fixtures/bitbucket/prs/api_2.json");
+const PR_API_3: &str = include_str!("../../fixtures/bitbucket/prs/api_3.json");
+const PR_API_4: &str = include_str!("../../fixtures/bitbucket/prs/api_4.json");
+const PR_WEB_1: &str = include_str!("../../fixtures/bitbucket/prs/web_1.json");
+const COMMENTS_API_1: &str = include_str!("../../fixtures/bitbucket/comments/api_1.json");
+const TASKS_API_1: &str = include_str!("../../fixtures/bitbucket/tasks/api_1.json");
+const STATUSES_API_1: &str = include_str!("../../fixtures/bitbucket/statuses/api_1.json");
+const COMMITS_API_1: &str = include_str!("../../fixtures/bitbucket/commits/api_1.json");
+const DIFFSTAT_API_1: &str = include_str!("../../fixtures/bitbucket/diffstat/api_1.json");
+const DIFFSTAT_WEB_1: &str = include_str!("../../fixtures/bitbucket/diffstat/web_1.json");
+const DIFFSTAT_SINCE: &str = include_str!("../../fixtures/bitbucket/diffstat/since_view.json");
+
+/// Per-file patches by path.
+const PATCHES: [(&str, &str); 5] = [
+    (
+        "src/auth/refresh.rs",
+        include_str!("../../fixtures/bitbucket/patches/src_auth_refresh_rs.patch"),
+    ),
+    (
+        "src/auth/session.rs",
+        include_str!("../../fixtures/bitbucket/patches/src_auth_session_rs.patch"),
+    ),
+    (
+        "README.md",
+        include_str!("../../fixtures/bitbucket/patches/README_md.patch"),
+    ),
+    (
+        "src/util/mod.rs",
+        include_str!("../../fixtures/bitbucket/patches/src_util_rs.patch"),
+    ),
+    (
+        "docs/old-notes.md",
+        include_str!("../../fixtures/bitbucket/patches/docs_old-notes_md.patch"),
+    ),
+];
+
+/// Fixed clock of every write.
+pub(crate) const NOW: &str = "2026-12-09T12:00:00.000000+00:00";
+
+fn parse(s: &str) -> Value {
+    serde_json::from_str(s).expect("fixture is valid JSON")
+}
+
+fn list(s: &str) -> Vec<Value> {
+    match parse(s) {
+        Value::Array(v) => v,
+        _ => panic!("fixture is a JSON array"),
+    }
+}
+
+pub(crate) fn viewer() -> Value {
+    parse(USER)
+}
+
+/// The viewer as the small user object inside comments and participants.
+pub(crate) fn viewer_ref() -> Value {
+    json!({
+        "type": "user",
+        "display_name": "Prr Tester",
+        "nickname": VIEWER_NICKNAME,
+        "uuid": VIEWER_UUID,
+        "account_id": VIEWER_ACCOUNT_ID,
+    })
+}
+
+pub(crate) fn workspaces() -> Vec<Value> {
+    list(WORKSPACES)
+}
+
+pub(crate) fn repos() -> Vec<Value> {
+    list(REPOS)
+}
+
+/// The two canned repo slugs.
+pub(crate) fn repo_known(slug: &str) -> bool {
+    repos().iter().any(|r| r["slug"] == slug)
+}
+
+/// The patch of one file, `None` when there is no fixture for the path.
+pub(crate) fn patch_fixture(path: &str) -> Option<&'static str> {
+    PATCHES.iter().find(|(p, _)| *p == path).map(|(_, s)| *s)
+}
+
+/// A made-up patch for a generated file (`api#3`).
+pub(crate) fn synthetic_patch(path: &str) -> String {
+    format!(
+        "diff --git a/{path} b/{path}\nindex 1111111..2222222 100644\n--- a/{path}\n+++ b/{path}\n@@ -1 +1,2 @@\n-old line\n+new line\n+extra line\n"
+    )
+}
+
+/// What the commit endpoint answers for a short hash: the short hash padded with zeros.
+pub(crate) fn expand_hash(short: &str) -> String {
+    if short.len() >= 40 {
+        short.to_owned()
+    } else {
+        format!("{short}{}", "0".repeat(40 - short.len()))
+    }
+}
+
+/// Diffstat of a path-changing "since last view" request (two arbitrary commits).
+pub(crate) fn since_view_diffstat() -> Vec<Value> {
+    list(DIFFSTAT_SINCE)
+}
+
+fn entry(status: &str, added: u64, removed: u64, path: &str) -> Value {
+    let side = json!({ "path": path, "escaped_path": path, "type": "commit_file" });
+    json!({
+        "type": "diffstat", "status": status, "lines_added": added, "lines_removed": removed,
+        "old": side, "new": side,
+    })
+}
+
+/// `api#3`: `MANY_FILES` entries, the last one a `merge conflict`.
+fn many_files() -> Vec<Value> {
+    let mut v: Vec<Value> = (0..MANY_FILES - 1)
+        .map(|i| entry("modified", 2, 1, &format!("src/handlers/h{i:03}.rs")))
+        .collect();
+    v.push(entry("merge conflict", 0, 0, "src/handlers/conflict.rs"));
+    v
+}
+
+pub(crate) struct PrData {
+    pub pr: Value,
+    pub comments: Vec<Value>,
+    pub tasks: Vec<Value>,
+    pub statuses: Vec<Value>,
+    pub commits: Vec<Value>,
+    pub diffstat: Vec<Value>,
+}
+
+impl PrData {
+    fn new(pr: &str) -> Self {
+        Self {
+            pr: parse(pr),
+            comments: Vec::new(),
+            tasks: Vec::new(),
+            statuses: Vec::new(),
+            commits: Vec::new(),
+            diffstat: Vec::new(),
+        }
+    }
+
+    /// The PR with live counts.
+    pub fn view(&self) -> Value {
+        let mut pr = self.pr.clone();
+        pr["comment_count"] = json!(
+            self.comments
+                .iter()
+                .filter(|c| c["deleted"] != true)
+                .count()
+        );
+        pr["task_count"] = json!(self.tasks.len());
+        pr
+    }
+
+    pub fn next_comment_id(&self) -> u64 {
+        self.comments
+            .iter()
+            .filter_map(|c| c["id"].as_u64())
+            .max()
+            .unwrap_or(0)
+            + 1
+    }
+
+    pub fn next_task_id(&self) -> u64 {
+        self.tasks
+            .iter()
+            .filter_map(|t| t["id"].as_u64())
+            .max()
+            .unwrap_or(0)
+            + 1
+    }
+}
+
+/// One successful write, for assertions.
+#[derive(Clone, Debug)]
+pub struct WriteRecord {
+    pub method: String,
+    /// Path (without `/2.0`) and query.
+    pub path: String,
+    /// JSON body, `null` when there was none.
+    pub body: Value,
+}
+
+/// A merge started with `async=true`: repo, PR id, polls left that answer `PENDING`.
+pub(crate) struct MergeTask {
+    pub repo: String,
+    pub id: u64,
+    pub pending_left: u32,
+    pub strategy: Option<String>,
+}
+
+pub(crate) struct State {
+    /// By `(repo slug, PR id)`.
+    pub prs: BTreeMap<(String, u64), PrData>,
+    pub writes: Vec<WriteRecord>,
+    pub attempts: u32,
+    pub fail_in: Option<u32>,
+    /// `Some(None)` = 429 without `Retry-After`.
+    pub rate_limit: Option<Option<u64>>,
+    pub near_limit: bool,
+    pub file_comments: bool,
+    pub merge_polls: u32,
+    pub merge_tasks: HashMap<String, MergeTask>,
+    pub next_merge_task: u64,
+}
+
+impl State {
+    pub fn seed() -> Self {
+        let mut api1 = PrData::new(PR_API_1);
+        api1.comments = list(COMMENTS_API_1);
+        api1.tasks = list(TASKS_API_1);
+        api1.statuses = list(STATUSES_API_1);
+        api1.commits = list(COMMITS_API_1);
+        api1.diffstat = list(DIFFSTAT_API_1);
+        let mut api3 = PrData::new(PR_API_3);
+        api3.diffstat = many_files();
+        let mut web1 = PrData::new(PR_WEB_1);
+        web1.diffstat = list(DIFFSTAT_WEB_1);
+        let mut prs = BTreeMap::new();
+        prs.insert(("api".to_owned(), 1), api1);
+        prs.insert(("api".to_owned(), 2), PrData::new(PR_API_2));
+        prs.insert(("api".to_owned(), 3), api3);
+        prs.insert(("api".to_owned(), 4), PrData::new(PR_API_4));
+        prs.insert(("web".to_owned(), 1), web1);
+        Self {
+            prs,
+            writes: Vec::new(),
+            attempts: 0,
+            fail_in: None,
+            rate_limit: None,
+            near_limit: false,
+            file_comments: true,
+            merge_polls: 1,
+            merge_tasks: HashMap::new(),
+            next_merge_task: 1,
+        }
+    }
+}

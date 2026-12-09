@@ -7,8 +7,11 @@ use httpmock::{Method, MockServer};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 
+pub mod bitbucket;
 mod comments;
 pub mod review;
+
+pub use bitbucket::FakeBitbucket;
 
 pub const VIEWER_LOGIN: &str = "ianwijma";
 /// Classic token: `/user` answers with `X-OAuth-Scopes`.
@@ -120,7 +123,7 @@ pub struct FakeGitHub {
 }
 
 /// Forward every connection on `listener` to `target` (`host:port`).
-async fn forward(listener: TcpListener, target: String) {
+pub(crate) async fn forward(listener: TcpListener, target: String) {
     while let Ok((mut inbound, _)) = listener.accept().await {
         let target = target.clone();
         tokio::spawn(async move {

@@ -1,0 +1,35 @@
+{
+  "type": "pullrequest",
+  "id": 4,
+  "title": "Fix typo in error message",
+  "description": "Already merged.",
+  "state": "MERGED",
+  "draft": false,
+  "author": { "type": "user", "display_name": "Carol Checker", "nickname": "carol-checker", "uuid": "{11111111-aaaa-4bbb-8ccc-000000000004}", "account_id": "712020:11111111-aaaa-4bbb-8ccc-000000000004" },
+  "source": {
+    "branch": { "name": "fix/typo" },
+    "commit": { "hash": "d4e5f6071829" },
+    "repository": { "full_name": "prr-sandbox/api", "name": "api" }
+  },
+  "destination": {
+    "branch": {
+      "name": "main",
+      "merge_strategies": ["merge_commit", "squash", "fast_forward"],
+      "default_merge_strategy": "merge_commit"
+    },
+    "commit": { "hash": "0f1e2d3c4b5a" },
+    "repository": { "full_name": "prr-sandbox/api", "name": "api" }
+  },
+  "merge_commit": { "hash": "e5f607182930" },
+  "close_source_branch": true,
+  "comment_count": 0,
+  "task_count": 0,
+  "created_on": "2026-11-01T09:00:00.000000+00:00",
+  "updated_on": "2026-11-02T09:30:00.000000+00:00",
+  "reviewers": [],
+  "participants": [],
+  "links": {
+    "self": { "href": "https://api.bitbucket.org/2.0/repositories/prr-sandbox/api/pullrequests/4" },
+    "html": { "href": "https://bitbucket.org/prr-sandbox/api/pull-requests/4" }
+  }
+}

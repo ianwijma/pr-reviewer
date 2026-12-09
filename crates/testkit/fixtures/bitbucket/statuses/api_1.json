@@ -1,0 +1,26 @@
+[
+  {
+    "type": "build", "key": "lint", "state": "SUCCESSFUL", "name": "Lint", "description": "clippy and fmt",
+    "url": "https://ci.example.invalid/prr-sandbox/api/lint/1", "refname": "feature/refresh",
+    "created_on": "2026-12-08T09:00:00.000000+00:00", "updated_on": "2026-12-08T09:05:00.000000+00:00",
+    "commit": { "hash": "a1b2c3d4e5f60000000000000000000000000000" }
+  },
+  {
+    "type": "build", "key": "tests", "state": "FAILED", "name": "Tests", "description": "2 failed",
+    "url": "https://ci.example.invalid/prr-sandbox/api/tests/1", "refname": "feature/refresh",
+    "created_on": "2026-12-08T09:00:00.000000+00:00", "updated_on": "2026-12-08T09:10:00.000000+00:00",
+    "commit": { "hash": "a1b2c3d4e5f60000000000000000000000000000" }
+  },
+  {
+    "type": "build", "key": "preview", "state": "INPROGRESS", "name": "Deploy preview", "description": "running",
+    "url": "https://ci.example.invalid/prr-sandbox/api/preview/1", "refname": "feature/refresh",
+    "created_on": "2026-12-08T09:00:00.000000+00:00", "updated_on": "2026-12-08T09:12:00.000000+00:00",
+    "commit": { "hash": "a1b2c3d4e5f60000000000000000000000000000" }
+  },
+  {
+    "type": "build", "key": "docs", "state": "STOPPED", "name": "Docs build", "description": "cancelled",
+    "url": "https://ci.example.invalid/prr-sandbox/api/docs/1", "refname": "feature/refresh",
+    "created_on": "2026-12-08T09:00:00.000000+00:00", "updated_on": "2026-12-08T09:02:00.000000+00:00",
+    "commit": { "hash": "a1b2c3d4e5f60000000000000000000000000000" }
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "type": "pullrequest_task", "id": 1, "state": "UNRESOLVED", "pending": false,
+    "content": { "type": "rendered", "raw": "Update the changelog", "markup": "markdown", "html": "<p>Update the changelog</p>" },
+    "creator": { "type": "user", "display_name": "Alice Author", "nickname": "alice-author", "uuid": "{11111111-aaaa-4bbb-8ccc-000000000002}", "account_id": "712020:11111111-aaaa-4bbb-8ccc-000000000002" },
+    "created_on": "2026-12-02T09:00:00.000000+00:00", "updated_on": "2026-12-02T09:00:00.000000+00:00",
+    "resolved_on": null, "resolved_by": null,
+    "links": { "self": { "href": "https://api.bitbucket.org/2.0/repositories/prr-sandbox/api/pullrequests/1/tasks/1" } }
+  },
+  {
+    "type": "pullrequest_task", "id": 2, "state": "RESOLVED", "pending": false,
+    "content": { "type": "rendered", "raw": "Add the refresh setting", "markup": "markdown", "html": "<p>Add the refresh setting</p>" },
+    "creator": { "type": "user", "display_name": "Carol Checker", "nickname": "carol-checker", "uuid": "{11111111-aaaa-4bbb-8ccc-000000000004}", "account_id": "712020:11111111-aaaa-4bbb-8ccc-000000000004" },
+    "created_on": "2026-12-02T09:30:00.000000+00:00", "updated_on": "2026-12-03T09:00:00.000000+00:00",
+    "resolved_on": "2026-12-03T09:00:00.000000+00:00",
+    "resolved_by": { "type": "user", "display_name": "Alice Author", "nickname": "alice-author", "uuid": "{11111111-aaaa-4bbb-8ccc-000000000002}", "account_id": "712020:11111111-aaaa-4bbb-8ccc-000000000002" },
+    "comment": { "id": 3, "links": { "self": { "href": "https://api.bitbucket.org/2.0/repositories/prr-sandbox/api/pullrequests/1/comments/3" } } },
+    "links": { "self": { "href": "https://api.bitbucket.org/2.0/repositories/prr-sandbox/api/pullrequests/1/tasks/2" } }
+  }
+]

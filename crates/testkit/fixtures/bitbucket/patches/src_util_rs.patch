@@ -1,0 +1,4 @@
+diff --git a/src/util.rs b/src/util/mod.rs
+similarity index 100%
+rename from src/util.rs
+rename to src/util/mod.rs

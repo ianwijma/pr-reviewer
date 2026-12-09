@@ -1,0 +1,26 @@
+[
+  {
+    "type": "repository",
+    "uuid": "{33333333-aaaa-4bbb-8ccc-0000000000b1}",
+    "slug": "api",
+    "name": "api",
+    "full_name": "prr-sandbox/api",
+    "is_private": true,
+    "updated_on": "2026-12-08T10:00:00.000000+00:00",
+    "mainbranch": { "type": "branch", "name": "main" },
+    "workspace": { "slug": "prr-sandbox", "name": "prr sandbox" },
+    "links": { "html": { "href": "https://bitbucket.org/prr-sandbox/api" } }
+  },
+  {
+    "type": "repository",
+    "uuid": "{33333333-aaaa-4bbb-8ccc-0000000000b2}",
+    "slug": "web",
+    "name": "web",
+    "full_name": "prr-sandbox/web",
+    "is_private": true,
+    "updated_on": "2026-12-07T09:00:00.000000+00:00",
+    "mainbranch": { "type": "branch", "name": "main" },
+    "workspace": { "slug": "prr-sandbox", "name": "prr sandbox" },
+    "links": { "html": { "href": "https://bitbucket.org/prr-sandbox/web" } }
+  }
+]

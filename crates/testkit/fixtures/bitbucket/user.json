@@ -1,0 +1,14 @@
+{
+  "type": "user",
+  "display_name": "Prr Tester",
+  "nickname": "prr-tester",
+  "uuid": "{11111111-aaaa-4bbb-8ccc-000000000001}",
+  "account_id": "712020:11111111-aaaa-4bbb-8ccc-000000000001",
+  "account_status": "active",
+  "created_on": "2020-01-01T00:00:00.000000+00:00",
+  "links": {
+    "self": { "href": "https://api.bitbucket.org/2.0/users/%7B11111111-aaaa-4bbb-8ccc-000000000001%7D" },
+    "html": { "href": "https://bitbucket.org/%7B11111111-aaaa-4bbb-8ccc-000000000001%7D/" },
+    "avatar": { "href": "https://example.invalid/avatar/1.png" }
+  }
+}

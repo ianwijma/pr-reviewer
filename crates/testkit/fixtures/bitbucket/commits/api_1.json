@@ -1,0 +1,14 @@
+[
+  {
+    "type": "commit", "hash": "a1b2c3d4e5f60000000000000000000000000000",
+    "message": "Refresh the session token before expiry\n",
+    "date": "2026-12-08T08:00:00+00:00",
+    "author": { "type": "author", "raw": "Alice Author <alice@example.invalid>", "user": { "type": "user", "display_name": "Alice Author", "nickname": "alice-author", "uuid": "{11111111-aaaa-4bbb-8ccc-000000000002}", "account_id": "712020:11111111-aaaa-4bbb-8ccc-000000000002" } }
+  },
+  {
+    "type": "commit", "hash": "9f8e7d6c5b4a0000000000000000000000000000",
+    "message": "Add refresh module\n",
+    "date": "2026-12-01T08:00:00+00:00",
+    "author": { "type": "author", "raw": "Alice Author <alice@example.invalid>", "user": { "type": "user", "display_name": "Alice Author", "nickname": "alice-author", "uuid": "{11111111-aaaa-4bbb-8ccc-000000000002}", "account_id": "712020:11111111-aaaa-4bbb-8ccc-000000000002" } }
+  }
+]
