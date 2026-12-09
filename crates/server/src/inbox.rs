@@ -101,7 +101,11 @@ pub fn build(
         section_counts,
         repo_counts,
         synced_at: status.synced_at,
-        budget: status.budget.clone(),
+        // The chips come from the budget events, one per forge; this one is the GitHub value.
+        budget: status.budget().cloned(),
+        budgets: status.budgets.clone(),
+        // Filled by the sync step once a forge caps its polling.
+        repo_caps: Vec::new(),
         truncated: status.truncated.clone(),
     }
 }

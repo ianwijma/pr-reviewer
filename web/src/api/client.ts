@@ -3,6 +3,7 @@ import type { AppState } from "../generated/AppState";
 import type { DiffRangeKind } from "../generated/DiffRangeKind";
 import type { FileContent } from "../generated/FileContent";
 import type { FilesResponse } from "../generated/FilesResponse";
+import type { Forge } from "../generated/Forge";
 import type { InboxResponse } from "../generated/InboxResponse";
 import type { LocalUpdate } from "../generated/LocalUpdate";
 import type { MetricEventIn } from "../generated/MetricEventIn";
@@ -20,10 +21,26 @@ export interface ViewedResponse {
   viewed: ViewedState;
 }
 
-/** Body of PUT /api/watched-repos (the spec names no type; owner/name pairs). */
+/**
+ * Body of PUT /api/watched-repos (the spec names no type). Replaces the whole watched set,
+ * all forges at once; `owner` is the GitHub owner or the Bitbucket workspace slug.
+ */
 export interface WatchedReposBody {
-  repos: Array<{ owner: string; name: string }>;
+  repos: Array<{ forge: Forge; owner: string; name: string }>;
 }
+
+/** Body of POST /api/accounts/bitbucket and /api/accounts/bitbucket/test (spec 5.3). Never echoed back. */
+export interface BitbucketCredentials {
+  email: string;
+  token: string;
+}
+
+/**
+ * Answer of POST /api/accounts/bitbucket/test: the generated TokenTestResult, where `login` is the
+ * Bitbucket nickname, `displayName` the display name and `workspaces` the workspaces found.
+ * A failure is an error answer whose message names the failing call.
+ */
+export type BitbucketTestResult = TokenTestResult;
 
 /** Any non-2xx answer, or a network failure (status 0). Never carries a token. */
 export class ApiError extends Error {
@@ -84,8 +101,10 @@ export const api = {
   state: () => request<AppState>("GET", "/api/state"),
   testGithubToken: (token: string) => request<TokenTestResult>("POST", "/api/accounts/github/test", { token }),
   addGithubAccount: (token: string) => request<AccountView>("POST", "/api/accounts/github", { token }),
+  testBitbucket: (c: BitbucketCredentials) => request<BitbucketTestResult>("POST", "/api/accounts/bitbucket/test", c),
+  addBitbucketAccount: (c: BitbucketCredentials) => request<AccountView>("POST", "/api/accounts/bitbucket", c),
   removeAccount: (id: number) => request<void>("DELETE", `/api/accounts/${id}`),
-  githubRepos: () => request<Array<RepoGroup>>("GET", "/api/github/repos"),
+  forgeRepos: (forge: Forge) => request<Array<RepoGroup>>("GET", `/api/forges/${forge}/repos`),
   watchedRepos: () => request<Array<WatchedRepoView>>("GET", "/api/watched-repos"),
   setWatchedRepos: (body: WatchedReposBody) => request<void>("PUT", "/api/watched-repos", body),
   inbox: () => request<InboxResponse>("GET", "/api/inbox"),

@@ -1,41 +1,47 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  useAddBitbucketAccount,
   useAddGithubAccount,
   useAppState,
-  useGithubRepos,
+  useForgeRepos,
   useSetWatchedRepos,
   useSync,
   useWatchedRepos,
 } from "../../api/hooks";
+import type { Forge } from "../../generated/Forge";
 import { useUiStore } from "../../keys/ui";
 import "./connect.css";
 import { StepAi } from "./StepAi";
 import { StepGithub } from "./StepGithub";
-import { StepRepos, repoKey } from "./StepRepos";
+import { StepRepos, parseSelectionKey, selectionKey } from "./StepRepos";
 
 const LABELS = ["Connect your forges", "Pick repos", "Check AI engines"];
 const PREFIX = ["connect", "connect-repos", "connect-ai"];
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
-/** First-run wizard: connect GitHub, pick repos, empty AI step (decision 75). */
+/** First-run wizard: connect GitHub and/or Bitbucket, pick repos, empty AI step (decision 75). */
 export function ConnectPage() {
   const navigate = useNavigate();
   const uiStore = useUiStore();
   const appState = useAppState();
   const addAccount = useAddGithubAccount();
+  const addBitbucket = useAddBitbucketAccount();
   const setWatched = useSetWatchedRepos();
   const sync = useSync();
 
   const [step, setStep] = useState(1);
   const [token, setToken] = useState("");
+  const [bbEmail, setBbEmail] = useState("");
+  const [bbToken, setBbToken] = useState("");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [savedLogin, setSavedLogin] = useState<string | undefined>();
+  const [savedBbLogin, setSavedBbLogin] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>();
+  const [error, setError] = useState<{ forge: Forge | "any"; message: string } | undefined>();
   const synced = useRef(false);
 
   // The top bar shows "Step N of 3" (first-run bar, as in the mockup).
@@ -43,28 +49,45 @@ export function ConnectPage() {
     uiStore.setConnectStep(step);
   }, [uiStore, step]);
 
-  const repos = useGithubRepos(step >= 2);
-  const account =
-    appState.data?.accounts.find((a) => a.forge === "github") ?? undefined;
+  const account = appState.data?.accounts.find((a) => a.forge === "github") ?? undefined;
+  const bbAccount = appState.data?.accounts.find((a) => a.forge === "bitbucket") ?? undefined;
   const login = savedLogin ?? account?.login;
+  const bbLogin = savedBbLogin ?? bbAccount?.login;
   const hasAccount = login !== undefined;
+  const hasBitbucket = bbLogin !== undefined;
+  const bbTyped = bbEmail.trim() !== "" && bbToken.trim() !== "";
+
+  // GitHub is the default; with only Bitbucket connected, its repo call would just fail.
+  const ghRepos = useForgeRepos("github", step >= 2 && (hasAccount || !hasBitbucket));
+  const bbRepos = useForgeRepos("bitbucket", step >= 2 && hasBitbucket);
+  const groups = useMemo(
+    () => (ghRepos.data || bbRepos.data ? [...(ghRepos.data ?? []), ...(bbRepos.data ?? [])] : undefined),
+    [ghRepos.data, bbRepos.data],
+  );
+  const reposLoading = groups === undefined && (ghRepos.isFetching || bbRepos.isFetching);
+  const reposError = ghRepos.error?.message ?? bbRepos.error?.message;
 
   const watched = useWatchedRepos(step >= 2);
   const watchedSettled = watched.isSuccess || watched.isError;
+  // Wait for every forge that is loading, so the suggested repos of both are known.
+  const reposSettled = groups !== undefined && !ghRepos.isFetching && !bbRepos.isFetching;
 
   // Already watched repos start ticked; with none, the suggested ones are.
   useEffect(() => {
-    if (selected === null && repos.data && watchedSettled) {
-      const current = (watched.data ?? []).filter((w) => w.enabled).map(repoKey);
+    if (selected === null && reposSettled && watchedSettled) {
+      const current = (watched.data ?? []).filter((w) => w.enabled).map(selectionKey);
       setSelected(
         new Set(
           current.length > 0
             ? current
-            : repos.data.flatMap((g) => g.repos).filter((r) => r.suggested).map(repoKey),
+            : (groups ?? [])
+                .flatMap((g) => g.repos.map((r) => ({ ...r, forge: g.forge })))
+                .filter((r) => r.suggested)
+                .map(selectionKey),
         ),
       );
     }
-  }, [repos.data, watched.data, watchedSettled, selected]);
+  }, [groups, reposSettled, watched.data, watchedSettled, selected]);
 
   const toggle = useCallback((key: string) => {
     setSelected((prev) => {
@@ -75,40 +98,46 @@ export function ConnectPage() {
     });
   }, []);
 
-  const selectionKey = (s: Set<string>) => [...s].sort().join("|");
+  const setKey = (s: Set<string>) => [...s].sort().join("|");
 
-  /** Save the token if one is typed. Returns false when it failed. */
+  /** Save the tokens that are typed (GitHub, then Bitbucket). Returns false when one failed. */
   const saveAccount = async (): Promise<boolean> => {
-    if (token.trim() === "") return true;
-    try {
-      const saved = await addAccount.mutateAsync(token.trim());
-      setSavedLogin(saved?.login ?? savedLogin);
-      setToken("");
-      return true;
-    } catch (e) {
-      setError(messageOf(e));
-      return false;
+    if (token.trim() !== "") {
+      try {
+        const saved = await addAccount.mutateAsync(token.trim());
+        setSavedLogin(saved?.login ?? savedLogin);
+        setToken("");
+      } catch (e) {
+        setError({ forge: "github", message: messageOf(e) });
+        return false;
+      }
     }
+    if (bbTyped) {
+      try {
+        const saved = await addBitbucket.mutateAsync({ email: bbEmail.trim(), token: bbToken.trim() });
+        setSavedBbLogin(saved?.login ?? savedBbLogin);
+        setBbToken("");
+      } catch (e) {
+        setError({ forge: "bitbucket", message: messageOf(e) });
+        return false;
+      }
+    }
+    return true;
   };
 
   /** PUT watched repos, then start a sync. Returns false when it failed. */
   const saveRepos = async (): Promise<boolean> => {
     if (selected === null) return true;
-    const key = selectionKey(selected);
+    const key = setKey(selected);
     if (key === savedKey) return true;
     try {
-      await setWatched.mutateAsync({
-        repos: [...selected].sort().map((k) => {
-          const i = k.indexOf("/");
-          return { owner: k.slice(0, i), name: k.slice(i + 1) };
-        }),
-      });
+      await setWatched.mutateAsync({ repos: [...selected].sort().map(parseSelectionKey) });
       setSavedKey(key);
       await sync.mutateAsync();
       synced.current = true;
       return true;
     } catch (e) {
-      setError(messageOf(e));
+      setError({ forge: "any", message: messageOf(e) });
       return false;
     }
   };
@@ -135,14 +164,14 @@ export function ConnectPage() {
           await sync.mutateAsync();
           synced.current = true;
         } catch (e) {
-          setError(messageOf(e));
+          setError({ forge: "any", message: messageOf(e) });
           return;
         }
       }
       goInbox();
     });
 
-  const canNext = step !== 1 || token.trim() !== "" || hasAccount;
+  const canNext = step !== 1 || token.trim() !== "" || hasAccount || bbTyped || hasBitbucket;
 
   const next = () =>
     run(async () => {
@@ -229,23 +258,40 @@ export function ConnectPage() {
               setError(undefined);
             }}
             login={login}
-            saveError={error}
+            saveError={error?.forge === "github" ? error.message : undefined}
+            bb={{
+              email: bbEmail,
+              token: bbToken,
+              onEmail: (v) => {
+                setBbEmail(v);
+                setError(undefined);
+              },
+              onToken: (v) => {
+                setBbToken(v);
+                setError(undefined);
+              },
+              login: bbLogin,
+              saveError: error?.forge === "bitbucket" ? error.message : undefined,
+            }}
           />
         )}
         {step === 2 && (
           <StepRepos
-            groups={repos.data}
-            loading={repos.isPending && repos.fetchStatus !== "idle"}
-            error={repos.error ? repos.error.message : undefined}
-            onRetry={() => void repos.refetch()}
+            groups={groups}
+            loading={reposLoading}
+            error={reposError}
+            onRetry={() => {
+              void ghRepos.refetch();
+              if (hasBitbucket) void bbRepos.refetch();
+            }}
             selected={selected ?? new Set()}
             onToggle={toggle}
             search={search}
             onSearch={setSearch}
-            saveError={error}
+            saveError={error?.message}
           />
         )}
-        {step === 3 && <StepAi login={login} repoCount={selected?.size ?? appState.data?.watchedRepoCount ?? 0} error={error} />}
+        {step === 3 && <StepAi login={login ?? bbLogin} repoCount={selected?.size ?? appState.data?.watchedRepoCount ?? 0} error={error?.message} />}
       </div>
 
       <div className="wf" data-prr={`${P}.footer`}>

@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import type { BannerKind } from "../generated/BannerKind";
+import type { Forge } from "../generated/Forge";
 import type { RateBudget } from "../generated/RateBudget";
 import type { ServerEvent } from "../generated/ServerEvent";
 import { queryKeys } from "./hooks";
@@ -9,6 +10,8 @@ export interface BannerState {
   kind: BannerKind;
   message: string;
   url?: string;
+  /** Which forge the banner is about. The banner event may carry it (step 4); GitHub when it does not. */
+  forge: Forge;
 }
 
 export interface LiveState {
@@ -17,7 +20,10 @@ export interface LiveState {
   syncError: string | null;
   /** ms since epoch of the last syncDone seen on this page; null before any. */
   lastSyncAt: number | null;
+  /** The latest budget event of any forge. */
   budget: RateBudget | null;
+  /** The latest budget event per forge (decision 100: one chip per connected forge). */
+  budgets: Partial<Record<Forge, RateBudget>>;
   connected: boolean;
 }
 
@@ -27,6 +33,7 @@ const initial: LiveState = {
   syncError: null,
   lastSyncAt: null,
   budget: null,
+  budgets: {},
   connected: false,
 };
 
@@ -66,11 +73,13 @@ export class LiveStore {
         this.set({ syncing: false, syncError: ev.message });
         break;
       case "budget":
-        this.set({ budget: ev.budget });
+        this.set({ budget: ev.budget, budgets: { ...this.state.budgets, [ev.budget.forge ?? "github"]: ev.budget } });
         break;
-      case "banner":
-        this.set({ banner: { kind: ev.kind, message: ev.message, url: ev.url } });
+      case "banner": {
+        const forge = (ev as { forge?: Forge }).forge === "bitbucket" ? "bitbucket" : "github";
+        this.set({ banner: { kind: ev.kind, message: ev.message, url: ev.url, forge } });
         break;
+      }
       case "bannerCleared":
         this.set({ banner: null });
         break;

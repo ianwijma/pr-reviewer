@@ -1,4 +1,5 @@
 import type { CiState } from "../../generated/CiState";
+import type { Forge } from "../../generated/Forge";
 import type { InboxSort } from "../../generated/InboxSort";
 import type { LocalUpdate } from "../../generated/LocalUpdate";
 import type { PrSummary } from "../../generated/PrSummary";
@@ -40,6 +41,7 @@ export type AgeBucket = "day" | "week" | "older";
 export type Tri = "any" | "only" | "hide";
 
 export interface Filters {
+  forge: Forge | null;
   repo: string | null;
   author: string | null;
   bot: Tri;
@@ -51,6 +53,7 @@ export interface Filters {
 }
 
 export const NO_FILTERS: Filters = {
+  forge: null,
   repo: null,
   author: null,
   bot: "any",
@@ -99,6 +102,7 @@ const triOk = (mode: Tri, value: boolean) => mode === "any" || (mode === "only" 
 export function filterPrs(prs: ReadonlyArray<PrSummary>, f: Filters, now: number): PrSummary[] {
   return prs.filter(
     (pr) =>
+      (f.forge === null || pr.ref.forge === f.forge) &&
       (f.repo === null || pr.repo === f.repo) &&
       (f.author === null || pr.author.login === f.author) &&
       triOk(f.bot, pr.author.isBot) &&
@@ -138,10 +142,15 @@ export function sectionCounts(prs: ReadonlyArray<PrSummary>): Record<Section, nu
 }
 
 /** Open PR counts per `owner/name`, over the PRs given (callers pass the active section). */
-export function repoCounts(prs: ReadonlyArray<PrSummary>): Array<{ repo: string; count: number }> {
-  const map = new Map<string, number>();
-  for (const pr of prs) map.set(pr.repo, (map.get(pr.repo) ?? 0) + 1);
-  return [...map.entries()].map(([repo, count]) => ({ repo, count })).sort((a, b) => a.repo.localeCompare(b.repo));
+export function repoCounts(prs: ReadonlyArray<PrSummary>): Array<{ repo: string; count: number; forge: Forge }> {
+  const map = new Map<string, { count: number; forge: Forge }>();
+  for (const pr of prs) {
+    const key = `${pr.ref.forge}:${pr.repo}`;
+    map.set(key, { count: (map.get(key)?.count ?? 0) + 1, forge: pr.ref.forge });
+  }
+  return [...map.entries()]
+    .map(([key, v]) => ({ repo: key.slice(key.indexOf(":") + 1), ...v }))
+    .sort((a, b) => a.repo.localeCompare(b.repo));
 }
 
 export function authorOptions(prs: ReadonlyArray<PrSummary>): string[] {

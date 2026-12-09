@@ -15,7 +15,7 @@ use prr_core::model::{
 use prr_forge::{ForgeAdapter, ForgeError};
 use serde::{Deserialize, Serialize};
 
-use crate::api::{ApiError, ApiResult, current_account};
+use crate::api::{ApiError, ApiResult, account_for};
 use crate::state::AppState;
 
 /// Files cache entries kept (spec 5.5).
@@ -46,10 +46,14 @@ struct Inner {
     tick: u64,
     files: HashMap<FilesKey, (u64, FilesResponse)>,
     meta: HashMap<String, (u64, PrMeta)>,
-    /// The adapter of the last token seen: keeps its viewer login and budget.
-    adapter: Option<(String, Arc<dyn ForgeAdapter>)>,
-    /// The account everything above was learned with.
-    account_id: Option<i64>,
+    /// The account of each forge that everything above was learned with.
+    accounts: HashMap<Forge, i64>,
+}
+
+impl Inner {
+    fn is_bound(&self, account_id: i64) -> bool {
+        self.accounts.values().any(|id| *id == account_id)
+    }
 }
 
 /// Evict the least recently used entry while `map` holds more than `max`.
@@ -78,15 +82,15 @@ impl ReviewCache {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Drop everything learned from another account (removed or replaced):
-    /// viewed state and review shas belong to its user.
-    fn bind_account(&self, account_id: i64) {
+    /// Drop everything learned from another account of `forge` (removed or replaced):
+    /// viewed state and review shas belong to its user. Other forges keep their entries.
+    fn bind_account(&self, forge: Forge, account_id: i64) {
         let mut g = self.lock();
-        if g.account_id != Some(account_id) {
-            g.files.clear();
-            g.meta.clear();
-            g.adapter = None;
-            g.account_id = Some(account_id);
+        if g.accounts.get(&forge) != Some(&account_id) {
+            let prefix = format!("{forge}:");
+            g.files.retain(|(k, _, _), _| !k.starts_with(&prefix));
+            g.meta.retain(|k, _| !k.starts_with(&prefix));
+            g.accounts.insert(forge, account_id);
         }
     }
 
@@ -108,7 +112,7 @@ impl ReviewCache {
     /// account changed must not put its data into the new account's cache.
     fn put_files(&self, account_id: i64, key: FilesKey, resp: FilesResponse) {
         let mut g = self.lock();
-        if g.account_id != Some(account_id) {
+        if !g.is_bound(account_id) {
             return;
         }
         g.tick += 1;
@@ -120,7 +124,7 @@ impl ReviewCache {
     /// Reflect a viewed change in every cached list of the PR.
     fn set_viewed(&self, account_id: i64, pr_key: &str, path: &str, state: ViewedState) {
         let mut g = self.lock();
-        if g.account_id != Some(account_id) {
+        if !g.is_bound(account_id) {
             return;
         }
         for ((k, _, _), (_, resp)) in &mut g.files {
@@ -135,7 +139,7 @@ impl ReviewCache {
     /// Forget the file lists and head of a PR after a write changed it.
     pub(crate) fn drop_pr(&self, account_id: i64, pr_key: &str) {
         let mut g = self.lock();
-        if g.account_id != Some(account_id) {
+        if !g.is_bound(account_id) {
             return;
         }
         g.files.retain(|(k, _, _), _| k != pr_key);
@@ -153,7 +157,7 @@ impl ReviewCache {
 
     fn put_meta(&self, account_id: i64, pr_key: &str, meta: PrMeta) {
         let mut g = self.lock();
-        if g.account_id != Some(account_id) {
+        if !g.is_bound(account_id) {
             return;
         }
         g.tick += 1;
@@ -185,10 +189,14 @@ fn plain(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// `github:<host>/<owner>/<repo>#<n>` back to a `PrRef`. Only the canonical
-/// spelling of a key passes.
+/// `<forge>:<host>/<owner>/<repo>#<n>` back to a `PrRef` (`github` or `bitbucket`).
+/// Only the canonical spelling of a key passes.
 pub fn parse_pr_key(key: &str) -> Option<PrRef> {
-    let rest = key.strip_prefix("github:")?;
+    let (forge, rest) = if let Some(rest) = key.strip_prefix("github:") {
+        (Forge::Github, rest)
+    } else {
+        (Forge::Bitbucket, key.strip_prefix("bitbucket:")?)
+    };
     let (path, number) = rest.rsplit_once('#')?;
     let number: u32 = number.parse().ok()?;
     let mut parts = path.split('/');
@@ -197,7 +205,7 @@ pub fn parse_pr_key(key: &str) -> Option<PrRef> {
         return None;
     }
     let pr = PrRef {
-        forge: Forge::Github,
+        forge,
         host: host.to_owned(),
         owner: owner.to_owned(),
         repo: repo.to_owned(),
@@ -215,11 +223,12 @@ pub(crate) struct Ctx {
 
 pub(crate) async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
     let pr = parse_pr_key(key).ok_or_else(|| not_found("no such pull request"))?;
-    let account = current_account(st).await?;
+    // The account of the PR's own forge.
+    let account = account_for(st, pr.forge).await?;
     if pr.host != account.host {
         return Err(not_found("no such pull request"));
     }
-    st.review.bind_account(account.id);
+    st.review.bind_account(pr.forge, account.id);
     // Only repositories the account has connected (watched), PRs its inbox holds, or PRs it
     // already opened here (one may have left the inbox since).
     let watched = st.db.list_watched_repos(account.id).await?;
@@ -234,21 +243,8 @@ pub(crate) async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
             return Err(not_found("no such pull request"));
         }
     }
-    let token = st
-        .secrets
-        .get(&account.keychain_ref)?
-        .ok_or(ForgeError::TokenInvalid)?;
-    let adapter = {
-        let mut g = st.review.lock();
-        match &g.adapter {
-            Some((t, a)) if *t == token => a.clone(),
-            _ => {
-                let a = (st.adapters)(&token)?;
-                g.adapter = Some((token, a.clone()));
-                a
-            }
-        }
-    };
+    // The adapter of the account is shared with sync: one viewer login and budget per forge.
+    let adapter = st.adapters.for_account(st.secrets.as_ref(), &account)?;
     Ok(Ctx {
         adapter,
         pr,
@@ -278,6 +274,8 @@ pub(crate) async fn detail_of(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<P
     let result = cx.adapter.get_pr(&cx.pr).await;
     note_budget(st, cx);
     let mut d = result.map_err(forge_error)?;
+    // The UI gates features on these; the adapter of the PR's forge is the authority.
+    d.caps = cx.adapter.caps();
     if d.my_last_review_sha.is_none() {
         d.my_last_review_sha = st
             .db
@@ -461,11 +459,23 @@ mod tests {
             "github:github.com/o#1",
             "github:github.com/o/r/x#1",
             "github:github.com/../r#1",
-            "bitbucket:bitbucket.org/o/r#1",
+            "bitbucket:bitbucket.org/o/r",
+            "gitlab:gitlab.com/o/r#1",
             "github:github.com/o r/r#1",
         ] {
             assert!(parse_pr_key(bad).is_none(), "{bad}");
         }
+        let bb = parse_pr_key("bitbucket:bitbucket.org/prr-sandbox/widgets#7").unwrap();
+        assert_eq!(bb.forge, Forge::Bitbucket);
+        assert_eq!(
+            (
+                bb.host.as_str(),
+                bb.owner.as_str(),
+                bb.repo.as_str(),
+                bb.number
+            ),
+            ("bitbucket.org", "prr-sandbox", "widgets", 7)
+        );
     }
 
     fn resp(sha: &str) -> FilesResponse {
@@ -500,7 +510,7 @@ mod tests {
     #[test]
     fn lru_keeps_32_most_recently_used() {
         let c = ReviewCache::default();
-        c.bind_account(1);
+        c.bind_account(Forge::Github, 1);
         let k = |i: usize| ("k".to_owned(), format!("sha{i}"), DiffRangeKind::All);
         for i in 0..32 {
             c.put_files(1, k(i), resp("x"));
@@ -517,35 +527,60 @@ mod tests {
     #[test]
     fn another_account_starts_with_empty_caches() {
         let c = ReviewCache::default();
-        let key: FilesKey = ("k".to_owned(), "h".to_owned(), DiffRangeKind::All);
+        let k = "github:github.com/o/r#1";
+        let key: FilesKey = (k.to_owned(), "h".to_owned(), DiffRangeKind::All);
         let meta = || PrMeta {
             head_sha: "h".into(),
             node_id: "n".into(),
             changed_files: 1,
             my_last_review_sha: Some("old".into()),
         };
-        c.bind_account(1);
+        c.bind_account(Forge::Github, 1);
         c.put_files(1, key.clone(), resp("h"));
-        c.put_meta(1, "k", meta());
-        c.bind_account(1);
-        assert!(c.get_files(&key).is_some() && c.get_meta("k").is_some());
-        assert!(c.knows("k"));
-        c.bind_account(2);
+        c.put_meta(1, k, meta());
+        c.bind_account(Forge::Github, 1);
+        assert!(c.get_files(&key).is_some() && c.get_meta(k).is_some());
+        assert!(c.knows(k));
+        c.bind_account(Forge::Github, 2);
         assert!(c.get_files(&key).is_none());
-        assert!(c.get_meta("k").is_none());
-        assert!(!c.knows("k"));
+        assert!(c.get_meta(k).is_none());
+        assert!(!c.knows(k));
         // A request of account 1 that finishes now must not fill account 2's cache.
         c.put_files(1, key.clone(), resp("h"));
-        c.put_meta(1, "k", meta());
-        c.set_viewed(1, "k", "a", ViewedState::Viewed);
+        c.put_meta(1, k, meta());
+        c.set_viewed(1, k, "a", ViewedState::Viewed);
         assert!(c.get_files(&key).is_none());
-        assert!(c.get_meta("k").is_none());
+        assert!(c.get_meta(k).is_none());
+    }
+
+    #[test]
+    fn binding_another_forge_keeps_the_first_forges_entries() {
+        let c = ReviewCache::default();
+        let gh: FilesKey = (
+            "github:h/o/r#1".to_owned(),
+            "h".to_owned(),
+            DiffRangeKind::All,
+        );
+        let bb: FilesKey = (
+            "bitbucket:b/w/r#1".to_owned(),
+            "h".to_owned(),
+            DiffRangeKind::All,
+        );
+        c.bind_account(Forge::Github, 1);
+        c.bind_account(Forge::Bitbucket, 2);
+        c.put_files(1, gh.clone(), resp("h"));
+        c.put_files(2, bb.clone(), resp("h"));
+        assert!(c.get_files(&gh).is_some() && c.get_files(&bb).is_some());
+        // A new Bitbucket account drops only Bitbucket entries.
+        c.bind_account(Forge::Bitbucket, 3);
+        assert!(c.get_files(&gh).is_some());
+        assert!(c.get_files(&bb).is_none());
     }
 
     #[test]
     fn viewed_updates_every_range_of_the_pr_only() {
         let c = ReviewCache::default();
-        c.bind_account(1);
+        c.bind_account(Forge::Github, 1);
         let all = ("k".to_owned(), "h".to_owned(), DiffRangeKind::All);
         let since = ("k".to_owned(), "h".to_owned(), DiffRangeKind::SinceReview);
         let other = ("other".to_owned(), "h".to_owned(), DiffRangeKind::All);

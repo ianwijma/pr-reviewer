@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { useAddGithubAccount, useAppState, useRemoveAccount, useTestGithubToken } from "../../api/hooks";
+import { useAddBitbucketAccount, useAddGithubAccount, useAppState, useRemoveAccount, useTestGithubToken } from "../../api/hooks";
+import { BitbucketForm } from "../../components/BitbucketForm";
 import type { AccountView } from "../../generated/AccountView";
 import type { TokenTestResult } from "../../generated/TokenTestResult";
+import { ForgeLogo } from "../inbox/ForgeLogo";
 import { SecretStoreNotice } from "../../shell/SecretStoreNotice";
 
-const KIND_LABEL = { classic: "Classic token", fineGrained: "Fine-grained token" } as const;
+const KIND_LABEL = { classic: "Classic token", fineGrained: "Fine-grained token", apiToken: "API token" } as const;
 
 function Account({ account, store }: { account: AccountView; store: string }) {
   const p = "settings.accounts.connected.account";
@@ -37,7 +39,7 @@ function Account({ account, store }: { account: AccountView; store: string }) {
   return (
     <div className="acct" data-ui="tile" data-prr={p}>
       <div className="r1" data-prr={`${p}.row`}>
-        <span className="forge gh" data-ui="forge" data-forge="gh" data-prr={`${p}.forge`}>GH</span>
+        <ForgeLogo forge="github" prr={`${p}.forge`} />
         <b data-prr={`${p}.name`}>{account.login}</b>
         <span data-text="secondary" data-prr={`${p}.host`}>{account.host}</span>
         <span className="spacer" style={{ flex: 1 }} data-prr={`${p}.spacer`} />
@@ -97,32 +99,95 @@ function Account({ account, store }: { account: AccountView; store: string }) {
   );
 }
 
+/** The one Bitbucket account (decision 95): replace the token, or remove it; or connect when there is none. */
+function BitbucketAccount({ account, store }: { account?: AccountView; store: string }) {
+  const p = "settings.accounts.connected.account";
+  const [email, setEmail] = useState("");
+  const [token, setToken] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const save = useAddBitbucketAccount();
+  const remove = useRemoveAccount();
+  const ready = email.trim() !== "" && token.trim() !== "";
+  const submit = () =>
+    save.mutate(
+      { email: email.trim(), token: token.trim() },
+      {
+        onSuccess: () => {
+          setToken("");
+          setEmail("");
+          setError(null);
+        },
+        onError: (e) => setError(e.message),
+      },
+    );
+  return (
+    <div className="acct" data-ui="tile" data-forge="bb" data-prr={p}>
+      <div className="r1" data-prr={`${p}.row`}>
+        <ForgeLogo forge="bitbucket" prr={`${p}.forge`} />
+        <b data-prr={`${p}.name`}>{account ? account.login : "Bitbucket Cloud"}</b>
+        <span data-text="secondary" data-prr={`${p}.host`}>{account ? account.host : "bitbucket.org"}</span>
+        <span className="spacer" style={{ flex: 1 }} data-prr={`${p}.spacer`} />
+        <span className={account ? "chip low" : "chip"} data-ui="chip" data-tone={account ? "low" : undefined} data-prr={`${p}.status`}>
+          {account ? "Connected" : "Not connected"}
+        </span>
+      </div>
+      {account && (
+        <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${p}.note`}>
+          API token · stored in {store === "keychain" ? "the OS keychain" : "a file in the config folder"}
+        </div>
+      )}
+      <BitbucketForm
+        prr={`${p}.bitbucket`}
+        email={email}
+        token={token}
+        onEmail={setEmail}
+        onToken={setToken}
+        tokenPlaceholder={account ? "Paste a new token to replace the stored one" : "Atlassian API token"}
+      >
+        <button type="button" className="btn sm soft" data-ui="button" data-variant="soft" data-size="sm" disabled={!ready || save.isPending} onClick={submit} data-prr={`${p}.token.replace`}>
+          {account ? "Replace token" : "Connect"}
+        </button>
+      </BitbucketForm>
+      {error && <div role="alert" data-text="secondary" data-tone="bad" style={{ fontSize: 12 }} data-prr={`${p}.error`}>{error}</div>}
+      {account && (
+        <div className="acct-actions" data-prr={`${p}.actions`}>
+          <span className="spacer" data-prr={`${p}.actions.spacer`} />
+          {confirmRemove ? (
+            <>
+              <span data-text="secondary" style={{ fontSize: 12 }} data-prr={`${p}.actions.ask`}>Remove {account.login} and its token?</span>
+              <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => setConfirmRemove(false)} data-prr={`${p}.actions.cancel`}>Cancel</button>
+              <button type="button" className="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" disabled={remove.isPending} onClick={() => remove.mutate(account.id)} data-prr={`${p}.actions.confirm`}>Remove</button>
+            </>
+          ) : (
+            <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => setConfirmRemove(true)} data-prr={`${p}.actions.remove`}>Remove</button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AccountsTab() {
   const state = useAppState();
   const accounts = (state.data?.accounts ?? []).filter((a) => a.forge === "github");
+  const bitbucket = (state.data?.accounts ?? []).find((a) => a.forge === "bitbucket");
   const store = state.data?.secretStore ?? "keychain";
   return (
     <>
       <div className="card" data-ui="card" data-prr="settings.accounts.connected">
         <div className="ch" data-ui="card-header" data-prr="settings.accounts.connected.header">
           <h2 data-prr="settings.accounts.connected.header.title">Connected accounts</h2>
-          <span className="chip" data-ui="chip" data-prr="settings.accounts.connected.header.count">{accounts.length}</span>
+          <span className="chip" data-ui="chip" data-prr="settings.accounts.connected.header.count">{accounts.length + (bitbucket ? 1 : 0)}</span>
         </div>
         <div className="cb" data-prr="settings.accounts.connected.body">
           {accounts.map((a) => (
             <Account key={a.id} account={a} store={store} />
           ))}
           {accounts.length === 0 && (
-            <span data-text="secondary" data-prr="settings.accounts.connected.empty">No account connected. Go to Connect to add one.</span>
+            <span data-text="secondary" data-prr="settings.accounts.connected.empty">No GitHub account connected. Go to Connect to add one.</span>
           )}
-          <div className="acct" data-ui="tile" data-disabled="" data-prr="settings.accounts.connected.account">
-            <div className="r1" data-prr="settings.accounts.connected.account.row">
-              <span className="forge bb" data-ui="forge" data-forge="bb" data-prr="settings.accounts.connected.account.forge">BB</span>
-              <b data-prr="settings.accounts.connected.account.name">Bitbucket Cloud</b>
-              <span className="spacer" style={{ flex: 1 }} data-prr="settings.accounts.connected.account.spacer" />
-              <span className="chip" data-ui="chip" data-prr="settings.accounts.connected.account.status">Comes in a later version</span>
-            </div>
-          </div>
+          <BitbucketAccount account={bitbucket} store={store} />
         </div>
       </div>
 
@@ -132,7 +197,7 @@ export function AccountsTab() {
             <h2 data-prr="settings.accounts.add.header.title">Add another account</h2>
           </div>
           <div className="cb" data-prr="settings.accounts.add.body">
-            <div data-text="secondary" style={{ fontSize: 12 }} data-prr="settings.accounts.add.help">One GitHub account in this version. More accounts come later.</div>
+            <div data-text="secondary" style={{ fontSize: 12 }} data-prr="settings.accounts.add.help">One account per forge in this version: one GitHub and one Bitbucket. More accounts come later.</div>
             <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }} data-prr="settings.accounts.add.actions">
               <button type="button" className="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-disabled="" disabled data-prr="settings.accounts.add.actions.add">Add account</button>
             </div>

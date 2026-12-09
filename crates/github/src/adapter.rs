@@ -155,6 +155,8 @@ impl ForgeAdapter for GitHubAdapter {
                     missing_scopes: missing,
                     optional_scopes,
                     warnings,
+                    display_name: None,
+                    workspaces: vec![],
                 })
             }
             None => {
@@ -193,6 +195,8 @@ impl ForgeAdapter for GitHubAdapter {
                     },
                     optional_scopes,
                     warnings,
+                    display_name: None,
+                    workspaces: vec![],
                 })
             }
         }

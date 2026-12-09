@@ -1,6 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { useState } from "react";
 import type { CiState } from "../../generated/CiState";
+import type { Forge } from "../../generated/Forge";
 import type { InboxSort } from "../../generated/InboxSort";
 import { useScope } from "../../keys/KeysProvider";
 import { relativeAgo } from "../../shell/time";
@@ -113,7 +114,12 @@ const DRAFTS: Opt[] = [
   { key: "hide", label: "Hide drafts" },
 ];
 
-const LATER_FILTERS = ["Forge", "Risk", "AI review", "Tag"] as const;
+const FORGE_OPTS: Opt[] = [
+  { key: "github", label: "GitHub" },
+  { key: "bitbucket", label: "Bitbucket" },
+];
+
+const LATER_FILTERS = ["Risk", "AI review", "Tag"] as const;
 
 export function Toolbar({
   filters,
@@ -142,6 +148,7 @@ export function Toolbar({
 
   return (
     <div className="toolbar flex-wrap" data-prr="inbox.toolbar">
+      <Menu title="Forge" prr="inbox.toolbar.filter" value={filters.forge ?? ""} options={FORGE_OPTS} onChange={(k) => set("forge", (k || null) as Forge | null)} />
       <Menu title="Repo" prr="inbox.toolbar.filter" value={filters.repo ?? ""} options={repos.map((r) => ({ key: r, label: r }))} onChange={(k) => set("repo", k || null)} />
       <Menu title="Author" prr="inbox.toolbar.filter" value={filters.author ?? ""} options={authors.map((a) => ({ key: a, label: a }))} onChange={(k) => set("author", k || null)} />
       <Menu title="Bot" prr="inbox.toolbar.filter" value={filters.bot === "any" ? "" : filters.bot} options={BOTS} onChange={(k) => set("bot", (k || "any") as Tri)} />

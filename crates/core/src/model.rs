@@ -210,6 +210,8 @@ pub struct PrSummary {
 pub enum TokenKind {
     Classic,
     FineGrained,
+    /// Atlassian API token (Bitbucket, spec 5.3).
+    ApiToken,
 }
 
 /// Account as shown to the UI. Never carries the token.
@@ -237,6 +239,13 @@ pub struct TokenTestResult {
     /// Extras that are listed but not counted as missing (e.g. Contents write "for merging").
     pub optional_scopes: Vec<String>,
     pub warnings: Vec<String>,
+    /// Bitbucket: the display name next to `login` (the nickname).
+    #[serde(default)]
+    #[ts(optional)]
+    pub display_name: Option<String>,
+    /// Bitbucket: workspace slugs the token can see.
+    #[serde(default)]
+    pub workspaces: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -310,9 +319,26 @@ pub struct InboxResponse {
     pub repo_counts: HashMap<String, u32>,
     #[ts(optional)]
     pub synced_at: Option<Timestamp>,
+    /// The GitHub budget, or the first connected forge's (kept for older callers).
     pub budget: Option<RateBudget>,
+    /// Latest budget of each connected forge (decision 100: one chip per forge).
+    #[serde(default)]
+    pub budgets: Vec<RateBudget>,
+    /// Forges that poll only some of their watched repos per cycle (spec 5.4).
+    #[serde(default)]
+    pub repo_caps: Vec<RepoCap>,
     /// Search names whose results were cut at 1,000.
     pub truncated: Vec<String>,
+}
+
+/// A forge that polls `polled` of `total` watched repos per cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RepoCap {
+    pub forge: Forge,
+    pub polled: u32,
+    pub total: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

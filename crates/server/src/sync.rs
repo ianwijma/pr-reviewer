@@ -10,12 +10,18 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use prr_core::db::{Db, PrCacheRow};
-use prr_core::model::{BannerKind, BudgetLevel, PrSummary, RateBudget, Section, ServerEvent};
+use prr_core::model::{
+    BannerKind, BudgetLevel, Forge, PrSummary, RateBudget, Section, ServerEvent,
+};
 use prr_core::secrets::SecretStore;
-use prr_forge::{ForgeAdapter, ForgeError, ForgeResult, InboxQuery};
-use prr_github::{GitHubAdapter, GitHubClient};
+use prr_forge::{ForgeError, ForgeResult, InboxQuery, forge_name};
 use tokio::sync::{Notify, broadcast};
 use tokio::task::JoinHandle;
+
+use crate::factory::{Adapters, parse_forge};
+
+// The CLI builds GitHub adapters through these.
+pub use crate::factory::{AdapterFactory, github_api_url_from_env, github_factory};
 
 /// Default poll interval (spec 5.3).
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(60);
@@ -23,25 +29,6 @@ pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_PAUSE: Duration = Duration::from_secs(2 * 60 * 60);
 const TOKEN_INVALID_PAUSE: Duration = Duration::from_secs(24 * 60 * 60);
 const EVENT_BUFFER: usize = 128;
-
-/// Builds a forge adapter from a token.
-pub type AdapterFactory = Arc<dyn Fn(&str) -> ForgeResult<Arc<dyn ForgeAdapter>> + Send + Sync>;
-
-/// GitHub adapters on `base_url` (default `api.github.com`).
-pub fn github_factory(base_url: Option<String>) -> AdapterFactory {
-    Arc::new(move |token| {
-        let client = GitHubClient::new(base_url.as_deref(), token)?;
-        Ok(Arc::new(GitHubAdapter::new(client)) as Arc<dyn ForgeAdapter>)
-    })
-}
-
-/// Base URL override for tests and e2e runs (env `PRR_GITHUB_API_URL`).
-pub fn github_api_url_from_env() -> Option<String> {
-    std::env::var("PRR_GITHUB_API_URL")
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BannerState {
@@ -64,9 +51,42 @@ impl BannerState {
 #[derive(Debug, Clone, Default)]
 pub struct SyncStatus {
     pub synced_at: Option<Timestamp>,
-    pub budget: Option<RateBudget>,
+    /// Latest budget of each connected forge (decision 100: one chip per forge).
+    pub budgets: Vec<RateBudget>,
     pub truncated: Vec<String>,
+    /// Truncated searches per forge; `truncated` is their union.
+    truncated_by: Vec<(Forge, Vec<String>)>,
     pub banner: Option<BannerState>,
+}
+
+impl SyncStatus {
+    /// The budget of `forge`.
+    pub fn budget_of(&self, forge: Forge) -> Option<&RateBudget> {
+        self.budgets.iter().find(|b| b.forge == forge)
+    }
+
+    /// One budget for callers that show a single value: GitHub first, then the first other.
+    pub fn budget(&self) -> Option<&RateBudget> {
+        self.budget_of(Forge::Github)
+            .or_else(|| self.budgets.first())
+    }
+
+    fn put_budget(&mut self, budget: RateBudget) {
+        match self.budgets.iter_mut().find(|b| b.forge == budget.forge) {
+            Some(slot) => *slot = budget,
+            None => self.budgets.push(budget),
+        }
+    }
+
+    fn put_truncated(&mut self, forge: Forge, names: Vec<String>) {
+        self.truncated_by.retain(|(f, _)| *f != forge);
+        self.truncated_by.push((forge, names));
+        self.truncated = self
+            .truncated_by
+            .iter()
+            .flat_map(|(_, n)| n.iter().cloned())
+            .collect();
+    }
 }
 
 /// Shared between the scheduler task and the request handlers.
@@ -117,7 +137,7 @@ impl SyncCtx {
 
     /// Record the budget seen by another caller (the review routes) and tell the UI.
     pub fn record_budget(&self, budget: RateBudget) {
-        self.lock().budget = Some(budget.clone());
+        self.lock().put_budget(budget.clone());
         self.emit(ServerEvent::Budget { budget });
     }
 
@@ -165,7 +185,7 @@ pub fn spawn(
     ctx: Arc<SyncCtx>,
     db: Db,
     secrets: Arc<dyn SecretStore>,
-    adapters: AdapterFactory,
+    adapters: Arc<Adapters>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut manual = true;
@@ -198,16 +218,24 @@ pub fn next_delay(budget: Option<&RateBudget>, interval: Duration, now: Timestam
     }
 }
 
-fn banner_for(e: &ForgeError) -> Option<BannerState> {
+fn banner_for(e: &ForgeError, forge: Forge) -> Option<BannerState> {
+    let name = forge_name(forge);
     let (kind, message, url) = match e {
         ForgeError::TokenInvalid => (
             BannerKind::TokenInvalid,
-            "GitHub rejected the token. Add a new token in Settings.".to_owned(),
+            match forge {
+                Forge::Github => {
+                    "GitHub rejected the token. Add a new token in Settings.".to_owned()
+                }
+                Forge::Bitbucket => {
+                    "Bitbucket token stopped working. Add a new token in Settings.".to_owned()
+                }
+            },
             None,
         ),
         ForgeError::Offline => (
             BannerKind::Offline,
-            "Cannot reach GitHub. Showing the last synced data.".to_owned(),
+            format!("Cannot reach {name}. Showing the last synced data."),
             None,
         ),
         ForgeError::SsoRequired { url } => (
@@ -217,7 +245,7 @@ fn banner_for(e: &ForgeError) -> Option<BannerState> {
         ),
         ForgeError::RateLimited { .. } | ForgeError::SecondaryLimit { .. } => (
             BannerKind::RateLimited,
-            "GitHub rate limit reached. Sync resumes automatically.".to_owned(),
+            format!("{name} rate limit reached. Sync resumes automatically."),
             None,
         ),
         _ => return None,
@@ -230,60 +258,81 @@ async fn run_cycle(
     ctx: &SyncCtx,
     db: &Db,
     secrets: &dyn SecretStore,
-    adapters: &AdapterFactory,
+    adapters: &Adapters,
     manual: bool,
 ) -> Duration {
     let interval = ctx.interval;
-    // Before reading the account, so a reset after this point is noticed.
+    // Before reading the accounts, so a reset after this point is noticed.
     let generation = ctx.generation.load(Ordering::SeqCst);
 
-    let account = match db.list_accounts().await {
-        Ok(a) => a.into_iter().find(|a| a.forge == "github"),
+    // One account per forge (decision 95).
+    let accounts = match db.list_accounts().await {
+        Ok(a) => a
+            .into_iter()
+            .filter_map(|a| parse_forge(&a.forge).map(|f| (f, a)))
+            .collect::<Vec<_>>(),
         Err(e) => {
             tracing::error!("sync: cannot read accounts: {e}");
             return interval;
         }
     };
-    let Some(account) = account else {
-        return interval;
-    };
-
-    ctx.emit(ServerEvent::SyncStarted);
-    let result = fetch(ctx, db, secrets, adapters, &account, generation).await;
-    if ctx.generation.load(Ordering::SeqCst) != generation {
-        // The account was removed or replaced mid-cycle: drop the outcome.
-        // The reset's own trigger (or the next tick) starts a fresh cycle.
-        tracing::info!(manual, "sync outcome dropped, account changed");
+    if accounts.is_empty() {
         return interval;
     }
-    match result {
-        Ok(()) => {
-            ctx.clear_banner();
-            let status = ctx.status();
-            tracing::info!(manual, "sync done");
-            ctx.emit(ServerEvent::SyncDone);
-            next_delay(status.budget.as_ref(), interval, Timestamp::now())
+
+    ctx.emit(ServerEvent::SyncStarted);
+    let mut delay: Option<Duration> = None;
+    let mut banner: Option<BannerState> = None;
+    let mut failed = false;
+    for (forge, account) in &accounts {
+        let result = fetch(ctx, db, secrets, adapters, account, generation).await;
+        if ctx.generation.load(Ordering::SeqCst) != generation {
+            // An account was removed or replaced mid-cycle: drop the outcome.
+            // The reset's own trigger (or the next tick) starts a fresh cycle.
+            tracing::info!(manual, "sync outcome dropped, account changed");
+            return interval;
         }
-        Err(e) => {
-            tracing::warn!(manual, "sync failed: {e}");
-            ctx.emit(ServerEvent::SyncError {
-                message: e.to_string(),
-            });
-            if let Some(b) = banner_for(&e) {
-                ctx.set_banner(b);
+        let d = match result {
+            Ok(()) => {
+                tracing::info!(manual, forge = %forge, "sync done");
+                let status = ctx.status();
+                next_delay(status.budget_of(*forge), interval, Timestamp::now())
             }
-            let now = Timestamp::now();
-            match e {
-                ForgeError::TokenInvalid => TOKEN_INVALID_PAUSE,
-                ForgeError::RateLimited { reset_at, .. } => {
-                    reset_at.map_or(interval * 2, |r| until(r, now, interval))
+            Err(e) => {
+                tracing::warn!(manual, forge = %forge, "sync failed: {e}");
+                failed = true;
+                ctx.emit(ServerEvent::SyncError {
+                    message: e.to_string(),
+                });
+                if banner.is_none() {
+                    banner = banner_for(&e, *forge);
                 }
-                ForgeError::SecondaryLimit { retry_after, .. } => {
-                    retry_after.map_or(interval * 2, |d| d.max(interval))
-                }
-                _ => next_delay(ctx.status().budget.as_ref(), interval, now),
+                error_delay(ctx, &e, *forge, interval)
             }
+        };
+        delay = Some(delay.map_or(d, |p| p.min(d)));
+    }
+    if !failed {
+        ctx.clear_banner();
+        ctx.emit(ServerEvent::SyncDone);
+    } else if let Some(b) = banner {
+        ctx.set_banner(b);
+    }
+    delay.unwrap_or(interval)
+}
+
+/// How long to wait after a failed cycle of `forge`.
+fn error_delay(ctx: &SyncCtx, e: &ForgeError, forge: Forge, interval: Duration) -> Duration {
+    let now = Timestamp::now();
+    match e {
+        ForgeError::TokenInvalid => TOKEN_INVALID_PAUSE,
+        ForgeError::RateLimited { reset_at, .. } => {
+            reset_at.map_or(interval * 2, |r| until(r, now, interval))
         }
+        ForgeError::SecondaryLimit { retry_after, .. } => {
+            retry_after.map_or(interval * 2, |d| d.max(interval))
+        }
+        _ => next_delay(ctx.status().budget_of(forge), interval, now),
     }
 }
 
@@ -291,18 +340,12 @@ async fn fetch(
     ctx: &SyncCtx,
     db: &Db,
     secrets: &dyn SecretStore,
-    adapters: &AdapterFactory,
+    adapters: &Adapters,
     account: &prr_core::db::Account,
     generation: u64,
 ) -> ForgeResult<()> {
-    let token = match secrets.get(&account.keychain_ref) {
-        Ok(Some(t)) => t,
-        Ok(None) => return Err(ForgeError::TokenInvalid),
-        Err(e) => {
-            tracing::error!("sync: secret store: {e}");
-            return Err(ForgeError::Decode("secret store unavailable".into()));
-        }
-    };
+    let forge = parse_forge(&account.forge).ok_or(ForgeError::Unsupported)?;
+    let adapter = adapters.for_account(secrets, account)?;
     let watched = db
         .list_watched_repos(account.id)
         .await
@@ -311,8 +354,6 @@ async fn fetch(
         .filter(|w| w.enabled)
         .map(|w| (w.owner, w.repo))
         .collect();
-    let adapter = adapters(&token)?;
-    drop(token);
     let page = adapter
         .list_inbox(InboxQuery {
             watched,
@@ -359,9 +400,9 @@ async fn fetch(
             return Ok(());
         }
         s.synced_at = Some(fetched_at);
-        s.truncated = page.truncated;
-        if budget.is_some() {
-            s.budget.clone_from(&budget);
+        s.put_truncated(forge, page.truncated);
+        if let Some(b) = &budget {
+            s.put_budget(b.clone());
         }
     }
     if let Some(budget) = budget {
@@ -454,6 +495,7 @@ fn cache_row(pr: &PrSummary, account_id: i64, fetched_at: Timestamp) -> ForgeRes
 mod tests {
     use super::*;
     use prr_core::model::RateBudget;
+    use prr_forge::ForgeAdapter;
 
     fn ts(s: &str) -> Timestamp {
         s.parse().unwrap()
@@ -475,7 +517,7 @@ mod tests {
         let ctx = SyncCtx::new(Duration::from_secs(60));
         let mut rx = ctx.subscribe();
         ctx.record_budget(budget(4000, "2026-12-08T11:00:00Z"));
-        assert_eq!(ctx.status().budget.unwrap().remaining, 4000);
+        assert_eq!(ctx.status().budget().unwrap().remaining, 4000);
         assert!(matches!(rx.try_recv(), Ok(ServerEvent::Budget { .. })));
     }
 
@@ -692,12 +734,13 @@ mod tests {
         let adapter: Arc<dyn ForgeAdapter> = Arc::new(Flaky {
             calls: Mutex::new(0),
         });
-        let factory: AdapterFactory = Arc::new(move |_| Ok(adapter.clone()));
+        let factory: AdapterFactory = Arc::new(move |_, _| Ok(adapter.clone()));
+        let adapters = Adapters::new(factory);
         let ctx = SyncCtx::new(Duration::from_secs(60));
         let account = db.list_accounts().await.unwrap().remove(0);
         assert_eq!(account.id, id);
         for _ in 0..2 {
-            fetch(&ctx, &db, &secrets, &factory, &account, 0)
+            fetch(&ctx, &db, &secrets, &adapters, &account, 0)
                 .await
                 .unwrap();
         }
@@ -714,20 +757,48 @@ mod tests {
 
     #[test]
     fn banners_for_errors() {
+        let gh = Forge::Github;
         assert_eq!(
-            banner_for(&ForgeError::TokenInvalid).unwrap().kind,
+            banner_for(&ForgeError::TokenInvalid, gh).unwrap().kind,
             BannerKind::TokenInvalid
         );
-        let b = banner_for(&ForgeError::SsoRequired {
-            url: "https://github.com/orgs/x/sso".into(),
-        })
+        let b = banner_for(
+            &ForgeError::SsoRequired {
+                url: "https://github.com/orgs/x/sso".into(),
+            },
+            gh,
+        )
         .unwrap();
         assert_eq!(b.kind, BannerKind::SsoRequired);
         assert_eq!(b.url.as_deref(), Some("https://github.com/orgs/x/sso"));
         assert_eq!(
-            banner_for(&ForgeError::Offline).unwrap().kind,
+            banner_for(&ForgeError::Offline, gh).unwrap().kind,
             BannerKind::Offline
         );
-        assert!(banner_for(&ForgeError::NotFound).is_none());
+        assert!(banner_for(&ForgeError::NotFound, gh).is_none());
+    }
+
+    #[test]
+    fn banners_name_the_forge() {
+        let bb = Forge::Bitbucket;
+        let b = banner_for(&ForgeError::TokenInvalid, bb).unwrap();
+        assert_eq!(b.kind, BannerKind::TokenInvalid);
+        assert!(b.message.starts_with("Bitbucket token stopped working"));
+        assert!(
+            banner_for(&ForgeError::Offline, bb)
+                .unwrap()
+                .message
+                .contains("Bitbucket")
+        );
+        let limited = ForgeError::RateLimited {
+            forge: bb,
+            reset_at: None,
+        };
+        assert!(
+            banner_for(&limited, bb)
+                .unwrap()
+                .message
+                .starts_with("Bitbucket rate limit")
+        );
     }
 }

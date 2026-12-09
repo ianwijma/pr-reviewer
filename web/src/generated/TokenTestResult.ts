@@ -5,4 +5,12 @@ export type TokenTestResult = { login: string, tokenKind: TokenKind, scopesFound
 /**
  * Extras that are listed but not counted as missing (e.g. Contents write "for merging").
  */
-optionalScopes: Array<string>, warnings: Array<string>, };
+optionalScopes: Array<string>, warnings: Array<string>, 
+/**
+ * Bitbucket: the display name next to `login` (the nickname).
+ */
+displayName?: string, 
+/**
+ * Bitbucket: workspace slugs the token can see.
+ */
+workspaces: Array<string>, };

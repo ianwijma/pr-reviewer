@@ -3,7 +3,7 @@ import type { CiState } from "../../generated/CiState";
 import type { MyState } from "../../generated/MyState";
 import type { PrSummary } from "../../generated/PrSummary";
 import type { ReviewDecision } from "../../generated/ReviewDecision";
-import { GithubForge } from "./ForgeLogo";
+import { ForgeLogo } from "./ForgeLogo";
 import { shortAge } from "./model";
 
 const CI: Record<CiState, { cls: string; glyph: string; title: string }> = {
@@ -73,7 +73,7 @@ export function Row({
       data-current={focused ? "" : undefined}
       data-alt={index % 2 === 1 ? "" : undefined}
       data-unread={pr.myState === "new" ? "" : undefined}
-      data-forge="gh"
+      data-forge={pr.ref.forge === "bitbucket" ? "bb" : "gh"}
       data-risk="none"
       data-ci={ci.cls}
       data-ai="unreviewed"
@@ -81,7 +81,7 @@ export function Row({
       data-prr="inbox.list.row"
     >
       <span className="cb" data-ui="checkbox" data-disabled="" aria-hidden="true" data-prr="inbox.list.row.checkbox" />
-      <GithubForge prr="inbox.list.row.forge" />
+      <ForgeLogo forge={pr.ref.forge} prr="inbox.list.row.forge" />
       <div className="title" data-prr="inbox.list.row.title">
         <span className="ttl" data-prr="inbox.list.row.title.main">
           <span className="repo" data-prr="inbox.list.row.title.repo">{pr.repo} #{pr.ref.number}</span>

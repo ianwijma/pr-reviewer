@@ -79,7 +79,53 @@ describe("shell", () => {
   });
 });
 
+describe("rate chips per forge (decision 100)", () => {
+  const bbAccount = { id: 2, forge: "bitbucket" as const, host: "bitbucket.org", login: "ianw", tokenKind: "apiToken" as never, createdAt: "2026-01-01T00:00:00Z" };
+  const state = { ...baseState, accounts: [...baseState.accounts, bbAccount] };
+
+  it("shows one chip per connected forge; the Bitbucket chip says estimated", async () => {
+    const h = renderApp({ path: "/inbox", state });
+    await screen.findByText("Not synced yet");
+    h.emit({ type: "budget", budget: { forge: "github", remaining: 4820, limit: 5000, resetAt: "2099-01-01T10:00:00Z", level: "green", estimated: false } });
+    h.emit({ type: "budget", budget: { forge: "bitbucket", remaining: 640, limit: 900, resetAt: "2099-01-01T10:00:00Z", level: "amber", estimated: true } });
+    const gh = await screen.findByRole("button", { name: "GitHub rate budget details" });
+    const bb = await screen.findByRole("button", { name: "Bitbucket rate budget details" });
+    expect(gh).toHaveTextContent("GH 4,820 left");
+    expect(gh).not.toHaveTextContent("estimated");
+    expect(bb).toHaveTextContent("BB ~640 left");
+    expect(bb).toHaveTextContent("estimated");
+    expect(bb.querySelector("[data-ui=dot]")).toHaveAttribute("data-tone", "warn");
+    expectAllHooked(document.querySelector('[data-prr="app.topbar"]')!);
+    fireEvent.click(bb);
+    expect(await screen.findByText(/~640 of 900 left/)).toBeInTheDocument();
+  });
+
+  it("hides the chip of a forge that is not connected, and shows the repo cap note", async () => {
+    const h = renderApp({
+      path: "/inbox",
+      state,
+      inbox: { prs: [], sectionCounts: {}, repoCounts: {}, budget: null, budgets: [], truncated: [], repoCaps: [{ forge: "bitbucket", polled: 30, total: 45 }] },
+    });
+    await screen.findByText("Bitbucket: 30 of 45 repos per cycle");
+    h.emit({ type: "budget", budget: { forge: "bitbucket", remaining: 640, limit: 900, resetAt: "2099-01-01T10:00:00Z", level: "green", estimated: true } });
+    await screen.findByRole("button", { name: "Bitbucket rate budget details" });
+    expect(screen.queryByRole("button", { name: "GitHub rate budget details" })).toBeNull();
+  });
+});
+
 describe("banners", () => {
+  it("words Bitbucket banners for Bitbucket", async () => {
+    const h = renderApp({ path: "/inbox" });
+    await screen.findByText("Not synced yet");
+    h.emit({ type: "banner", kind: "tokenInvalid", message: "Bitbucket answered 401.", forge: "bitbucket" } as never);
+    expect(await screen.findByText("Bitbucket token stopped working")).toBeInTheDocument();
+    h.emit({ type: "budget", budget: { forge: "bitbucket", remaining: 0, limit: 900, resetAt: "2099-01-01T10:00:00Z", level: "red", estimated: true } });
+    h.emit({ type: "banner", kind: "rateLimited", message: "Paused.", forge: "bitbucket" } as never);
+    expect(await screen.findByText(/Bitbucket rate limit used up\. Resets at/, { selector: "b" })).toBeInTheDocument();
+    h.emit({ type: "banner", kind: "offline", message: "Saved data.", forge: "bitbucket" } as never);
+    expect(await screen.findByText("Offline: bitbucket.org is not answering")).toBeInTheDocument();
+  });
+
   it("renders token invalid from an SSE event with a Fix link, then clears", async () => {
     const h = renderApp({ path: "/inbox" });
     await screen.findByText("Not synced yet");

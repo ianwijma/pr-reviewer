@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import { LiveStore } from "../api/events";
 import { App } from "../App";
 import type { AppState } from "../generated/AppState";
+import type { Forge } from "../generated/Forge";
 import type { InboxResponse } from "../generated/InboxResponse";
 import type { PrSummary } from "../generated/PrSummary";
 import type { RepoGroup } from "../generated/RepoGroup";
@@ -60,6 +61,8 @@ export const inboxWithPrs: InboxResponse = {
   sectionCounts: { reviewRequested: 3 },
   repoCounts: { "acme/api": 1, "acme/infra": 1, "acme/web": 1 },
   budget: null,
+  budgets: [],
+  repoCaps: [],
   truncated: [],
 };
 
@@ -74,7 +77,12 @@ export interface Rendered {
 
 /** Like renderApp, but also answers /api/themes, /api/github/repos and the inbox with data. */
 export function renderWithData(
-  opts: { path?: string; inbox?: InboxResponse; state?: AppState; watched?: Array<{ owner: string; name: string }> } = {},
+  opts: {
+    path?: string;
+    inbox?: InboxResponse;
+    state?: AppState;
+    watched?: Array<{ forge?: Forge; owner: string; name: string }>;
+  } = {},
 ): Rendered {
   const calls: Rendered["calls"] = [];
   FakeEventSource.instances = [];
@@ -86,18 +94,25 @@ export function renderWithData(
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method, path, body });
       let data: unknown = {};
-      if (method === "GET" && path === "/api/state") data = opts.state ?? baseState;
+      let status = 200;
+      if (method === "POST" && path === "/api/accounts/bitbucket/test") {
+        // The token "FAIL" stands for a failing call; any other token works.
+        if ((body as { token?: string }).token === "FAIL") {
+          status = 502;
+          data = { message: "GET /user/workspaces failed: missing read:workspace:bitbucket" };
+        } else data = { login: "ianw", displayName: "Ian W", tokenKind: "apiToken", scopesFound: [], missingScopes: [], optionalScopes: [], warnings: [], workspaces: ["prr-sandbox"] };
+      } else if (method === "GET" && path === "/api/state") data = opts.state ?? baseState;
       else if (method === "GET" && path === "/api/inbox") data = opts.inbox ?? inboxWithPrs;
       else if (method === "GET" && path === "/api/watched-repos") {
         const fromInbox = Object.keys((opts.inbox ?? inboxWithPrs).repoCounts).map((full) => {
           const [owner, name] = full.split("/");
           return { owner, name };
         });
-        data = (opts.watched ?? fromInbox).map((r) => ({ ...r, enabled: true }));
+        data = (opts.watched ?? fromInbox).map((r) => ({ forge: "github", ...r, enabled: true }));
       } else if (method === "GET" && path === "/api/themes") data = themeList;
-      else if (method === "GET" && path === "/api/github/repos") data = repoGroups;
+      else if (method === "GET" && path === "/api/forges/github/repos") data = repoGroups;
       else if (method === "PUT" && path === "/api/settings") data = body;
-      return new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     }),
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

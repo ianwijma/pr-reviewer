@@ -3,11 +3,11 @@
 use std::convert::Infallible;
 use std::time::Duration;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use prr_core::db::{Account, DbError};
@@ -16,7 +16,7 @@ use prr_core::model::{
     SecretStoreKind, ServerEvent, TokenTestResult, WatchedRepoView,
 };
 use prr_core::secrets::{SecretError, StoreKind};
-use prr_forge::{ForgeAdapter, ForgeError};
+use prr_forge::{ForgeAdapter, ForgeError, forge_name};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
@@ -24,6 +24,7 @@ use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::accounts::{self, AccountError};
+use crate::factory::parse_forge;
 use crate::inbox;
 use crate::state::AppState;
 use crate::themes;
@@ -33,9 +34,14 @@ const KEEP_ALIVE: Duration = Duration::from_secs(15);
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/state", get(get_state))
-        .route("/api/accounts/github/test", post(test_account))
-        .route("/api/accounts/github", post(add_account))
-        .route("/api/accounts/{id}", delete(remove_account))
+        // `{forge}` is `github` or `bitbucket`; the DELETE route reads the same segment as an id.
+        .route("/api/accounts/{forge}/test", post(test_account))
+        .route(
+            "/api/accounts/{forge}",
+            post(add_account).delete(remove_account),
+        )
+        .route("/api/forges/{forge}/repos", get(forge_repos))
+        // Alias of `/api/forges/github/repos`.
         .route("/api/github/repos", get(github_repos))
         .route("/api/watched-repos", get(get_watched).put(put_watched))
         .route("/api/inbox", get(get_inbox))
@@ -66,12 +72,16 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "badRequest", message)
     }
 
-    fn no_account() -> Self {
+    fn no_account(forge: Forge) -> Self {
         Self::new(
             StatusCode::CONFLICT,
             "noAccount",
-            "no GitHub account connected",
+            format!("no {} account connected", forge_name(forge)),
         )
+    }
+
+    fn unknown_forge() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "notFound", "unknown forge")
     }
 
     fn internal(e: impl std::fmt::Display) -> Self {
@@ -109,6 +119,10 @@ impl From<SecretError> for ApiError {
 /// What the user reads for a forge error (the response message, and the error of a failed draft).
 pub(crate) fn forge_message(e: &ForgeError) -> String {
     match e {
+        // Bitbucket names the scope in the message; GitHub's message is its own wording.
+        ForgeError::TokenPermission { message } if message.contains(":bitbucket") => {
+            accounts::missing_scope_message(message)
+        }
         ForgeError::TokenPermission { .. } => "Your token lacks a permission this action needs. \
              Add it to the token on GitHub, then replace the token in Settings > Accounts."
             .to_owned(),
@@ -152,7 +166,9 @@ impl From<ForgeError> for ApiError {
 impl From<AccountError> for ApiError {
     fn from(e: AccountError) -> Self {
         match e {
-            AccountError::BadToken => Self::bad_request(e.to_string()),
+            AccountError::BadToken | AccountError::BadEmail => Self::bad_request(e.to_string()),
+            AccountError::Rejected(m) => Self::new(StatusCode::BAD_REQUEST, "tokenInvalid", m),
+            AccountError::MissingScope(m) => Self::new(StatusCode::FORBIDDEN, "tokenPermission", m),
             AccountError::Forge(f) => f.into(),
             AccountError::Db(d) => d.into(),
             AccountError::Secret(s) => s.into(),
@@ -162,22 +178,30 @@ impl From<AccountError> for ApiError {
 
 pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
-pub(crate) async fn current_account(st: &AppState) -> ApiResult<Account> {
-    st.db
+/// The connected account of `forge`, if any (one per forge, decision 95).
+pub(crate) async fn find_account(st: &AppState, forge: Forge) -> ApiResult<Option<Account>> {
+    Ok(st
+        .db
         .list_accounts()
         .await?
         .into_iter()
-        .find(|a| a.forge == "github")
-        .ok_or_else(ApiError::no_account)
+        .find(|a| a.forge == forge.as_str()))
 }
 
-/// Adapter for the stored token of `account`.
+pub(crate) async fn account_for(st: &AppState, forge: Forge) -> ApiResult<Account> {
+    find_account(st, forge)
+        .await?
+        .ok_or_else(|| ApiError::no_account(forge))
+}
+
+/// Adapter for the stored secret of `account`.
 fn adapter_for(st: &AppState, account: &Account) -> ApiResult<Arc<dyn ForgeAdapter>> {
-    let token = st
-        .secrets
-        .get(&account.keychain_ref)?
-        .ok_or(ForgeError::TokenInvalid)?;
-    Ok((st.adapters)(&token)?)
+    Ok(st.adapters.for_account(st.secrets.as_ref(), account)?)
+}
+
+/// `{forge}` path segment: `github` or `bitbucket`.
+fn forge_from_path(s: &str) -> ApiResult<Forge> {
+    parse_forge(s).ok_or_else(ApiError::unknown_forge)
 }
 
 // ---- state ----
@@ -211,60 +235,108 @@ async fn get_state(State(st): State<AppState>) -> ApiResult<Json<AppStateDto>> {
 
 // ---- accounts ----
 
+/// GitHub: `{token}`. Bitbucket: `{email, token}` (Atlassian email and API token).
 #[derive(Deserialize)]
-struct TokenBody {
+struct CredentialsBody {
     token: String,
+    #[serde(default)]
+    email: Option<String>,
+}
+
+/// The secret the adapter of `forge` is built from, checked.
+fn secret_from(forge: Forge, body: &CredentialsBody) -> ApiResult<String> {
+    Ok(match forge {
+        Forge::Github => accounts::clean_token(&body.token)?,
+        Forge::Bitbucket => {
+            accounts::clean_bitbucket(body.email.as_deref().unwrap_or_default(), &body.token)?
+                .to_json()
+        }
+    })
 }
 
 async fn test_account(
     State(st): State<AppState>,
-    Json(body): Json<TokenBody>,
+    Path(forge): Path<String>,
+    Json(body): Json<CredentialsBody>,
 ) -> ApiResult<Json<TokenTestResult>> {
-    let token = accounts::clean_token(&body.token)?;
-    let adapter = (st.adapters)(&token)?;
-    Ok(Json(adapter.test_token().await?))
+    let forge = forge_from_path(&forge)?;
+    let secret = secret_from(forge, &body)?;
+    let adapter = st.adapters.build(forge, &secret)?;
+    Ok(Json(match forge {
+        Forge::Github => adapter.test_token().await?,
+        Forge::Bitbucket => accounts::test_bitbucket(adapter.as_ref()).await?,
+    }))
 }
 
 async fn add_account(
     State(st): State<AppState>,
-    Json(body): Json<TokenBody>,
+    Path(forge): Path<String>,
+    Json(body): Json<CredentialsBody>,
 ) -> ApiResult<Json<AccountView>> {
-    let token = accounts::clean_token(&body.token)?;
-    let adapter = (st.adapters)(&token)?;
-    let (view, _) =
-        accounts::connect_github(&st.db, st.secrets.as_ref(), adapter.as_ref(), &token).await?;
+    let forge = forge_from_path(&forge)?;
+    let secret = secret_from(forge, &body)?;
+    let adapter = st.adapters.build(forge, &secret)?;
+    let (view, _) = match forge {
+        Forge::Github => {
+            accounts::connect_github(&st.db, st.secrets.as_ref(), adapter.as_ref(), &secret).await?
+        }
+        Forge::Bitbucket => {
+            let creds =
+                accounts::clean_bitbucket(body.email.as_deref().unwrap_or_default(), &body.token)?;
+            accounts::connect_bitbucket(&st.db, st.secrets.as_ref(), adapter.as_ref(), &creds)
+                .await?
+        }
+    };
+    st.adapters.forget(forge);
     st.sync.reset();
     st.sync.trigger();
     Ok(Json(view))
 }
 
-async fn remove_account(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+async fn remove_account(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    let not_found = || ApiError::new(StatusCode::NOT_FOUND, "notFound", "no such account");
+    let id: i64 = id.parse().map_err(|_| not_found())?;
     if !accounts::remove_account(&st.db, st.secrets.as_ref(), id).await? {
-        return Err(ApiError::new(
-            StatusCode::NOT_FOUND,
-            "notFound",
-            "no such account",
-        ));
+        return Err(not_found());
     }
+    st.adapters.forget_all();
     st.sync.reset();
     Ok(StatusCode::NO_CONTENT)
 }
 
 // ---- repos ----
 
-async fn github_repos(State(st): State<AppState>) -> ApiResult<Json<Vec<RepoGroup>>> {
-    let account = current_account(&st).await?;
+async fn forge_repos(
+    State(st): State<AppState>,
+    Path(forge): Path<String>,
+) -> ApiResult<Json<Vec<RepoGroup>>> {
+    let forge = forge_from_path(&forge)?;
+    let account = account_for(&st, forge).await?;
     let adapter = adapter_for(&st, &account)?;
     Ok(Json(adapter.list_repos().await?))
 }
 
+async fn github_repos(State(st): State<AppState>) -> ApiResult<Json<Vec<RepoGroup>>> {
+    forge_repos(State(st), Path("github".to_owned())).await
+}
+
+/// Two shapes. With `forge` (or items without `forge`), the set of that forge (default
+/// GitHub) is replaced: the old GitHub-only body. When items carry their own `forge`, the
+/// sets of every connected forge are replaced, so a forge with no item ends up empty.
 #[derive(Deserialize)]
 struct WatchedBody {
+    #[serde(default)]
+    forge: Option<Forge>,
     repos: Vec<WatchedRepoBody>,
 }
 
 #[derive(Deserialize)]
 struct WatchedRepoBody {
+    #[serde(default)]
+    forge: Option<Forge>,
     owner: String,
     name: String,
 }
@@ -280,12 +352,23 @@ async fn put_watched(
     State(st): State<AppState>,
     Json(body): Json<WatchedBody>,
 ) -> ApiResult<StatusCode> {
-    let account = current_account(&st).await?;
-    let mut repos: Vec<prr_core::db::NewWatchedRepo> = Vec::with_capacity(body.repos.len());
+    let all_forges = body.repos.iter().any(|r| r.forge.is_some());
+    let default_forge = body.forge.unwrap_or(Forge::Github);
+    // (forge, repos) in first-seen order.
+    let mut sets: Vec<(Forge, Vec<prr_core::db::NewWatchedRepo>)> = Vec::new();
     for r in body.repos {
         if !valid_part(&r.owner) || !valid_part(&r.name) {
             return Err(ApiError::bad_request("invalid repository name"));
         }
+        let forge = r.forge.unwrap_or(default_forge);
+        let idx = match sets.iter().position(|(f, _)| *f == forge) {
+            Some(i) => i,
+            None => {
+                sets.push((forge, Vec::new()));
+                sets.len() - 1
+            }
+        };
+        let repos = &mut sets[idx].1;
         if !repos.iter().any(|n| n.owner == r.owner && n.repo == r.name) {
             repos.push(prr_core::db::NewWatchedRepo {
                 owner: r.owner,
@@ -294,53 +377,75 @@ async fn put_watched(
             });
         }
     }
-    st.db.replace_watched_repos(account.id, repos).await?;
+    if all_forges {
+        // Replace every connected forge's set; forges without an item are emptied.
+        let mut targets = Vec::new();
+        for account in st.db.list_accounts().await? {
+            if let Some(f) = parse_forge(&account.forge) {
+                targets.push((f, account));
+            }
+        }
+        for (f, _) in &sets {
+            if !targets.iter().any(|(t, _)| t == f) {
+                return Err(ApiError::no_account(*f));
+            }
+        }
+        for (f, account) in targets {
+            let repos = sets
+                .iter()
+                .position(|(sf, _)| *sf == f)
+                .map(|i| std::mem::take(&mut sets[i].1))
+                .unwrap_or_default();
+            st.db.replace_watched_repos(account.id, repos).await?;
+        }
+    } else {
+        let account = account_for(&st, default_forge).await?;
+        let repos = sets.pop().map(|(_, r)| r).unwrap_or_default();
+        st.db.replace_watched_repos(account.id, repos).await?;
+    }
     st.sync.trigger();
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn get_watched(State(st): State<AppState>) -> ApiResult<Json<Vec<WatchedRepoView>>> {
-    let Some(account) = st
-        .db
-        .list_accounts()
-        .await?
-        .into_iter()
-        .find(|a| a.forge == "github")
-    else {
-        return Ok(Json(Vec::new()));
-    };
-    let repos = st.db.list_watched_repos(account.id).await?;
-    Ok(Json(
-        repos
-            .into_iter()
-            .map(|w| WatchedRepoView {
-                forge: Forge::Github,
+#[derive(Deserialize)]
+struct WatchedQuery {
+    /// Only this forge's repos. Without it, every connected forge's.
+    #[serde(default)]
+    forge: Option<Forge>,
+}
+
+async fn get_watched(
+    State(st): State<AppState>,
+    Query(q): Query<WatchedQuery>,
+) -> ApiResult<Json<Vec<WatchedRepoView>>> {
+    let mut out = Vec::new();
+    for account in st.db.list_accounts().await? {
+        let Some(forge) = parse_forge(&account.forge) else {
+            continue;
+        };
+        if q.forge.is_some_and(|f| f != forge) {
+            continue;
+        }
+        for w in st.db.list_watched_repos(account.id).await? {
+            out.push(WatchedRepoView {
+                forge,
                 owner: w.owner,
                 name: w.repo,
                 enabled: w.enabled,
-            })
-            .collect(),
-    ))
+            });
+        }
+    }
+    Ok(Json(out))
 }
 
 // ---- inbox ----
 
 async fn get_inbox(State(st): State<AppState>) -> ApiResult<Json<InboxResponse>> {
-    let Some(account) = st
-        .db
-        .list_accounts()
-        .await?
-        .into_iter()
-        .find(|a| a.forge == "github")
-    else {
-        return Ok(Json(inbox::build(
-            &[],
-            &[],
-            &st.sync.status(),
-            Timestamp::now(),
-        )));
-    };
-    let rows = st.db.list_pr_cache(account.id).await?;
+    // Rows of every connected forge in one inbox (decision 54: newest activity first).
+    let mut rows = Vec::new();
+    for account in st.db.list_accounts().await? {
+        rows.extend(st.db.list_pr_cache(account.id).await?);
+    }
     let locals = st.db.list_pr_local().await?;
     let status = st.sync.status();
     if !status.truncated.is_empty() {
@@ -366,13 +471,19 @@ async fn put_local(
     Path(key): Path<String>,
     Json(body): Json<LocalUpdate>,
 ) -> ApiResult<StatusCode> {
-    let account = current_account(&st).await?;
-    let row = st
-        .db
-        .list_pr_cache(account.id)
-        .await?
-        .into_iter()
-        .find(|r| r.pr_key == key)
+    let mut found = None;
+    for account in st.db.list_accounts().await? {
+        found = st
+            .db
+            .list_pr_cache(account.id)
+            .await?
+            .into_iter()
+            .find(|r| r.pr_key == key);
+        if found.is_some() {
+            break;
+        }
+    }
+    let row = found
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "notFound", "no such pull request"))?;
     let pr: PrSummary = serde_json::from_str(&row.summary_json).map_err(ApiError::internal)?;
 
@@ -444,7 +555,7 @@ async fn events(
             url: b.url,
         });
     }
-    if let Some(budget) = status.budget {
+    for budget in status.budgets {
         initial.push(ServerEvent::Budget { budget });
     }
     let live = BroadcastStream::new(rx).map(|r| match r {

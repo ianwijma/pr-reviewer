@@ -91,9 +91,9 @@ export function InboxPage() {
   const sectionPrs = useMemo(() => inSection(allPrs, section), [allPrs, section]);
   const repos = useMemo(() => {
     const list = repoCounts(sectionPrs);
-    if (filters.repo && !list.some((r) => r.repo === filters.repo)) list.push({ repo: filters.repo, count: 0 });
+    if (filters.repo && !list.some((r) => r.repo === filters.repo)) list.push({ repo: filters.repo, count: 0, forge: filters.forge ?? "github" });
     return list;
-  }, [sectionPrs, filters.repo]);
+  }, [sectionPrs, filters.repo, filters.forge]);
   const authors = useMemo(() => authorOptions(allPrs), [allPrs]);
   const rows = useMemo(() => visiblePrs(allPrs, section, filters, sort, now), [allPrs, section, filters, sort, now]);
 

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveStore } from "../../api/events";
 import { App } from "../../App";
+import { BITBUCKET_TOKEN_URL } from "../../components/BitbucketForm";
 import type { RepoGroup } from "../../generated/RepoGroup";
 import type { TokenTestResult } from "../../generated/TokenTestResult";
 import { makeRouter } from "../../router";
@@ -31,6 +32,17 @@ const repoGroups: RepoGroup[] = [
   { forge: "github", owner: "ian", repos: [{ owner: "ian", name: "dotfiles", private: false, suggested: false }] },
 ];
 
+const bbGroups: RepoGroup[] = [
+  {
+    forge: "bitbucket",
+    owner: "payco",
+    repos: [
+      { owner: "payco", name: "billing", private: true, suggested: true },
+      { owner: "payco", name: "ledger", private: true, suggested: false },
+    ],
+  },
+];
+
 const testResult: TokenTestResult = {
   login: "octo",
   tokenKind: "fineGrained",
@@ -38,10 +50,16 @@ const testResult: TokenTestResult = {
   missingScopes: ["Checks: read"],
   optionalScopes: ["Contents: write"],
   warnings: ["Org needs SSO approval"],
+  workspaces: [],
 };
 
 function setup(
-  opts: { state?: unknown; repos?: RepoGroup[]; reposFail?: boolean; watched?: Array<{ owner: string; name: string; enabled: boolean }> } = {},
+  opts: {
+    state?: unknown;
+    repos?: RepoGroup[];
+    reposFail?: boolean;
+    watched?: Array<{ forge: "github" | "bitbucket"; owner: string; name: string; enabled: boolean }>;
+  } = {},
 ) {
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
   FakeEventSource.instances = [];
@@ -59,7 +77,15 @@ function setup(
       else if (path === "/api/watched-repos" && method === "GET") data = opts.watched ?? [];
       else if (path === "/api/accounts/github/test") data = testResult;
       else if (path === "/api/accounts/github") data = { id: 1, forge: "github", host: "github.com", login: "octo", tokenKind: "fineGrained", createdAt: "x" };
-      else if (path === "/api/github/repos") {
+      else if (path === "/api/accounts/bitbucket/test") {
+        if (body.token === "FAIL") {
+          status = 502;
+          data = { message: "GET /user/workspaces failed: missing read:workspace:bitbucket" };
+        } else data = { login: "ianw", displayName: "Ian W", tokenKind: "apiToken", scopesFound: [], missingScopes: [], optionalScopes: [], warnings: [], workspaces: ["payco", "prr-sandbox"] };
+      } else if (path === "/api/accounts/bitbucket")
+        data = { id: 2, forge: "bitbucket", host: "bitbucket.org", login: "ianw", tokenKind: "apiToken", createdAt: "x" };
+      else if (path === "/api/forges/bitbucket/repos") data = bbGroups;
+      else if (path === "/api/forges/github/repos") {
         if (opts.reposFail) {
           status = 502;
           data = { message: "GitHub unreachable" };
@@ -123,14 +149,63 @@ describe("connect step 1", () => {
     expectAllHooked(panel());
   });
 
-  it("Bitbucket card is disabled and shows the real logo", async () => {
-    setup();
+  it("Bitbucket card is live: logo, token page link, 5 scopes, Test shows display name, nickname and workspaces", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
     await screen.findByLabelText(/^Token/);
     const card = document.querySelector("[data-prr='connect.bitbucket']") as HTMLElement;
-    expect(card).toHaveAttribute("aria-disabled", "true");
-    card.querySelectorAll("input, button").forEach((el) => expect(el).toBeDisabled());
+    expect(card).not.toHaveAttribute("aria-disabled");
     expect(within(card).getByRole("img", { name: "Bitbucket" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "GitHub" })).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: /Create an API token/ })).toHaveAttribute("href", BITBUCKET_TOKEN_URL);
+    expect(card.querySelectorAll("[data-prr='connect.bitbucket.needed.scope']")).toHaveLength(5);
+    const test = within(card).getByRole("button", { name: "Test" });
+    expect(test).toBeDisabled();
+    await user.type(within(card).getByLabelText("Atlassian email"), "ian@example.com");
+    await user.type(within(card).getByLabelText("API token"), "ATATT-fake");
+    await user.click(test);
+    expect(await within(card).findByText("Ian W")).toBeInTheDocument();
+    expect(within(card).getByText("ianw")).toBeInTheDocument();
+    expect(within(card).getByText("payco")).toBeInTheDocument();
+    expect(within(card).getByText("prr-sandbox")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/api/accounts/bitbucket/test")?.body).toEqual({ email: "ian@example.com", token: "ATATT-fake" });
+    expectAllHooked(panel());
+  });
+
+  it("a failing Bitbucket test names the failing call", async () => {
+    const user = userEvent.setup();
+    setup();
+    const card = (await screen.findByLabelText(/^Token/)).closest(".wi")!.querySelector("[data-prr='connect.bitbucket']") as HTMLElement;
+    await user.type(within(card).getByLabelText("Atlassian email"), "ian@example.com");
+    await user.type(within(card).getByLabelText("API token"), "FAIL");
+    await user.click(within(card).getByRole("button", { name: "Test" }));
+    expect(await within(card).findByText(/GET \/user\/workspaces failed/)).toBeInTheDocument();
+    expectAllHooked(panel());
+  });
+
+  it("Next saves the Bitbucket account and step 2 groups its repos by workspace", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup();
+    const card = (await screen.findByLabelText(/^Token/)).closest(".wi")!.querySelector("[data-prr='connect.bitbucket']") as HTMLElement;
+    await user.type(within(card).getByLabelText("Atlassian email"), "ian@example.com");
+    await user.type(within(card).getByLabelText("API token"), "ATATT-fake");
+    await user.click(screen.getByRole("button", { name: /Next: pick repos/ }));
+    await screen.findByText("Pick the repos to watch");
+    expect(calls.find((c) => c.method === "POST" && c.path === "/api/accounts/bitbucket")?.body).toEqual({ email: "ian@example.com", token: "ATATT-fake" });
+    expect(await screen.findByText("payco/billing")).toBeInTheDocument();
+    expect(screen.getByText("payco · Bitbucket workspace (1)")).toBeInTheDocument();
+    // GitHub is not asked for repos when only Bitbucket is connected.
+    expect(calls.some((c) => c.path === "/api/forges/github/repos")).toBe(false);
+    await waitFor(() =>
+      expect(document.querySelector("[data-prr='connect-repos.group.repo'][aria-checked='true']")?.getAttribute("aria-label")).toBe("payco/billing"),
+    );
+    expect(screen.getByText("1 Bitbucket repo in 1 workspace")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Next: check AI engines/ }));
+    await user.click(await screen.findByRole("button", { name: /Finish and open inbox/ }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
+    expect(calls.find((c) => c.method === "PUT" && c.path === "/api/watched-repos")?.body).toEqual({
+      repos: [{ forge: "bitbucket", owner: "payco", name: "billing" }],
+    });
   });
 
   it("Next saves the token", async () => {
@@ -157,7 +232,7 @@ describe("connect step 2 and 3", () => {
 
   it("preselects the watched repos instead of the suggested ones", async () => {
     const user = userEvent.setup();
-    setup({ watched: [{ owner: "ian", name: "dotfiles", enabled: true }] });
+    setup({ watched: [{ forge: "github", owner: "ian", name: "dotfiles", enabled: true }] });
     await toStep2(user);
     await screen.findByText("ian/dotfiles");
     const checked = () =>
@@ -186,7 +261,9 @@ describe("connect step 2 and 3", () => {
     await user.click(screen.getByRole("button", { name: /Finish and open inbox/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
     const put = calls.find((c) => c.method === "PUT" && c.path === "/api/watched-repos");
-    expect(put?.body).toEqual({ repos: [{ owner: "acme", name: "api" }, { owner: "acme", name: "web" }] });
+    expect(put?.body).toEqual({
+      repos: [{ forge: "github", owner: "acme", name: "api" }, { forge: "github", owner: "acme", name: "web" }],
+    });
     const iPut = calls.indexOf(put!);
     const iSync = calls.findIndex((c) => c.method === "POST" && c.path === "/api/sync");
     expect(iSync).toBeGreaterThan(iPut);

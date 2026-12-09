@@ -42,7 +42,7 @@ pub(crate) async fn record(
 ) {
     let entry = NewAuditEntry {
         at: Timestamp::now(),
-        forge: "github".to_owned(),
+        forge: pr.forge.as_str().to_owned(),
         pr_key: Some(pr.pr_key()),
         repo: Some(format!("{}/{}", pr.owner, pr.repo)),
         number: Some(i64::from(pr.number)),
