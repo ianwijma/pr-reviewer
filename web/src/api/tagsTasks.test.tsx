@@ -73,8 +73,14 @@ describe("tags", () => {
   });
 
   it("recount adds, removes and drops empty tags", () => {
-    const out = recount([{ tag: "a", count: 1 }, { tag: "b", count: 3 }], ["a", "b"], ["b", "c"]);
-    expect(out).toEqual([{ tag: "b", count: 3 }, { tag: "c", count: 1 }]);
+    const out = recount([{ tag: "a", count: 1, github: 0, bitbucket: 0 }, { tag: "b", count: 3, github: 0, bitbucket: 0 }], ["a", "b"], ["b", "c"]);
+    expect(out).toEqual([{ tag: "b", count: 3, github: 0, bitbucket: 0 }, { tag: "c", count: 1, github: 0, bitbucket: 0 }]);
+  });
+
+  it("recount keeps the per-forge split of the PR's forge", () => {
+    const start = [{ tag: "a", count: 2, github: 1, bitbucket: 1 }];
+    expect(recount(start, ["a"], ["c"], "bitbucket")).toEqual([{ tag: "c", count: 1, github: 0, bitbucket: 1 }, { tag: "a", count: 1, github: 1, bitbucket: 0 }].sort((x, y) => x.tag.localeCompare(y.tag)));
+    expect(recount(start, [], ["a"], "github")).toEqual([{ tag: "a", count: 3, github: 2, bitbucket: 1 }]);
   });
 
   it("setPrTags shows the tags at once and keeps the stored answer", async () => {
@@ -82,11 +88,11 @@ describe("tags", () => {
     const gate = new Promise<void>((r) => (open = r));
     const calls = stubFetch(() => [200, { tags: ["a", "b"] }], gate);
     const { qc, wrapper } = setup();
-    qc.setQueryData(tagsKey, { tags: [{ tag: "a", count: 1 }] });
+    qc.setQueryData(tagsKey, { tags: [{ tag: "a", count: 1, github: 0, bitbucket: 0 }] });
     const { result } = renderHook(() => useSetPrTags("k"), { wrapper });
     act(() => result.current.mutate(["a", "b"]));
     await waitFor(() => expect(cached(qc).localTags).toEqual(["a", "b"]));
-    expect(qc.getQueryData(tagsKey)).toEqual({ tags: [{ tag: "a", count: 1 }, { tag: "b", count: 1 }] });
+    expect(qc.getQueryData(tagsKey)).toEqual({ tags: [{ tag: "a", count: 1, github: 0, bitbucket: 0 }, { tag: "b", count: 1, github: 0, bitbucket: 0 }] });
     open();
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(calls[0]).toMatchObject({ method: "PUT", url: "/api/prs/k/tags", body: { tags: ["a", "b"] } });

@@ -3,4 +3,12 @@
 /**
  * One tag with the number of PRs that carry it.
  */
-export type TagCount = { tag: string, count: number, };
+export type TagCount = { tag: string, count: number, 
+/**
+ * How many of `count` are GitHub PRs (`pr_key` starts with `github:`).
+ */
+github: number, 
+/**
+ * How many of `count` are Bitbucket PRs (`pr_key` starts with `bitbucket:`).
+ */
+bitbucket: number, };

@@ -131,6 +131,12 @@ function TagContent({
     return out.sort((a, b) => a.localeCompare(b));
   }, [tagsQ.data, local]);
   const countOf = (tag: string) => counts.get(tag.toLowerCase()) ?? local.filter((l) => l.some((t) => sameTag(t, tag))).length;
+  /** " (GH 4 · BB 2)": the PRs of the tag per forge, from the tag list; empty when the list has none. */
+  const forgeSplit = (tag: string) => {
+    const hit = (tagsQ.data?.tags ?? []).find((t) => sameTag(t.tag, tag));
+    const parts = [hit?.github ? `GH ${hit.github}` : "", hit?.bitbucket ? `BB ${hit.bitbucket}` : ""].filter(Boolean);
+    return parts.length > 0 ? ` (${parts.join(" · ")})` : "";
+  };
 
   const view = useMemo(() => popoverView(known, query), [known, query]);
   const { entries } = view;
@@ -373,8 +379,8 @@ function TagContent({
         {confirm && (
           <div className="dconf" data-ui="notice" data-tone="bad" role="alertdialog" aria-label={`Delete tag ${e.tag}`} data-prr="tags.popover.delete-confirm">
             <span data-prr="tags.popover.delete-confirm.text">
-              Delete <TagChip name={e.tag} prr="tags.popover.delete-confirm.chip" /> everywhere? It is removed from <b data-prr="tags.popover.delete-confirm.count">{prCount(countOf(e.tag))}</b> on this machine. GitHub
-              and Bitbucket are not touched. This cannot be undone.
+              Delete <TagChip name={e.tag} prr="tags.popover.delete-confirm.chip" /> everywhere? It is removed from <b data-prr="tags.popover.delete-confirm.count">{prCount(countOf(e.tag))}</b>
+              {forgeSplit(e.tag)} on this machine. GitHub and Bitbucket are not touched. This cannot be undone.
             </span>
             <div className="acts" data-prr="tags.popover.delete-confirm.actions">
               <button ref={cancelBtn} type="button" className="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" onClick={() => setMode({ kind: "list" })} data-prr="tags.popover.delete-confirm.cancel">

@@ -72,14 +72,26 @@ function restore(qc: QueryClient, prKey: string, ctx: TasksCtx | undefined) {
 
 export const useTags = (enabled = true) => useQuery({ queryKey: tagsKey, queryFn: getTags, enabled });
 
-/** Counts after `prev` tags became `next` on one PR: +1 for added, -1 for removed, zero-count tags drop out. */
-export function recount(tags: TagsReply["tags"], prev: string[], next: string[]): TagsReply["tags"] {
+/** Which forge a `pr_key` belongs to (`github:...` or `bitbucket:...`). */
+export const forgeOfKey = (prKey: string): "github" | "bitbucket" | undefined =>
+  prKey.startsWith("github:") ? "github" : prKey.startsWith("bitbucket:") ? "bitbucket" : undefined;
+
+/**
+ * Counts after `prev` tags became `next` on one PR: +1 for added, -1 for removed, zero-count tags drop out.
+ * `forge` (from the PR's key) keeps the per-forge split in step.
+ */
+export function recount(tags: TagsReply["tags"], prev: string[], next: string[], forge?: "github" | "bitbucket"): TagsReply["tags"] {
   const added = next.filter((t) => !prev.includes(t));
   const removed = prev.filter((t) => !next.includes(t));
+  const step = (t: string) => (added.includes(t) ? 1 : 0) - (removed.includes(t) ? 1 : 0);
   const out = tags
-    .map((t) => ({ ...t, count: t.count + (added.includes(t.tag) ? 1 : 0) - (removed.includes(t.tag) ? 1 : 0) }))
+    .map((t) => {
+      const d = step(t.tag);
+      return { ...t, count: t.count + d, github: t.github + (forge === "github" ? d : 0), bitbucket: t.bitbucket + (forge === "bitbucket" ? d : 0) };
+    })
     .filter((t) => t.count > 0);
-  for (const t of added) if (!out.some((o) => o.tag === t)) out.push({ tag: t, count: 1 });
+  for (const t of added)
+    if (!out.some((o) => o.tag === t)) out.push({ tag: t, count: 1, github: forge === "github" ? 1 : 0, bitbucket: forge === "bitbucket" ? 1 : 0 });
   return out.sort((a, b) => a.tag.localeCompare(b.tag));
 }
 
@@ -93,7 +105,7 @@ export function useSetPrTags(prKey: string) {
       await qc.cancelQueries({ queryKey: tagsKey });
       const before = patchPr(qc, prKey, (d) => ({ ...d, localTags: tags }));
       const tagsBefore = qc.getQueryData<TagsReply>(tagsKey);
-      if (before && tagsBefore) qc.setQueryData<TagsReply>(tagsKey, { tags: recount(tagsBefore.tags, before.localTags, tags) });
+      if (before && tagsBefore) qc.setQueryData<TagsReply>(tagsKey, { tags: recount(tagsBefore.tags, before.localTags, tags, forgeOfKey(prKey)) });
       return { before, tagsBefore };
     },
     onError: (_e, _tags, ctx) => {

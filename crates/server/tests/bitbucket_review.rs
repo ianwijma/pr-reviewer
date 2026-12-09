@@ -707,6 +707,11 @@ async fn tags_crud_normalize_and_count() {
         .find(|t| t["tag"].as_str().unwrap().eq_ignore_ascii_case("urgent"))
         .unwrap();
     assert_eq!(urgent["count"], 2, "case-insensitive grouping");
+    // The split by forge comes from the pr_key prefix: one GitHub PR and one Bitbucket PR.
+    assert_eq!(
+        (urgent["github"].as_u64(), urgent["bitbucket"].as_u64()),
+        (Some(1), Some(1))
+    );
 
     // The detail and the inbox carry them.
     let (_, d) = env.get(&format!("/api/prs/{}", enc(BB1))).await;

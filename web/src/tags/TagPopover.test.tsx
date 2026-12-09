@@ -14,16 +14,16 @@ interface Call {
 }
 
 let calls: Call[];
-let counts: Array<{ tag: string; count: number }>;
+let counts: Array<{ tag: string; count: number; github: number; bitbucket: number }>;
 let renameStatus: number;
 
 beforeEach(() => {
   calls = [];
   renameStatus = 200;
   counts = [
-    { tag: "billing", count: 4 },
-    { tag: "flaky-test", count: 2 },
-    { tag: "urgent", count: 6 },
+    { tag: "billing", count: 4, github: 4, bitbucket: 0 },
+    { tag: "flaky-test", count: 2, github: 1, bitbucket: 1 },
+    { tag: "urgent", count: 6, github: 4, bitbucket: 2 },
   ];
   vi.stubGlobal(
     "fetch",
@@ -183,7 +183,7 @@ describe("tag popover", () => {
   });
 
   it("scrolls a long list: the cut-off cue counts the hidden tags", async () => {
-    counts = Array.from({ length: 9 }, (_, i) => ({ tag: `tag-${i}`, count: i + 1 }));
+    counts = Array.from({ length: 9 }, (_, i) => ({ tag: `tag-${i}`, count: i + 1, github: i + 1, bitbucket: 0 }));
     renderPopover([target(1, [])]);
     await ready(9);
     expect(q("tags.popover.more.text")).toHaveTextContent("5 more · scroll");
@@ -269,7 +269,7 @@ describe("manage a tag on all PRs", () => {
     await openMenu();
     fireEvent.click(screen.getByText("Delete tag…"));
     const confirm = screen.getByRole("alertdialog", { name: "Delete tag urgent" });
-    expect(confirm).toHaveTextContent("6 PRs");
+    expect(confirm).toHaveTextContent("6 PRs (GH 4 · BB 2) on this machine");
     expect(confirm).toHaveTextContent("GitHub and Bitbucket are not touched");
     await waitFor(() => expect(within(confirm).getByRole("button", { name: /Cancel/ })).toHaveFocus());
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
@@ -279,11 +279,11 @@ describe("manage a tag on all PRs", () => {
   });
 
   it("a one-PR tag says 1 PR", async () => {
-    counts = [{ tag: "urgent", count: 1 }];
+    counts = [{ tag: "urgent", count: 1, github: 1, bitbucket: 0 }];
     renderPopover([target(1, ["urgent"])]);
     await ready(1);
     fireEvent.click(within(qa("tags.popover.item")[0]!).getByRole("button", { name: "Actions for tag urgent" }));
     fireEvent.click(screen.getByText("Delete tag…"));
-    expect(screen.getByRole("alertdialog")).toHaveTextContent("removed from 1 PR on this machine");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("removed from 1 PR (GH 1) on this machine");
   });
 });

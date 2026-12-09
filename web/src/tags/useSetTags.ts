@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../api/hooks";
-import { setPrTags, tagsKey, recount } from "../api/tagsTasks";
+import { forgeOfKey, setPrTags, tagsKey, recount } from "../api/tagsTasks";
 import type { InboxResponse } from "../generated/InboxResponse";
 import type { PrDetail } from "../generated/PrDetail";
 import type { TagsReply } from "../generated/TagsReply";
@@ -35,7 +35,7 @@ export function useSetTags() {
       const tagsBefore = qc.getQueryData<TagsReply>(tagsKey);
       if (tagsBefore?.tags) {
         let tags = tagsBefore.tags;
-        for (const c of changes) tags = recount(tags, c.prev, c.next);
+        for (const c of changes) tags = recount(tags, c.prev, c.next, forgeOfKey(c.prKey));
         qc.setQueryData<TagsReply>(tagsKey, { tags });
       }
       return { inboxBefore, details, tagsBefore };

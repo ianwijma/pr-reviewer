@@ -365,6 +365,10 @@ pub struct MetricEventIn {
 pub struct TagCount {
     pub tag: String,
     pub count: u32,
+    /// How many of `count` are GitHub PRs (`pr_key` starts with `github:`).
+    pub github: u32,
+    /// How many of `count` are Bitbucket PRs (`pr_key` starts with `bitbucket:`).
+    pub bitbucket: u32,
 }
 
 /// Answer of `GET /api/tags`.
@@ -556,17 +560,23 @@ impl crate::db::Db {
         .await
     }
 
-    /// Every tag with its PR count; tags that differ only in case count together.
+    /// Every tag with its PR count, split by forge (from the `pr_key` prefix); tags that differ
+    /// only in case count together.
     pub async fn tag_counts(&self) -> crate::db::DbResult<Vec<TagCount>> {
         self.read(|c| {
             let mut st = c.prepare(
-                "SELECT MIN(tag), COUNT(DISTINCT pr_key) FROM pr_tag \
+                "SELECT MIN(tag), COUNT(DISTINCT pr_key), \
+                        COUNT(DISTINCT CASE WHEN pr_key LIKE 'github:%' THEN pr_key END), \
+                        COUNT(DISTINCT CASE WHEN pr_key LIKE 'bitbucket:%' THEN pr_key END) \
+                 FROM pr_tag \
                  GROUP BY tag COLLATE NOCASE ORDER BY tag COLLATE NOCASE",
             )?;
             st.query_map([], |r| {
                 Ok(TagCount {
                     tag: r.get(0)?,
                     count: r.get(1)?,
+                    github: r.get(2)?,
+                    bitbucket: r.get(3)?,
                 })
             })?
             .collect()
@@ -691,6 +701,26 @@ mod tests {
         let counts = db.tag_counts().await.unwrap();
         assert_eq!(counts.len(), 2);
         assert_eq!((counts[0].tag.as_str(), counts[0].count), ("Alpha", 2));
+        // Keys without a forge prefix belong to neither split.
+        assert_eq!((counts[0].github, counts[0].bitbucket), (0, 0));
+
+        db.set_pr_tags("github:github.com:a:b:1", vec!["Forge".into()], now)
+            .await
+            .unwrap();
+        db.set_pr_tags("github:github.com:a:b:2", vec!["forge".into()], now)
+            .await
+            .unwrap();
+        db.set_pr_tags("bitbucket:bitbucket.org/w/r#3", vec!["FORGE".into()], now)
+            .await
+            .unwrap();
+        let forge = db
+            .tag_counts()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|t| t.tag.eq_ignore_ascii_case("forge"))
+            .unwrap();
+        assert_eq!((forge.count, forge.github, forge.bitbucket), (3, 2, 1));
         db.set_pr_tags("k1", vec![], now).await.unwrap();
         assert!(!db.list_all_pr_tags().await.unwrap().contains_key("k1"));
     }

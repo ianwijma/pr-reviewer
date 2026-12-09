@@ -36,12 +36,14 @@ export function HintBar() {
           <Item keys={`${hint("review.hunk-next")} ${hint("review.hunk-prev")}`} label="hunk" />
           <Item keys={`${hint("review.file-next")} ${hint("review.file-prev")}`} label="file" />
           <Item keys="1-4" label="tabs" />
+          <Item keys={hint("review.tag")} label="tag" />
           <Item keys={hint("review.viewed")} label="viewed" />
           <Item keys={hint("review.interdiff")} label="since my review" />
           <Item keys={hint("review.back")} label="inbox" />
         </>
       ) : (
         <>
+          <Item keys={hint("inbox.tag")} label="tag" />
           <Item keys={hint("sync.refresh")} label="refresh now" />
           <Item keys={hint("overlay.close")} label="back" />
         </>

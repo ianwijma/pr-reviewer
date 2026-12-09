@@ -543,6 +543,13 @@ describe("local tags (M4)", () => {
     expect(document.querySelector('[data-key="github:github.com:acme:web:2"] [data-prr="inbox.list.row.tags"]')).toBeNull();
   });
 
+  it("the hint bar lists l tag", async () => {
+    renderInbox({ prs: tagged() });
+    await screen.findByText("Tagged one");
+    const items = Array.from(document.querySelectorAll('[data-prr="app.hintbar.item"]')).map((i) => i.textContent?.replace(/\s+/g, " ").trim());
+    expect(items).toContain("l tag");
+  });
+
   it("l opens the tag popover on the current row", async () => {
     renderInbox({ prs: tagged() });
     await screen.findByText("Tagged one");
