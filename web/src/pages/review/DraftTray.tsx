@@ -3,7 +3,7 @@ import { useDeleteDraft, useDiscardDrafts, useDrafts, useUpdateDraft } from "../
 import { useAppState } from "../../api/hooks";
 import type { Draft } from "../../generated/Draft";
 import { useComposerOpen } from "./context";
-import { draftLocation, firstLine, noteText, STALE_REASON } from "./writeModel";
+import { draftLocation, firstLine, isFailed, noteText, STALE_REASON } from "./writeModel";
 
 const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
@@ -53,7 +53,7 @@ function Row({ prKey, d, note }: { prKey: string; d: Draft; note: string }) {
         ) : (
           <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="review.drafts.row.source">me</span>
         )}
-        {d.state === "failed" && <span className="chip high" data-ui="chip" data-tone="high" data-prr="review.drafts.row.state">Failed</span>}
+        {isFailed(d) && <span className="chip high" data-ui="chip" data-tone="high" data-prr="review.drafts.row.state">Failed</span>}
         {d.stale && (
           <span className="chip warn" data-ui="chip" data-tone="warn" title={STALE_REASON} data-prr="review.drafts.row.stale">Older commit</span>
         )}
@@ -108,7 +108,7 @@ function Row({ prKey, d, note }: { prKey: string; d: Draft; note: string }) {
         <div className="body" data-prr="review.drafts.row.text">{d.body}</div>
       )}
       <div className="disclosure" data-text="tertiary" style={{ fontSize: 11.5, fontStyle: "italic" }} data-prr="review.drafts.row.disclosure">{note}</div>
-      {d.state === "failed" && d.error && (
+      {isFailed(d) && d.error && (
         <div role="alert" style={{ fontSize: 12, padding: "4px 8px" }} data-ui="notice" data-tone="bad" data-prr="review.drafts.row.failure">{d.error}</div>
       )}
     </div>

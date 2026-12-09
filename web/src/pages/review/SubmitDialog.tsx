@@ -15,6 +15,7 @@ import {
   asVerdict,
   draftLocation,
   firstLine,
+  isFailed,
   isTyping,
   noteText,
   OWN_PR_TIP,
@@ -476,7 +477,7 @@ function FormBody({
               {stale && (
                 <span data-text="secondary" style={{ fontSize: 12 }} data-prr="confirm.drafts.item.stale">{STALE_REASON}</span>
               )}
-              {d.state === "failed" && (
+              {isFailed(d) && (
                 <span className="chip high" data-ui="chip" data-tone="high" title={d.error} data-prr="confirm.drafts.item.failed">Failed before</span>
               )}
               {d.origin === "ai" ? (

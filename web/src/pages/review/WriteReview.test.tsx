@@ -233,6 +233,21 @@ describe("draft tray", () => {
     expect(q("review.drafts.row.failure")[0]!.textContent).toBe("Line 5 is not part of the diff");
   });
 
+  it("a draft left posting with an error (ambiguous outcome) reads as failed", async () => {
+    renderReview({ drafts: [draft(1, "Why b here?"), draft(2, "Add a test", { state: "posting", error: "timed out" })] });
+    await loaded();
+    await waitFor(() => expect(q("review.drafts.item")).toHaveLength(2));
+    click("review.drafts.toggle");
+    expect(q("review.drafts.row.state")).toHaveLength(1);
+    expect(one("review.drafts.row.state").textContent).toBe("Failed");
+    expect(one("review.drafts.row.failure").textContent).toBe("timed out");
+    expect(q("review.drafts.row.edit")).toHaveLength(2);
+    expect(q("review.drafts.row.delete")).toHaveLength(2);
+    shift("S");
+    await waitFor(() => expect(q("confirm.drafts.item")).toHaveLength(2));
+    expect(q("confirm.drafts.item.failed")).toHaveLength(1);
+  });
+
   it("edits a draft with PATCH and deletes one with DELETE", async () => {
     const { calls } = renderReview({ drafts: two });
     await loaded();

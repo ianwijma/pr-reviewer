@@ -4,6 +4,13 @@ import type { PrDetail } from "../../generated/PrDetail";
 import type { ReviewInfo } from "../../generated/ReviewInfo";
 import type { ReviewVerdict } from "../../generated/ReviewVerdict";
 
+/**
+ * A draft that failed, or whose post had an ambiguous outcome: the server leaves it in `posting`
+ * with `error` set (and frees it at once), so it reads and acts exactly like `failed`.
+ */
+export const isFailed = (d: Pick<Draft, "state" | "error">): boolean =>
+  d.state === "failed" || (d.state === "posting" && !!d.error);
+
 /** `path:line`, `path:start-line` for a range, or the bare path for a file comment. */
 export function draftLocation(d: Pick<Draft, "path" | "line" | "startLine" | "subject">): string {
   if (d.subject === "file" || d.line == null) return d.path;
