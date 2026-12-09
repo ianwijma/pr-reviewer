@@ -16,6 +16,7 @@ prr-server.workspace = true
 prr-core.workspace = true
 prr-forge.workspace = true
 prr-github.workspace = true
+prr-bitbucket.workspace = true
 clap.workspace = true
 rpassword.workspace = true
 rust-embed.workspace = true
@@ -33,4 +34,5 @@ libc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+jiff.workspace = true
 prr-testkit.workspace = true

@@ -3,8 +3,12 @@
 use std::fmt::Write as _;
 
 use anyhow::Result;
+use prr_bitbucket::BitbucketClient;
+use prr_core::model::{BudgetLevel, Forge, RateBudget, TokenTestResult};
 use prr_core::secrets::{SecretStore, StoreKind};
 use prr_forge::ForgeError;
+use prr_server::accounts::{self, AccountError};
+use prr_server::factory::{BitbucketSecret, bitbucket_api_url_from_env, default_factory};
 use prr_server::sync::{github_api_url_from_env, github_factory};
 
 use crate::live;
@@ -12,6 +16,9 @@ use crate::live;
 pub const LIVE_ENV: &str = "PRR_LIVE_GITHUB_TOKEN";
 pub const LIVE_REPO_ENV: &str = "PRR_LIVE_REPO";
 pub const DEFAULT_LIVE_REPO: &str = "ianwijma/prr-sandbox";
+pub const LIVE_BB_EMAIL_ENV: &str = "PRR_LIVE_BITBUCKET_EMAIL";
+pub const LIVE_BB_TOKEN_ENV: &str = "PRR_LIVE_BITBUCKET_TOKEN";
+pub const LIVE_BB_REPO_ENV: &str = "PRR_LIVE_BITBUCKET_REPO";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -98,6 +105,29 @@ pub async fn run() -> Result<bool> {
 
     if let Some(db) = &db {
         account_checks(db, selection.store.as_ref(), &mut checks).await;
+        bitbucket_checks(db, selection.store.as_ref(), &mut checks).await;
+    }
+
+    let bb_env = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    match (
+        bb_env(LIVE_BB_EMAIL_ENV),
+        bb_env(LIVE_BB_TOKEN_ENV),
+        bb_env(LIVE_BB_REPO_ENV),
+    ) {
+        (Some(email), Some(token), Some(repo)) => {
+            let base = prr_server::factory::bitbucket_api_url_from_env();
+            checks.extend(live::run_bitbucket(&email, &token, base.as_deref(), &repo).await);
+        }
+        _ => checks.push(Check::new(
+            "bitbucket live checks",
+            Level::Info,
+            format!("pending (set {LIVE_BB_EMAIL_ENV}, {LIVE_BB_TOKEN_ENV}, {LIVE_BB_REPO_ENV})"),
+        )),
     }
 
     match std::env::var(LIVE_ENV)
@@ -263,9 +293,270 @@ async fn account_checks(db: &prr_core::db::Db, secrets: &dyn SecretStore, checks
     }
 }
 
+/// Bitbucket rows (spec C2). Optional forge: no account is info, not a failure.
+/// Errors come from the adapter and never carry the token.
+async fn bitbucket_checks(
+    db: &prr_core::db::Db,
+    secrets: &dyn SecretStore,
+    checks: &mut Vec<Check>,
+) {
+    let accounts = match db.list_accounts().await {
+        Ok(a) => a,
+        Err(e) => {
+            checks.push(Check::new(
+                "bitbucket account",
+                Level::Fail,
+                format!("cannot read accounts: {e}"),
+            ));
+            return;
+        }
+    };
+    let Some(account) = accounts.into_iter().find(|a| a.forge == "bitbucket") else {
+        checks.push(Check::new(
+            "bitbucket account",
+            Level::Info,
+            "none (run `prr auth add bitbucket`)",
+        ));
+        return;
+    };
+    checks.push(Check::new(
+        "bitbucket account",
+        Level::Ok,
+        format!("{} on {}", account.login, account.host),
+    ));
+
+    match db.list_watched_repos(account.id).await {
+        Ok(w) => checks.push(Check::new(
+            "bitbucket watched repos",
+            if w.is_empty() { Level::Warn } else { Level::Ok },
+            w.iter().filter(|r| r.enabled).count().to_string(),
+        )),
+        Err(e) => checks.push(Check::new(
+            "bitbucket watched repos",
+            Level::Fail,
+            e.to_string(),
+        )),
+    }
+
+    let raw = match secrets.get(&account.keychain_ref) {
+        Ok(Some(t)) => t,
+        Ok(None) => {
+            checks.push(Check::new(
+                "bitbucket token",
+                Level::Fail,
+                "missing from the secret store",
+            ));
+            return;
+        }
+        Err(e) => {
+            checks.push(Check::new(
+                "bitbucket token",
+                Level::Fail,
+                format!("secret store: {e}"),
+            ));
+            return;
+        }
+    };
+    let secret = match BitbucketSecret::parse(&raw) {
+        Ok(s) => s,
+        Err(_) => {
+            checks.push(Check::new(
+                "bitbucket token",
+                Level::Fail,
+                "stored secret is unreadable; run `prr auth add bitbucket`",
+            ));
+            return;
+        }
+    };
+    drop(raw);
+    let base = bitbucket_api_url_from_env();
+    let factory = default_factory(None, base.clone());
+    let adapter = match factory(Forge::Bitbucket, &secret.to_json()) {
+        Ok(a) => a,
+        Err(e) => {
+            checks.push(Check::new("bitbucket token", Level::Fail, e.to_string()));
+            return;
+        }
+    };
+    let token_ok = {
+        let rows = token_checks(accounts::test_bitbucket(adapter.as_ref()).await);
+        let ok = rows.first().is_some_and(|c| c.level == Level::Ok);
+        checks.extend(rows);
+        ok
+    };
+    if token_ok {
+        let ws = match BitbucketClient::new(base.as_deref(), &secret.email, &secret.token) {
+            Ok(c) => workspace_slugs(&c).await,
+            Err(e) => Err(e.to_string()),
+        };
+        checks.push(workspace_check(ws));
+    }
+    checks.push(budget_check(adapter.budget()));
+}
+
+async fn workspace_slugs(client: &BitbucketClient) -> Result<Vec<String>, String> {
+    let rows = client
+        .get_all::<serde_json::Value>("/user/workspaces", 100)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(rows
+        .iter()
+        .filter_map(|r| r.pointer("/workspace/slug").and_then(|s| s.as_str()))
+        .map(str::to_owned)
+        .collect())
+}
+
+/// Token and scope rows from the adapter's three read probes (spec 5.3). Scopes show only as
+/// far as the calls go: write scopes are not probed.
+fn token_checks(test: Result<TokenTestResult, AccountError>) -> Vec<Check> {
+    match test {
+        Ok(t) => {
+            let mut rows = vec![
+                Check::new(
+                    "bitbucket token",
+                    Level::Ok,
+                    format!("valid for {}", t.login),
+                ),
+                Check::new(
+                    "bitbucket scopes",
+                    Level::Ok,
+                    "read probes passed: user, workspaces, repositories",
+                ),
+            ];
+            for w in &t.warnings {
+                rows.push(Check::new("bitbucket note", Level::Info, w.clone()));
+            }
+            rows
+        }
+        Err(AccountError::MissingScope(m)) => {
+            vec![Check::new("bitbucket scopes", Level::Fail, m)]
+        }
+        Err(AccountError::Rejected(m)) => vec![Check::new("bitbucket token", Level::Fail, m)],
+        Err(e) => vec![Check::new(
+            "bitbucket token",
+            Level::Fail,
+            format!("cannot check: {e}"),
+        )],
+    }
+}
+
+fn workspace_check(ws: Result<Vec<String>, String>) -> Check {
+    match ws {
+        Ok(w) if w.is_empty() => Check::new("bitbucket workspaces", Level::Warn, "none visible"),
+        Ok(w) => Check::new("bitbucket workspaces", Level::Ok, w.join(", ")),
+        Err(e) => Check::new("bitbucket workspaces", Level::Fail, e),
+    }
+}
+
+fn budget_check(b: Option<RateBudget>) -> Check {
+    match b {
+        None => Check::new("bitbucket budget", Level::Info, "no request counted yet"),
+        Some(b) => Check::new(
+            "bitbucket budget",
+            match b.level {
+                BudgetLevel::Green => Level::Ok,
+                BudgetLevel::Amber | BudgetLevel::Red => Level::Warn,
+            },
+            format!(
+                "{}/{} left{}, {:?}, resets {}",
+                b.remaining,
+                b.limit,
+                if b.estimated { " (own count)" } else { "" },
+                b.level,
+                b.reset_at
+            ),
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prr_server::accounts::missing_scope_message;
+
+    const TOKEN: &str = "ATBB-secret-token-value";
+
+    fn all_text(rows: &[Check]) -> String {
+        render(rows)
+    }
+
+    #[test]
+    fn bitbucket_rows_never_contain_the_token() {
+        let mut rows = token_checks(Err(AccountError::Rejected(
+            "Bitbucket rejected the email or token.".into(),
+        )));
+        rows.extend(token_checks(Err(AccountError::MissingScope(
+            missing_scope_message("GET /user/workspaces needs `read:workspace:bitbucket`"),
+        ))));
+        rows.extend(token_checks(Err(AccountError::BadToken)));
+        rows.push(workspace_check(Err("transport error".into())));
+        rows.push(budget_check(None));
+        assert!(!all_text(&rows).contains(TOKEN));
+    }
+
+    #[test]
+    fn missing_scope_is_named_and_fails() {
+        let rows = token_checks(Err(AccountError::MissingScope(missing_scope_message(
+            "needs `read:repository:bitbucket`",
+        ))));
+        assert_eq!(rows[0].level, Level::Fail);
+        assert_eq!(rows[0].name, "bitbucket scopes");
+        assert!(rows[0].detail.contains("read:repository:bitbucket"));
+    }
+
+    #[test]
+    fn workspaces_and_budget_rows() {
+        let w = workspace_check(Ok(vec!["a".into(), "b".into()]));
+        assert_eq!((w.level, w.detail.as_str()), (Level::Ok, "a, b"));
+        assert_eq!(workspace_check(Ok(vec![])).level, Level::Warn);
+        assert_eq!(budget_check(None).level, Level::Info);
+    }
+
+    #[tokio::test]
+    async fn doctor_rows_for_a_stored_account_hide_the_token() {
+        use prr_core::db::{Db, NewAccount};
+        use prr_core::secrets::MemoryStore;
+
+        let db = Db::open_in_memory().await.unwrap();
+        let store = MemoryStore::default();
+        let secret = BitbucketSecret {
+            email: "me@example.com".into(),
+            token: TOKEN.into(),
+        };
+        store.set("bitbucket.org/u1", &secret.to_json()).unwrap();
+        db.replace_accounts(
+            vec![],
+            NewAccount {
+                forge: "bitbucket".into(),
+                host: "bitbucket.org".into(),
+                login: "me".into(),
+                user_id: "u1".into(),
+                token_kind: "api_token".into(),
+                keychain_ref: "bitbucket.org/u1".into(),
+                created_at: jiff::Timestamp::now(),
+            },
+            vec![],
+        )
+        .await
+        .unwrap();
+
+        let mut rows = Vec::new();
+        bitbucket_checks(&db, &store, &mut rows).await;
+        let text = all_text(&rows);
+        assert!(text.contains("bitbucket account"), "{text}");
+        assert!(text.contains("bitbucket watched repos"), "{text}");
+        assert!(!text.contains(TOKEN), "{text}");
+        assert!(!text.contains("me@example.com"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn no_bitbucket_account_is_info() {
+        let db = prr_core::db::Db::open_in_memory().await.unwrap();
+        let mut rows = Vec::new();
+        bitbucket_checks(&db, &prr_core::secrets::MemoryStore::default(), &mut rows).await;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].level, Level::Info);
+    }
 
     #[test]
     fn table_aligns_columns() {

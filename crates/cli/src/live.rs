@@ -3,6 +3,7 @@
 //! Only runs with `PRR_LIVE_GITHUB_TOKEN`. Read-only: nothing is written to
 //! any repository. The token is used for requests and never printed.
 
+use prr_bitbucket::BitbucketClient;
 use prr_forge::ForgeError;
 use prr_github::GitHubClient;
 use serde_json::{Value, json};
@@ -27,6 +28,136 @@ const Q_REQUIRED: &str = "query LiveRequired($o: String!, $n: String!, $pr: Int!
 
 fn fail(name: &str, e: &ForgeError) -> Check {
     Check::new(name, Level::Fail, e.to_string())
+}
+
+/// Read-only Bitbucket probes (spec 10, Live row). `repo` is `workspace/slug`. Only GETs;
+/// the write checks of the spike's re-check list run by hand. The token is never printed.
+pub async fn run_bitbucket(email: &str, token: &str, base: Option<&str>, repo: &str) -> Vec<Check> {
+    let client = match BitbucketClient::new(base, email, token) {
+        Ok(c) => c,
+        Err(e) => return vec![fail("bb live: client", &e)],
+    };
+    let Some((ws, slug)) = repo
+        .split_once('/')
+        .filter(|(o, n)| !o.is_empty() && !n.is_empty() && !n.contains('/'))
+    else {
+        return vec![Check::new(
+            "bb live: repo",
+            Level::Fail,
+            format!("PRR_LIVE_BITBUCKET_REPO must look like workspace/slug, got {repo:?}"),
+        )];
+    };
+    let mut out = vec![Check::new(
+        "bb live: target",
+        Level::Info,
+        format!("{repo} (read-only probes; credentials from PRR_LIVE_BITBUCKET_*)"),
+    )];
+    let str_at = |v: &Value, p: &str| v.pointer(p).and_then(Value::as_str).map(str::to_owned);
+    let count = |v: &Value| {
+        v.get("values")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len)
+    };
+
+    match client.get_user().await {
+        Ok(u) => out.push(Check::new(
+            "bb live 1: user",
+            Level::Ok,
+            format!(
+                "{} ({})",
+                u.display_name.as_deref().unwrap_or("?"),
+                u.nickname.as_deref().unwrap_or("?")
+            ),
+        )),
+        Err(e) => out.push(fail("bb live 1: user", &e)),
+    }
+
+    match client.get_json("/user/workspaces?pagelen=100").await {
+        Ok(v) => out.push(Check::new(
+            "bb live 2: workspaces",
+            Level::Ok,
+            format!("{} visible", count(&v)),
+        )),
+        Err(e) => out.push(fail("bb live 2: workspaces", &e)),
+    }
+
+    let base_path = format!("/repositories/{ws}/{slug}");
+    match client.get_json(&base_path).await {
+        Ok(v) => out.push(Check::new(
+            "bb live 3: repo access",
+            Level::Ok,
+            format!(
+                "visible, private={}, main branch {}",
+                v.get("is_private")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                str_at(&v, "/mainbranch/name").unwrap_or_else(|| "?".into())
+            ),
+        )),
+        Err(ForgeError::NotFound) => out.push(Check::new(
+            "bb live 3: repo access",
+            Level::Warn,
+            "404: no access, or the repo does not exist",
+        )),
+        Err(e) => out.push(fail("bb live 3: repo access", &e)),
+    }
+
+    let pr_id = match client
+        .get_json(&format!(
+            "{base_path}/pullrequests?state=OPEN&sort=-updated_on&pagelen=1"
+        ))
+        .await
+    {
+        Ok(v) => {
+            let id = v.pointer("/values/0/id").and_then(Value::as_u64);
+            out.push(Check::new(
+                "bb live 4: open PRs",
+                if id.is_some() { Level::Ok } else { Level::Warn },
+                id.map_or_else(
+                    || "none open; open one and rerun".to_owned(),
+                    |i| format!("newest is #{i}"),
+                ),
+            ));
+            id
+        }
+        Err(e) => {
+            out.push(fail("bb live 4: open PRs", &e));
+            None
+        }
+    };
+
+    if let Some(id) = pr_id {
+        let pr = format!("{base_path}/pullrequests/{id}");
+        for (name, suffix) in [
+            ("bb live 5: diffstat", "/diffstat?pagelen=1"),
+            ("bb live 6: comments", "/comments?pagelen=1"),
+            ("bb live 7: tasks", "/tasks?pagelen=1"),
+            ("bb live 8: statuses", "/statuses?pagelen=1"),
+        ] {
+            match client.get_json(&format!("{pr}{suffix}")).await {
+                Ok(v) => out.push(Check::new(
+                    name,
+                    Level::Ok,
+                    format!("answered, {} rows on the first page", count(&v)),
+                )),
+                Err(e) => out.push(fail(name, &e)),
+            }
+        }
+    } else {
+        out.push(Check::new(
+            "bb live 5-8: PR reads",
+            Level::Warn,
+            "needs an open PR to probe",
+        ));
+    }
+
+    let b = client.budget();
+    out.push(Check::new(
+        "bb live: budget",
+        Level::Info,
+        format!("{}/{} left (own count)", b.remaining, b.limit),
+    ));
+    out
 }
 
 pub async fn run(token: &str, base: Option<&str>, repo: &str) -> Vec<Check> {
@@ -286,4 +417,17 @@ pub async fn run(token: &str, base: Option<&str>, repo: &str) -> Vec<Check> {
         Err(e) => out.push(fail("live 6: accepted-permissions", &e)),
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn bitbucket_probe_rejects_a_bad_repo_without_a_request() {
+        let rows = run_bitbucket("me@x.com", "SECRET-TOKEN", None, "noslash").await;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].level, Level::Fail);
+        assert!(!crate::doctor::render(&rows).contains("SECRET-TOKEN"));
+    }
 }
