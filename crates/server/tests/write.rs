@@ -1,0 +1,1195 @@
+//! Write API integration tests (M3 spec 5) against the fake GitHub.
+//!
+//! The fake serves the read side. Each test mounts the mutations it expects
+//! (httpmock, matched by operation name and body) and counts their hits.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use httpmock::{Method, Mock};
+use prr_core::db::Db;
+use prr_core::disclosure::DISCLOSURE_NOTE;
+use prr_core::secrets::{MemoryStore, SecretStore};
+use prr_core::write::{AuditQuery, AuditResult};
+use prr_server::{Asset, AssetSource, ServerConfig, serve};
+use prr_testkit::review::PR1_HEAD;
+use prr_testkit::{CLASSIC_TOKEN, FakeGitHub};
+use reqwest::Client;
+use serde_json::{Value, json};
+
+const SESSION: &str = "session-token-FAKE";
+const SANDBOX1: &str = "github:github.com/ianwijma/prr-sandbox#1";
+/// Review thread of sandbox #1 (comments by alice, then by the viewer).
+const THREAD: &str = "PRRT_kwDOSandbox0001T1";
+const ALICE_REVIEW_COMMENT: &str = "PRRC_kwDOSandbox0001T1C1";
+const MY_REVIEW_COMMENT: &str = "PRRC_kwDOSandbox0001T1C2";
+const MY_ISSUE_COMMENT: &str = "IC_kwDOSandbox0001C2";
+const ALICE_ISSUE_COMMENT: &str = "IC_kwDOSandbox0001C1";
+/// What the footer looks like inside a JSON string.
+const FOOTER_JSON: &str = r"\n\n---\n_Posted with prr · AI-assisted review_";
+
+struct NoAssets;
+impl AssetSource for NoAssets {
+    fn get(&self, _path: &str) -> Option<Asset> {
+        None
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Shared(Arc<MemoryStore>);
+
+impl SecretStore for Shared {
+    fn get(&self, key: &str) -> prr_core::secrets::SecretResult<Option<String>> {
+        self.0.get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> prr_core::secrets::SecretResult<()> {
+        self.0.set(key, value)
+    }
+    fn delete(&self, key: &str) -> prr_core::secrets::SecretResult<()> {
+        self.0.delete(key)
+    }
+    fn kind(&self) -> prr_core::secrets::StoreKind {
+        prr_core::secrets::StoreKind::Memory
+    }
+}
+
+struct Env {
+    addr: SocketAddr,
+    c: Client,
+    db: Db,
+    _dir: tempfile::TempDir,
+}
+
+async fn start(github: &str) -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = prr_core::paths::Paths::new(dir.path());
+    let db = Db::open_in_memory().await.unwrap();
+    let store = Arc::new(MemoryStore::new());
+    let mut cfg = ServerConfig::new(0, SESSION.into(), Arc::new(NoAssets), paths, db.clone());
+    cfg.secrets = Some(Box::new(Shared(store)));
+    cfg.github_api_url = Some(github.to_owned());
+    let (addr, _h) = serve(cfg, std::future::pending()).await.unwrap();
+    Env {
+        addr,
+        c: Client::new(),
+        db,
+        _dir: dir,
+    }
+}
+
+fn enc(key: &str) -> String {
+    key.replace(':', "%3A")
+        .replace('/', "%2F")
+        .replace('#', "%23")
+}
+
+fn pr(path: &str) -> String {
+    format!("/api/prs/{}{path}", enc(SANDBOX1))
+}
+
+impl Env {
+    fn req(&self, m: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        self.c
+            .request(m, format!("http://{}{path}", self.addr))
+            .header("cookie", format!("prr_session={SESSION}"))
+    }
+
+    async fn send(&self, rb: reqwest::RequestBuilder) -> (u16, Value) {
+        let r = rb.send().await.unwrap();
+        let status = r.status().as_u16();
+        let text = r.text().await.unwrap();
+        let v = if text.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
+        };
+        (status, v)
+    }
+
+    async fn get(&self, path: &str) -> (u16, Value) {
+        self.send(self.req(reqwest::Method::GET, path)).await
+    }
+
+    async fn post(&self, path: &str, body: &Value) -> (u16, Value) {
+        self.send(self.req(reqwest::Method::POST, path).json(body))
+            .await
+    }
+
+    async fn put(&self, path: &str, body: &Value) -> (u16, Value) {
+        self.send(self.req(reqwest::Method::PUT, path).json(body))
+            .await
+    }
+
+    async fn patch(&self, path: &str, body: &Value) -> (u16, Value) {
+        self.send(self.req(reqwest::Method::PATCH, path).json(body))
+            .await
+    }
+
+    async fn delete(&self, path: &str) -> (u16, Value) {
+        self.send(self.req(reqwest::Method::DELETE, path)).await
+    }
+
+    async fn connect(&self) {
+        let (s, v) = self
+            .post("/api/accounts/github", &json!({ "token": CLASSIC_TOKEN }))
+            .await;
+        assert_eq!(s, 200, "{v}");
+        let account = self.db.list_accounts().await.unwrap().remove(0);
+        self.db
+            .replace_watched_repos(
+                account.id,
+                vec![prr_core::db::NewWatchedRepo {
+                    owner: "ianwijma".into(),
+                    repo: "prr-sandbox".into(),
+                    enabled: true,
+                }],
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn audit(&self) -> Vec<prr_core::write::AuditEntry> {
+        self.db
+            .query_audit(AuditQuery::default())
+            .await
+            .unwrap()
+            .entries
+    }
+
+    async fn draft(&self, body: &str, path: &str, line: u32) -> Value {
+        let (s, v) = self
+            .post(
+                &pr("/drafts"),
+                &json!({"subject": "line", "path": path, "side": "right", "line": line, "body": body}),
+            )
+            .await;
+        assert_eq!(s, 200, "{v}");
+        v
+    }
+}
+
+async fn ready() -> (FakeGitHub, Env) {
+    let fake = FakeGitHub::start().await;
+    let env = start(&fake.base_url()).await;
+    env.connect().await;
+    (fake, env)
+}
+
+fn gql_ok(data: &Value) -> Value {
+    json!({ "data": data })
+}
+
+fn gql_err(message: &str) -> Value {
+    json!({ "data": null, "errors": [{ "message": message }] })
+}
+
+/// Mount a GraphQL answer for the operation whose text contains `op`, optionally
+/// only when the request body contains `needle`.
+async fn mount<'a>(
+    fake: &'a FakeGitHub,
+    op: &'static str,
+    needle: Option<&str>,
+    answer: Value,
+) -> Mock<'a> {
+    let needle = needle.map(str::to_owned);
+    fake.server()
+        .mock_async(move |when, then| {
+            let mut w = when.method(Method::POST).path("/graphql").body_includes(op);
+            if let Some(n) = needle {
+                w = w.body_includes(n);
+            }
+            let _ = w;
+            then.status(200)
+                .header("content-type", "application/json")
+                .json_body(answer);
+        })
+        .await
+}
+
+fn posted(id: &str) -> Value {
+    json!({ "id": id, "url": format!("https://github.com/ianwijma/prr-sandbox/pull/1#{id}") })
+}
+
+fn pr_comment_answer() -> Value {
+    gql_ok(&json!({"addComment": {"commentEdge": {"node": posted("IC_new")}}}))
+}
+
+#[tokio::test]
+async fn drafts_are_stored_edited_and_deleted() {
+    let (_fake, env) = ready().await;
+    let (s, v) = env.get(&pr("/drafts")).await;
+    assert_eq!((s, v), (200, json!([])));
+
+    let d1 = env.draft("first", "src/a.rs", 12).await;
+    assert_eq!(d1["headSha"], PR1_HEAD);
+    assert_eq!(d1["state"], "draft");
+    assert_eq!(d1["origin"], "human");
+    assert_eq!(d1["side"], "right");
+    let (s, d2) = env
+        .post(
+            &pr("/drafts"),
+            &json!({"subject": "file", "path": "src/b.rs", "side": "left", "line": 3, "body": "file note", "origin": "ai"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{d2}");
+    assert_eq!(d2["subject"], "file");
+    assert_eq!(d2["origin"], "ai");
+    assert!(
+        d2.get("line").is_none_or(Value::is_null),
+        "file drafts hold no line"
+    );
+
+    let (_, list) = env.get(&pr("/drafts")).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+
+    let id1 = d1["id"].as_i64().unwrap();
+    let (s, v) = env
+        .patch(
+            &pr(&format!("/drafts/{id1}")),
+            &json!({"body": "first, edited"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["body"], "first, edited");
+
+    // A draft of another PR is not reachable through this one.
+    let (s, _) = env
+        .delete(&format!(
+            "/api/prs/{}/drafts/{id1}",
+            enc("github:github.com/ianwijma/prr-sandbox#2")
+        ))
+        .await;
+    assert_eq!(s, 404);
+
+    let (s, _) = env.delete(&pr(&format!("/drafts/{id1}"))).await;
+    assert_eq!(s, 204);
+    let (_, list) = env.get(&pr("/drafts")).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let (s, _) = env.delete(&pr("/drafts")).await;
+    assert_eq!(s, 204);
+    let (_, list) = env.get(&pr("/drafts")).await;
+    assert_eq!(list, json!([]));
+}
+
+#[tokio::test]
+async fn invalid_drafts_are_rejected() {
+    let (_fake, env) = ready().await;
+    for body in [
+        json!({"subject": "line", "path": "a", "side": "right", "line": 1, "body": "  "}),
+        json!({"subject": "line", "path": "a", "body": "x"}),
+        json!({"subject": "line", "path": "a", "side": "right", "line": 0, "body": "x"}),
+        json!({"subject": "line", "path": "a", "side": "right", "line": 3, "startLine": 5, "body": "x"}),
+        json!({"subject": "line", "path": "", "side": "right", "line": 1, "body": "x"}),
+    ] {
+        let (s, v) = env.post(&pr("/drafts"), &body).await;
+        assert_eq!(s, 400, "{body}: {v}");
+    }
+    let (s, _) = env.patch(&pr("/drafts/999"), &json!({"body": "x"})).await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn review_draft_round_trips() {
+    let (_fake, env) = ready().await;
+    let (s, v) = env.get(&pr("/review-draft")).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["summary"], "");
+    assert!(v.get("verdict").is_none_or(Value::is_null));
+    let (s, v) = env
+        .put(
+            &pr("/review-draft"),
+            &json!({"verdict": "requestChanges", "summary": "Needs work"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let (_, v) = env.get(&pr("/review-draft")).await;
+    assert_eq!(v["verdict"], "requestChanges");
+    assert_eq!(v["summary"], "Needs work");
+    let (s, _) = env
+        .put(
+            &pr("/review-draft"),
+            &json!({"verdict": "nope", "summary": ""}),
+        )
+        .await;
+    assert_eq!(s, 400);
+}
+
+#[tokio::test]
+async fn pr_comment_carries_the_disclosure_and_is_audited() {
+    let (fake, env) = ready().await;
+    let exact = format!(r#""body":"Looks good{FOOTER_JSON}""#);
+    let m = mount(
+        &fake,
+        "mutation AddPrComment",
+        Some(&exact),
+        pr_comment_answer(),
+    )
+    .await;
+    let (s, v) = env
+        .post(
+            &pr("/comments"),
+            &json!({"subject": "pr", "body": "Looks good  \n"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["ok"], true);
+    assert!(v["url"].as_str().unwrap().contains("IC_new"));
+    m.assert_calls_async(1).await;
+
+    let rows = env.audit().await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].summary, "Comment posted on the PR");
+    assert_eq!(rows[0].result, AuditResult::Ok);
+    assert_eq!(rows[0].pr_key.as_deref(), Some(SANDBOX1));
+    assert_eq!(rows[0].repo.as_deref(), Some("ianwijma/prr-sandbox"));
+    assert_eq!(rows[0].number, Some(1));
+    // The audit row never holds the body.
+    assert!(!rows[0].summary.contains("Looks good"));
+}
+
+#[tokio::test]
+async fn line_and_file_comments_post_with_the_disclosure() {
+    let (fake, env) = ready().await;
+    let line_answer = gql_ok(&json!({"addPullRequestReview": {"pullRequestReview": {
+        "id": "PRR_1", "url": "https://github.com/x/pull/1#r1",
+        "comments": {"nodes": [posted("PRRC_new")]}
+    }}}));
+    let line = mount(
+        &fake,
+        "mutation AddLineComment",
+        Some(&format!(r#""body":"Nit{FOOTER_JSON}""#)),
+        line_answer,
+    )
+    .await;
+    let (s, v) = env
+        .post(
+            &pr("/comments"),
+            &json!({"subject": "line", "path": "src/a.rs", "side": "right", "line": 12, "body": "Nit"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    line.assert_calls_async(1).await;
+
+    let pending = mount(
+        &fake,
+        "mutation AddPendingReview",
+        None,
+        gql_ok(&json!({"addPullRequestReview": {"pullRequestReview": {"id": "PRR_2"}}})),
+    )
+    .await;
+    let thread = mount(
+        &fake,
+        "mutation AddReviewThread",
+        Some(&format!(r#""body":"File note{FOOTER_JSON}""#)),
+        gql_ok(&json!({"addPullRequestReviewThread": {"thread": {
+            "id": "T", "comments": {"nodes": [posted("PRRC_file")]}
+        }}})),
+    )
+    .await;
+    let submit = mount(
+        &fake,
+        "mutation SubmitReview",
+        None,
+        gql_ok(&json!({"submitPullRequestReview": {"pullRequestReview": {
+            "id": "PRR_2", "url": "https://github.com/x/pull/1#r2", "comments": {"nodes": []}
+        }}})),
+    )
+    .await;
+    let (s, v) = env
+        .post(
+            &pr("/comments"),
+            &json!({"subject": "file", "path": "src/b.rs", "body": "File note"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    pending.assert_calls_async(1).await;
+    thread.assert_calls_async(1).await;
+    submit.assert_calls_async(1).await;
+
+    let summaries: Vec<String> = env.audit().await.into_iter().map(|r| r.summary).collect();
+    assert_eq!(
+        summaries,
+        vec![
+            "File comment posted (src/b.rs)".to_owned(),
+            "Line comment posted (src/a.rs:12)".to_owned(),
+        ]
+    );
+
+    // A line comment without a line never reaches the forge.
+    let (s, _) = env
+        .post(
+            &pr("/comments"),
+            &json!({"subject": "line", "path": "src/a.rs", "body": "x"}),
+        )
+        .await;
+    assert_eq!(s, 400);
+    let (s, _) = env
+        .post(&pr("/comments"), &json!({"subject": "pr", "body": " "}))
+        .await;
+    assert_eq!(s, 400);
+}
+
+#[tokio::test]
+async fn reply_and_resolve_are_written_and_audited() {
+    let (fake, env) = ready().await;
+    let reply = mount(
+        &fake,
+        "mutation ReplyThread",
+        Some(&format!(r#""body":"Agreed{FOOTER_JSON}""#)),
+        gql_ok(&json!({"addPullRequestReviewThreadReply": {"comment": posted("PRRC_reply")}})),
+    )
+    .await;
+    let resolve = mount(
+        &fake,
+        "mutation ResolveThread",
+        Some(THREAD),
+        gql_ok(&json!({"resolveReviewThread": {"thread": {"id": THREAD, "isResolved": true}}})),
+    )
+    .await;
+    let unresolve = mount(
+        &fake,
+        "mutation UnresolveThread",
+        Some(THREAD),
+        gql_ok(&json!({"unresolveReviewThread": {"thread": {"id": THREAD, "isResolved": false}}})),
+    )
+    .await;
+    let (s, v) = env
+        .post(
+            &pr(&format!("/threads/{THREAD}/replies")),
+            &json!({"body": "Agreed"}),
+        )
+        .await;
+    assert_eq!((s, &v["ok"]), (200, &json!(true)), "{v}");
+    let (s, _) = env
+        .put(
+            &pr(&format!("/threads/{THREAD}/resolved")),
+            &json!({"resolved": true}),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (s, _) = env
+        .put(
+            &pr(&format!("/threads/{THREAD}/resolved")),
+            &json!({"resolved": false}),
+        )
+        .await;
+    assert_eq!(s, 200);
+    reply.assert_calls_async(1).await;
+    resolve.assert_calls_async(1).await;
+    unresolve.assert_calls_async(1).await;
+
+    let actions: Vec<String> = env
+        .audit()
+        .await
+        .into_iter()
+        .map(|r| {
+            serde_json::to_value(r.action)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        actions,
+        ["thread.unresolve", "thread.resolve", "comment.reply"]
+    );
+}
+
+#[tokio::test]
+async fn only_own_comments_can_be_edited_or_deleted() {
+    let (fake, env) = ready().await;
+    // The edit gets the new text with one footer, whether or not the UI sent one.
+    let edit = mount(
+        &fake,
+        "mutation EditReviewComment",
+        Some(&format!(r#""body":"Better{FOOTER_JSON}""#)),
+        gql_ok(&json!({"updatePullRequestReviewComment": {"pullRequestReviewComment": {"id": MY_REVIEW_COMMENT}}})),
+    )
+    .await;
+    let edit_issue = mount(
+        &fake,
+        "mutation EditIssueComment",
+        None,
+        gql_ok(&json!({"updateIssueComment": {"issueComment": {"id": MY_ISSUE_COMMENT}}})),
+    )
+    .await;
+    let del = mount(
+        &fake,
+        "mutation DeleteReviewComment",
+        Some(MY_REVIEW_COMMENT),
+        gql_ok(&json!({"deletePullRequestReviewComment": {"clientMutationId": null}})),
+    )
+    .await;
+    let del_issue = mount(
+        &fake,
+        "mutation DeleteIssueComment",
+        Some(MY_ISSUE_COMMENT),
+        gql_ok(&json!({"deleteIssueComment": {"clientMutationId": null}})),
+    )
+    .await;
+
+    // Someone else's comments: 403 and nothing is sent.
+    let (s, v) = env
+        .patch(
+            &pr(&format!("/comments/{ALICE_REVIEW_COMMENT}")),
+            &json!({"kind": "review", "body": "hijack"}),
+        )
+        .await;
+    assert_eq!(s, 403, "{v}");
+    assert_eq!(v["code"], "notYours");
+    let (s, _) = env
+        .delete(&pr(&format!("/comments/{ALICE_ISSUE_COMMENT}?kind=issue")))
+        .await;
+    assert_eq!(s, 403);
+    let (s, _) = env.delete(&pr("/comments/PRRC_nope?kind=review")).await;
+    assert_eq!(s, 404);
+    // Wrong kind for the comment.
+    let (s, _) = env
+        .patch(
+            &pr(&format!("/comments/{MY_REVIEW_COMMENT}")),
+            &json!({"kind": "issue", "body": "x"}),
+        )
+        .await;
+    assert_eq!(s, 400);
+    edit.assert_calls_async(0).await;
+    del.assert_calls_async(0).await;
+    assert!(
+        env.audit().await.is_empty(),
+        "rejected requests are not actions"
+    );
+
+    let with_footer = format!("Better\n\n---\n{DISCLOSURE_NOTE}");
+    for body in ["Better", with_footer.as_str()] {
+        let (s, v) = env
+            .patch(
+                &pr(&format!("/comments/{MY_REVIEW_COMMENT}")),
+                &json!({"kind": "review", "body": body}),
+            )
+            .await;
+        assert_eq!(s, 200, "{v}");
+    }
+    edit.assert_calls_async(2).await;
+    let (s, _) = env
+        .patch(
+            &pr(&format!("/comments/{MY_ISSUE_COMMENT}")),
+            &json!({"kind": "issue", "body": "PR note"}),
+        )
+        .await;
+    assert_eq!(s, 200);
+    edit_issue.assert_calls_async(1).await;
+
+    let (s, _) = env
+        .delete(&pr(&format!("/comments/{MY_REVIEW_COMMENT}?kind=review")))
+        .await;
+    assert_eq!(s, 204);
+    let (s, _) = env
+        .delete(&pr(&format!("/comments/{MY_ISSUE_COMMENT}?kind=issue")))
+        .await;
+    assert_eq!(s, 204);
+    del.assert_calls_async(1).await;
+    del_issue.assert_calls_async(1).await;
+
+    let summaries: Vec<String> = env.audit().await.into_iter().map(|r| r.summary).collect();
+    assert_eq!(summaries[0], "Comment deleted on the PR");
+    assert_eq!(
+        summaries[1],
+        "Comment deleted (crates/server/src/lib.rs:32)"
+    );
+    assert_eq!(summaries[2], "Comment edited on the PR");
+    assert_eq!(summaries[3], "Comment edited (crates/server/src/lib.rs:32)");
+}
+
+#[tokio::test]
+async fn a_refused_write_is_audited_as_failed_with_the_reason() {
+    let (fake, env) = ready().await;
+    mount(
+        &fake,
+        "mutation AddPrComment",
+        None,
+        gql_err("Body is too weird"),
+    )
+    .await;
+    let (s, v) = env
+        .post(
+            &pr("/comments"),
+            &json!({"subject": "pr", "body": "secret text"}),
+        )
+        .await;
+    assert_eq!(s, 502, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("Body is too weird"));
+    let rows = env.audit().await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].result, AuditResult::Failed);
+    assert!(
+        rows[0]
+            .detail
+            .as_deref()
+            .unwrap()
+            .contains("Body is too weird")
+    );
+    assert!(!format!("{rows:?}").contains("secret text"));
+    assert!(!format!("{rows:?}").contains(CLASSIC_TOKEN));
+}
+
+#[tokio::test]
+async fn submit_posts_one_review_and_marks_everything_posted() {
+    let (fake, env) = ready().await;
+    let pending = mount(
+        &fake,
+        "mutation AddPendingReview",
+        Some(PR1_HEAD),
+        gql_ok(&json!({"addPullRequestReview": {"pullRequestReview": {"id": "PRR_9"}}})),
+    )
+    .await;
+    let t1 = mount(
+        &fake,
+        "mutation AddReviewThread",
+        Some(&format!(r#""body":"first{FOOTER_JSON}""#)),
+        gql_ok(&json!({"addPullRequestReviewThread": {"thread": {"id": "T1", "comments": {"nodes": [posted("C1")]}}}})),
+    )
+    .await;
+    let t2 = mount(
+        &fake,
+        "mutation AddReviewThread",
+        Some(&format!(r#""body":"second{FOOTER_JSON}""#)),
+        gql_ok(&json!({"addPullRequestReviewThread": {"thread": {"id": "T2", "comments": {"nodes": [posted("C2")]}}}})),
+    )
+    .await;
+    let submit = mount(
+        &fake,
+        "mutation SubmitReview",
+        Some(&format!(r#""body":"Ship it{FOOTER_JSON}""#)),
+        gql_ok(&json!({"submitPullRequestReview": {"pullRequestReview": {
+            "id": "PRR_9", "url": "https://github.com/x/pull/1#pullrequestreview-9", "comments": {"nodes": []}
+        }}})),
+    )
+    .await;
+    let d1 = env.draft("first", "src/a.rs", 1).await["id"]
+        .as_i64()
+        .unwrap();
+    let d2 = env.draft("second", "src/b.rs", 2).await["id"]
+        .as_i64()
+        .unwrap();
+    let kept = env.draft("left out", "src/c.rs", 3).await["id"]
+        .as_i64()
+        .unwrap();
+    env.put(
+        &pr("/review-draft"),
+        &json!({"verdict": "approve", "summary": "Ship it"}),
+    )
+    .await;
+
+    let (s, v) = env
+        .post(
+            &pr("/review"),
+            &json!({"verdict": "approve", "summary": "Ship it", "draftIds": [d1, d2]}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["ok"], true);
+    assert!(
+        v["reviewUrl"]
+            .as_str()
+            .unwrap()
+            .contains("pullrequestreview-9")
+    );
+    assert_eq!(
+        v["items"],
+        json!([{"draftId": d1, "ok": true}, {"draftId": d2, "ok": true}])
+    );
+    pending.assert_calls_async(1).await;
+    t1.assert_calls_async(1).await;
+    t2.assert_calls_async(1).await;
+    submit.assert_calls_async(1).await;
+
+    // Posted drafts are hidden, the unselected one stays; the review draft is gone.
+    let (_, list) = env.get(&pr("/drafts")).await;
+    let ids: Vec<i64> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, vec![kept]);
+    let (_, rd) = env.get(&pr("/review-draft")).await;
+    assert_eq!(rd["summary"], "");
+    let local = env.db.get_pr_local(SANDBOX1).await.unwrap().unwrap();
+    assert_eq!(local.last_reviewed_head_sha.as_deref(), Some(PR1_HEAD));
+
+    let rows = env.audit().await;
+    assert_eq!(rows[0].summary, "Approved with 2 comments");
+    assert_eq!(rows[0].result, AuditResult::Ok);
+    assert!(
+        rows[0]
+            .url
+            .as_deref()
+            .unwrap()
+            .contains("pullrequestreview-9")
+    );
+}
+
+#[tokio::test]
+async fn a_failed_thread_rolls_back_the_whole_review() {
+    let (fake, env) = ready().await;
+    mount(
+        &fake,
+        "mutation AddPendingReview",
+        None,
+        gql_ok(&json!({"addPullRequestReview": {"pullRequestReview": {"id": "PRR_9"}}})),
+    )
+    .await;
+    mount(
+        &fake,
+        "mutation AddReviewThread",
+        Some(&format!(r#""body":"first{FOOTER_JSON}""#)),
+        gql_ok(&json!({"addPullRequestReviewThread": {"thread": {"id": "T1", "comments": {"nodes": [posted("C1")]}}}})),
+    )
+    .await;
+    mount(
+        &fake,
+        "mutation AddReviewThread",
+        Some(&format!(r#""body":"second{FOOTER_JSON}""#)),
+        gql_err("Line must be part of the diff"),
+    )
+    .await;
+    let submit = mount(
+        &fake,
+        "mutation SubmitReview",
+        None,
+        gql_err("must not run"),
+    )
+    .await;
+    let discard = mount(
+        &fake,
+        "mutation DeleteReview",
+        Some("PRR_9"),
+        gql_ok(&json!({"deletePullRequestReview": {"pullRequestReview": {"id": "PRR_9"}}})),
+    )
+    .await;
+    let d1 = env.draft("first", "src/a.rs", 1).await["id"]
+        .as_i64()
+        .unwrap();
+    let d2 = env.draft("second", "src/b.rs", 2).await["id"]
+        .as_i64()
+        .unwrap();
+    env.put(
+        &pr("/review-draft"),
+        &json!({"verdict": "comment", "summary": "keep me"}),
+    )
+    .await;
+
+    let (s, v) = env
+        .post(
+            &pr("/review"),
+            &json!({"verdict": "comment", "summary": "keep me", "draftIds": [d1, d2]}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["ok"], false);
+    assert!(v["error"].as_str().unwrap().contains("Comment 2"));
+    assert_eq!(v["items"][0], json!({"draftId": d1, "ok": false}));
+    assert_eq!(v["items"][1]["draftId"], d2);
+    assert!(
+        v["items"][1]["error"]
+            .as_str()
+            .unwrap()
+            .contains("Line must be part of the diff")
+    );
+    discard.assert_calls_async(1).await;
+    submit.assert_calls_async(0).await;
+
+    // Nothing posted: the first draft is a plain draft again, only the second failed.
+    let (_, list) = env.get(&pr("/drafts")).await;
+    assert_eq!(list[0]["state"], "draft");
+    assert!(list[0].get("error").is_none_or(Value::is_null));
+    assert_eq!(list[1]["state"], "failed");
+    assert!(
+        list[1]["error"]
+            .as_str()
+            .unwrap()
+            .contains("Line must be part of the diff")
+    );
+    let (_, rd) = env.get(&pr("/review-draft")).await;
+    assert_eq!(rd["summary"], "keep me");
+    let local = env.db.get_pr_local(SANDBOX1).await.unwrap();
+    assert!(local.is_none_or(|l| l.last_reviewed_head_sha.is_none()));
+    let rows = env.audit().await;
+    assert_eq!(rows[0].result, AuditResult::Failed);
+    assert_eq!(rows[0].summary, "Review posted with 2 comments");
+
+    // Editing the failed draft makes it a draft again.
+    let (s, v) = env
+        .patch(
+            &pr(&format!("/drafts/{d2}")),
+            &json!({"body": "second, fixed"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["state"], "draft");
+}
+
+#[tokio::test]
+async fn empty_and_unknown_submits_are_rejected() {
+    let (fake, env) = ready().await;
+    let pending = mount(&fake, "mutation AddPendingReview", None, gql_err("no")).await;
+    for verdict in ["comment", "requestChanges"] {
+        let (s, v) = env
+            .post(
+                &pr("/review"),
+                &json!({"verdict": verdict, "summary": "  ", "draftIds": []}),
+            )
+            .await;
+        assert_eq!(s, 400, "{verdict}: {v}");
+    }
+    let (s, _) = env
+        .post(
+            &pr("/review"),
+            &json!({"verdict": "approve", "summary": "", "draftIds": [4242]}),
+        )
+        .await;
+    assert_eq!(s, 400);
+    pending.assert_calls_async(0).await;
+    assert!(env.audit().await.is_empty());
+}
+
+fn merge_options_answer() -> Value {
+    gql_ok(&json!({"repository": {
+        "mergeCommitAllowed": true, "squashMergeAllowed": true, "rebaseMergeAllowed": false,
+        "deleteBranchOnMerge": false, "viewerDefaultMergeMethod": "SQUASH",
+        "pullRequest": {
+            "state": "OPEN", "isDraft": false, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+            "reviewDecision": null, "headRefOid": PR1_HEAD, "isCrossRepository": false,
+            "headRef": {"id": "REF_1"},
+            "mergeHeadline": "Merge pull request #1", "squashHeadline": "Title (#1)",
+            "rebaseHeadline": "", "mergeBody": "", "squashBody": "body", "rebaseBody": "",
+            "commits": {"nodes": []}
+        }
+    }}))
+}
+
+fn merge_answer() -> Value {
+    gql_ok(&json!({"mergePullRequest": {"pullRequest": {
+        "id": "PR_kwDOSandbox0001", "state": "MERGED", "url": "u",
+        "isCrossRepository": false, "headRef": {"id": "REF_1"}
+    }}}))
+}
+
+fn merge_request(method: &str) -> Value {
+    json!({
+        "method": method, "commitHeadline": "Title (#1)", "commitBody": "body",
+        "deleteBranch": true, "expectedHeadSha": PR1_HEAD,
+    })
+}
+
+#[tokio::test]
+async fn merge_options_and_merge() {
+    let (fake, env) = ready().await;
+    mount(&fake, "query MergeOptions", None, merge_options_answer()).await;
+    let (s, v) = env.get(&pr("/merge-options")).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["allowed"], json!(["merge", "squash"]));
+    assert_eq!(v["defaultMethod"], "squash");
+    assert_eq!(v["headSha"], PR1_HEAD);
+    assert_eq!(v["contentsWrite"], "unknown");
+    assert_eq!(v["blockers"], json!([]));
+
+    let merge = mount(&fake, "mutation MergePr", Some(PR1_HEAD), merge_answer()).await;
+    let delete_ref = mount(
+        &fake,
+        "mutation DeleteRef",
+        Some("REF_1"),
+        gql_ok(&json!({"deleteRef": {"clientMutationId": null}})),
+    )
+    .await;
+    let (s, v) = env.post(&pr("/merge"), &merge_request("squash")).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["ok"], true);
+    assert!(v.get("warning").is_none_or(Value::is_null));
+    merge.assert_calls_async(1).await;
+    delete_ref.assert_calls_async(1).await;
+    let rows = env.audit().await;
+    assert_eq!(rows[0].summary, "Merged with squash, source branch deleted");
+    assert_eq!(rows[0].result, AuditResult::Ok);
+
+    let (s, _) = env
+        .post(&pr("/merge"), &json!({"method": "squash", "commitHeadline": "", "commitBody": "", "deleteBranch": false, "expectedHeadSha": ""}))
+        .await;
+    assert_eq!(s, 400);
+}
+
+#[tokio::test]
+async fn a_merge_denied_by_the_token_sets_the_flag_until_the_token_is_replaced() {
+    let (fake, env) = ready().await;
+    mount(&fake, "query MergeOptions", None, merge_options_answer()).await;
+    mount(
+        &fake,
+        "mutation MergePr",
+        None,
+        gql_err("Resource not accessible by personal access token"),
+    )
+    .await;
+    let account = env.db.list_accounts().await.unwrap().remove(0);
+    let (s, v) = env.post(&pr("/merge"), &merge_request("merge")).await;
+    assert_eq!(s, 403, "{v}");
+    assert_eq!(v["code"], "tokenPermission");
+    assert!(v["error"].as_str().unwrap().contains("Contents: write"));
+    assert!(env.db.contents_write_denied(account.id).await.unwrap());
+    let rows = env.audit().await;
+    assert_eq!(rows[0].result, AuditResult::Failed);
+    assert_eq!(rows[0].summary, "Merge failed");
+
+    let (_, v) = env.get(&pr("/merge-options")).await;
+    assert_eq!(v["contentsWrite"], "no");
+
+    // A replaced token starts clean.
+    let (s, v) = env
+        .post("/api/accounts/github", &json!({ "token": CLASSIC_TOKEN }))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let now = env.db.list_accounts().await.unwrap().remove(0);
+    assert!(!env.db.contents_write_denied(now.id).await.unwrap());
+    assert!(!env.db.contents_write_denied(account.id).await.unwrap());
+    env.db
+        .replace_watched_repos(
+            now.id,
+            vec![prr_core::db::NewWatchedRepo {
+                owner: "ianwijma".into(),
+                repo: "prr-sandbox".into(),
+                enabled: true,
+            }],
+        )
+        .await
+        .unwrap();
+    let (_, v) = env.get(&pr("/merge-options")).await;
+    assert_eq!(v["contentsWrite"], "unknown");
+
+    // Removing the account clears a flag too.
+    env.db.set_contents_write_denied(now.id).await.unwrap();
+    let (s, _) = env.delete(&format!("/api/accounts/{}", now.id)).await;
+    assert_eq!(s, 204);
+    assert!(!env.db.contents_write_denied(now.id).await.unwrap());
+}
+
+#[tokio::test]
+async fn close_and_reopen() {
+    let (fake, env) = ready().await;
+    let close = mount(
+        &fake,
+        "mutation ClosePr",
+        Some("PR_kwDOSandbox0001"),
+        gql_ok(&json!({"closePullRequest": {"pullRequest": {"id": "x", "state": "CLOSED"}}})),
+    )
+    .await;
+    let reopen = mount(
+        &fake,
+        "mutation ReopenPr",
+        None,
+        gql_ok(&json!({"reopenPullRequest": {"pullRequest": {"id": "x", "state": "OPEN"}}})),
+    )
+    .await;
+    let (s, _) = env.post(&pr("/state"), &json!({"action": "close"})).await;
+    assert_eq!(s, 200);
+    let (s, _) = env.post(&pr("/state"), &json!({"action": "reopen"})).await;
+    assert_eq!(s, 200);
+    let (s, _) = env.post(&pr("/state"), &json!({"action": "nuke"})).await;
+    assert!(s == 400 || s == 422, "{s}");
+    close.assert_calls_async(1).await;
+    reopen.assert_calls_async(1).await;
+    let summaries: Vec<String> = env.audit().await.into_iter().map(|r| r.summary).collect();
+    assert_eq!(summaries, ["Pull request reopened", "Pull request closed"]);
+}
+
+#[tokio::test]
+async fn file_content_is_read_only_and_validated() {
+    let (fake, env) = ready().await;
+    let m = mount(
+        &fake,
+        "query FileContent",
+        Some("src/a.rs"),
+        gql_ok(&json!({"repository": {"object": {
+            "text": "fn main() {}\n", "isBinary": false, "isTruncated": false, "byteSize": 13
+        }}})),
+    )
+    .await;
+    let (s, v) = env
+        .get(&pr(&format!("/file?path=src/a.rs&sha={PR1_HEAD}")))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["text"], "fn main() {}\n");
+    assert_eq!(v["binary"], false);
+    m.assert_calls_async(1).await;
+    assert!(env.audit().await.is_empty(), "reads are not audited");
+    let (s, _) = env.get(&pr("/file?path=src/a.rs&sha=zz")).await;
+    assert_eq!(s, 400);
+    let (s, _) = env.get(&pr(&format!("/file?path=&sha={PR1_HEAD}"))).await;
+    assert_eq!(s, 400);
+}
+
+#[tokio::test]
+async fn audit_route_filters_and_pages() {
+    let (fake, env) = ready().await;
+    mount(
+        &fake,
+        "mutation AddPrComment",
+        Some(r#""body":"good"#),
+        pr_comment_answer(),
+    )
+    .await;
+    mount(
+        &fake,
+        "mutation AddPrComment",
+        Some(r#""body":"bad"#),
+        gql_err("nope"),
+    )
+    .await;
+    for body in ["good 1", "good 2", "bad"] {
+        env.post(&pr("/comments"), &json!({"subject": "pr", "body": body}))
+            .await;
+    }
+    let (s, v) = env.get("/api/audit").await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["total"], 3);
+    assert_eq!(v["entries"].as_array().unwrap().len(), 3);
+    assert_eq!(v["entries"][0]["result"], "failed", "newest first");
+    assert_eq!(v["entries"][0]["action"], "comment.pr");
+
+    let (_, v) = env.get("/api/audit?result=ok").await;
+    assert_eq!(v["total"], 2);
+    let (_, v) = env.get("/api/audit?action=comment.pr&result=failed").await;
+    assert_eq!(v["total"], 1);
+    let (_, v) = env.get("/api/audit?action=pr.merge").await;
+    assert_eq!(v["total"], 0);
+    let (_, page1) = env.get("/api/audit?limit=2").await;
+    assert_eq!(page1["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(page1["total"], 3);
+    let before = page1["entries"][1]["id"].as_i64().unwrap();
+    let (_, page2) = env
+        .get(&format!("/api/audit?limit=2&before={before}"))
+        .await;
+    assert_eq!(page2["entries"].as_array().unwrap().len(), 1);
+    let (s, _) = env.get("/api/audit?action=bogus").await;
+    assert_eq!(s, 400);
+    let (s, _) = env.get("/api/audit?result=bogus").await;
+    assert_eq!(s, 400);
+}
+
+#[tokio::test]
+async fn reads_never_write_to_the_forge() {
+    let (fake, env) = ready().await;
+    // Counts every mutation the server sends (nothing else is mounted for them).
+    let any_mutation = mount(&fake, "mutation ", None, gql_err("a write happened")).await;
+    mount(&fake, "query MergeOptions", None, merge_options_answer()).await;
+    mount(
+        &fake,
+        "query FileContent",
+        None,
+        gql_ok(&json!({"repository": {"object": null}})),
+    )
+    .await;
+    env.get(&pr("")).await;
+    env.get(&pr("/files?range=all")).await;
+    env.get(&pr("/drafts")).await;
+    env.get(&pr("/review-draft")).await;
+    env.get(&pr("/merge-options")).await;
+    env.get(&pr(&format!("/file?path=a&sha={PR1_HEAD}"))).await;
+    env.get("/api/audit").await;
+    env.get("/api/state").await;
+    env.get("/api/inbox").await;
+    env.draft("local only", "src/a.rs", 1).await;
+    env.put(&pr("/review-draft"), &json!({"summary": "local"}))
+        .await;
+    // Give the background sync time to run its cycle.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    any_mutation.assert_calls_async(0).await;
+    assert!(env.audit().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_write_drops_the_cached_files_and_tells_the_ui() {
+    let (fake, env) = ready().await;
+    mount(&fake, "mutation AddPrComment", None, pr_comment_answer()).await;
+    let viewed = |files: &Value| {
+        files["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["path"] == "Cargo.lock")
+            .unwrap()["viewed"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (_, first) = env.get(&pr("/files?range=all")).await;
+    assert_eq!(viewed(&first), "unviewed");
+    // The forge changes behind the server's back; the cache hides it.
+    let r = reqwest::Client::new()
+        .post(format!("{}/graphql", fake.base_url()))
+        .json(&json!({
+            "query": "mutation MarkViewed($pr: ID!, $path: String!) { x }",
+            "variables": {"pr": "PR_kwDOSandbox0001", "path": "Cargo.lock"}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let (_, cached) = env.get(&pr("/files?range=all")).await;
+    assert_eq!(viewed(&cached), "unviewed");
+
+    let mut events = env
+        .req(reqwest::Method::GET, "/api/events")
+        .send()
+        .await
+        .unwrap();
+    let (s, _) = env
+        .post(&pr("/comments"), &json!({"subject": "pr", "body": "hi"}))
+        .await;
+    assert_eq!(s, 200);
+    let (_, fresh) = env.get(&pr("/files?range=all")).await;
+    assert_eq!(viewed(&fresh), "viewed", "the write dropped the cache");
+
+    let mut seen = String::new();
+    let found = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while let Ok(Some(chunk)) = events.chunk().await {
+            seen.push_str(&String::from_utf8_lossy(&chunk));
+            if seen.contains("prChanged") {
+                return true;
+            }
+        }
+        false
+    })
+    .await;
+    assert_eq!(found, Ok(true), "{seen}");
+    assert!(seen.contains(&format!(r#""key":"{SANDBOX1}""#)), "{seen}");
+}
+
+#[tokio::test]
+async fn state_carries_the_disclosure_note() {
+    let (_fake, env) = ready().await;
+    let (s, v) = env.get("/api/state").await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["disclosureNote"], DISCLOSURE_NOTE);
+}
+
+#[tokio::test]
+async fn write_routes_need_a_connected_pr() {
+    let (_fake, env) = ready().await;
+    let other = format!(
+        "/api/prs/{}",
+        enc("github:github.com/ianwijma/no-such-repo#1")
+    );
+    let (s, _) = env.get(&format!("{other}/drafts")).await;
+    assert_eq!(s, 404);
+    let (s, _) = env
+        .post(
+            &format!("{other}/comments"),
+            &json!({"subject": "pr", "body": "x"}),
+        )
+        .await;
+    assert_eq!(s, 404);
+    let (s, _) = env
+        .post(&format!("{other}/merge"), &merge_request("merge"))
+        .await;
+    assert_eq!(s, 404);
+    assert!(env.audit().await.is_empty());
+}

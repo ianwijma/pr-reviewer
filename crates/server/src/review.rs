@@ -32,9 +32,9 @@ pub fn routes() -> Router<AppState> {
 
 /// What the last detail call learned; the files and viewed routes need it.
 #[derive(Debug, Clone)]
-struct PrMeta {
-    head_sha: String,
-    node_id: String,
+pub(crate) struct PrMeta {
+    pub(crate) head_sha: String,
+    pub(crate) node_id: String,
     changed_files: u32,
     my_last_review_sha: Option<String>,
 }
@@ -132,6 +132,16 @@ impl ReviewCache {
         }
     }
 
+    /// Forget the file lists and head of a PR after a write changed it.
+    pub(crate) fn drop_pr(&self, account_id: i64, pr_key: &str) {
+        let mut g = self.lock();
+        if g.account_id != Some(account_id) {
+            return;
+        }
+        g.files.retain(|(k, _, _), _| k != pr_key);
+        g.meta.remove(pr_key);
+    }
+
     fn get_meta(&self, pr_key: &str) -> Option<PrMeta> {
         let mut g = self.lock();
         g.tick += 1;
@@ -155,11 +165,11 @@ impl ReviewCache {
 
 // ---- request context ----
 
-fn not_found(message: &'static str) -> ApiError {
+pub(crate) fn not_found(message: &'static str) -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "notFound", message)
 }
 
-fn forge_error(e: ForgeError) -> ApiError {
+pub(crate) fn forge_error(e: ForgeError) -> ApiError {
     match e {
         ForgeError::NotFound => not_found("no such pull request"),
         other => other.into(),
@@ -196,14 +206,14 @@ pub fn parse_pr_key(key: &str) -> Option<PrRef> {
     (pr.pr_key() == key).then_some(pr)
 }
 
-struct Ctx {
-    adapter: Arc<dyn ForgeAdapter>,
-    pr: PrRef,
+pub(crate) struct Ctx {
+    pub(crate) adapter: Arc<dyn ForgeAdapter>,
+    pub(crate) pr: PrRef,
     /// The account this request runs under; cache writes are tagged with it.
-    account_id: i64,
+    pub(crate) account_id: i64,
 }
 
-async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
+pub(crate) async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
     let pr = parse_pr_key(key).ok_or_else(|| not_found("no such pull request"))?;
     let account = current_account(st).await?;
     if pr.host != account.host {
@@ -256,7 +266,7 @@ fn meta_of(d: &PrDetail) -> PrMeta {
 }
 
 /// Publish what the review calls cost to the shared budget (status bar, sync pacing; spec 5.3).
-fn note_budget(st: &AppState, cx: &Ctx) {
+pub(crate) fn note_budget(st: &AppState, cx: &Ctx) {
     if let Some(b) = cx.adapter.budget() {
         st.sync.record_budget(b);
     }
@@ -264,7 +274,7 @@ fn note_budget(st: &AppState, cx: &Ctx) {
 
 /// The detail with the B11 fallback: no review of the viewer on GitHub means the head the
 /// viewer last reviewed locally.
-async fn detail_of(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrDetail> {
+pub(crate) async fn detail_of(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrDetail> {
     let result = cx.adapter.get_pr(&cx.pr).await;
     note_budget(st, cx);
     let mut d = result.map_err(forge_error)?;
@@ -279,7 +289,7 @@ async fn detail_of(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrDetail> {
 }
 
 /// Meta of the last detail call, or a fresh detail call when there is none.
-async fn meta(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrMeta> {
+pub(crate) async fn meta(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrMeta> {
     if let Some(m) = st.review.get_meta(key) {
         return Ok(m);
     }

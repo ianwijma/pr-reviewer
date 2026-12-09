@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod api;
 pub mod assets;
+pub mod audit;
 pub mod inbox;
 pub mod metrics;
 pub mod review;
@@ -10,6 +11,7 @@ pub mod security;
 pub mod state;
 pub mod sync;
 pub mod themes;
+pub mod write;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -91,6 +93,8 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(themes::routes())
         .merge(api::routes())
         .merge(review::routes())
+        .merge(write::routes())
+        .merge(audit::routes())
         .merge(metrics::routes())
         .merge(extra)
         .fallback(themes::fallback)

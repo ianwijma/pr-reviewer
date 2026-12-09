@@ -12,6 +12,8 @@ use prr_core::model::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub mod wire;
+
 /// Capability flags (plan 4.3). The UI reads these and hides missing features.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

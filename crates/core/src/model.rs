@@ -306,6 +306,10 @@ pub enum ServerEvent {
         url: Option<String>,
     },
     BannerCleared,
+    /// A write changed this PR on the forge; the UI refetches it.
+    PrChanged {
+        key: String,
+    },
 }
 
 /// Alias used by the sync layer.
@@ -463,6 +467,8 @@ pub struct AppState {
     pub secret_store: SecretStoreKind,
     #[ts(optional)]
     pub secret_warning: Option<String>,
+    /// Appended to everything prr posts (without the `---` separator).
+    pub disclosure_note: String,
 }
 
 #[cfg(test)]

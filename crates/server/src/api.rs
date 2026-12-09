@@ -106,6 +106,17 @@ impl From<SecretError> for ApiError {
     }
 }
 
+/// What the user reads for a forge error (the response message, and the error of a failed draft).
+pub(crate) fn forge_message(e: &ForgeError) -> String {
+    match e {
+        ForgeError::TokenPermission { .. } => "Your token lacks a permission this action needs. \
+             Add it to the token on GitHub, then replace the token in Settings > Accounts."
+            .to_owned(),
+        ForgeError::Unsupported => "This forge does not support that action yet.".to_owned(),
+        other => other.to_string(),
+    }
+}
+
 impl From<ForgeError> for ApiError {
     fn from(e: ForgeError) -> Self {
         match &e {
@@ -119,6 +130,20 @@ impl From<ForgeError> for ApiError {
                 Self::new(StatusCode::TOO_MANY_REQUESTS, "rateLimited", e.to_string())
             }
             ForgeError::Offline => Self::new(StatusCode::BAD_GATEWAY, "offline", e.to_string()),
+            ForgeError::TokenPermission { .. } => {
+                Self::new(StatusCode::FORBIDDEN, "tokenPermission", forge_message(&e))
+            }
+            ForgeError::PendingReview => {
+                Self::new(StatusCode::CONFLICT, "pendingReview", e.to_string())
+            }
+            ForgeError::ReviewFailed { .. } => {
+                Self::new(StatusCode::BAD_GATEWAY, "reviewFailed", e.to_string())
+            }
+            ForgeError::Unsupported => Self::new(
+                StatusCode::NOT_IMPLEMENTED,
+                "unsupported",
+                forge_message(&e),
+            ),
             _ => Self::new(StatusCode::BAD_GATEWAY, "forge", e.to_string()),
         }
     }
@@ -180,6 +205,7 @@ async fn get_state(State(st): State<AppState>) -> ApiResult<Json<AppStateDto>> {
             StoreKind::Keyring | StoreKind::Memory => SecretStoreKind::Keychain,
         },
         secret_warning: st.secret_warning.as_deref().map(str::to_owned),
+        disclosure_note: prr_core::disclosure::DISCLOSURE_NOTE.to_owned(),
     }))
 }
 

@@ -1,0 +1,859 @@
+//! Write routes (M3 spec 5): local drafts, comments, replies, resolve, edit and
+//! delete, review submit, merge, close and reopen, file content.
+//!
+//! Every route here runs only on a user gesture (the UI calls it from a click or
+//! key). Nothing here is reachable from sync, polling or a GET that changes the
+//! forge. Each forge write goes through one path: validate, disclosure, forge call
+//! (never retried), audit row, then drop the PR's caches and emit `PrChanged`.
+
+use std::collections::HashSet;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, patch, post, put};
+use axum::{Json, Router};
+use jiff::Timestamp;
+use prr_core::disclosure;
+use prr_core::model::{CommentKind, PrDetail, ServerEvent};
+use prr_core::write::{
+    AuditAction, AuditResult, Draft, DraftState, DraftSubject, NewDraft, ReviewDraft,
+};
+use prr_forge::wire::{
+    BodyInput, ContentsWrite, EditCommentInput, MergeOptionsReply, NewDraftInput, PrStateAction,
+    PrStateInput, ResolveInput, ReviewDraftInput, SubmitItemResult, SubmitResult,
+    SubmitReviewRequest, WriteOk,
+};
+use prr_forge::{
+    CommentSubject, FileContent, ForgeError, MergeMethod, MergeRequest, NewComment,
+    ReviewThreadInput, ReviewVerdict, SubmitReviewInput,
+};
+use serde::Deserialize;
+
+use crate::api::{ApiError, ApiResult, forge_message};
+use crate::audit;
+use crate::review::{Ctx, PrMeta, context, detail_of, forge_error, meta, not_found, note_budget};
+use crate::state::AppState;
+
+/// Longest comment or summary text accepted (GitHub allows 65536 with the footer).
+const MAX_BODY: usize = 60_000;
+/// A draft stuck in `posting` this long (crash, lost response) may be submitted again.
+const STALE_POSTING_SECS: i64 = 120;
+
+const MERGE_PERMISSION_MESSAGE: &str = "Your token lacks Contents: write (for merging). Add it to \
+     the token on GitHub, then replace the token in Settings > Accounts.";
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/prs/{key}/drafts",
+            get(list_drafts).post(create_draft).delete(clear_drafts),
+        )
+        .route(
+            "/api/prs/{key}/drafts/{id}",
+            patch(edit_draft).delete(remove_draft),
+        )
+        .route(
+            "/api/prs/{key}/review-draft",
+            get(get_review_draft).put(put_review_draft),
+        )
+        .route("/api/prs/{key}/comments", post(create_comment))
+        .route(
+            "/api/prs/{key}/comments/{comment_id}",
+            patch(edit_comment).delete(remove_comment),
+        )
+        .route("/api/prs/{key}/threads/{thread_id}/replies", post(reply))
+        .route(
+            "/api/prs/{key}/threads/{thread_id}/resolved",
+            put(set_resolved),
+        )
+        .route("/api/prs/{key}/review", post(submit_review))
+        .route("/api/prs/{key}/merge-options", get(merge_options))
+        .route("/api/prs/{key}/merge", post(merge))
+        .route("/api/prs/{key}/state", post(set_state))
+        .route("/api/prs/{key}/file", get(get_file))
+}
+
+// ---- helpers ----
+
+fn check_body(body: &str) -> ApiResult<()> {
+    if body.trim().is_empty() {
+        return Err(ApiError::bad_request("the text is empty"));
+    }
+    check_summary(body)
+}
+
+fn check_summary(text: &str) -> ApiResult<()> {
+    if text.chars().count() > MAX_BODY {
+        return Err(ApiError::bad_request("the text is too long"));
+    }
+    Ok(())
+}
+
+fn check_path(path: &str) -> ApiResult<()> {
+    if path.is_empty() || path.len() > 4096 {
+        return Err(ApiError::bad_request("invalid path"));
+    }
+    Ok(())
+}
+
+fn check_id(id: &str, what: &str) -> ApiResult<()> {
+    if id.is_empty() || id.len() > 200 {
+        return Err(ApiError::bad_request(format!("invalid {what}")));
+    }
+    Ok(())
+}
+
+/// `path:line` or `path:start-line` for audit summaries.
+fn place(path: &str, start_line: Option<u32>, line: Option<u32>) -> String {
+    match (start_line, line) {
+        (Some(s), Some(l)) if s != l => format!("{path}:{s}-{l}"),
+        (_, Some(l)) => format!("{path}:{l}"),
+        _ => path.to_owned(),
+    }
+}
+
+fn plural(n: usize) -> String {
+    if n == 1 {
+        "1 comment".to_owned()
+    } else {
+        format!("{n} comments")
+    }
+}
+
+/// Record a write that went through, then tell everyone the PR changed.
+async fn done(
+    st: &AppState,
+    cx: &Ctx,
+    key: &str,
+    action: AuditAction,
+    summary: String,
+    url: Option<String>,
+) {
+    audit::record(st, &cx.pr, action, summary, AuditResult::Ok, None, url).await;
+    st.review.drop_pr(cx.account_id, key);
+    st.sync.emit(ServerEvent::PrChanged {
+        key: key.to_owned(),
+    });
+}
+
+/// Record a write the forge refused and map the error for the response.
+async fn failed(
+    st: &AppState,
+    cx: &Ctx,
+    action: AuditAction,
+    summary: String,
+    e: ForgeError,
+) -> ApiError {
+    audit::record(
+        st,
+        &cx.pr,
+        action,
+        summary,
+        AuditResult::Failed,
+        Some(&e.to_string()),
+        None,
+    )
+    .await;
+    forge_error(e)
+}
+
+fn ok_reply() -> Json<WriteOk> {
+    Json(WriteOk {
+        ok: true,
+        url: None,
+        warning: None,
+    })
+}
+
+/// Context and the PR meta (node id, head sha) of the last detail call.
+async fn prepare(st: &AppState, key: &str) -> ApiResult<(Ctx, PrMeta)> {
+    let cx = context(st, key).await?;
+    let m = meta(st, &cx, key).await?;
+    Ok((cx, m))
+}
+
+fn nonempty(s: String) -> Option<String> {
+    (!s.is_empty()).then_some(s)
+}
+
+// ---- drafts ----
+
+async fn list_drafts(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Vec<Draft>>> {
+    context(&st, &key).await?;
+    Ok(Json(st.db.list_drafts(&key).await?))
+}
+
+async fn create_draft(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(input): Json<NewDraftInput>,
+) -> ApiResult<Json<Draft>> {
+    check_body(&input.body)?;
+    check_path(&input.path)?;
+    let (side, line, start_line, start_side) = match input.subject {
+        DraftSubject::Line => {
+            let (Some(side), Some(line)) = (input.side, input.line) else {
+                return Err(ApiError::bad_request(
+                    "a line draft needs a side and a line",
+                ));
+            };
+            if line == 0 || input.start_line.is_some_and(|s| s == 0 || s > line) {
+                return Err(ApiError::bad_request("invalid line range"));
+            }
+            let start_side = input.start_line.map(|_| input.start_side.unwrap_or(side));
+            (
+                Some(side),
+                Some(i64::from(line)),
+                input.start_line,
+                start_side,
+            )
+        }
+        DraftSubject::File => (None, None, None, None),
+    };
+    let (_, m) = prepare(&st, &key).await?;
+    let draft = st
+        .db
+        .insert_draft(NewDraft {
+            pr_key: key,
+            subject: input.subject,
+            path: input.path,
+            side,
+            line,
+            start_line: start_line.map(i64::from),
+            start_side,
+            body: input.body,
+            origin: input.origin.unwrap_or_default(),
+            finding_id: input.finding_id,
+            head_sha: m.head_sha,
+            now: Timestamp::now(),
+        })
+        .await?;
+    Ok(Json(draft))
+}
+
+async fn editable_draft(st: &AppState, key: &str, id: i64) -> ApiResult<Draft> {
+    let d = st
+        .db
+        .get_draft(id)
+        .await?
+        .filter(|d| d.pr_key == key)
+        .ok_or_else(|| not_found("no such draft"))?;
+    if matches!(d.state, DraftState::Posting | DraftState::Posted) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "draftBusy",
+            "this draft is being posted",
+        ));
+    }
+    Ok(d)
+}
+
+async fn edit_draft(
+    State(st): State<AppState>,
+    Path((key, id)): Path<(String, i64)>,
+    Json(input): Json<BodyInput>,
+) -> ApiResult<Json<Draft>> {
+    check_body(&input.body)?;
+    context(&st, &key).await?;
+    let d = editable_draft(&st, &key, id).await?;
+    let now = Timestamp::now();
+    st.db.update_draft_body(id, &input.body, now).await?;
+    if d.state == DraftState::Failed {
+        st.db
+            .set_draft_state(id, DraftState::Draft, None, None, now)
+            .await?;
+    }
+    let updated = st
+        .db
+        .get_draft(id)
+        .await?
+        .ok_or_else(|| not_found("no such draft"))?;
+    Ok(Json(updated))
+}
+
+async fn remove_draft(
+    State(st): State<AppState>,
+    Path((key, id)): Path<(String, i64)>,
+) -> ApiResult<StatusCode> {
+    context(&st, &key).await?;
+    editable_draft(&st, &key, id).await?;
+    st.db.delete_draft(&key, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn clear_drafts(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<StatusCode> {
+    context(&st, &key).await?;
+    st.db.delete_drafts(&key).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- review draft ----
+
+async fn get_review_draft(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<ReviewDraft>> {
+    context(&st, &key).await?;
+    let stored = st.db.get_review_draft(&key).await?;
+    Ok(Json(stored.unwrap_or_else(|| ReviewDraft {
+        pr_key: key,
+        verdict: None,
+        summary: String::new(),
+        updated_at: Timestamp::now(),
+    })))
+}
+
+async fn put_review_draft(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(input): Json<ReviewDraftInput>,
+) -> ApiResult<Json<ReviewDraft>> {
+    check_summary(&input.summary)?;
+    if let Some(v) = &input.verdict
+        && !matches!(v.as_str(), "comment" | "approve" | "requestChanges")
+    {
+        return Err(ApiError::bad_request("unknown verdict"));
+    }
+    context(&st, &key).await?;
+    let saved = st
+        .db
+        .put_review_draft(&key, input.verdict, &input.summary, Timestamp::now())
+        .await?;
+    Ok(Json(saved))
+}
+
+// ---- comments ----
+
+async fn create_comment(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(mut c): Json<NewComment>,
+) -> ApiResult<Json<WriteOk>> {
+    check_body(&c.body)?;
+    let (action, summary) = match c.subject {
+        CommentSubject::Pr => {
+            (c.path, c.side, c.line) = (None, None, None);
+            (c.start_line, c.start_side) = (None, None);
+            (
+                AuditAction::CommentPr,
+                "Comment posted on the PR".to_owned(),
+            )
+        }
+        CommentSubject::File => {
+            let path = c.path.as_deref().unwrap_or_default();
+            check_path(path)?;
+            let summary = format!("File comment posted ({path})");
+            (c.side, c.line, c.start_line, c.start_side) = (None, None, None, None);
+            (AuditAction::CommentFile, summary)
+        }
+        CommentSubject::Line => {
+            let path = c.path.as_deref().unwrap_or_default();
+            check_path(path)?;
+            let (Some(side), Some(line)) = (c.side, c.line) else {
+                return Err(ApiError::bad_request(
+                    "a line comment needs a side and a line",
+                ));
+            };
+            if line == 0 || c.start_line.is_some_and(|s| s == 0 || s > line) {
+                return Err(ApiError::bad_request("invalid line range"));
+            }
+            if c.start_line.is_some() && c.start_side.is_none() {
+                c.start_side = Some(side);
+            }
+            let summary = format!(
+                "Line comment posted ({})",
+                place(path, c.start_line, Some(line))
+            );
+            (AuditAction::CommentLine, summary)
+        }
+    };
+    let (cx, m) = prepare(&st, &key).await?;
+    c.body = disclosure::append(&c.body);
+    let result = cx
+        .adapter
+        .post_comment(&cx.pr, &m.node_id, &m.head_sha, c)
+        .await;
+    note_budget(&st, &cx);
+    match result {
+        Ok(posted) => {
+            let url = nonempty(posted.url);
+            done(&st, &cx, &key, action, summary, url.clone()).await;
+            Ok(Json(WriteOk {
+                ok: true,
+                url,
+                warning: None,
+            }))
+        }
+        Err(e) => Err(failed(&st, &cx, action, summary, e).await),
+    }
+}
+
+async fn reply(
+    State(st): State<AppState>,
+    Path((key, thread_id)): Path<(String, String)>,
+    Json(input): Json<BodyInput>,
+) -> ApiResult<Json<WriteOk>> {
+    check_body(&input.body)?;
+    check_id(&thread_id, "thread id")?;
+    let cx = context(&st, &key).await?;
+    let body = disclosure::append(&input.body);
+    let result = cx.adapter.reply(&cx.pr, &thread_id, &body).await;
+    note_budget(&st, &cx);
+    let summary = "Reply posted in a review thread".to_owned();
+    match result {
+        Ok(posted) => {
+            done(
+                &st,
+                &cx,
+                &key,
+                AuditAction::CommentReply,
+                summary,
+                nonempty(posted.url),
+            )
+            .await;
+            Ok(ok_reply())
+        }
+        Err(e) => Err(failed(&st, &cx, AuditAction::CommentReply, summary, e).await),
+    }
+}
+
+async fn set_resolved(
+    State(st): State<AppState>,
+    Path((key, thread_id)): Path<(String, String)>,
+    Json(input): Json<ResolveInput>,
+) -> ApiResult<Json<WriteOk>> {
+    check_id(&thread_id, "thread id")?;
+    let cx = context(&st, &key).await?;
+    let result = cx
+        .adapter
+        .set_thread_resolved(&thread_id, input.resolved)
+        .await;
+    note_budget(&st, &cx);
+    let (action, summary) = if input.resolved {
+        (AuditAction::ThreadResolve, "Thread resolved")
+    } else {
+        (AuditAction::ThreadUnresolve, "Thread unresolved")
+    };
+    match result {
+        Ok(()) => {
+            done(&st, &cx, &key, action, summary.to_owned(), None).await;
+            Ok(ok_reply())
+        }
+        Err(e) => Err(failed(&st, &cx, action, summary.to_owned(), e).await),
+    }
+}
+
+/// A comment of the PR as the forge shows it right now.
+struct Found {
+    kind: CommentKind,
+    is_mine: bool,
+    /// ` (path:line)` for a thread comment, ` on the PR` for a PR-level one.
+    at: String,
+}
+
+fn find_comment(d: &PrDetail, id: &str) -> Option<Found> {
+    if let Some(c) = d.comments.iter().find(|c| c.id == id) {
+        return Some(Found {
+            kind: c.kind,
+            is_mine: c.is_mine,
+            at: " on the PR".to_owned(),
+        });
+    }
+    d.threads.iter().find_map(|t| {
+        t.comments.iter().find(|c| c.id == id).map(|c| Found {
+            kind: c.kind,
+            is_mine: c.is_mine,
+            at: format!(
+                " ({})",
+                place(
+                    &t.path,
+                    t.start_line.or(t.original_start_line),
+                    t.line.or(t.original_line)
+                )
+            ),
+        })
+    })
+}
+
+/// The comment, from a fresh PR detail, and only when it is the viewer's.
+async fn own_comment(
+    st: &AppState,
+    cx: &Ctx,
+    key: &str,
+    id: &str,
+    kind: Option<CommentKind>,
+) -> ApiResult<Found> {
+    check_id(id, "comment id")?;
+    let detail = detail_of(st, cx, key).await?;
+    let found = find_comment(&detail, id).ok_or_else(|| not_found("no such comment"))?;
+    if !found.is_mine {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "notYours",
+            "You can only change your own comments",
+        ));
+    }
+    if kind.is_some_and(|k| k != found.kind) {
+        return Err(ApiError::bad_request("the comment kind does not match"));
+    }
+    Ok(found)
+}
+
+async fn edit_comment(
+    State(st): State<AppState>,
+    Path((key, comment_id)): Path<(String, String)>,
+    Json(input): Json<EditCommentInput>,
+) -> ApiResult<Json<WriteOk>> {
+    let body = disclosure::append(&disclosure::strip(&input.body));
+    if disclosure::strip(&body).is_empty() {
+        return Err(ApiError::bad_request("the text is empty"));
+    }
+    check_body(&body)?;
+    let cx = context(&st, &key).await?;
+    let found = own_comment(&st, &cx, &key, &comment_id, Some(input.kind)).await?;
+    let result = cx
+        .adapter
+        .edit_comment(&comment_id, found.kind, &body)
+        .await;
+    note_budget(&st, &cx);
+    let summary = format!("Comment edited{}", found.at);
+    match result {
+        Ok(()) => {
+            done(&st, &cx, &key, AuditAction::CommentEdit, summary, None).await;
+            Ok(ok_reply())
+        }
+        Err(e) => Err(failed(&st, &cx, AuditAction::CommentEdit, summary, e).await),
+    }
+}
+
+#[derive(Deserialize)]
+struct KindQuery {
+    #[serde(default)]
+    kind: Option<CommentKind>,
+}
+
+async fn remove_comment(
+    State(st): State<AppState>,
+    Path((key, comment_id)): Path<(String, String)>,
+    Query(q): Query<KindQuery>,
+) -> ApiResult<StatusCode> {
+    let cx = context(&st, &key).await?;
+    let found = own_comment(&st, &cx, &key, &comment_id, q.kind).await?;
+    let result = cx.adapter.delete_comment(&comment_id, found.kind).await;
+    note_budget(&st, &cx);
+    let summary = format!("Comment deleted{}", found.at);
+    match result {
+        Ok(()) => {
+            done(&st, &cx, &key, AuditAction::CommentDelete, summary, None).await;
+            Ok(StatusCode::NO_CONTENT)
+        }
+        Err(e) => Err(failed(&st, &cx, AuditAction::CommentDelete, summary, e).await),
+    }
+}
+
+// ---- review ----
+
+fn thread_of(d: &Draft) -> ReviewThreadInput {
+    let to_u32 = |v: Option<i64>| v.and_then(|v| u32::try_from(v).ok());
+    ReviewThreadInput {
+        path: d.path.clone(),
+        subject: match d.subject {
+            DraftSubject::Line => CommentSubject::Line,
+            DraftSubject::File => CommentSubject::File,
+        },
+        side: d.side,
+        line: to_u32(d.line),
+        start_line: to_u32(d.start_line),
+        start_side: d.start_side,
+        body: disclosure::append(&d.body),
+    }
+}
+
+fn review_action(v: ReviewVerdict) -> (AuditAction, &'static str) {
+    match v {
+        ReviewVerdict::Comment => (AuditAction::ReviewComment, "Review posted"),
+        ReviewVerdict::Approve => (AuditAction::ReviewApprove, "Approved"),
+        ReviewVerdict::RequestChanges => (AuditAction::ReviewRequestChanges, "Changes requested"),
+    }
+}
+
+fn is_stale(d: &Draft, now: Timestamp) -> bool {
+    now.as_second() - d.updated_at.as_second() > STALE_POSTING_SECS
+}
+
+async fn submit_review(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(req): Json<SubmitReviewRequest>,
+) -> ApiResult<Json<SubmitResult>> {
+    let summary = req.summary.trim().to_owned();
+    check_summary(&summary)?;
+    let (cx, m) = prepare(&st, &key).await?;
+
+    let now = Timestamp::now();
+    let wanted: HashSet<i64> = req.draft_ids.iter().copied().collect();
+    let all = st.db.list_drafts(&key).await?;
+    if let Some(unknown) = wanted.iter().find(|id| !all.iter().any(|d| d.id == **id)) {
+        return Err(ApiError::bad_request(format!("unknown draft {unknown}")));
+    }
+    let picked: Vec<Draft> = all.into_iter().filter(|d| wanted.contains(&d.id)).collect();
+    if picked
+        .iter()
+        .any(|d| d.state == DraftState::Posting && !is_stale(d, now))
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "draftBusy",
+            "A review is already being posted",
+        ));
+    }
+    if picked.is_empty() && summary.is_empty() && req.verdict != ReviewVerdict::Approve {
+        return Err(ApiError::bad_request(
+            "Nothing to submit: add a summary or at least one comment",
+        ));
+    }
+
+    for d in &picked {
+        st.db
+            .set_draft_state(d.id, DraftState::Posting, None, None, now)
+            .await?;
+    }
+    let input = SubmitReviewInput {
+        commit_sha: m.head_sha.clone(),
+        verdict: req.verdict,
+        body: if summary.is_empty() {
+            String::new()
+        } else {
+            disclosure::append(&summary)
+        },
+        threads: picked.iter().map(thread_of).collect(),
+    };
+    let result = cx.adapter.submit_review(&cx.pr, &m.node_id, input).await;
+    note_budget(&st, &cx);
+
+    let (action, label) = review_action(req.verdict);
+    let audit_summary = if picked.is_empty() {
+        label.to_owned()
+    } else {
+        format!("{label} with {}", plural(picked.len()))
+    };
+    let now = Timestamp::now();
+    match result {
+        Ok(outcome) => {
+            for d in &picked {
+                if let Err(e) = st
+                    .db
+                    .set_draft_state(d.id, DraftState::Posted, None, None, now)
+                    .await
+                {
+                    tracing::warn!("could not mark a draft posted: {e}");
+                }
+            }
+            if let Err(e) = st.db.delete_review_draft(&key).await {
+                tracing::warn!("could not delete the review draft: {e}");
+            }
+            if let Err(e) = st.db.set_last_reviewed_head_sha(&key, &m.head_sha).await {
+                tracing::warn!("could not record the reviewed head: {e}");
+            }
+            done(
+                &st,
+                &cx,
+                &key,
+                action,
+                audit_summary,
+                outcome.review_url.clone(),
+            )
+            .await;
+            Ok(Json(SubmitResult {
+                ok: true,
+                review_url: outcome.review_url,
+                error: None,
+                items: picked
+                    .iter()
+                    .map(|d| SubmitItemResult {
+                        draft_id: d.id,
+                        ok: true,
+                        error: None,
+                    })
+                    .collect(),
+            }))
+        }
+        Err(e) => {
+            let failing = match &e {
+                ForgeError::ReviewFailed {
+                    thread_index: Some(i),
+                    ..
+                } => Some(*i),
+                _ => None,
+            };
+            let message = forge_message(&e);
+            let mut items = Vec::with_capacity(picked.len());
+            for (i, d) in picked.iter().enumerate() {
+                let is_failing = failing == Some(i);
+                let (state, error) = if is_failing {
+                    (DraftState::Failed, Some(message.clone()))
+                } else {
+                    (DraftState::Draft, None)
+                };
+                if let Err(db_err) = st
+                    .db
+                    .set_draft_state(d.id, state, error.clone(), None, now)
+                    .await
+                {
+                    tracing::warn!("could not reset a draft: {db_err}");
+                }
+                items.push(SubmitItemResult {
+                    draft_id: d.id,
+                    ok: false,
+                    error,
+                });
+            }
+            audit::record(
+                &st,
+                &cx.pr,
+                action,
+                audit_summary,
+                AuditResult::Failed,
+                Some(&e.to_string()),
+                None,
+            )
+            .await;
+            Ok(Json(SubmitResult {
+                ok: false,
+                review_url: None,
+                error: Some(message),
+                items,
+            }))
+        }
+    }
+}
+
+// ---- merge, close, reopen ----
+
+async fn merge_options(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<Json<MergeOptionsReply>> {
+    let cx = context(&st, &key).await?;
+    let result = cx.adapter.merge_options(&cx.pr).await;
+    note_budget(&st, &cx);
+    let options = result.map_err(forge_error)?;
+    let contents_write = if st.db.contents_write_denied(cx.account_id).await? {
+        ContentsWrite::No
+    } else {
+        ContentsWrite::Unknown
+    };
+    Ok(Json(MergeOptionsReply {
+        options,
+        contents_write,
+    }))
+}
+
+fn method_label(m: MergeMethod) -> &'static str {
+    match m {
+        MergeMethod::Merge => "a merge commit",
+        MergeMethod::Squash => "squash",
+        MergeMethod::Rebase => "rebase",
+    }
+}
+
+async fn merge(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(req): Json<MergeRequest>,
+) -> ApiResult<Json<WriteOk>> {
+    if req.expected_head_sha.is_empty() {
+        return Err(ApiError::bad_request("expectedHeadSha is required"));
+    }
+    check_summary(&req.commit_headline)?;
+    check_summary(&req.commit_body)?;
+    let (cx, m) = prepare(&st, &key).await?;
+    let method = req.method;
+    let delete_branch = req.delete_branch;
+    let result = cx.adapter.merge(&cx.pr, &m.node_id, req).await;
+    note_budget(&st, &cx);
+    let base = format!("Merged with {}", method_label(method));
+    match result {
+        Ok(outcome) => {
+            let summary = match (delete_branch, &outcome.warning) {
+                (true, None) => format!("{base}, source branch deleted"),
+                (true, Some(_)) => format!("{base}, source branch not deleted"),
+                (false, _) => base,
+            };
+            done(&st, &cx, &key, AuditAction::PrMerge, summary, None).await;
+            Ok(Json(WriteOk {
+                ok: true,
+                url: None,
+                warning: outcome.warning,
+            }))
+        }
+        Err(e) => {
+            let permission = matches!(e, ForgeError::TokenPermission { .. });
+            if permission && let Err(db_err) = st.db.set_contents_write_denied(cx.account_id).await
+            {
+                tracing::warn!("could not set the contents-write flag: {db_err}");
+            }
+            let err = failed(&st, &cx, AuditAction::PrMerge, "Merge failed".to_owned(), e).await;
+            if permission {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "tokenPermission",
+                    MERGE_PERMISSION_MESSAGE,
+                ));
+            }
+            Err(err)
+        }
+    }
+}
+
+async fn set_state(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(input): Json<PrStateInput>,
+) -> ApiResult<Json<WriteOk>> {
+    let (cx, m) = prepare(&st, &key).await?;
+    let close = input.action == PrStateAction::Close;
+    let result = cx.adapter.set_pr_state(&m.node_id, close).await;
+    note_budget(&st, &cx);
+    let (action, summary) = if close {
+        (AuditAction::PrClose, "Pull request closed")
+    } else {
+        (AuditAction::PrReopen, "Pull request reopened")
+    };
+    match result {
+        Ok(()) => {
+            done(&st, &cx, &key, action, summary.to_owned(), None).await;
+            Ok(ok_reply())
+        }
+        Err(e) => Err(failed(&st, &cx, action, summary.to_owned(), e).await),
+    }
+}
+
+// ---- file content (read only) ----
+
+#[derive(Deserialize)]
+struct FileQuery {
+    path: String,
+    sha: String,
+}
+
+async fn get_file(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<FileQuery>,
+) -> ApiResult<Json<FileContent>> {
+    check_path(&q.path)?;
+    if !(7..=64).contains(&q.sha.len()) || !q.sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ApiError::bad_request("invalid sha"));
+    }
+    let cx = context(&st, &key).await?;
+    let result = cx.adapter.get_file(&cx.pr, &q.sha, &q.path).await;
+    note_budget(&st, &cx);
+    Ok(Json(result.map_err(forge_error)?))
+}
