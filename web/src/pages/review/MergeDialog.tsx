@@ -9,13 +9,17 @@ import type { MergeOptionsReply } from "../../generated/MergeOptionsReply";
 import type { PrDetail } from "../../generated/PrDetail";
 import { useScope } from "../../keys/KeysProvider";
 import { GithubForge } from "../inbox/ForgeLogo";
-import { CONTENTS_WRITE_MESSAGE, METHOD_NAME, methodHint } from "./writeModel";
+import { CONTENTS_WRITE_MESSAGE, METHOD_NAME, methodHint, textKey } from "./writeModel";
 import "./write.css";
 
 const MERGE_TITLE: Record<MergeMethod, string> = {
   squash: "Squash and merge",
   rebase: "Rebase and merge",
   merge: "Create merge commit",
+  fastForward: "Fast-forward merge",
+  squashFastForward: "Squash and fast-forward",
+  rebaseFastForward: "Rebase and fast-forward",
+  rebaseMerge: "Rebase and create merge commit",
 };
 
 /** The head the merge options describe is not the head the reader is looking at. */
@@ -144,7 +148,7 @@ function MergeForm({
   const disabled = blocked || noMethod || merge.isPending;
   const p = blocked ? "merge-blocked" : "merge";
 
-  const text = method ? (edits[method] ?? { headline: opts.headlines[method], body: opts.bodies[method] }) : { headline: "", body: "" };
+  const text = method ? (edits[method] ?? { headline: opts.headlines[textKey(method)], body: opts.bodies[textKey(method)] }) : { headline: "", body: "" };
   const setText = (patch: Partial<{ headline: string; body: string }>) =>
     method && setEdits((e) => ({ ...e, [method]: { ...text, ...patch } }));
   const usesMessage = method === "merge" || method === "squash";

@@ -64,7 +64,7 @@ export const inboxWithPrs: InboxResponse = {
 };
 
 export const repoGroups: RepoGroup[] = [
-  { owner: "acme", repos: [{ owner: "acme", name: "api", private: true, suggested: true }, { owner: "acme", name: "docs", private: false, suggested: false }] },
+  { forge: "github", owner: "acme", repos: [{ owner: "acme", name: "api", private: true, suggested: true }, { owner: "acme", name: "docs", private: false, suggested: false }] },
 ];
 
 export interface Rendered {

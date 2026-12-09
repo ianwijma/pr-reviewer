@@ -20,4 +20,8 @@ id: string, url: string,
 /**
  * `owner/name`.
  */
-repo: string, title: string, author: Author, state: PrState, draft: boolean, createdAt: string, updatedAt: string, headSha: string, baseSha: string, additions: number, deletions: number, filesCount: number, commentsCount: number, ciState: CiState, reviewDecision: ReviewDecision, myState: MyState, labels: Array<Label>, sections: Array<Section>, doneUntilSha?: string, snoozedUntil?: string, snoozeUntilUpdateAt?: string, };
+repo: string, title: string, author: Author, state: PrState, draft: boolean, createdAt: string, updatedAt: string, headSha: string, baseSha: string, additions: number, deletions: number, filesCount: number, commentsCount: number, ciState: CiState, reviewDecision: ReviewDecision, myState: MyState, labels: Array<Label>, sections: Array<Section>, 
+/**
+ * Local tags (both forges), filled from `pr_tag` on every inbox read.
+ */
+localTags: Array<string>, doneUntilSha?: string, snoozedUntil?: string, snoozeUntilUpdateAt?: string, };

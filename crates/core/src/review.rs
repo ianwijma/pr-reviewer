@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::model::{Author, PrSummary, ReviewDecision};
+use crate::model::{Author, Caps, PrSummary, ReviewDecision};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -167,6 +167,33 @@ pub struct LinkedIssue {
     pub state: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TaskState {
+    Open,
+    Resolved,
+}
+
+/// A Bitbucket PR task (M4 spec 4.1). Empty on GitHub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Task {
+    pub id: String,
+    pub body: String,
+    pub state: TaskState,
+    pub author: Author,
+    pub created_at: Timestamp,
+    #[ts(optional)]
+    pub resolved_by: Option<Author>,
+    #[ts(optional)]
+    pub resolved_at: Option<Timestamp>,
+    /// The comment the task hangs on, when it has one.
+    #[ts(optional)]
+    pub comment_id: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -201,6 +228,13 @@ pub struct PrDetail {
     /// The token's user may dismiss reviews: GitHub requires write access to the repository,
     /// so this is `repository.viewerPermission` in WRITE, MAINTAIN or ADMIN (decision 93).
     pub can_dismiss: bool,
+    /// What the forge of this PR supports; the UI hides the rest.
+    pub caps: Caps,
+    /// Empty on GitHub.
+    pub tasks: Vec<Task>,
+    pub task_count: u32,
+    /// Local tags (table `pr_tag`), filled by the server.
+    pub local_tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -255,6 +289,12 @@ pub struct FileDiff {
     pub viewed: ViewedState,
     #[ts(optional)]
     pub blob_sha: Option<String>,
+    /// The patch must be fetched per file (Bitbucket).
+    #[serde(default)]
+    pub lazy: bool,
+    /// The forge refused the diff as too large (Bitbucket 555).
+    #[serde(default)]
+    pub too_large: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -350,6 +390,8 @@ mod tests {
             login: "octo".into(),
             is_bot: false,
             avatar_url: None,
+            display_name: None,
+            id: None,
         }
     }
 
@@ -409,6 +451,8 @@ mod tests {
             is_test: false,
             viewed: ViewedState::Unviewed,
             blob_sha: None,
+            lazy: true,
+            too_large: false,
         };
         let r = FilesResponse {
             files: vec![f],
@@ -430,8 +474,30 @@ mod tests {
         assert_eq!(v["files"][0]["isTest"], false);
         assert_eq!(v["files"][0]["noise"], "rename");
         assert_eq!(v["files"][0]["viewed"], "unviewed");
+        assert_eq!(v["files"][0]["lazy"], true);
+        assert_eq!(v["files"][0]["tooLarge"], false);
         let back: FilesResponse = serde_json::from_value(v).unwrap();
         assert_eq!(back, r);
+    }
+
+    #[test]
+    fn task_shape() {
+        let t = Task {
+            id: "7".into(),
+            body: "fix".into(),
+            state: TaskState::Open,
+            author: author(),
+            created_at: "2026-01-02T03:04:05Z".parse().unwrap(),
+            resolved_by: None,
+            resolved_at: None,
+            comment_id: Some("12".into()),
+        };
+        let v = serde_json::to_value(&t).unwrap();
+        assert_eq!(v["state"], "open");
+        assert_eq!(v["commentId"], "12");
+        assert_eq!(v["createdAt"], "2026-01-02T03:04:05Z");
+        let back: Task = serde_json::from_value(v).unwrap();
+        assert_eq!(back, t);
     }
 
     #[test]

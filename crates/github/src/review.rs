@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use jiff::Timestamp;
 use prr_core::model::{
-    Author, Check, CheckKind, CheckState, Comment, CommentKind, CommitInfo, DiffSide, FileDiff,
-    FileStatus, LinkedIssue, Mergeable, PrDetail, PrRef, ReviewInfo, Reviewer, ReviewerState,
-    Thread, ViewedState,
+    Author, Caps, Check, CheckKind, CheckState, Comment, CommentKind, CommitInfo, DiffSide,
+    FileDiff, FileStatus, LinkedIssue, Mergeable, PrDetail, PrRef, ReviewInfo, Reviewer,
+    ReviewerState, Thread, ViewedState,
 };
 use prr_core::noise;
 use prr_forge::{ForgeError, ForgeResult};
@@ -305,11 +305,15 @@ fn author(a: Option<&ActorNode>) -> Author {
             login: a.login.clone(),
             is_bot: is_bot(a.typename.as_deref(), &a.login),
             avatar_url: a.avatar_url.clone(),
+            display_name: None,
+            id: None,
         },
         None => Author {
             login: "ghost".to_owned(),
             is_bot: false,
             avatar_url: None,
+            display_name: None,
+            id: None,
         },
     }
 }
@@ -592,6 +596,11 @@ fn map_detail(
         url: d.url.clone(),
         viewer: viewer.to_owned(),
         can_dismiss: matches!(viewer_permission, Some("WRITE" | "MAINTAIN" | "ADMIN")),
+        // The adapter fills the real caps; the server fills local tags.
+        caps: Caps::default(),
+        tasks: vec![],
+        task_count: 0,
+        local_tags: vec![],
         summary,
     })
 }
@@ -727,6 +736,8 @@ pub(crate) fn map_rest_file(v: &Value) -> Option<FileDiff> {
         truncated,
         viewed: ViewedState::Unviewed,
         blob_sha: v.get("sha").and_then(Value::as_str).map(str::to_owned),
+        lazy: false,
+        too_large: false,
         path,
     })
 }

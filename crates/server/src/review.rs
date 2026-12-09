@@ -483,6 +483,8 @@ mod tests {
                 is_test: false,
                 viewed: ViewedState::Unviewed,
                 blob_sha: None,
+                lazy: false,
+                too_large: false,
             }],
             changed_files: 1,
             shown: 1,

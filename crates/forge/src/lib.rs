@@ -4,9 +4,10 @@
 use std::time::Duration;
 
 use jiff::Timestamp;
-pub use prr_core::model::CommentKind;
+/// `Caps` moved to `prr-core` (M4); re-exported so existing imports keep working.
+pub use prr_core::model::{Caps, CommentKind};
 use prr_core::model::{
-    DiffSide, FileDiff, Forge, PrDetail, PrRef, PrSummary, RateBudget, RepoGroup, Section,
+    DiffSide, FileDiff, Forge, PrDetail, PrRef, PrSummary, RateBudget, RepoGroup, Section, Task,
     TokenTestResult, ViewedState,
 };
 use serde::{Deserialize, Serialize};
@@ -14,34 +15,25 @@ use ts_rs::TS;
 
 pub mod wire;
 
-/// Capability flags (plan 4.3). The UI reads these and hides missing features.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct Caps {
-    pub viewed_files: bool,
-    pub pending_review: bool,
-    pub suggestions: bool,
-    pub labels: bool,
-    pub reactions: bool,
-    pub tasks: bool,
-    pub reopen: bool,
-    pub file_comments: bool,
-    pub cross_repo_search: bool,
-    pub auto_merge: bool,
-    pub update_branch: bool,
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum ForgeError {
     #[error("token invalid or revoked")]
     TokenInvalid,
     #[error("SSO authorization required: {url}")]
     SsoRequired { url: String },
-    #[error("GitHub rate limit, resets at {reset_at}")]
-    RateLimited { reset_at: Timestamp },
-    #[error("{}", secondary_message(*retry_after))]
-    SecondaryLimit { retry_after: Option<Duration> },
+    #[error("{}", rate_limited_message(*forge, *reset_at))]
+    RateLimited {
+        forge: Forge,
+        reset_at: Option<Timestamp>,
+    },
+    #[error("{}", secondary_message(*forge, *retry_after))]
+    SecondaryLimit {
+        forge: Forge,
+        retry_after: Option<Duration>,
+    },
+    /// The forge refuses to render this diff (Bitbucket 555).
+    #[error("diff too large to show here")]
+    DiffTooLarge,
     #[error("offline")]
     Offline,
     #[error("not found")]
@@ -79,10 +71,29 @@ fn review_failed_message(index: Option<usize>, message: &str) -> String {
     }
 }
 
-fn secondary_message(retry_after: Option<Duration>) -> String {
+/// Display name of a forge for user-facing messages.
+pub fn forge_name(forge: Forge) -> &'static str {
+    match forge {
+        Forge::Github => "GitHub",
+        Forge::Bitbucket => "Bitbucket",
+    }
+}
+
+fn rate_limited_message(forge: Forge, reset_at: Option<Timestamp>) -> String {
+    match reset_at {
+        Some(t) => format!("{} rate limit, resets at {t}", forge_name(forge)),
+        None => format!("{} rate limit, retry later", forge_name(forge)),
+    }
+}
+
+fn secondary_message(forge: Forge, retry_after: Option<Duration>) -> String {
     match retry_after {
-        Some(d) => format!("GitHub rate limit, retry in {} s", d.as_secs()),
-        None => "GitHub rate limit, retry later".to_owned(),
+        Some(d) => format!(
+            "{} rate limit, retry in {} s",
+            forge_name(forge),
+            d.as_secs()
+        ),
+        None => format!("{} rate limit, retry later", forge_name(forge)),
     }
 }
 
@@ -225,6 +236,11 @@ pub enum MergeMethod {
     Merge,
     Squash,
     Rebase,
+    /// Bitbucket strategies; GitHub never returns these.
+    FastForward,
+    SquashFastForward,
+    RebaseFastForward,
+    RebaseMerge,
 }
 
 /// One text per merge method.
@@ -383,13 +399,24 @@ pub trait ForgeAdapter: Send + Sync {
     ) -> ForgeResult<PostedComment> {
         Err(ForgeError::Unsupported)
     }
-    async fn set_thread_resolved(&self, _thread_id: &str, _resolved: bool) -> ForgeResult<()> {
+    async fn set_thread_resolved(
+        &self,
+        _pr: &PrRef,
+        _thread_id: &str,
+        _resolved: bool,
+    ) -> ForgeResult<()> {
         Err(ForgeError::Unsupported)
     }
-    async fn edit_comment(&self, _id: &str, _kind: CommentKind, _body: &str) -> ForgeResult<()> {
+    async fn edit_comment(
+        &self,
+        _pr: &PrRef,
+        _id: &str,
+        _kind: CommentKind,
+        _body: &str,
+    ) -> ForgeResult<()> {
         Err(ForgeError::Unsupported)
     }
-    async fn delete_comment(&self, _id: &str, _kind: CommentKind) -> ForgeResult<()> {
+    async fn delete_comment(&self, _pr: &PrRef, _id: &str, _kind: CommentKind) -> ForgeResult<()> {
         Err(ForgeError::Unsupported)
     }
     /// One review with all its threads, or nothing (`ReviewFailed`).
@@ -417,10 +444,67 @@ pub trait ForgeAdapter: Send + Sync {
         Err(ForgeError::Unsupported)
     }
     /// Closes or reopens the PR.
-    async fn set_pr_state(&self, _pr_node_id: &str, _close: bool) -> ForgeResult<()> {
+    ///
+    /// `set_pr_state(close: false)` stays `Unsupported` where `caps.reopen` is false.
+    async fn set_pr_state(&self, _pr: &PrRef, _pr_node_id: &str, _close: bool) -> ForgeResult<()> {
         Err(ForgeError::Unsupported)
     }
     async fn get_file(&self, _pr: &PrRef, _sha: &str, _path: &str) -> ForgeResult<FileContent> {
+        Err(ForgeError::Unsupported)
+    }
+
+    // ---- M4 additions (Bitbucket); GitHub keeps the defaults ----
+
+    /// Patch of one file, for forges that list files without patches (`FileDiff::lazy`).
+    async fn file_patch(
+        &self,
+        _pr: &PrRef,
+        _head_sha: &str,
+        _base_sha: &str,
+        _path: &str,
+    ) -> ForgeResult<FileDiff> {
+        Err(ForgeError::Unsupported)
+    }
+    /// Sets or withdraws a verdict as its own call (approve, request changes).
+    async fn set_verdict(
+        &self,
+        _pr: &PrRef,
+        _verdict: ReviewVerdict,
+        _on: bool,
+    ) -> ForgeResult<()> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn list_tasks(&self, _pr: &PrRef) -> ForgeResult<Vec<Task>> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn create_task(
+        &self,
+        _pr: &PrRef,
+        _body: &str,
+        _comment_id: Option<&str>,
+    ) -> ForgeResult<Task> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn set_task_state(&self, _pr: &PrRef, _id: &str, _resolved: bool) -> ForgeResult<Task> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn edit_task(&self, _pr: &PrRef, _id: &str, _body: &str) -> ForgeResult<Task> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn delete_task(&self, _pr: &PrRef, _id: &str) -> ForgeResult<()> {
+        Err(ForgeError::Unsupported)
+    }
+    /// Current head sha of the PR; a cheap check before merge and before each sequenced post.
+    async fn head_sha(&self, _pr: &PrRef) -> ForgeResult<String> {
+        Err(ForgeError::Unsupported)
+    }
+    /// Paths changed between two commits (local viewed reset, local outdated).
+    async fn changed_paths(
+        &self,
+        _pr: &PrRef,
+        _from_sha: &str,
+        _to_sha: &str,
+    ) -> ForgeResult<Vec<String>> {
         Err(ForgeError::Unsupported)
     }
 }
@@ -509,14 +593,28 @@ mod tests {
     #[test]
     fn rate_limit_messages_name_the_seconds() {
         let e = ForgeError::SecondaryLimit {
+            forge: Forge::Github,
             retry_after: Some(Duration::from_secs(120)),
         };
         assert_eq!(e.to_string(), "GitHub rate limit, retry in 120 s");
+        let b = ForgeError::SecondaryLimit {
+            forge: Forge::Bitbucket,
+            retry_after: Some(Duration::from_secs(300)),
+        };
+        assert_eq!(b.to_string(), "Bitbucket rate limit, retry in 300 s");
         assert!(
-            ForgeError::SecondaryLimit { retry_after: None }
-                .to_string()
-                .contains("rate limit")
+            ForgeError::SecondaryLimit {
+                forge: Forge::Github,
+                retry_after: None
+            }
+            .to_string()
+            .contains("rate limit")
         );
+        let r = ForgeError::RateLimited {
+            forge: Forge::Bitbucket,
+            reset_at: None,
+        };
+        assert_eq!(r.to_string(), "Bitbucket rate limit, retry later");
     }
 
     #[test]
@@ -524,5 +622,32 @@ mod tests {
         let v = serde_json::to_value(Caps::default()).unwrap();
         assert!(v.get("viewedFiles").is_some());
         assert!(v.get("updateBranch").is_some());
+        assert!(v.get("prCommentReplies").is_some());
+        assert!(v.get("mergeQueue").is_some());
+        assert!(v.get("atomicReview").is_some());
+    }
+
+    #[tokio::test]
+    async fn m4_trait_methods_default_to_unsupported() {
+        let a: Arc<dyn ForgeAdapter> = Arc::new(Fake);
+        let pr = PrRef {
+            forge: Forge::Github,
+            host: "github.com".into(),
+            owner: "o".into(),
+            repo: "r".into(),
+            number: 1,
+        };
+        assert!(matches!(
+            a.list_tasks(&pr).await,
+            Err(ForgeError::Unsupported)
+        ));
+        assert!(matches!(
+            a.head_sha(&pr).await,
+            Err(ForgeError::Unsupported)
+        ));
+        assert!(matches!(
+            a.set_pr_state(&pr, "id", false).await,
+            Err(ForgeError::Unsupported)
+        ));
     }
 }

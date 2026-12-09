@@ -29,6 +29,8 @@ const file = (path: string, over: Partial<FileDiff> = {}): FileDiff => ({
   truncated: false,
   isTest: false,
   viewed: "unviewed",
+  lazy: false,
+  tooLarge: false,
   ...over,
 });
 

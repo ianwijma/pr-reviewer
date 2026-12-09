@@ -12,7 +12,7 @@ use axum::{Json, Router};
 use jiff::Timestamp;
 use prr_core::db::{Account, DbError};
 use prr_core::model::{
-    AccountView, AppState as AppStateDto, InboxResponse, LocalUpdate, PrSummary, RepoGroup,
+    AccountView, AppState as AppStateDto, Forge, InboxResponse, LocalUpdate, PrSummary, RepoGroup,
     SecretStoreKind, ServerEvent, TokenTestResult, WatchedRepoView,
 };
 use prr_core::secrets::{SecretError, StoreKind};
@@ -314,6 +314,7 @@ async fn get_watched(State(st): State<AppState>) -> ApiResult<Json<Vec<WatchedRe
         repos
             .into_iter()
             .map(|w| WatchedRepoView {
+                forge: Forge::Github,
                 owner: w.owner,
                 name: w.repo,
                 enabled: w.enabled,

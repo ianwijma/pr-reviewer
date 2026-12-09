@@ -124,6 +124,10 @@ impl ForgeAdapter for GitHubAdapter {
             cross_repo_search: true,
             auto_merge: false,
             update_branch: false,
+            // Decision 90: no replies on PR-level comments.
+            pr_comment_replies: false,
+            merge_queue: true,
+            atomic_review: true,
         }
     }
 
@@ -228,6 +232,7 @@ impl ForgeAdapter for GitHubAdapter {
             let is_suggested = suggested.iter().any(|s| *s == format!("{owner}/{name}"));
             let i = *pos.entry(owner.clone()).or_insert_with(|| {
                 groups.push(RepoGroup {
+                    forge: Forge::Github,
                     owner: owner.clone(),
                     repos: vec![],
                 });
@@ -321,7 +326,9 @@ impl ForgeAdapter for GitHubAdapter {
     async fn get_pr(&self, pr: &PrRef) -> ForgeResult<PrDetail> {
         let login = self.viewer_login().await?;
         // Interactive: a rate limit answers at once, not after a sleep.
-        review::get_pr(&self.client.no_wait(), pr, &login).await
+        let mut detail = review::get_pr(&self.client.no_wait(), pr, &login).await?;
+        detail.caps = self.caps();
+        Ok(detail)
     }
 
     async fn list_files(&self, pr: &PrRef, _head_sha: &str) -> ForgeResult<Vec<FileDiff>> {
@@ -366,15 +373,26 @@ impl ForgeAdapter for GitHubAdapter {
         write::reply(&self.client, thread_id, body).await
     }
 
-    async fn set_thread_resolved(&self, thread_id: &str, resolved: bool) -> ForgeResult<()> {
+    async fn set_thread_resolved(
+        &self,
+        _pr: &PrRef,
+        thread_id: &str,
+        resolved: bool,
+    ) -> ForgeResult<()> {
         write::set_thread_resolved(&self.client, thread_id, resolved).await
     }
 
-    async fn edit_comment(&self, id: &str, kind: CommentKind, body: &str) -> ForgeResult<()> {
+    async fn edit_comment(
+        &self,
+        _pr: &PrRef,
+        id: &str,
+        kind: CommentKind,
+        body: &str,
+    ) -> ForgeResult<()> {
         write::edit_comment(&self.client, id, kind, body).await
     }
 
-    async fn delete_comment(&self, id: &str, kind: CommentKind) -> ForgeResult<()> {
+    async fn delete_comment(&self, _pr: &PrRef, id: &str, kind: CommentKind) -> ForgeResult<()> {
         write::delete_comment(&self.client, id, kind).await
     }
 
@@ -404,7 +422,7 @@ impl ForgeAdapter for GitHubAdapter {
         write::dismiss_review(&self.client, review_id, message).await
     }
 
-    async fn set_pr_state(&self, pr_node_id: &str, close: bool) -> ForgeResult<()> {
+    async fn set_pr_state(&self, _pr: &PrRef, pr_node_id: &str, close: bool) -> ForgeResult<()> {
         write::set_pr_state(&self.client, pr_node_id, close).await
     }
 

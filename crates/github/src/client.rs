@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
-use prr_core::model::RateBudget;
+use prr_core::model::{Forge, RateBudget};
 use prr_forge::{ForgeError, ForgeResult, Viewer};
 use rand::Rng;
 use reqwest::Method;
@@ -82,10 +82,12 @@ impl BudgetTracker {
 
     pub fn observe(&mut self, remaining: u32, limit: u32, reset_at: Timestamp, now: Timestamp) {
         let new = RateBudget {
+            forge: Forge::Github,
             remaining,
             limit,
             reset_at,
             level: RateBudget::level_for(remaining, limit),
+            estimated: false,
         };
         match &self.current {
             None => self.current = Some(new),
@@ -357,7 +359,8 @@ impl GitHubClient {
                 }
                 return Err(match e.kind.as_deref() {
                     Some("RATE_LIMITED") => ForgeError::RateLimited {
-                        reset_at: self.reset_from(&meta),
+                        forge: Forge::Github,
+                        reset_at: Some(self.reset_from(&meta)),
                     },
                     Some("NOT_FOUND") => ForgeError::NotFound,
                     _ => ForgeError::Http {
@@ -450,7 +453,8 @@ impl GitHubClient {
                 let exhausted = meta.rate.is_some_and(|r| r.remaining == 0);
                 if meta.retry_after.is_none() && exhausted {
                     return Err(ForgeError::RateLimited {
-                        reset_at: self.reset_from(&meta),
+                        forge: Forge::Github,
+                        reset_at: Some(self.reset_from(&meta)),
                     });
                 }
                 let limited = meta.retry_after.is_some()
@@ -460,6 +464,7 @@ impl GitHubClient {
                     let wait = meta.retry_after.unwrap_or(SECONDARY_DEFAULT_WAIT);
                     if self.no_wait || !retry || attempt >= MAX_RETRIES {
                         return Err(ForgeError::SecondaryLimit {
+                            forge: Forge::Github,
                             retry_after: Some(wait),
                         });
                     }

@@ -61,6 +61,14 @@ const detail = (over: Partial<PrDetail> = {}): PrDetail => ({
   url: PR.url,
   viewer: "reviewer",
   canDismiss: false,
+  caps: {
+    viewedFiles: true, pendingReview: true, suggestions: true, labels: true, reactions: false, tasks: false,
+    reopen: true, fileComments: true, crossRepoSearch: true, autoMerge: false, updateBranch: false,
+    prCommentReplies: false, mergeQueue: true, atomicReview: true,
+  },
+  tasks: [],
+  taskCount: 0,
+  localTags: [],
   ...over,
 });
 

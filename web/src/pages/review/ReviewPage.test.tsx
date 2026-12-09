@@ -87,6 +87,8 @@ const file = (path: string, over: Partial<FileDiff> = {}): FileDiff => ({
   truncated: false,
   isTest: false,
   viewed: "unviewed",
+  lazy: false,
+  tooLarge: false,
   ...over,
 });
 
@@ -146,6 +148,14 @@ const detail = (over: Partial<PrDetail> = {}): PrDetail => ({
   url: PR.url,
   viewer: "octo",
   canDismiss: false,
+  caps: {
+    viewedFiles: true, pendingReview: true, suggestions: true, labels: true, reactions: false, tasks: false,
+    reopen: true, fileComments: true, crossRepoSearch: true, autoMerge: false, updateBranch: false,
+    prCommentReplies: false, mergeQueue: true, atomicReview: true,
+  },
+  tasks: [],
+  taskCount: 0,
+  localTags: [],
   ...over,
 });
 

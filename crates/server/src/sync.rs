@@ -275,8 +275,10 @@ async fn run_cycle(
             let now = Timestamp::now();
             match e {
                 ForgeError::TokenInvalid => TOKEN_INVALID_PAUSE,
-                ForgeError::RateLimited { reset_at } => until(reset_at, now, interval),
-                ForgeError::SecondaryLimit { retry_after } => {
+                ForgeError::RateLimited { reset_at, .. } => {
+                    reset_at.map_or(interval * 2, |r| until(r, now, interval))
+                }
+                ForgeError::SecondaryLimit { retry_after, .. } => {
                     retry_after.map_or(interval * 2, |d| d.max(interval))
                 }
                 _ => next_delay(ctx.status().budget.as_ref(), interval, now),
@@ -459,10 +461,12 @@ mod tests {
 
     fn budget(remaining: u32, reset: &str) -> RateBudget {
         RateBudget {
+            forge: prr_core::model::Forge::Github,
             remaining,
             limit: 5000,
             reset_at: ts(reset),
             level: RateBudget::level_for(remaining, 5000),
+            estimated: false,
         }
     }
 
@@ -524,6 +528,8 @@ mod tests {
                 login: "alice".into(),
                 avatar_url: None,
                 is_bot: false,
+                display_name: None,
+                id: None,
             },
             state: prr_core::model::PrState::Open,
             draft: false,
@@ -540,6 +546,7 @@ mod tests {
             my_state: prr_core::model::MyState::New,
             labels: vec![],
             sections,
+            local_tags: vec![],
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,

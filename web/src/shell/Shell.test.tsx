@@ -70,7 +70,7 @@ describe("shell", () => {
   it("shows the budget dot with a details popover", async () => {
     const h = renderApp({ path: "/inbox" });
     await screen.findByText("Not synced yet");
-    h.emit({ type: "budget", budget: { remaining: 4820, limit: 5000, resetAt: "2026-12-08T14:32:00Z", level: "amber" } });
+    h.emit({ type: "budget", budget: { forge: "github", remaining: 4820, limit: 5000, resetAt: "2026-12-08T14:32:00Z", level: "amber", estimated: false } });
     const trigger = await screen.findByRole("button", { name: /rate budget/i });
     expect(trigger).toHaveTextContent("GH 4,820 left");
     expect(trigger.querySelector("[data-ui=dot]")).toHaveAttribute("data-tone", "warn");
@@ -104,7 +104,7 @@ describe("banners", () => {
   it("rate-limited banner shows the reset time and SSO banner links out", async () => {
     const h = renderApp({ path: "/inbox" });
     await screen.findByText("Not synced yet");
-    h.emit({ type: "budget", budget: { remaining: 0, limit: 5000, resetAt: "2099-01-01T10:00:00Z", level: "red" } });
+    h.emit({ type: "budget", budget: { forge: "github", remaining: 0, limit: 5000, resetAt: "2099-01-01T10:00:00Z", level: "red", estimated: false } });
     h.emit({ type: "banner", kind: "rateLimited", message: "Paused." });
     expect(await screen.findByText(/Resets at/, { selector: "b" })).toBeInTheDocument();
     h.emit({ type: "banner", kind: "ssoRequired", message: "Org needs SSO.", url: "https://github.com/orgs/x/sso" });

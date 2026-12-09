@@ -276,18 +276,20 @@ async fn reply_resolve_unresolve_edit_delete_send_the_right_mutations() {
     let a = adapter(&server);
     let r = a.reply(&pr(), "PRRT_1", "thanks").await.unwrap();
     assert_eq!(r.id, "PRRC_2");
-    a.set_thread_resolved("PRRT_1", true).await.unwrap();
-    a.set_thread_resolved("PRRT_1", false).await.unwrap();
-    a.edit_comment("PRRC_2", CommentKind::Review, "new")
+    a.set_thread_resolved(&pr(), "PRRT_1", true).await.unwrap();
+    a.set_thread_resolved(&pr(), "PRRT_1", false).await.unwrap();
+    a.edit_comment(&pr(), "PRRC_2", CommentKind::Review, "new")
         .await
         .unwrap();
-    a.edit_comment("IC_1", CommentKind::Issue, "new2")
+    a.edit_comment(&pr(), "IC_1", CommentKind::Issue, "new2")
         .await
         .unwrap();
-    a.delete_comment("PRRC_2", CommentKind::Review)
+    a.delete_comment(&pr(), "PRRC_2", CommentKind::Review)
         .await
         .unwrap();
-    a.delete_comment("IC_1", CommentKind::Issue).await.unwrap();
+    a.delete_comment(&pr(), "IC_1", CommentKind::Issue)
+        .await
+        .unwrap();
     assert_eq!(
         ops(&calls),
         vec![
@@ -322,8 +324,8 @@ async fn close_and_reopen() {
         serve(|_, _| ok(json!({"data": {"x": {"pullRequest": {"id": PR_ID, "state": "CLOSED"}}}})))
             .await;
     let a = adapter(&server);
-    a.set_pr_state(PR_ID, true).await.unwrap();
-    a.set_pr_state(PR_ID, false).await.unwrap();
+    a.set_pr_state(&pr(), PR_ID, true).await.unwrap();
+    a.set_pr_state(&pr(), PR_ID, false).await.unwrap();
     assert_eq!(ops(&calls), vec!["ClosePr", "ReopenPr"]);
     assert_eq!(vars(&calls, "ClosePr"), json!({"pr": PR_ID}));
 }
@@ -706,7 +708,7 @@ async fn other_403_stays_http() {
         })
         .await;
     let err = adapter(&server)
-        .set_pr_state(PR_ID, true)
+        .set_pr_state(&pr(), PR_ID, true)
         .await
         .unwrap_err();
     assert!(
@@ -755,7 +757,10 @@ async fn mutations_do_not_sleep_on_a_secondary_limit() {
     let a = GitHubAdapter::new(
         GitHubClient::with_clock(Some(&server.base_url()), CLASSIC_TOKEN, clock.clone()).unwrap(),
     );
-    let err = a.set_thread_resolved("PRRT_1", true).await.unwrap_err();
+    let err = a
+        .set_thread_resolved(&pr(), "PRRT_1", true)
+        .await
+        .unwrap_err();
     assert!(matches!(err, ForgeError::SecondaryLimit { .. }), "{err:?}");
     assert_eq!(mock.calls_async().await, 1);
     assert!(clock.slept().is_empty());
@@ -941,6 +946,9 @@ fn caps_list_only_what_is_implemented() {
     let c = a.caps();
     assert!(c.pending_review && c.suggestions && c.file_comments && c.reopen);
     assert!(!c.auto_merge && !c.update_branch && !c.reactions);
+    // M4 caps: decision 90 (no PR-level replies), queue and atomic review on GitHub.
+    assert!(!c.pr_comment_replies && !c.tasks);
+    assert!(c.merge_queue && c.atomic_review);
 }
 
 #[tokio::test]

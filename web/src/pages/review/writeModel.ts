@@ -58,7 +58,19 @@ export const METHOD_NAME: Record<MergeMethod, string> = {
   squash: "Squash and merge",
   rebase: "Rebase and merge",
   merge: "Create a merge commit",
+  // Bitbucket strategies; the merge dialog gets its Bitbucket copy in M4 step 13.
+  fastForward: "Fast-forward",
+  squashFastForward: "Squash, fast-forward",
+  rebaseFastForward: "Rebase, fast-forward",
+  rebaseMerge: "Rebase, merge commit",
 };
+
+/** `MergeTexts` has one text per GitHub method; the Bitbucket strategies use the nearest one. */
+export function textKey(m: MergeMethod): "merge" | "squash" | "rebase" {
+  if (m === "squash" || m === "squashFastForward") return "squash";
+  if (m === "rebase" || m === "rebaseFastForward" || m === "rebaseMerge") return "rebase";
+  return "merge";
+}
 
 export function methodHint(m: MergeMethod, commits: number, base: string): string {
   const n = `${commits} commit${commits === 1 ? "" : "s"}`;

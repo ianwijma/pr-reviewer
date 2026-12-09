@@ -437,7 +437,7 @@ async fn interactive_calls_do_not_wait_on_secondary_limit() {
     assert!(t0.elapsed() < Duration::from_secs(1));
     assert!(matches!(
         err,
-        ForgeError::SecondaryLimit { retry_after: Some(d) } if d == Duration::from_secs(120)
+        ForgeError::SecondaryLimit { retry_after: Some(d), .. } if d == Duration::from_secs(120)
     ));
     assert_eq!(err.to_string(), "GitHub rate limit, retry in 120 s");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -454,7 +454,7 @@ async fn interactive_calls_do_not_wait_on_secondary_limit() {
     let err = a.list_repos().await.unwrap_err();
     assert!(matches!(
         err,
-        ForgeError::SecondaryLimit { retry_after: Some(d) } if d == Duration::from_secs(90)
+        ForgeError::SecondaryLimit { retry_after: Some(d), .. } if d == Duration::from_secs(90)
     ));
     assert!(clock.slept().is_empty());
     // Background calls still wait.
@@ -549,7 +549,7 @@ async fn secondary_limit_without_retry_after_waits_60s_and_gives_up_after_3() {
     let err = a.viewer().await.unwrap_err();
     assert!(matches!(
         err,
-        ForgeError::SecondaryLimit { retry_after: Some(d) } if d == Duration::from_secs(60)
+        ForgeError::SecondaryLimit { retry_after: Some(d), .. } if d == Duration::from_secs(60)
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 4, "1 try + 3 retries");
     assert_eq!(clock.slept().len(), 3);
@@ -573,8 +573,8 @@ async fn exhausted_primary_limit_is_rate_limited_until_reset() {
     .await;
     let (a, clock) = adapter(&server.base_url(), CLASSIC_TOKEN);
     match a.viewer().await.unwrap_err() {
-        ForgeError::RateLimited { reset_at } => {
-            assert_eq!(reset_at.as_second().to_string(), RESET_EPOCH);
+        ForgeError::RateLimited { reset_at, .. } => {
+            assert_eq!(reset_at.unwrap().as_second().to_string(), RESET_EPOCH);
         }
         e => panic!("{e:?}"),
     }

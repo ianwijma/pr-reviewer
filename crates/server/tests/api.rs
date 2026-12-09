@@ -430,7 +430,7 @@ async fn connect_watch_inbox() {
         e.get("/api/watched-repos").await,
         (
             200,
-            json!([{ "owner": "ianwijma", "name": "prr-sandbox", "enabled": true }])
+            json!([{ "forge": "github", "owner": "ianwijma", "name": "prr-sandbox", "enabled": true }])
         )
     );
     let inbox = e

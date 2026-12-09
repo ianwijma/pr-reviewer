@@ -20,6 +20,7 @@ const noAccountState = { accounts: [], watchedRepoCount: 0, settings: baseSettin
 
 const repoGroups: RepoGroup[] = [
   {
+    forge: "github",
     owner: "acme",
     repos: [
       { owner: "acme", name: "api", private: true, suggested: true },
@@ -27,7 +28,7 @@ const repoGroups: RepoGroup[] = [
       { owner: "acme", name: "docs", private: false, suggested: false },
     ],
   },
-  { owner: "ian", repos: [{ owner: "ian", name: "dotfiles", private: false, suggested: false }] },
+  { forge: "github", owner: "ian", repos: [{ owner: "ian", name: "dotfiles", private: false, suggested: false }] },
 ];
 
 const testResult: TokenTestResult = {

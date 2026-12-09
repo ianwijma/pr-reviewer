@@ -676,7 +676,7 @@ async fn set_resolved(
     own_thread(&st, &cx, &key, &thread_id).await?;
     let result = cx
         .adapter
-        .set_thread_resolved(&thread_id, input.resolved)
+        .set_thread_resolved(&cx.pr, &thread_id, input.resolved)
         .await;
     note_budget(&st, &cx);
     let (action, summary) = if input.resolved {
@@ -763,7 +763,7 @@ async fn edit_comment(
     let found = own_comment(&st, &cx, &key, &comment_id, Some(input.kind)).await?;
     let result = cx
         .adapter
-        .edit_comment(&comment_id, found.kind, &body)
+        .edit_comment(&cx.pr, &comment_id, found.kind, &body)
         .await;
     note_budget(&st, &cx);
     let summary = format!("Comment edited{}", found.at);
@@ -789,7 +789,10 @@ async fn remove_comment(
 ) -> ApiResult<StatusCode> {
     let cx = context(&st, &key).await?;
     let found = own_comment(&st, &cx, &key, &comment_id, q.kind).await?;
-    let result = cx.adapter.delete_comment(&comment_id, found.kind).await;
+    let result = cx
+        .adapter
+        .delete_comment(&cx.pr, &comment_id, found.kind)
+        .await;
     note_budget(&st, &cx);
     let summary = format!("Comment deleted{}", found.at);
     match result {
@@ -1078,6 +1081,10 @@ fn method_label(m: MergeMethod) -> &'static str {
         MergeMethod::Merge => "a merge commit",
         MergeMethod::Squash => "squash",
         MergeMethod::Rebase => "rebase",
+        MergeMethod::FastForward => "a fast-forward",
+        MergeMethod::SquashFastForward => "squash with fast-forward",
+        MergeMethod::RebaseFastForward => "rebase with fast-forward",
+        MergeMethod::RebaseMerge => "rebase with a merge commit",
     }
 }
 
@@ -1158,7 +1165,7 @@ async fn set_state(
 ) -> ApiResult<Json<WriteOk>> {
     let (cx, m) = prepare(&st, &key).await?;
     let close = input.action == PrStateAction::Close;
-    let result = cx.adapter.set_pr_state(&m.node_id, close).await;
+    let result = cx.adapter.set_pr_state(&cx.pr, &m.node_id, close).await;
     note_budget(&st, &cx);
     let (action, summary) = if close {
         (AuditAction::PrClose, "Pull request closed")
