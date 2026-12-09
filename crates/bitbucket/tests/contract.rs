@@ -67,7 +67,7 @@ async fn viewer_and_token_test() {
     assert_eq!(t.login, "prr-tester");
     assert_eq!(t.display_name.as_deref(), Some("Prr Tester"));
     assert_eq!(t.workspaces, vec![WORKSPACE]);
-    assert_eq!(t.token_kind, TokenKind::FineGrained);
+    assert_eq!(t.token_kind, TokenKind::ApiToken);
     assert!(t.missing_scopes.is_empty());
     assert_eq!(t.scopes_found.len(), 3);
     assert!(t.optional_scopes.iter().any(|s| s.contains("write:pullrequest")));
@@ -329,6 +329,9 @@ async fn get_pr_maps_the_detail() {
     // PR-level comments (reply included); the deleted one is hidden.
     let ids: Vec<&str> = d.comments.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, vec!["1", "2"]);
+    // Decision 96: the PR-level reply names its parent.
+    assert_eq!(d.comments[0].parent_id, None);
+    assert_eq!(d.comments[1].parent_id.as_deref(), Some("1"));
     assert!(d.comments.iter().all(|c| !c.is_mine));
 }
 
@@ -510,14 +513,10 @@ async fn tasks_are_listed_open_first() {
 }
 
 #[tokio::test]
-async fn viewed_and_writes_are_not_on_the_read_side() {
+async fn viewed_is_local_not_native() {
     let (f, a) = setup().await;
     assert!(matches!(
         a.set_viewed(&pr("api", 1), "1", "x", true).await,
-        Err(ForgeError::Unsupported)
-    ));
-    assert!(matches!(
-        a.set_pr_state(&pr("api", 1), "1", true).await,
         Err(ForgeError::Unsupported)
     ));
     assert!(f.writes().is_empty());

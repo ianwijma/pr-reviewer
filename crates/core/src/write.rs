@@ -147,6 +147,16 @@ pub enum AuditAction {
     PrClose,
     #[serde(rename = "pr.reopen")]
     PrReopen,
+    #[serde(rename = "task.create")]
+    TaskCreate,
+    #[serde(rename = "task.edit")]
+    TaskEdit,
+    #[serde(rename = "task.resolve")]
+    TaskResolve,
+    #[serde(rename = "task.reopen")]
+    TaskReopen,
+    #[serde(rename = "task.delete")]
+    TaskDelete,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

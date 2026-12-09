@@ -6,4 +6,9 @@ export type Comment = { id: string, kind: CommentKind, author: Author, body: str
 /**
  * Body contains "Posted with prr".
  */
-hasDisclosure: boolean, url: string, };
+hasDisclosure: boolean, url: string, 
+/**
+ * Id of the comment this one replies to (Bitbucket PR-level reply
+ * threads, decision 96). `None` on GitHub and for root comments.
+ */
+parentId?: string, };

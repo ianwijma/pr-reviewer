@@ -294,6 +294,11 @@ fn map_comment(c: &WireComment, kind: CommentKind, viewer_id: Option<&str>) -> C
             .and_then(|l| l.html.as_ref())
             .and_then(|h| h.href.clone())
             .unwrap_or_default(),
+        parent_id: c
+            .parent
+            .as_ref()
+            .and_then(|p| p.id)
+            .map(|id| id.to_string()),
     }
 }
 

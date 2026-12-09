@@ -1,7 +1,7 @@
 //! Review screen API (M2 spec 5.5): PR detail, changed files with a small
 //! in-memory cache, and the native viewed state.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::{Path, Query, State};
@@ -10,7 +10,7 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use prr_core::model::{
-    DiffRange, DiffRangeKind, FilesResponse, Forge, PrDetail, PrRef, ViewedState,
+    DiffRange, DiffRangeKind, FileDiff, FilesResponse, Forge, PrDetail, PrRef, ViewedState,
 };
 use prr_forge::{ForgeAdapter, ForgeError};
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/prs/{key}", get(get_pr))
         .route("/api/prs/{key}/files", get(get_files))
+        .route("/api/prs/{key}/files/patch", get(get_patch))
         .route("/api/prs/{key}/viewed", put(put_viewed))
 }
 
@@ -34,6 +35,7 @@ pub fn routes() -> Router<AppState> {
 #[derive(Debug, Clone)]
 pub(crate) struct PrMeta {
     pub(crate) head_sha: String,
+    pub(crate) base_sha: String,
     pub(crate) node_id: String,
     changed_files: u32,
     my_last_review_sha: Option<String>,
@@ -41,10 +43,31 @@ pub(crate) struct PrMeta {
 
 type FilesKey = (String, String, DiffRangeKind);
 
+/// `(prKey, headSha, path)`.
+type PatchKey = (String, String, String);
+
+/// `(prKey, fromSha, toSha)`.
+type ChangedKey = (String, String, String);
+
+/// What the forge answered for one file patch. A refused diff is cached too, so the
+/// forge is not asked again for the same head.
+#[derive(Debug, Clone)]
+enum PatchEntry {
+    Patch(Box<FileDiff>),
+    TooLarge,
+}
+
+/// Lazy patches kept (spec 6.2).
+const PATCH_ENTRIES: usize = 64;
+/// Changed-path sets kept (spec 6.3).
+const CHANGED_ENTRIES: usize = 64;
+
 #[derive(Default)]
 struct Inner {
     tick: u64,
     files: HashMap<FilesKey, (u64, FilesResponse)>,
+    patches: HashMap<PatchKey, (u64, PatchEntry)>,
+    changed: HashMap<ChangedKey, (u64, Arc<HashSet<String>>)>,
     meta: HashMap<String, (u64, PrMeta)>,
     /// The account of each forge that everything above was learned with.
     accounts: HashMap<Forge, i64>,
@@ -89,9 +112,51 @@ impl ReviewCache {
         if g.accounts.get(&forge) != Some(&account_id) {
             let prefix = format!("{forge}:");
             g.files.retain(|(k, _, _), _| !k.starts_with(&prefix));
+            g.patches.retain(|(k, _, _), _| !k.starts_with(&prefix));
+            g.changed.retain(|(k, _, _), _| !k.starts_with(&prefix));
             g.meta.retain(|k, _| !k.starts_with(&prefix));
             g.accounts.insert(forge, account_id);
         }
+    }
+
+    fn get_patch(&self, key: &PatchKey) -> Option<PatchEntry> {
+        let mut g = self.lock();
+        g.tick += 1;
+        let tick = g.tick;
+        let e = g.patches.get_mut(key)?;
+        e.0 = tick;
+        Some(e.1.clone())
+    }
+
+    fn put_patch(&self, account_id: i64, key: PatchKey, entry: PatchEntry) {
+        let mut g = self.lock();
+        if !g.is_bound(account_id) {
+            return;
+        }
+        g.tick += 1;
+        let tick = g.tick;
+        g.patches.insert(key, (tick, entry));
+        evict(&mut g.patches, PATCH_ENTRIES);
+    }
+
+    fn get_changed(&self, key: &ChangedKey) -> Option<Arc<HashSet<String>>> {
+        let mut g = self.lock();
+        g.tick += 1;
+        let tick = g.tick;
+        let e = g.changed.get_mut(key)?;
+        e.0 = tick;
+        Some(e.1.clone())
+    }
+
+    fn put_changed(&self, account_id: i64, key: ChangedKey, paths: Arc<HashSet<String>>) {
+        let mut g = self.lock();
+        if !g.is_bound(account_id) {
+            return;
+        }
+        g.tick += 1;
+        let tick = g.tick;
+        g.changed.insert(key, (tick, paths));
+        evict(&mut g.changed, CHANGED_ENTRIES);
     }
 
     fn get_files(&self, key: &FilesKey) -> Option<FilesResponse> {
@@ -143,6 +208,7 @@ impl ReviewCache {
             return;
         }
         g.files.retain(|(k, _, _), _| k != pr_key);
+        g.patches.retain(|(k, _, _), _| k != pr_key);
         g.meta.remove(pr_key);
     }
 
@@ -255,6 +321,7 @@ pub(crate) async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
 fn meta_of(d: &PrDetail) -> PrMeta {
     PrMeta {
         head_sha: d.head_sha.clone(),
+        base_sha: d.summary.base_sha.clone(),
         node_id: d.node_id.clone(),
         changed_files: d.changed_files,
         my_last_review_sha: d.my_last_review_sha.clone(),
@@ -283,6 +350,9 @@ pub(crate) async fn detail_of(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<P
             .await?
             .and_then(|l| l.last_reviewed_head_sha);
     }
+    // Local tags (spec 8), both forges.
+    d.local_tags = st.db.list_pr_tags(key).await?;
+    d.summary.local_tags.clone_from(&d.local_tags);
     Ok(d)
 }
 
@@ -338,14 +408,29 @@ async fn get_files(
     };
     let cx = context(&st, &key).await?;
     let m = meta(&st, &cx, &key).await?;
-    let cache_key: FilesKey = (key.clone(), m.head_sha.clone(), kind);
+    let mut resp = load_files(&st, &cx, &key, &m, kind).await?;
+    if !cx.adapter.caps().viewed_files {
+        apply_local_viewed(&st, &cx, &key, &m.head_sha, &mut resp.files).await?;
+    }
+    Ok(Json(resp))
+}
+
+/// File list of a PR at its head: cache first, then the forge.
+async fn load_files(
+    st: &AppState,
+    cx: &Ctx,
+    key: &str,
+    m: &PrMeta,
+    kind: DiffRangeKind,
+) -> ApiResult<FilesResponse> {
+    let cache_key: FilesKey = (key.to_owned(), m.head_sha.clone(), kind);
     if let Some(hit) = st.review.get_files(&cache_key) {
-        return Ok(Json(hit));
+        return Ok(hit);
     }
     let resp = match kind {
         DiffRangeKind::All => {
             let listed = cx.adapter.list_files(&cx.pr, &m.head_sha).await;
-            note_budget(&st, &cx);
+            note_budget(st, cx);
             let files = listed.map_err(forge_error)?;
             FilesResponse {
                 shown: u32::try_from(files.len()).unwrap_or(u32::MAX),
@@ -364,7 +449,7 @@ async fn get_files(
                 Some(s) => Some(s),
                 None => st
                     .db
-                    .get_pr_local(&key)
+                    .get_pr_local(key)
                     .await?
                     .and_then(|l| l.last_reviewed_head_sha),
             };
@@ -376,7 +461,7 @@ async fn get_files(
                 ));
             };
             let compared = cx.adapter.compare(&cx.pr, &from, &m.head_sha).await;
-            note_budget(&st, &cx);
+            note_budget(st, cx);
             let (files, status) = compared.map_err(|e| match e {
                 ForgeError::NotFound => ApiError::new(
                     StatusCode::NOT_FOUND,
@@ -399,7 +484,117 @@ async fn get_files(
         }
     };
     st.review.put_files(cx.account_id, cache_key, resp.clone());
-    Ok(Json(resp))
+    Ok(resp)
+}
+
+/// Paths changed between two commits of the PR, one forge call per sha pair (spec 6.3).
+async fn changed_between(
+    st: &AppState,
+    cx: &Ctx,
+    key: &str,
+    from: &str,
+    to: &str,
+) -> ApiResult<Arc<HashSet<String>>> {
+    let ck: ChangedKey = (key.to_owned(), from.to_owned(), to.to_owned());
+    if let Some(hit) = st.review.get_changed(&ck) {
+        return Ok(hit);
+    }
+    let listed = cx.adapter.changed_paths(&cx.pr, from, to).await;
+    note_budget(st, cx);
+    let paths: Arc<HashSet<String>> = Arc::new(listed.map_err(forge_error)?.into_iter().collect());
+    st.review.put_changed(cx.account_id, ck, paths.clone());
+    Ok(paths)
+}
+
+/// Local viewed (spec 6.3), for forges without a native viewed state: a stored mark counts
+/// while the file is unchanged since the head it was made at, else it is dismissed.
+async fn apply_local_viewed(
+    st: &AppState,
+    cx: &Ctx,
+    key: &str,
+    head: &str,
+    files: &mut [FileDiff],
+) -> ApiResult<()> {
+    let marks: HashMap<String, String> = st.db.list_file_viewed(key).await?.into_iter().collect();
+    if marks.is_empty() {
+        return Ok(());
+    }
+    // One diffstat call per distinct older head.
+    let mut changed: HashMap<&str, Option<Arc<HashSet<String>>>> = HashMap::new();
+    for at in marks.values().filter(|h| h.as_str() != head) {
+        if !changed.contains_key(at.as_str()) {
+            let r = match changed_between(st, cx, key, at, head).await {
+                Ok(p) => Some(p),
+                Err(_) => {
+                    tracing::warn!("could not tell what changed since a viewed mark");
+                    None
+                }
+            };
+            changed.insert(at.as_str(), r);
+        }
+    }
+    for f in files {
+        let Some(at) = marks.get(&f.path) else {
+            continue;
+        };
+        f.viewed = if at == head {
+            ViewedState::Viewed
+        } else {
+            match changed.get(at.as_str()) {
+                Some(Some(paths)) if !paths.contains(&f.path) => ViewedState::Viewed,
+                // Changed, or unknown (the diffstat failed): ask for a new look.
+                _ => ViewedState::Dismissed,
+            }
+        };
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct PatchQuery {
+    path: String,
+}
+
+/// Patch of one file of a forge that lists files without patches (spec 6.2).
+async fn get_patch(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Query(q): Query<PatchQuery>,
+) -> ApiResult<Json<FileDiff>> {
+    if q.path.is_empty() || q.path.len() > 4096 {
+        return Err(ApiError::bad_request("invalid path"));
+    }
+    let cx = context(&st, &key).await?;
+    let m = meta(&st, &cx, &key).await?;
+    let ck: PatchKey = (key.clone(), m.head_sha.clone(), q.path.clone());
+    match st.review.get_patch(&ck) {
+        Some(PatchEntry::Patch(f)) => return Ok(Json(*f)),
+        Some(PatchEntry::TooLarge) => return Err(forge_error(ForgeError::DiffTooLarge)),
+        None => {}
+    }
+    let fetched = cx
+        .adapter
+        .file_patch(&cx.pr, &m.head_sha, &m.base_sha, &q.path)
+        .await;
+    note_budget(&st, &cx);
+    match fetched {
+        Ok(f) if f.too_large => {
+            st.review
+                .put_patch(cx.account_id, ck, PatchEntry::TooLarge);
+            Err(forge_error(ForgeError::DiffTooLarge))
+        }
+        Ok(f) => {
+            st.review
+                .put_patch(cx.account_id, ck, PatchEntry::Patch(Box::new(f.clone())));
+            Ok(Json(f))
+        }
+        Err(ForgeError::DiffTooLarge) => {
+            st.review
+                .put_patch(cx.account_id, ck, PatchEntry::TooLarge);
+            Err(forge_error(ForgeError::DiffTooLarge))
+        }
+        Err(e) => Err(forge_error(e)),
+    }
 }
 
 #[derive(Deserialize)]
@@ -424,6 +619,22 @@ async fn put_viewed(
     }
     let cx = context(&st, &key).await?;
     let m = meta(&st, &cx, &key).await?;
+    if !cx.adapter.caps().viewed_files {
+        // No native viewed state: keep the mark here, at the head being viewed (spec 6.3).
+        let state = if body.viewed {
+            st.db
+                .set_file_viewed(&key, &body.path, &m.head_sha, Timestamp::now())
+                .await?;
+            ViewedState::Viewed
+        } else {
+            st.db.clear_file_viewed(&key, &body.path).await?;
+            ViewedState::Unviewed
+        };
+        return Ok(Json(ViewedReply {
+            path: body.path,
+            viewed: state,
+        }));
+    }
     let result = cx
         .adapter
         .set_viewed(&cx.pr, &m.node_id, &body.path, body.viewed)
@@ -531,6 +742,7 @@ mod tests {
         let key: FilesKey = (k.to_owned(), "h".to_owned(), DiffRangeKind::All);
         let meta = || PrMeta {
             head_sha: "h".into(),
+            base_sha: "b".into(),
             node_id: "n".into(),
             changed_files: 1,
             my_last_review_sha: Some("old".into()),

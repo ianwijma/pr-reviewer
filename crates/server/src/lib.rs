@@ -12,6 +12,7 @@ pub mod review;
 pub mod security;
 pub mod state;
 pub mod sync;
+pub mod tags;
 pub mod themes;
 pub mod write;
 
@@ -99,6 +100,7 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(api::routes())
         .merge(review::routes())
         .merge(write::routes())
+        .merge(tags::routes())
         .merge(audit::routes())
         .merge(metrics::routes())
         .merge(extra)

@@ -14,7 +14,10 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use prr_core::disclosure;
-use prr_core::model::{CommentKind, DiffSide, FileDiff, PrDetail, ReviewerState, ServerEvent};
+use prr_core::model::{
+    CommentKind, DiffSide, EditTaskInput, FileDiff, NewTaskInput, PrDetail, ReviewerState,
+    ServerEvent, Task, TaskState,
+};
 use prr_core::write::{
     AuditAction, AuditResult, ClaimOutcome, Draft, DraftState, DraftSubject, NewDraft, ReviewDraft,
 };
@@ -89,6 +92,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/prs/{key}/merge", post(merge))
         .route("/api/prs/{key}/state", post(set_state))
         .route("/api/prs/{key}/file", get(get_file))
+        .route("/api/prs/{key}/tasks", post(create_task))
+        .route(
+            "/api/prs/{key}/tasks/{id}",
+            patch(edit_task).delete(remove_task),
+        )
 }
 
 // ---- helpers ----
@@ -218,6 +226,123 @@ fn range_start(start_line: Option<u32>, line: u32) -> Option<u32> {
 
 fn nonempty(s: String) -> Option<String> {
     (!s.is_empty()).then_some(s)
+}
+
+// ---- tasks (M4 spec 9; no disclosure note, decision 99) ----
+
+/// The context of a PR whose forge has tasks; others answer 404 `unsupported`.
+async fn tasks_context(st: &AppState, key: &str) -> ApiResult<Ctx> {
+    let cx = context(st, key).await?;
+    if !cx.adapter.caps().tasks {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "unsupported",
+            "This forge has no tasks",
+        ));
+    }
+    Ok(cx)
+}
+
+async fn create_task(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(input): Json<NewTaskInput>,
+) -> ApiResult<Json<Task>> {
+    check_body(&input.body)?;
+    if let Some(c) = &input.comment_id {
+        check_id(c, "commentId")?;
+    }
+    let cx = tasks_context(&st, &key).await?;
+    let result = cx
+        .adapter
+        .create_task(&cx.pr, &input.body, input.comment_id.as_deref())
+        .await;
+    note_budget(&st, &cx);
+    match result {
+        Ok(task) => {
+            let summary = format!("Task {} created", task.id);
+            done(&st, &cx, &key, AuditAction::TaskCreate, summary, None).await;
+            Ok(Json(task))
+        }
+        Err(e) => {
+            let summary = "Task could not be created".to_owned();
+            Err(failed(&st, &cx, AuditAction::TaskCreate, summary, e).await)
+        }
+    }
+}
+
+async fn edit_task(
+    State(st): State<AppState>,
+    Path((key, id)): Path<(String, String)>,
+    Json(input): Json<EditTaskInput>,
+) -> ApiResult<Json<Task>> {
+    check_id(&id, "task id")?;
+    let (action, summary) = match (&input.state, &input.body) {
+        (Some(TaskState::Resolved), None) => (AuditAction::TaskResolve, format!("Task {id} resolved")),
+        (Some(TaskState::Open), None) => (AuditAction::TaskReopen, format!("Task {id} reopened")),
+        (None, Some(body)) => {
+            check_body(body)?;
+            (AuditAction::TaskEdit, format!("Task {id} edited"))
+        }
+        _ => {
+            return Err(ApiError::bad_request(
+                "send either state or body, not both or neither",
+            ));
+        }
+    };
+    let cx = tasks_context(&st, &key).await?;
+    let result = match (&input.state, &input.body) {
+        (Some(state), _) => {
+            cx.adapter
+                .set_task_state(&cx.pr, &id, *state == TaskState::Resolved)
+                .await
+        }
+        (None, body) => {
+            cx.adapter
+                .edit_task(&cx.pr, &id, body.as_deref().unwrap_or_default())
+                .await
+        }
+    };
+    note_budget(&st, &cx);
+    match result {
+        Ok(task) => {
+            done(&st, &cx, &key, action, summary, None).await;
+            Ok(Json(task))
+        }
+        Err(e) => Err(failed(&st, &cx, action, format!("Task {id} change failed"), e).await),
+    }
+}
+
+async fn remove_task(
+    State(st): State<AppState>,
+    Path((key, id)): Path<(String, String)>,
+) -> ApiResult<Json<WriteOk>> {
+    check_id(&id, "task id")?;
+    let cx = tasks_context(&st, &key).await?;
+    let result = cx.adapter.delete_task(&cx.pr, &id).await;
+    note_budget(&st, &cx);
+    match result {
+        Ok(()) => {
+            done(
+                &st,
+                &cx,
+                &key,
+                AuditAction::TaskDelete,
+                format!("Task {id} deleted"),
+                None,
+            )
+            .await;
+            Ok(ok_reply())
+        }
+        Err(e) => Err(failed(
+            &st,
+            &cx,
+            AuditAction::TaskDelete,
+            format!("Task {id} could not be deleted"),
+            e,
+        )
+        .await),
+    }
 }
 
 // ---- drafts ----

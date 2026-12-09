@@ -1,5 +1,5 @@
 //! prr Bitbucket Cloud client (REST 2.0) and the `ForgeAdapter` read side.
-//! Writes follow in step 8.
+//! Writes live in `write` and `tasks`.
 
 mod adapter;
 mod client;
@@ -8,8 +8,10 @@ pub mod mapping;
 pub mod review;
 pub mod tasks;
 pub mod wire;
+pub mod write;
 
 pub use adapter::BitbucketAdapter;
+pub use write::MergePoll;
 pub use client::{
     BITBUCKET_BUDGET_CAPACITY, BitbucketClient, Clock, DEFAULT_BASE_URL, NoSleepClock, Priority,
     TokioClock, pagelen,

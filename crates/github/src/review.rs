@@ -331,6 +331,7 @@ fn map_comment(c: &CommentNode, viewer: &str, kind: CommentKind) -> Comment {
         created_at: c.created_at,
         edited_at: c.last_edited_at,
         url: c.url.clone().unwrap_or_default(),
+        parent_id: None,
     }
 }
 

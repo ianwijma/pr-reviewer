@@ -97,6 +97,11 @@ pub struct Comment {
     /// Body contains "Posted with prr".
     pub has_disclosure: bool,
     pub url: String,
+    /// Id of the comment this one replies to (Bitbucket PR-level reply
+    /// threads, decision 96). `None` on GitHub and for root comments.
+    #[serde(default)]
+    #[ts(optional)]
+    pub parent_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -351,10 +356,270 @@ pub struct MetricEventIn {
     pub at: Timestamp,
 }
 
+// ---- local tags and tasks: request and response shapes (M4 spec 8, 9) ----
+
+/// One tag with the number of PRs that carry it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TagCount {
+    pub tag: String,
+    pub count: u32,
+}
+
+/// Answer of `GET /api/tags`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TagsReply {
+    pub tags: Vec<TagCount>,
+}
+
+/// Body of `PUT /api/prs/:key/tags`: the full tag list of the PR.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SetTagsInput {
+    pub tags: Vec<String>,
+}
+
+/// Answer of `PUT /api/prs/:key/tags`: the tags as stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PrTagsReply {
+    pub tags: Vec<String>,
+}
+
+/// Longest tag, in characters.
+pub const MAX_TAG_CHARS: usize = 32;
+
+/// Trim, validate (1-32 characters, no control characters) and drop case-insensitive
+/// duplicates, keeping the first spelling and the order. `Err` names the problem.
+pub fn normalize_tags(tags: &[String]) -> Result<Vec<String>, String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(tags.len());
+    for raw in tags {
+        let tag = raw.trim();
+        let n = tag.chars().count();
+        if n == 0 {
+            return Err("a tag cannot be empty".to_owned());
+        }
+        if n > MAX_TAG_CHARS {
+            return Err(format!("a tag is at most {MAX_TAG_CHARS} characters"));
+        }
+        if tag.chars().any(char::is_control) {
+            return Err("a tag cannot contain control characters".to_owned());
+        }
+        if seen.insert(tag.to_lowercase()) {
+            out.push(tag.to_owned());
+        }
+    }
+    Ok(out)
+}
+
+/// Body of `POST /api/prs/:key/tasks`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NewTaskInput {
+    pub body: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub comment_id: Option<String>,
+}
+
+/// Body of `PATCH /api/prs/:key/tasks/:id`: `state` or `body`, not both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EditTaskInput {
+    #[serde(default)]
+    #[ts(optional)]
+    pub state: Option<TaskState>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub body: Option<String>,
+}
+
+// ---- local viewed and tags: tables `file_viewed` and `pr_tag` ----
+
+impl crate::db::Db {
+    /// `(path, head_sha_at_view)` of every locally viewed file of the PR.
+    pub async fn list_file_viewed(
+        &self,
+        pr_key: &str,
+    ) -> crate::db::DbResult<Vec<(String, String)>> {
+        let key = pr_key.to_owned();
+        self.read(move |c| {
+            let mut st = c.prepare(
+                "SELECT path, head_sha_at_view FROM file_viewed WHERE pr_key = ?1 ORDER BY path",
+            )?;
+            st.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+        })
+        .await
+    }
+
+    /// Mark a file viewed at `head_sha` (replaces an older mark).
+    pub async fn set_file_viewed(
+        &self,
+        pr_key: &str,
+        path: &str,
+        head_sha: &str,
+        at: Timestamp,
+    ) -> crate::db::DbResult<()> {
+        let (key, path, head, at) = (
+            pr_key.to_owned(),
+            path.to_owned(),
+            head_sha.to_owned(),
+            at.to_string(),
+        );
+        self.write(move |c| {
+            c.execute(
+                "INSERT INTO file_viewed (pr_key, path, head_sha_at_view, viewed_at) \
+                 VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT (pr_key, path) DO UPDATE SET \
+                   head_sha_at_view = excluded.head_sha_at_view, viewed_at = excluded.viewed_at",
+                rusqlite::params![key, path, head, at],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    pub async fn clear_file_viewed(&self, pr_key: &str, path: &str) -> crate::db::DbResult<()> {
+        let (key, path) = (pr_key.to_owned(), path.to_owned());
+        self.write(move |c| {
+            c.execute(
+                "DELETE FROM file_viewed WHERE pr_key = ?1 AND path = ?2",
+                rusqlite::params![key, path],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    /// Tags of one PR, in the order they were set.
+    pub async fn list_pr_tags(&self, pr_key: &str) -> crate::db::DbResult<Vec<String>> {
+        let key = pr_key.to_owned();
+        self.read(move |c| {
+            let mut st =
+                c.prepare("SELECT tag FROM pr_tag WHERE pr_key = ?1 ORDER BY rowid")?;
+            st.query_map([key], |r| r.get(0))?.collect()
+        })
+        .await
+    }
+
+    /// Tags of every PR, by PR key.
+    pub async fn list_all_pr_tags(
+        &self,
+    ) -> crate::db::DbResult<std::collections::HashMap<String, Vec<String>>> {
+        self.read(|c| {
+            let mut st = c.prepare("SELECT pr_key, tag FROM pr_tag ORDER BY rowid")?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let mut map: std::collections::HashMap<String, Vec<String>> =
+                std::collections::HashMap::new();
+            for row in rows {
+                let (k, t) = row?;
+                map.entry(k).or_default().push(t);
+            }
+            Ok(map)
+        })
+        .await
+    }
+
+    /// Every tag with its PR count; tags that differ only in case count together.
+    pub async fn tag_counts(&self) -> crate::db::DbResult<Vec<TagCount>> {
+        self.read(|c| {
+            let mut st = c.prepare(
+                "SELECT MIN(tag), COUNT(DISTINCT pr_key) FROM pr_tag \
+                 GROUP BY tag COLLATE NOCASE ORDER BY tag COLLATE NOCASE",
+            )?;
+            st.query_map([], |r| {
+                Ok(TagCount {
+                    tag: r.get(0)?,
+                    count: r.get(1)?,
+                })
+            })?
+            .collect()
+        })
+        .await
+    }
+
+    /// Replace the tags of a PR with `tags` (already normalized). A tag that stays keeps its
+    /// creation time.
+    pub async fn set_pr_tags(
+        &self,
+        pr_key: &str,
+        tags: Vec<String>,
+        now: Timestamp,
+    ) -> crate::db::DbResult<()> {
+        let key = pr_key.to_owned();
+        let now = now.to_string();
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let old: std::collections::HashMap<String, String> = {
+                let mut st = tx.prepare("SELECT tag, created_at FROM pr_tag WHERE pr_key = ?1")?;
+                st.query_map([&key], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<Result<_, _>>()?
+            };
+            tx.execute("DELETE FROM pr_tag WHERE pr_key = ?1", [&key])?;
+            for tag in &tags {
+                let at = old.get(tag).unwrap_or(&now);
+                tx.execute(
+                    "INSERT INTO pr_tag (pr_key, tag, created_at) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![key, tag, at],
+                )?;
+            }
+            tx.commit()
+        })
+        .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn tags_are_trimmed_deduped_and_checked() {
+        let v = |xs: &[&str]| xs.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            normalize_tags(&v(&[" Urgent ", "urgent", "Later", "URGENT"])).unwrap(),
+            v(&["Urgent", "Later"])
+        );
+        assert!(normalize_tags(&v(&["  "])).is_err());
+        assert!(normalize_tags(&v(&[&"x".repeat(33)])).is_err());
+        assert!(normalize_tags(&v(&[&"x".repeat(32)])).is_ok());
+        assert!(normalize_tags(&v(&["a\nb"])).is_err());
+        assert_eq!(normalize_tags(&[]).unwrap(), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn local_viewed_and_tags_round_trip() {
+        let db = crate::db::Db::open_in_memory().await.unwrap();
+        let now: Timestamp = "2026-12-09T10:00:00Z".parse().unwrap();
+        db.set_file_viewed("k", "a.rs", "h1", now).await.unwrap();
+        db.set_file_viewed("k", "a.rs", "h2", now).await.unwrap();
+        assert_eq!(
+            db.list_file_viewed("k").await.unwrap(),
+            [("a.rs".to_owned(), "h2".to_owned())]
+        );
+        db.clear_file_viewed("k", "a.rs").await.unwrap();
+        assert!(db.list_file_viewed("k").await.unwrap().is_empty());
+
+        db.set_pr_tags("k1", vec!["Zed".into(), "Alpha".into()], now)
+            .await
+            .unwrap();
+        db.set_pr_tags("k2", vec!["alpha".into()], now).await.unwrap();
+        assert_eq!(db.list_pr_tags("k1").await.unwrap(), ["Zed", "Alpha"]);
+        let counts = db.tag_counts().await.unwrap();
+        assert_eq!(counts.len(), 2);
+        assert_eq!((counts[0].tag.as_str(), counts[0].count), ("Alpha", 2));
+        db.set_pr_tags("k1", vec![], now).await.unwrap();
+        assert!(db.list_all_pr_tags().await.unwrap().get("k1").is_none());
+    }
 
     #[test]
     fn enums_are_camel_case() {
@@ -417,6 +682,7 @@ mod tests {
                 is_mine: true,
                 has_disclosure: false,
                 url: "https://x/c1".into(),
+                parent_id: None,
             }],
         };
         let v = serde_json::to_value(&t).unwrap();

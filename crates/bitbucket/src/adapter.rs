@@ -1,5 +1,6 @@
-//! `BitbucketAdapter`: `ForgeAdapter` over the thin client. Read side (M4
-//! step 6); the write methods keep the trait defaults (`Unsupported`) until step 8.
+//! `BitbucketAdapter`: `ForgeAdapter` over the thin client. Reads (M4 step 6)
+//! and writes (step 8). `submit_review` and `dismiss_review` stay `Unsupported`:
+//! Bitbucket has no atomic review (`caps.atomicReview` false).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -7,18 +8,20 @@ use std::sync::{Arc, Mutex};
 
 use jiff::Timestamp;
 use prr_core::model::{
-    Caps, FileDiff, Forge, PrDetail, PrRef, RateBudget, RepoGroup, RepoOption, Task, TokenKind,
-    TokenTestResult, ViewedState,
+    Caps, CommentKind, FileDiff, Forge, PrDetail, PrRef, RateBudget, RepoGroup, RepoOption, Task,
+    TokenKind, TokenTestResult, ViewedState,
 };
 use prr_forge::{
-    FileContent, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, Viewer,
+    FileContent, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, MergeOptions,
+    MergeOutcome, MergeRequest, NewComment, PostedComment, ReviewVerdict, Viewer,
 };
 
 use crate::client::{BitbucketClient, Priority};
 use crate::inbox::{self, RepoKey, plan_repos, repo_cap};
 use crate::review::{self, Caches, ViewerInfo};
 use crate::tasks;
-use crate::wire::{WireRepo, WireUser, WireWorkspaceAccess};
+use crate::wire::{WirePr, WireRepo, WireUser, WireWorkspaceAccess};
+use crate::write::{self, FileCommentFlags, MergePoll};
 
 /// Scopes the three test calls prove.
 const SCOPE_USER: &str = "read:user:bitbucket";
@@ -41,11 +44,17 @@ pub struct BitbucketAdapter {
     cycle: Arc<AtomicU64>,
     /// Newest PR update per watched repo, from earlier cycles.
     activity: Arc<Mutex<HashMap<RepoKey, Timestamp>>>,
+    /// Path-only `inline` was refused once: file comments go on line 1 (spec 7.2).
+    file_fallback: Arc<AtomicBool>,
+    /// How the merge task-status is polled.
+    merge_poll: MergePoll,
 }
 
 impl BitbucketAdapter {
     pub fn new(client: BitbucketClient) -> Self {
         Self {
+            file_fallback: Arc::default(),
+            merge_poll: MergePoll::default(),
             client,
             user: Arc::default(),
             workspaces: Arc::default(),
@@ -58,6 +67,20 @@ impl BitbucketAdapter {
 
     pub fn client(&self) -> &BitbucketClient {
         &self.client
+    }
+
+    /// Merge poll interval and limit (tests inject short ones).
+    #[must_use]
+    pub fn with_merge_poll(mut self, poll: MergePoll) -> Self {
+        self.merge_poll = poll;
+        self
+    }
+
+    fn file_flags(&self) -> FileCommentFlags<'_> {
+        FileCommentFlags {
+            supported: &self.file_comments,
+            fallback: &self.file_fallback,
+        }
     }
 
     /// Sets `caps.fileComments` (path-only inline comments accepted).
@@ -201,8 +224,7 @@ impl ForgeAdapter for BitbucketAdapter {
                 .unwrap_or_default(),
             display_name: user.display_name,
             workspaces: slugs,
-            // Scoped API token: the closest of the two kinds.
-            token_kind: TokenKind::FineGrained,
+            token_kind: TokenKind::ApiToken,
             scopes_found: vec![
                 SCOPE_USER.to_owned(),
                 SCOPE_WORKSPACE.to_owned(),
@@ -332,6 +354,97 @@ impl ForgeAdapter for BitbucketAdapter {
 
     async fn list_tasks(&self, pr: &PrRef) -> ForgeResult<Vec<Task>> {
         tasks::list_tasks(&self.client, pr).await
+    }
+
+    // ---- writes (M4 step 8) ----
+
+    async fn post_comment(
+        &self,
+        pr: &PrRef,
+        _pr_node_id: &str,
+        _head_sha: &str,
+        comment: NewComment,
+    ) -> ForgeResult<PostedComment> {
+        write::post_comment(&self.client, &self.file_flags(), pr, comment).await
+    }
+
+    async fn reply(&self, pr: &PrRef, thread_id: &str, body: &str) -> ForgeResult<PostedComment> {
+        write::reply(&self.client, pr, thread_id, body).await
+    }
+
+    async fn set_thread_resolved(
+        &self,
+        pr: &PrRef,
+        thread_id: &str,
+        resolved: bool,
+    ) -> ForgeResult<()> {
+        write::set_thread_resolved(&self.client, pr, thread_id, resolved).await
+    }
+
+    async fn edit_comment(
+        &self,
+        pr: &PrRef,
+        id: &str,
+        _kind: CommentKind,
+        body: &str,
+    ) -> ForgeResult<()> {
+        write::edit_comment(&self.client, pr, id, body).await
+    }
+
+    async fn delete_comment(&self, pr: &PrRef, id: &str, _kind: CommentKind) -> ForgeResult<()> {
+        write::delete_comment(&self.client, pr, id).await
+    }
+
+    async fn set_verdict(&self, pr: &PrRef, verdict: ReviewVerdict, on: bool) -> ForgeResult<()> {
+        write::set_verdict(&self.client, pr, verdict, on).await
+    }
+
+    async fn set_pr_state(&self, pr: &PrRef, _pr_node_id: &str, close: bool) -> ForgeResult<()> {
+        write::set_pr_state(&self.client, pr, close).await
+    }
+
+    async fn merge_options(&self, pr: &PrRef) -> ForgeResult<MergeOptions> {
+        let detail = self.get_pr(pr).await?;
+        let raw = self
+            .client
+            .get_json(&format!(
+                "{}?fields=close_source_branch,destination.branch.merge_strategies,destination.branch.default_merge_strategy",
+                review::pr_path(pr)?
+            ))
+            .await?;
+        let raw: WirePr =
+            serde_json::from_value(raw).map_err(|e| ForgeError::Decode(e.to_string()))?;
+        Ok(write::merge_options(&detail, &raw))
+    }
+
+    async fn merge(
+        &self,
+        pr: &PrRef,
+        _pr_node_id: &str,
+        req: MergeRequest,
+    ) -> ForgeResult<MergeOutcome> {
+        write::merge(&self.client, pr, &req, self.merge_poll).await
+    }
+
+    async fn create_task(
+        &self,
+        pr: &PrRef,
+        body: &str,
+        comment_id: Option<&str>,
+    ) -> ForgeResult<Task> {
+        tasks::create_task(&self.client, pr, body, comment_id).await
+    }
+
+    async fn set_task_state(&self, pr: &PrRef, id: &str, resolved: bool) -> ForgeResult<Task> {
+        tasks::set_task_state(&self.client, pr, id, resolved).await
+    }
+
+    async fn edit_task(&self, pr: &PrRef, id: &str, body: &str) -> ForgeResult<Task> {
+        tasks::edit_task(&self.client, pr, id, body).await
+    }
+
+    async fn delete_task(&self, pr: &PrRef, id: &str) -> ForgeResult<()> {
+        tasks::delete_task(&self.client, pr, id).await
     }
 
     async fn head_sha(&self, pr: &PrRef) -> ForgeResult<String> {

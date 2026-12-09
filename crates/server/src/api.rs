@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 use std::time::Duration;
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -27,6 +27,7 @@ use crate::accounts::{self, AccountError};
 use crate::factory::parse_forge;
 use crate::inbox;
 use crate::state::AppState;
+use crate::tags;
 use crate::themes;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
@@ -153,6 +154,11 @@ impl From<ForgeError> for ApiError {
             ForgeError::ReviewFailed { .. } => {
                 Self::new(StatusCode::BAD_GATEWAY, "reviewFailed", e.to_string())
             }
+            ForgeError::DiffTooLarge => Self::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "diffTooLarge",
+                "Diff too large to show here",
+            ),
             ForgeError::Unsupported => Self::new(
                 StatusCode::NOT_IMPLEMENTED,
                 "unsupported",
@@ -440,23 +446,29 @@ async fn get_watched(
 
 // ---- inbox ----
 
-async fn get_inbox(State(st): State<AppState>) -> ApiResult<Json<InboxResponse>> {
+async fn get_inbox(
+    State(st): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> ApiResult<Json<InboxResponse>> {
     // Rows of every connected forge in one inbox (decision 54: newest activity first).
     let mut rows = Vec::new();
     for account in st.db.list_accounts().await? {
         rows.extend(st.db.list_pr_cache(account.id).await?);
+    }
+    // Local tags (spec 8): `tag` is repeatable, any match keeps the PR.
+    let tags_by_pr = tags::load(&st).await?;
+    let wanted = tags::wanted_tags(query.as_deref());
+    if !wanted.is_empty() {
+        rows = tags::filter_rows(rows, &tags_by_pr, &wanted);
     }
     let locals = st.db.list_pr_local().await?;
     let status = st.sync.status();
     if !status.truncated.is_empty() {
         tracing::warn!(queries = ?status.truncated, "inbox search results were truncated at 1000");
     }
-    Ok(Json(inbox::build(
-        &rows,
-        &locals,
-        &status,
-        Timestamp::now(),
-    )))
+    let mut out = inbox::build(&rows, &locals, &status, Timestamp::now());
+    tags::fill(&mut out, &tags_by_pr);
+    Ok(Json(out))
 }
 
 async fn sync_now(State(st): State<AppState>) -> StatusCode {
