@@ -111,3 +111,4 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 105 | The key for a new task is `g t` (Ian, 2026-12-09). | code (M4) |
 | 106 | M4 includes renaming and deleting a local tag across all PRs (Ian, 2026-12-09). | `docs/designs/tags.html`, code (M4) |
 | 107 | Replaces the timing in decision 94: M4 merges on test data without the live Bitbucket check. Ian runs the live Bitbucket check after all milestones, like the GitHub one in decision 86 (Ian, 2026-12-09). | `docs/specs/m4-spec.md`, `docs/plan.md` |
+| 108 | `prr doctor` shows FAIL for every forge that is not connected, Bitbucket too (extends decision 103). The tags and tasks screens are accepted as built (Ian, 2026-12-09). | code (M4) |

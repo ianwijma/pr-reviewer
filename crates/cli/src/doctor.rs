@@ -293,7 +293,7 @@ async fn account_checks(db: &prr_core::db::Db, secrets: &dyn SecretStore, checks
     }
 }
 
-/// Bitbucket rows (spec C2). Optional forge: no account is info, not a failure.
+/// Bitbucket rows (spec C2, decision 108). A missing account is FAIL, like GitHub.
 /// Errors come from the adapter and never carry the token.
 async fn bitbucket_checks(
     db: &prr_core::db::Db,
@@ -314,7 +314,7 @@ async fn bitbucket_checks(
     let Some(account) = accounts.into_iter().find(|a| a.forge == "bitbucket") else {
         checks.push(Check::new(
             "bitbucket account",
-            Level::Info,
+            Level::Fail,
             "none (run `prr auth add bitbucket`)",
         ));
         return;
@@ -550,12 +550,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_bitbucket_account_is_info() {
+    async fn no_bitbucket_account_is_fail() {
         let db = prr_core::db::Db::open_in_memory().await.unwrap();
         let mut rows = Vec::new();
         bitbucket_checks(&db, &prr_core::secrets::MemoryStore::default(), &mut rows).await;
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].level, Level::Info);
+        assert_eq!(rows[0].level, Level::Fail);
     }
 
     #[test]

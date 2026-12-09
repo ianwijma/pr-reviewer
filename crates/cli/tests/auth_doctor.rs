@@ -74,10 +74,14 @@ async fn auth_add_then_doctor() {
         );
     }
 
-    // Doctor now passes and reports the pending live checks.
+    // The GitHub rows pass and report the pending live checks. Doctor still exits
+    // non-zero: no Bitbucket account is connected (decision 108).
     let out = run(prr(dir.path(), &url).arg("doctor"), "").await;
     let t = text(&out);
-    assert!(out.status.success(), "{t}");
+    assert!(!out.status.success(), "{t}");
+    let fails: Vec<&str> = t.lines().filter(|l| l.contains("FAIL")).collect();
+    assert_eq!(fails.len(), 1, "{t}");
+    assert!(fails[0].starts_with("bitbucket account"), "{t}");
     for want in [
         "CHECK",
         "database",

@@ -233,6 +233,7 @@ UI, built as variant B of `docs/designs/review-tasks.html` (decision 102; varian
 | - | 105: new-task key `g t` | C14, section 9 |
 | - | 106: rename and delete a local tag on all PRs is in M4 | C15, section 8, step 15 |
 | - | 107: M4 merges on test data; the live Bitbucket check runs after all milestones | C18, step 0 |
+| - | 108: `prr doctor` shows FAIL for every forge that is not connected, Bitbucket too (extends 103) | C2 |
 
 ## 12. Work breakdown
 
