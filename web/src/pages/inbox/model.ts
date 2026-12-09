@@ -103,6 +103,21 @@ export function matchesTags(pr: PrSummary, f: Pick<Filters, "tags" | "noTag">): 
   return pr.localTags.some((t) => wanted.includes(t.toLowerCase()));
 }
 
+/**
+ * A tag was renamed (`to` = the new name) or deleted (`to` = null) on all PRs: the Tag filter follows it, so the
+ * list does not go empty on a name that no longer exists. Returns the same object when the filter does not name it.
+ */
+export function renameInTagFilter<F extends Pick<Filters, "tags">>(f: F, from: string, to: string | null): F {
+  const hit = (t: string) => t.toLowerCase() === from.toLowerCase();
+  if (!f.tags.some(hit)) return f;
+  const next: string[] = [];
+  for (const t of f.tags) {
+    const name = hit(t) ? to : t;
+    if (name !== null && !next.some((n) => n.toLowerCase() === name.toLowerCase())) next.push(name);
+  }
+  return { ...f, tags: next };
+}
+
 /** Tags on the given PRs with how many PRs carry each (spelling of the first PR that has it), sorted by name. */
 export function tagCounts(prs: ReadonlyArray<PrSummary>): { tags: Array<{ tag: string; count: number }>; none: number } {
   const map = new Map<string, { tag: string; count: number }>();

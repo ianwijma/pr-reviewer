@@ -14,6 +14,7 @@ import {
   prCount,
   renameProblem,
   sameTag,
+  tagLength,
   toggled,
   type Entry,
 } from "./model";
@@ -76,6 +77,8 @@ export function TagPopover({
   targets,
   align = "start",
   alignOffset = 0,
+  onRenamed,
+  onDeleted,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -83,12 +86,15 @@ export function TagPopover({
   targets: TagTarget[];
   align?: "start" | "center" | "end";
   alignOffset?: number;
+  /** A tag was renamed / deleted on all PRs: lets a page fix state that names it (the inbox Tag filter). */
+  onRenamed?: (from: string, to: string) => void;
+  onDeleted?: (tag: string) => void;
 }) {
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Anchor virtualRef={anchor} />
       <Popover.Portal>
-        <TagContent targets={targets} align={align} alignOffset={alignOffset} />
+        <TagContent targets={targets} align={align} alignOffset={alignOffset} onRenamed={onRenamed} onDeleted={onDeleted} />
       </Popover.Portal>
     </Popover.Root>
   );
@@ -98,10 +104,14 @@ function TagContent({
   targets,
   align,
   alignOffset,
+  onRenamed,
+  onDeleted,
 }: {
   targets: TagTarget[];
   align: "start" | "center" | "end";
   alignOffset: number;
+  onRenamed?: (from: string, to: string) => void;
+  onDeleted?: (tag: string) => void;
 }) {
   useScope("overlay");
   const bulk = targets.length > 1;
@@ -149,12 +159,48 @@ function TagContent({
   const tooLong = view.error === "long";
   const noTagsYet = known.length === 0 && view.query === "";
 
+  // Saving: one request at a time. `desired` is what the user has chosen so far, `sent` what the server
+  // has confirmed. Toggles made while a request is out are sent after it, newest state last, so an old
+  // request can never land after a newer one. A failure puts the popover back to `sent` and says so.
+  const desired = useRef<string[][]>(local);
+  const sent = useRef<string[][]>(local);
+  const flushing = useRef(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const flush = async () => {
+    if (flushing.current) return;
+    flushing.current = true;
+    try {
+      for (;;) {
+        const want = desired.current;
+        const changes = targets
+          .map((t, i) => ({ prKey: t.prKey, prev: sent.current[i] ?? [], next: want[i] ?? [] }))
+          .filter((c) => c.prev.join("\n") !== c.next.join("\n"));
+        if (changes.length === 0) break;
+        try {
+          await setTags.mutateAsync(changes);
+          sent.current = want;
+        } catch (err) {
+          desired.current = sent.current;
+          setLocal(sent.current);
+          setSaveError(err instanceof Error && err.message ? `Could not save the tags: ${err.message}` : "Could not save the tags.");
+          break;
+        }
+      }
+    } finally {
+      flushing.current = false;
+    }
+  };
+  /** A rename or delete changed tags on every PR: bring the lists, and what was sent, along. */
+  const remap = (fn: (tags: string[]) => string[]) => {
+    setLocal((l) => l.map(fn));
+    desired.current = desired.current.map(fn);
+    sent.current = sent.current.map(fn);
+  };
   const apply = (next: string[][]) => {
-    const changes = targets
-      .map((t, i) => ({ prKey: t.prKey, prev: local[i] ?? [], next: next[i] ?? [] }))
-      .filter((c) => c.prev.join("\n") !== c.next.join("\n"));
     setLocal(next);
-    if (changes.length > 0) setTags.mutate(changes);
+    desired.current = next;
+    setSaveError(null);
+    void flush();
   };
   const toggle = (tag: string) => apply(toggled(local, tag));
   const act = (e: Entry | undefined) => {
@@ -192,7 +238,8 @@ function TagContent({
   const removeEverywhere = (tag: string) =>
     del.mutate(tag, {
       onSuccess: () => {
-        setLocal((l) => l.map((tags) => tags.filter((t) => !sameTag(t, tag))));
+        remap((tags) => tags.filter((t) => !sameTag(t, tag)));
+        onDeleted?.(tag);
         setMode({ kind: "list" });
       },
     });
@@ -206,7 +253,8 @@ function TagContent({
       { tag: m.tag, name },
       {
         onSuccess: () => {
-          setLocal((l) => l.map((tags) => tags.map((t) => (sameTag(t, m.tag) ? name : t))));
+          remap((tags) => tags.map((t) => (sameTag(t, m.tag) ? name : t)));
+          onRenamed?.(m.tag, name);
           setMode({ kind: "list" });
         },
         onError: (err) => {
@@ -322,7 +370,7 @@ function TagContent({
                 data-prr="tags.popover.rename.value"
               />
               <span className="mini" data-text={invalid ? undefined : "tertiary"} data-ui={invalid ? "status-text" : undefined} data-tone={invalid ? "bad" : undefined} style={{ fontSize: 11.5 }} data-prr="tags.popover.rename.count">
-                {renaming.value.trim().length} / {MAX_TAG}
+                {tagLength(renaming.value)} / {MAX_TAG}
               </span>
             </span>
           ) : (
@@ -521,7 +569,7 @@ function TagContent({
           data-prr-focus="tag-input"
           data-prr="tags.popover.input.field"
         />
-        {query.trim().length > 0 && (
+        {tagLength(query) > 0 && (
           <span
             className="mini"
             data-text={tooLong ? undefined : "tertiary"}
@@ -530,10 +578,15 @@ function TagContent({
             style={{ fontSize: 11.5 }}
             data-prr="tags.popover.input.count"
           >
-            {query.trim().length} / {MAX_TAG}
+            {tagLength(query)} / {MAX_TAG}
           </span>
         )}
       </div>
+      {saveError && (
+        <div className="ferr" data-ui="field-error" role="alert" data-prr="tags.popover.save-error">
+          {saveError}
+        </div>
+      )}
       {tooLong && (
         <div className="ferr" data-ui="field-error" role="alert" data-prr="tags.popover.error">
           Tags can be 1 to 32 characters. Shorten it to create it.

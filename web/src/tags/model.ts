@@ -5,10 +5,13 @@ export const MAX_TAG = 32;
 
 export type TagError = "empty" | "long";
 
+/** Length of the trimmed name in characters (code points), the way the server counts: "😀" is 1, not 2. */
+export const tagLength = (name: string): number => Array.from(name.trim()).length;
+
 export const tagError = (name: string): TagError | null => {
-  const n = name.trim();
-  if (n.length === 0) return "empty";
-  return n.length > MAX_TAG ? "long" : null;
+  const n = tagLength(name);
+  if (n === 0) return "empty";
+  return n > MAX_TAG ? "long" : null;
 };
 
 export const sameTag = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();

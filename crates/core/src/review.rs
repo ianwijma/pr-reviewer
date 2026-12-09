@@ -563,23 +563,36 @@ impl crate::db::Db {
     /// Every tag with its PR count, split by forge (from the `pr_key` prefix); tags that differ
     /// only in case count together.
     pub async fn tag_counts(&self) -> crate::db::DbResult<Vec<TagCount>> {
+        // Grouped in Rust: SQLite's NOCASE folds ASCII only, the client compares with Unicode
+        // lower-casing ("Über" and "über" are one tag).
         self.read(|c| {
-            let mut st = c.prepare(
-                "SELECT MIN(tag), COUNT(DISTINCT pr_key), \
-                        COUNT(DISTINCT CASE WHEN pr_key LIKE 'github:%' THEN pr_key END), \
-                        COUNT(DISTINCT CASE WHEN pr_key LIKE 'bitbucket:%' THEN pr_key END) \
-                 FROM pr_tag \
-                 GROUP BY tag COLLATE NOCASE ORDER BY tag COLLATE NOCASE",
-            )?;
-            st.query_map([], |r| {
-                Ok(TagCount {
-                    tag: r.get(0)?,
-                    count: r.get(1)?,
-                    github: r.get(2)?,
-                    bitbucket: r.get(3)?,
+            let rows = all_tag_rows(c)?;
+            let mut groups: std::collections::BTreeMap<
+                String,
+                (String, std::collections::HashSet<String>),
+            > = std::collections::BTreeMap::new();
+            for (pr_key, tag) in rows {
+                let g = groups
+                    .entry(tag.to_lowercase())
+                    .or_insert_with(|| (tag.clone(), std::collections::HashSet::new()));
+                if tag < g.0 {
+                    g.0 = tag;
+                }
+                g.1.insert(pr_key);
+            }
+            let n = |keys: &std::collections::HashSet<String>, prefix: &str| {
+                u32::try_from(keys.iter().filter(|k| k.starts_with(prefix)).count())
+                    .unwrap_or(u32::MAX)
+            };
+            Ok(groups
+                .into_values()
+                .map(|(tag, keys)| TagCount {
+                    tag,
+                    count: u32::try_from(keys.len()).unwrap_or(u32::MAX),
+                    github: n(&keys, "github:"),
+                    bitbucket: n(&keys, "bitbucket:"),
                 })
-            })?
-            .collect()
+                .collect())
         })
         .await
     }
@@ -620,30 +633,23 @@ impl crate::db::Db {
         let (old, new) = (old.to_owned(), new.to_owned());
         self.write(move |c| {
             let tx = c.transaction()?;
-            let n: u32 = tx.query_row(
-                "SELECT COUNT(*) FROM pr_tag WHERE tag = ?1 COLLATE NOCASE",
-                [&old],
-                |r| r.get(0),
-            )?;
-            if n == 0 {
+            let rows = matching_rows(&tx, &old)?;
+            if rows.is_empty() {
                 return Ok(RenameTagOutcome::Unknown);
             }
-            if old.to_lowercase() != new.to_lowercase() {
-                let clash: u32 = tx.query_row(
-                    "SELECT COUNT(*) FROM pr_tag WHERE tag = ?1 COLLATE NOCASE",
-                    [&new],
-                    |r| r.get(0),
-                )?;
-                if clash > 0 {
-                    return Ok(RenameTagOutcome::Exists);
-                }
+            if old.to_lowercase() != new.to_lowercase() && !matching_rows(&tx, &new)?.is_empty() {
+                return Ok(RenameTagOutcome::Exists);
             }
-            tx.execute(
-                "UPDATE pr_tag SET tag = ?2 WHERE tag = ?1 COLLATE NOCASE",
-                [&old, &new],
-            )?;
+            for (pr_key, tag) in &rows {
+                tx.execute(
+                    "UPDATE pr_tag SET tag = ?3 WHERE pr_key = ?1 AND tag = ?2",
+                    [pr_key, tag, &new],
+                )?;
+            }
             tx.commit()?;
-            Ok(RenameTagOutcome::Done(n))
+            Ok(RenameTagOutcome::Done(
+                u32::try_from(rows.len()).unwrap_or(u32::MAX),
+            ))
         })
         .await
     }
@@ -652,11 +658,36 @@ impl crate::db::Db {
     pub async fn delete_tag(&self, tag: &str) -> crate::db::DbResult<u32> {
         let tag = tag.to_owned();
         self.write(move |c| {
-            let n = c.execute("DELETE FROM pr_tag WHERE tag = ?1 COLLATE NOCASE", [&tag])?;
-            Ok(u32::try_from(n).unwrap_or(u32::MAX))
+            let tx = c.transaction()?;
+            let rows = matching_rows(&tx, &tag)?;
+            for (pr_key, tag) in &rows {
+                tx.execute(
+                    "DELETE FROM pr_tag WHERE pr_key = ?1 AND tag = ?2",
+                    [pr_key, tag],
+                )?;
+            }
+            tx.commit()?;
+            Ok(u32::try_from(rows.len()).unwrap_or(u32::MAX))
         })
         .await
     }
+}
+
+/// Every `(pr_key, tag)` row.
+fn all_tag_rows(c: &rusqlite::Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut st = c.prepare("SELECT pr_key, tag FROM pr_tag ORDER BY rowid")?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+/// The rows whose tag equals `name` ignoring case. Unicode-aware (`to_lowercase`), unlike SQLite's
+/// ASCII-only NOCASE, so it agrees with `normalize_tags` and the client.
+fn matching_rows(c: &rusqlite::Connection, name: &str) -> rusqlite::Result<Vec<(String, String)>> {
+    let want = name.to_lowercase();
+    Ok(all_tag_rows(c)?
+        .into_iter()
+        .filter(|(_, tag)| tag.to_lowercase() == want)
+        .collect())
 }
 
 #[cfg(test)]
@@ -721,6 +752,40 @@ mod tests {
             .find(|t| t.tag.eq_ignore_ascii_case("forge"))
             .unwrap();
         assert_eq!((forge.count, forge.github, forge.bitbucket), (3, 2, 1));
+
+        // Case-insensitive means Unicode case, not ASCII only (SQLite NOCASE).
+        db.set_pr_tags("u1", vec!["Über".into()], now)
+            .await
+            .unwrap();
+        db.set_pr_tags("u2", vec!["über".into()], now)
+            .await
+            .unwrap();
+        let uber: Vec<_> = db
+            .tag_counts()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|t| t.tag.to_lowercase() == "über")
+            .collect();
+        assert_eq!(uber.len(), 1, "one tag");
+        assert_eq!(uber[0].count, 2);
+        assert!(matches!(
+            db.rename_tag("ÜBER", "Over").await.unwrap(),
+            RenameTagOutcome::Done(2)
+        ));
+        assert!(matches!(
+            db.rename_tag("Over", "über").await.unwrap(),
+            RenameTagOutcome::Done(2)
+        ));
+        db.set_pr_tags("u3", vec!["Ärger".into()], now)
+            .await
+            .unwrap();
+        assert!(matches!(
+            db.rename_tag("über", "ÄRGER").await.unwrap(),
+            RenameTagOutcome::Exists
+        ));
+        assert_eq!(db.delete_tag("ÜBER").await.unwrap(), 2);
+        assert_eq!(db.delete_tag("über").await.unwrap(), 0);
         db.set_pr_tags("k1", vec![], now).await.unwrap();
         assert!(!db.list_all_pr_tags().await.unwrap().contains_key("k1"));
     }

@@ -16,10 +16,15 @@ interface Call {
 let calls: Call[];
 let counts: Array<{ tag: string; count: number; github: number; bitbucket: number }>;
 let renameStatus: number;
+/** PUT answers: status per call number (default 200) and an optional gate that holds the n-th PUT. */
+let putStatus: (n: number) => number;
+let putGate: (n: number) => Promise<void> | undefined;
 
 beforeEach(() => {
   calls = [];
   renameStatus = 200;
+  putStatus = () => 200;
+  putGate = () => undefined;
   counts = [
     { tag: "billing", count: 4, github: 4, bitbucket: 0 },
     { tag: "flaky-test", count: 2, github: 1, bitbucket: 1 },
@@ -34,7 +39,12 @@ beforeEach(() => {
       let data: unknown = {};
       let status = 200;
       if (url === "/api/tags") data = { tags: counts };
-      else if (method === "PUT") data = { tags: (body as { tags: string[] }).tags };
+      else if (method === "PUT") {
+        const n = calls.filter((c) => c.method === "PUT").length;
+        await putGate(n);
+        status = putStatus(n);
+        data = status === 200 ? { tags: (body as { tags: string[] }).tags } : { message: "disk full" };
+      }
       else if (method === "PATCH") {
         status = renameStatus;
         data = renameStatus === 200 ? { prs: 6 } : { code: "tag_exists", message: "tag exists" };
@@ -53,12 +63,12 @@ const target = (n: number, tags: string[], forge: Forge = "github"): TagTarget =
   labels: forge === "github" ? [{ name: "auth", color: "0e8a16" }, { name: "bug", color: "d73a4a" }] : [],
 });
 
-function renderPopover(targets: TagTarget[]) {
+function renderPopover(targets: TagTarget[], extra: { onRenamed?: (a: string, b: string) => void; onDeleted?: (t: string) => void } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const anchor = { current: { getBoundingClientRect: () => new DOMRect(0, 0, 10, 10) } };
   const utils = render(
     <QueryClientProvider client={qc}>
-      <TagPopover open onOpenChange={() => {}} anchor={anchor} targets={targets} />
+      <TagPopover open onOpenChange={() => {}} anchor={anchor} targets={targets} {...extra} />
     </QueryClientProvider>,
   );
   return utils;
@@ -197,7 +207,64 @@ describe("tag popover", () => {
   });
 });
 
+describe("saving", () => {
+  it("a failed save puts the popover back to what the server has and shows the error", async () => {
+    putStatus = () => 500;
+    renderPopover([target(1, ["urgent"])]);
+    await ready();
+    fireEvent.click(qa("tags.popover.item")[0]!); // add billing
+    await waitFor(() => expect(q("tags.popover.save-error")).not.toBeNull());
+    expect(q("tags.popover.save-error")).toHaveTextContent("Could not save the tags: disk full");
+    expect(qa("tags.popover.item")[0]).toHaveAttribute("aria-selected", "false");
+    expect(qa("tags.popover.item")[2]).toHaveAttribute("aria-selected", "true");
+    // the next toggle sends the list the server really has, not the failed one
+    putStatus = () => 200;
+    fireEvent.click(qa("tags.popover.item")[1]!); // add flaky-test
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1]?.body).toEqual({ tags: ["urgent", "flaky-test"] });
+    expect(q("tags.popover.save-error")).toBeNull();
+  });
+
+  it("fast toggles go out one at a time, the last state the user chose is sent last", async () => {
+    let release!: () => void;
+    const hold = new Promise<void>((r) => (release = r));
+    putGate = (n) => (n === 1 ? hold : undefined);
+    renderPopover([target(1, [])]);
+    await ready();
+    fireEvent.click(qa("tags.popover.item")[0]!); // billing on, held
+    fireEvent.click(qa("tags.popover.item")[1]!); // flaky-test on
+    fireEvent.click(qa("tags.popover.item")[0]!); // billing off again
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    // nothing else is sent while the first request is out
+    await new Promise((r) => setTimeout(r, 30));
+    expect(puts()).toHaveLength(1);
+    release();
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[0]?.body).toEqual({ tags: ["billing"] });
+    expect(puts()[1]?.body).toEqual({ tags: ["flaky-test"] });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(puts()).toHaveLength(2);
+  });
+});
+
 describe("manage a tag on all PRs", () => {
+  it("tells the page about a rename and a delete", async () => {
+    const renamed: Array<[string, string]> = [];
+    const deleted: string[] = [];
+    renderPopover([target(1, ["urgent"])], { onRenamed: (a, b) => renamed.push([a, b]), onDeleted: (t) => deleted.push(t) });
+    await ready();
+    fireEvent.click(within(qa("tags.popover.item")[2]!).getByRole("button", { name: "Actions for tag urgent" }));
+    fireEvent.click(screen.getByText("Rename…"));
+    const input = screen.getByLabelText("New name for tag urgent");
+    fireEvent.change(input, { target: { value: "asap" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(renamed).toEqual([["urgent", "asap"]]));
+    fireEvent.click(within(qa("tags.popover.item")[0]!).getByRole("button", { name: /Actions for tag/ }));
+    fireEvent.click(screen.getByText("Delete tag…"));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /Delete tag/ }));
+    await waitFor(() => expect(deleted).toHaveLength(1));
+  });
+
   const openMenu = async () => {
     renderPopover([target(1, ["urgent"])]);
     await ready();

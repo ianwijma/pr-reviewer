@@ -1,12 +1,12 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NO_FILTERS, filterPrs, filtersActive, tagCounts, type Filters } from "../pages/inbox/model";
+import { NO_FILTERS, filterPrs, filtersActive, renameInTagFilter, tagCounts, type Filters } from "../pages/inbox/model";
 import { makePr, NOW } from "../pages/inbox/testkit";
 import { expectAllHooked } from "../test/hooks";
 import { RowTags } from "./TagChips";
 import { TagFilter, type TagFilterValue } from "./TagFilter";
-import { popoverView, renameProblem, rowChips, tagError } from "./model";
+import { popoverView, renameProblem, rowChips, tagError, tagLength } from "./model";
 
 vi.mock("../keys/KeysProvider", () => ({ useScope: () => {}, useKeyHandlers: () => {} }));
 afterEach(cleanup);
@@ -47,12 +47,36 @@ describe("tag filter model", () => {
   });
 });
 
+describe("Tag filter follows a rename or delete", () => {
+  const f: Filters = { ...NO_FILTERS, tags: ["Urgent", "billing"], noTag: true };
+  it("a rename swaps the name, ignoring case", () => {
+    expect(renameInTagFilter(f, "urgent", "asap").tags).toEqual(["asap", "billing"]);
+    expect(renameInTagFilter(f, "URGENT", "Urgent!").noTag).toBe(true);
+  });
+  it("a delete drops the name", () => {
+    expect(renameInTagFilter(f, "urgent", null).tags).toEqual(["billing"]);
+    expect(filtersActive(renameInTagFilter({ ...NO_FILTERS, tags: ["x"] }, "x", null))).toBe(false);
+  });
+  it("renaming onto a tag already selected does not duplicate it", () => {
+    expect(renameInTagFilter(f, "urgent", "BILLING").tags).toEqual(["BILLING"]);
+  });
+  it("returns the same object when the filter does not name the tag", () => {
+    expect(renameInTagFilter(f, "other", "x")).toBe(f);
+  });
+});
+
 describe("tag rules", () => {
   it("1 to 32 characters once trimmed", () => {
     expect(tagError("  ")).toBe("empty");
     expect(tagError("a")).toBeNull();
     expect(tagError(` ${"x".repeat(32)} `)).toBeNull();
     expect(tagError("x".repeat(33))).toBe("long");
+  });
+  it("counts characters like the server (code points), not UTF-16 units", () => {
+    expect(tagLength("😀")).toBe(1);
+    expect(tagError("😀".repeat(32))).toBeNull();
+    expect(tagError("😀".repeat(33))).toBe("long");
+    expect(tagLength(" Über ")).toBe(4);
   });
   it("popover rows: create is last and current; an exact match is current and has no create row", () => {
     const known = ["billing", "security-review", "urgent"];

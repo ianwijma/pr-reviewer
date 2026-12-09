@@ -28,6 +28,7 @@ import {
   repoCounts,
   sectionCounts,
   snoozeChoices,
+  renameInTagFilter,
   tagCounts,
   truncatedNames,
   visiblePrs,
@@ -375,7 +376,12 @@ export function InboxPage() {
             </Popover.Portal>
           </Popover.Root>
 
-          <TagPopover open={tagOpen} onOpenChange={setTagOpen} anchor={tagAnchor} targets={tagTargets} alignOffset={150} />
+          <TagPopover open={tagOpen} onOpenChange={setTagOpen} anchor={tagAnchor}
+            targets={tagTargets}
+            alignOffset={150}
+            onRenamed={(from, to) => setBaseFilters((f) => renameInTagFilter(f, from, to))}
+            onDeleted={(tag) => setBaseFilters((f) => renameInTagFilter(f, tag, null))}
+          />
 
           <div className="bulkbar" role="toolbar" aria-label="Bulk actions" data-disabled="" data-prr="inbox.bulkbar">
             <b data-prr="inbox.bulkbar.count">0 selected</b>
