@@ -1,4 +1,6 @@
-import { useMemo, useState, type KeyboardEvent, type Ref } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useState, type KeyboardEvent, type Ref } from "react";
+import { fetchFileSides, useFileSides, type FileSidesRequest } from "../../api/hooks";
 import { DiffView, type DiffAnnotationInput, type DiffFile, type DiffViewHandle } from "../../diff/DiffView";
 import type { DiffLayout } from "../../generated/DiffLayout";
 import type { DiffRange } from "../../generated/DiffRange";
@@ -91,6 +93,7 @@ function Notice({ prr, tone, children }: { prr: string; tone?: "warn" | "bad"; c
 }
 
 export interface FilesTabProps {
+  prKey: string;
   detail: PrDetail;
   /** All files of the current range, prepared (whitespace transform applied). */
   prepared: PreparedFile[];
@@ -147,8 +150,40 @@ function threadCounts(threads: Thread[]): Record<string, number> {
 
 export function FilesTab(p: FilesTabProps) {
   const [railOpen, setRailOpen] = useState(true);
+  const qc = useQueryClient();
   const cur = p.current;
   const githubFilesUrl = `${p.detail.url}/files`;
+
+  // Contents of a file's two sides: the old side is the base, or the commit of my last review in the interdiff.
+  const oldSha = p.rangeKind === "sinceReview" && p.range?.fromSha ? p.range.fromSha : p.detail.baseSha;
+  const newSha = p.detail.headSha;
+  const prKey = p.prKey;
+  // Only when the reader expands hidden context (DiffView calls this lazily, once per file; react-query caches it).
+  const loadFiles = useCallback(
+    (f: DiffFile) => {
+      const req: FileSidesRequest = { path: f.path, oldPath: f.oldPath, status: f.status, oldSha, newSha };
+      return fetchFileSides(qc, prKey, req);
+    },
+    [qc, prKey, oldSha, newSha],
+  );
+
+  // Full-file view: per file, a toggle in the file header. Fetches only while it is on.
+  const [fullPaths, setFullPaths] = useState<ReadonlySet<string>>(new Set());
+  const curPath = cur?.file.path;
+  const canFull = !!cur && !cur.file.binary && !!cur.patch && cur.file.status !== "added" && cur.file.status !== "removed";
+  const fullOn = canFull && curPath !== undefined && fullPaths.has(curPath);
+  const sides = useFileSides(
+    prKey,
+    cur && curPath ? { path: curPath, oldPath: cur.file.oldPath, status: cur.file.status, oldSha, newSha } : undefined,
+    fullOn,
+  );
+  const fullFile = fullOn && sides.data && curPath ? { path: curPath, ...sides.data } : undefined;
+  const toggleFull = () => {
+    if (!curPath) return;
+    const next = new Set(fullPaths);
+    if (!next.delete(curPath)) next.add(curPath);
+    setFullPaths(next);
+  };
   // Memoized: DiffView re-parses and re-versions its items whenever these identities change.
   const diffFiles = useMemo<DiffFile[]>(() => {
     const out: DiffFile[] = [];
@@ -238,6 +273,8 @@ export function FilesTab(p: FilesTabProps) {
         ref={p.diffRef}
         files={diffFiles}
         layout={p.layout}
+        loadFiles={loadFiles}
+        fullFile={fullFile}
         continuous={p.continuous}
         currentPath={cur?.file.path}
         annotations={annotations}
@@ -329,6 +366,27 @@ export function FilesTab(p: FilesTabProps) {
                 <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="review.viewer.file-header.dismissed">changed since viewed</span>
               )}
               <span className="spacer flex-1" data-prr="review.viewer.file-header.spacer" />
+              {fullOn && sides.isError && (
+                <span data-text="secondary" style={{ fontSize: 12 }} role="status" data-prr="review.file.fullfile-error">
+                  Full file not available, showing the patch
+                </span>
+              )}
+              {canFull && (
+                <button
+                  type="button"
+                  className="btn sm soft"
+                  data-ui="button"
+                  data-variant="soft"
+                  data-size="sm"
+                  aria-pressed={fullOn}
+                  data-selected={fullOn ? "" : undefined}
+                  title="Show the whole file with the changes marked"
+                  onClick={toggleFull}
+                  data-prr="review.file.action.fullfile"
+                >
+                  {fullOn ? (sides.isPending ? "Loading file…" : "Changes only") : "Full file"}
+                </button>
+              )}
               <span data-text="secondary" style={{ fontSize: 12 }} data-prr="review.viewer.file-header.position">
                 File {p.currentIndex + 1} of {p.visible.length}
               </span>

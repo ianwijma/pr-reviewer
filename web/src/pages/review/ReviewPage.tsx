@@ -251,6 +251,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
       )}
       {tab === "files" && (
         <FilesTab
+          prKey={prKey}
           detail={detail}
           prepared={prepared}
           visible={visible}

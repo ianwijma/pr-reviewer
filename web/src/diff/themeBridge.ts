@@ -25,6 +25,8 @@ export const BASE_SHEET = `
   --diffs-bg-separator-override: var(--diff-hunk, var(--surface-2, transparent));
   color: var(--text, CanvasText);
 }
+/* The library pads the code block by its 8px block gap on top: blank space above the first row. */
+[data-code] { padding-top: 0; }
 [data-gutter], [data-gutter-buffer] { background-color: var(--gutter, var(--surface-2, transparent)); }
 [data-column-number] {
   background-color: var(--gutter, var(--surface-2, transparent));
@@ -46,6 +48,14 @@ export const BASE_SHEET = `
 [data-line-type="change-deletion"] [data-diff-span] { background-color: var(--diff-del-strong, var(--diff-del)); color: inherit; }
 [data-diff-span] { border-radius: 4px; padding: 0 1px; }
 [data-separator] { background-color: var(--diff-hunk, var(--surface-2)); color: var(--text-2, inherit); }
+[data-separator-wrapper], [data-separator-content] {
+  background-color: var(--diff-hunk, var(--surface-2, transparent));
+  color: var(--text-2, var(--gutter-text, inherit));
+  border-block: 1px solid var(--border, transparent);
+}
+[data-expand-button] { color: var(--text-2, inherit); background-color: var(--diff-hunk, var(--surface-2, transparent)); }
+[data-expand-button]:hover, [data-separator-content]:hover { color: var(--accent, var(--text, inherit)); background-color: var(--accent-bg, var(--surface-2, transparent)); }
+[data-separator-error] [data-separator-content] { color: var(--bad, red); }
 [data-selected-line][data-line]:not([data-line-type="change-addition"]):not([data-line-type="change-deletion"]) {
   background-color: var(--diff-sel, color-mix(in srgb, var(--accent) 17%, var(--surface)));
   box-shadow: inset 3px 0 0 var(--diff-sel-bar, var(--accent));

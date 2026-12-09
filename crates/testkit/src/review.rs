@@ -273,6 +273,80 @@ fn compare_answer(from: &str, to: &str) -> Option<(&'static str, Vec<FileSpec>)>
     }
 }
 
+// ---- file contents ----
+
+/// Full text of a file at a commit, for the paths that have a fixture. The text is built from the file's
+/// patch: hunk lines sit at their real line numbers and the gaps between hunks hold `unchanged line N`
+/// (N = the old line number, so both sides agree on every unchanged line).
+fn file_content(sha: &str, path: &str) -> Option<String> {
+    let old = match sha {
+        "0000000000000000000000000000000000000000" => true,
+        PR1_HEAD => false,
+        _ => return None,
+    };
+    (path == "crates/server/src/lib.rs").then(|| file_from_patch(P_SERVER_LIB, old))
+}
+
+fn file_from_patch(patch: &str, old_side: bool) -> String {
+    // Hunks as (old start, new start, old lines, new lines).
+    let mut hunks: Vec<(usize, usize, Vec<&str>, Vec<&str>)> = Vec::new();
+    for line in patch.lines() {
+        if let Some(h) = line.strip_prefix("@@ -") {
+            let h = h.split(" @@").next().unwrap_or(h);
+            let nums: Vec<usize> = h
+                .split(|c: char| !c.is_ascii_digit())
+                .filter(|s| !s.is_empty())
+                .filter_map(|s| s.parse().ok())
+                .collect();
+            // "a,b +c,d" or "a +c": the starts are the first number and the one after the old count.
+            let has_old_count = h.split(' ').next().is_some_and(|s| s.contains(','));
+            let new_start = if has_old_count { nums[2] } else { nums[1] };
+            hunks.push((nums[0], new_start, Vec::new(), Vec::new()));
+        } else if let Some(h) = hunks.last_mut() {
+            match line.as_bytes().first() {
+                // A blank context line may have lost its leading space in the fixture.
+                None => {
+                    h.2.push("");
+                    h.3.push("");
+                }
+                Some(b' ') => {
+                    h.2.push(&line[1..]);
+                    h.3.push(&line[1..]);
+                }
+                Some(b'-') => h.2.push(&line[1..]),
+                Some(b'+') => h.3.push(&line[1..]),
+                _ => {}
+            }
+        }
+    }
+    let mut out = String::new();
+    let mut cur = 1usize;
+    let mut delta = 0isize;
+    let gap = |out: &mut String, cur: usize, delta: isize| {
+        let n = cur.cast_signed() - delta;
+        let _ = writeln!(out, "// unchanged line {n}");
+    };
+    for (os, ns, old, new) in &hunks {
+        let start = if old_side { *os } else { *ns };
+        while cur < start {
+            gap(&mut out, cur, if old_side { 0 } else { delta });
+            cur += 1;
+        }
+        let lines = if old_side { old } else { new };
+        for l in lines {
+            out.push_str(l);
+            out.push('\n');
+        }
+        cur += lines.len();
+        delta = (ns + new.len()).cast_signed() - (os + old.len()).cast_signed();
+    }
+    for _ in 0..12 {
+        gap(&mut out, cur, if old_side { 0 } else { delta });
+        cur += 1;
+    }
+    out
+}
+
 // ---- HTTP plumbing ----
 
 fn respond(status: u16, body: &Value, remaining: u32) -> HttpMockResponse {
@@ -520,6 +594,33 @@ pub(crate) async fn mount(server: &MockServer) {
         })
         .await;
 
+    // FileContent (expand context, full-file view): only `crates/server/src/lib.rs` of sandbox #1 has content;
+    // every other path answers `object: null` (missing), so the UI falls back to the patch.
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query FileContent(");
+            then.respond_with(|req: &HttpMockRequest| {
+                let expr = body_json(req)["variables"]["expr"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_owned();
+                let object = expr
+                    .split_once(':')
+                    .and_then(|(sha, path)| file_content(sha, path));
+                let blob = object.map_or(Value::Null, |text| {
+                    json!({"text": text, "isBinary": false, "isTruncated": false, "byteSize": text.len()})
+                });
+                respond(
+                    200,
+                    &json!({"data": {"rateLimit": rate_limit(4976), "repository": {"object": blob}}}),
+                    4976,
+                )
+            });
+        })
+        .await;
+
     // REST: compare
     server
         .mock_async(|when, then| {
@@ -566,6 +667,20 @@ mod tests {
         assert!(lines < 1000, "{lines} patch lines");
         let (a, d) = count_changes("@@ -1 +1 @@\n-a\n+b\n+c");
         assert_eq!((a, d), (2, 1));
+    }
+
+    #[test]
+    fn file_sides_agree_outside_the_hunks() {
+        let old = file_content("0000000000000000000000000000000000000000", "crates/server/src/lib.rs").unwrap();
+        let new = file_content(PR1_HEAD, "crates/server/src/lib.rs").unwrap();
+        let (o, n): (Vec<_>, Vec<_>) = (old.lines().collect(), new.lines().collect());
+        // Hunk 2 of the patch: `-119,6 +122,7`; its first context line sits at those lines.
+        assert_eq!(o[118], n[121]);
+        // Hunk 1: the blank context line 30, then the added doc comment on line 31.
+        assert_eq!(n[29], "");
+        assert!(n[30].starts_with("/// How long"));
+        assert_eq!(n.len() - o.len(), 3 + 1 + 1 + 14);
+        assert!(file_content(PR1_HEAD, "nope.rs").is_none());
     }
 
     #[test]

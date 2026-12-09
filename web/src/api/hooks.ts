@@ -1,5 +1,7 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { DiffRangeKind } from "../generated/DiffRangeKind";
+import type { FileContent } from "../generated/FileContent";
+import type { FileStatus } from "../generated/FileStatus";
 import type { FilesResponse } from "../generated/FilesResponse";
 import type { LocalUpdate } from "../generated/LocalUpdate";
 import type { Settings } from "../generated/Settings";
@@ -9,6 +11,7 @@ import { api, ApiError, type WatchedReposBody } from "./client";
 export const queryKeys = {
   pr: (prKey: string) => ["pr", prKey] as const,
   prFiles: (prKey: string, headSha: string, range: DiffRangeKind) => ["prFiles", prKey, headSha, range] as const,
+  fileContent: (prKey: string, path: string, sha: string) => ["fileContent", prKey, path, sha] as const,
   state: ["state"] as const,
   inbox: ["inbox"] as const,
   settings: ["settings"] as const,
@@ -98,6 +101,60 @@ export const usePrFiles = (prKey: string, headSha: string | undefined, range: Di
     placeholderData: keepPreviousData,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
   });
+
+/** One file at one commit. Immutable (the sha pins it), so it is cached for good and never retried. */
+export const fileContentOptions = (prKey: string, path: string, sha: string) => ({
+  queryKey: queryKeys.fileContent(prKey, path, sha),
+  queryFn: () => api.fileContent(prKey, path, sha),
+  staleTime: Infinity,
+  gcTime: 5 * 60_000,
+  retry: false,
+});
+
+/** What the diff needs from a file's two sides. `null` text = the side does not exist (added / removed file). */
+export interface FileSides {
+  oldText: string | null;
+  newText: string | null;
+}
+
+export interface FileSidesRequest {
+  path: string;
+  oldPath?: string;
+  status: FileStatus;
+  /** Commit of the old side: the base, or the commit of the last review in the interdiff range. */
+  oldSha: string;
+  newSha: string;
+}
+
+/** Text of a fetched side, or an error when it cannot be shown (binary, too large, missing). */
+function sideText(c: FileContent): string {
+  if (c.text === undefined || c.text === null || c.binary || c.tooLarge) {
+    throw new Error(c.binary ? "binary" : c.tooLarge ? "too large" : "missing");
+  }
+  return c.text;
+}
+
+/** Fetch both sides of a file (one request for an added or removed file). Rejects when a side is unusable. */
+export async function fetchFileSides(qc: QueryClient, prKey: string, f: FileSidesRequest): Promise<FileSides> {
+  const get = async (path: string, sha: string) => sideText(await qc.fetchQuery(fileContentOptions(prKey, path, sha)));
+  const [oldText, newText] = await Promise.all([
+    f.status === "added" ? null : get(f.oldPath ?? f.path, f.oldSha),
+    f.status === "removed" ? null : get(f.path, f.newSha),
+  ]);
+  return { oldText, newText };
+}
+
+/** Both sides of a file, fetched only while `enabled` (the full-file view). `error` = fall back to the patch. */
+export function useFileSides(prKey: string, f: FileSidesRequest | undefined, enabled: boolean) {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: ["fileSides", prKey, f?.path, f?.oldPath, f?.status, f?.oldSha, f?.newSha] as const,
+    queryFn: () => fetchFileSides(qc, prKey, f!),
+    enabled: enabled && !!f,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
 
 /** Viewed toggle: optimistic update of every cached file list of the PR, rollback on error. */
 export function useSetViewed(prKey: string) {

@@ -195,6 +195,37 @@ test("Checks: failing first, then pending, then the rest; counts and test eviden
   await expect(q("review.evidence")).toContainText("No test changes");
 });
 
+test("diff: no gap above the first row, hunk separators, expand context and full file", async () => {
+  await openPr(1);
+  await tree("lib.rs").click();
+  const sep = page.locator("diffs-container [data-separator]");
+  await expect(sep.first()).toBeVisible();
+  // Hunk separators: one above the first hunk (lines 1-27 hidden) and one between hunks, with the hidden count.
+  await expect(sep.first()).toContainText("27 unmodified lines");
+  expect(await sep.count()).toBeGreaterThan(1);
+  // No blank space: the first row starts at the top edge of the scroll area.
+  const gap = await page.evaluate(() => {
+    const top = document.querySelector('[data-prr="review.viewer.diff"]')!.getBoundingClientRect().top;
+    const first = document.querySelector("diffs-container")!.shadowRoot!.querySelector("[data-separator], [data-line]")!;
+    return first.getBoundingClientRect().top - top;
+  });
+  expect(gap).toBeLessThanOrEqual(1);
+  // Expanding a separator fetches both file sides and reveals hidden lines.
+  await expect(page.locator("diffs-container").getByText("// unchanged line 27")).toHaveCount(0);
+  await page.locator("diffs-container [data-expand-button]").first().click();
+  await expect(page.locator("diffs-container").getByText("// unchanged line 27")).toBeVisible();
+  // Full file: the whole file with the changes marked, no separators.
+  await q("review.file.action.fullfile").click();
+  await expect(sep).toHaveCount(0);
+  await expect(page.locator("diffs-container").getByText("// unchanged line 1", { exact: true })).toBeVisible();
+  await expect(page.locator('diffs-container [data-line-type="change-addition"]').first()).toBeVisible();
+  // A file without fixture content falls back to the patch: the toggle reports it, the rows stay.
+  await tree("sync.rs").click();
+  await q("review.file.action.fullfile").click();
+  await expect(q("review.file.fullfile-error")).toBeVisible();
+  await expect(rows().first()).toBeVisible();
+});
+
 test("no console errors and no foreign requests", () => {
   expect(w.consoleErrors).toEqual([]);
   expect(w.foreignRequests).toEqual([]);

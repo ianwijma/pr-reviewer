@@ -3,9 +3,10 @@
  * Props and the ref API are ours, no library type leaks out. Virtualized through `CodeView`,
  * highlighted with the trimmed Shiki `prr` theme, themed through the bridge (themeBridge.ts).
  */
-import { parsePatchFiles } from "@pierre/diffs";
+import { parseDiffFromFile, parsePatchFiles } from "@pierre/diffs";
 import { CodeView } from "@pierre/diffs/react";
 import type { CodeViewHandle, CodeViewItem, DiffLineAnnotation } from "@pierre/diffs/react";
+import type { FileDiffContentsLoader } from "@pierre/diffs";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, type ReactNode, type Ref } from "react";
 import { langFor } from "./language";
 import { hunkStarts, toGitPatch, type DiffFile } from "./patch";
@@ -27,9 +28,22 @@ export interface DiffViewHandle {
   hunkCount(path: string): number;
 }
 
+/** Both sides of a file as text; `null` = the side does not exist (added / removed file). */
+export interface DiffFileSides {
+  oldText: string | null;
+  newText: string | null;
+}
+
 export interface DiffViewProps {
   files: DiffFile[];
   layout: "unified" | "split";
+  /**
+   * Fetches both sides of a file. Called lazily, only when the reader expands hidden context of that file.
+   * A rejection leaves the patch as is (the separator shows the error).
+   */
+  loadFiles?: (file: DiffFile) => Promise<DiffFileSides>;
+  /** Show this file whole, changes marked, from its full contents. */
+  fullFile?: { path: string } & DiffFileSides;
   /** Continuous scroll: every file is an item. Otherwise only `currentPath` is shown. */
   continuous: boolean;
   currentPath?: string;
@@ -64,11 +78,58 @@ function parseFile(file: DiffFile): Parsed | null {
   return parsed;
 }
 
-export function DiffView({ files, layout, continuous, currentPath, annotations, onVisibleFileChange, ref }: DiffViewProps) {
+/** A whole-file diff: every unchanged line is context, so nothing is collapsed. */
+const FULL_CONTEXT = 1_000_000;
+
+function parseFull(file: DiffFile, sides: DiffFileSides): Parsed | null {
+  try {
+    const lang = (file.lang ?? langFor(file.path)) as Parsed["lang"];
+    const parsed = parseDiffFromFile(
+      sides.oldText === null ? null : { name: file.oldPath ?? file.path, contents: sides.oldText },
+      sides.newText === null ? null : { name: file.path, contents: sides.newText },
+      { context: FULL_CONTEXT },
+    );
+    parsed.lang = lang;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Options of the library's CodeView. Hunk separators carry the hidden-line count and expand controls
+ * (`line-info`); the layout and item paddings are 0 so the first line sits right under the header
+ * (the library defaults add 8px + 8px above the first row).
+ */
+export function buildDiffOptions(o: { layout: "unified" | "split"; continuous: boolean; css: string; loadDiffFiles?: FileDiffContentsLoader }) {
+  return {
+    diffStyle: o.layout,
+    lineDiffType: "word" as const,
+    overflow: "scroll" as const,
+    theme: "prr",
+    themeType: "system" as const,
+    diffIndicators: "classic" as const,
+    hunkSeparators: "line-info" as const,
+    expansionLineCount: 20,
+    layout: { paddingTop: 0, paddingBottom: 8, gap: 8 },
+    itemMetrics: { paddingTop: 0 },
+    disableFileHeader: !o.continuous,
+    tokenizeMaxLineLength: 0,
+    unsafeCSS: o.css,
+    loadDiffFiles: o.loadDiffFiles,
+  };
+}
+
+export function DiffView({ files, layout, loadFiles, fullFile, continuous, currentPath, annotations, onVisibleFileChange, ref }: DiffViewProps) {
   const handle = useRef<CodeViewHandle<Meta, undefined> | null>(null);
   const css = useDiffThemeCss();
   const lastReported = useRef<string | undefined>(undefined);
   const version = useRef(0);
+  // The library keeps the first loader it was given per option set; read the latest props through refs.
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const loadRef = useRef(loadFiles);
+  loadRef.current = loadFiles;
 
   const current = files.find((f) => f.path === currentPath) ?? files[0];
 
@@ -77,7 +138,7 @@ export function DiffView({ files, layout, continuous, currentPath, annotations, 
     const shown = continuous ? files : current ? [current] : [];
     const out: CodeViewItem<Meta>[] = [];
     for (const f of shown) {
-      const fileDiff = parseFile(f);
+      const fileDiff = fullFile && fullFile.path === f.path ? (parseFull(f, fullFile) ?? parseFile(f)) : parseFile(f);
       if (!fileDiff) continue;
       const mine: DiffLineAnnotation<Meta>[] = (annotations ?? [])
         .filter((a) => a.path === f.path)
@@ -85,22 +146,29 @@ export function DiffView({ files, layout, continuous, currentPath, annotations, 
       out.push({ id: f.path, type: "diff", fileDiff, annotations: mine, version: version.current });
     }
     return out;
-  }, [files, current, continuous, annotations]);
+  }, [files, current, continuous, annotations, fullFile]);
 
+  const hasLoader = !!loadFiles;
   const options = useMemo(
-    () => ({
-      diffStyle: layout,
-      lineDiffType: "word" as const,
-      overflow: "scroll" as const,
-      theme: "prr",
-      themeType: "system" as const,
-      diffIndicators: "classic" as const,
-      hunkSeparators: "simple" as const,
-      disableFileHeader: !continuous,
-      tokenizeMaxLineLength: 0,
-      unsafeCSS: css,
-    }),
-    [layout, continuous, css],
+    () =>
+      buildDiffOptions({
+        layout,
+        continuous,
+        css,
+        loadDiffFiles: hasLoader
+          ? async (fileDiff) => {
+              const f = filesRef.current.find((x) => x.path === fileDiff.name);
+              const load = loadRef.current;
+              if (!f || !load) throw new Error("no contents for " + fileDiff.name);
+              const sides = await load(f);
+              return {
+                oldFile: sides.oldText === null ? null : { name: fileDiff.prevName ?? fileDiff.name, contents: sides.oldText },
+                newFile: { name: fileDiff.name, contents: sides.newText ?? "" },
+              };
+            }
+          : undefined,
+      }),
+    [layout, continuous, css, hasLoader],
   );
 
   useImperativeHandle(

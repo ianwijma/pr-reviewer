@@ -21,6 +21,8 @@ import { makePr } from "../inbox/testkit";
 // The real DiffView needs layout and a shadow DOM; the page logic does not. A light stand-in.
 const diffCalls: { props: DiffViewProps }[] = [];
 const scrolled: string[] = [];
+/** `sha:path` of every request to the file-content route. */
+const fileCalls: string[] = [];
 vi.mock("../../diff/DiffView", () => ({
   DiffView: (props: DiffViewProps & { ref?: Ref<DiffViewHandle> }) => {
     diffCalls.push({ props });
@@ -146,6 +148,8 @@ interface Opts {
   settings?: Partial<Settings>;
   path?: string;
   inboxPrs?: ReturnType<typeof makePr>[];
+  /** The file-content route answers "binary". */
+  fileBinary?: boolean;
   /** Override the paging numbers of the files response. */
   shown?: number;
   changedFiles?: number;
@@ -191,6 +195,14 @@ function renderReview(opts: Opts = {}) {
           };
           data = res;
         }
+      } else if (method === "GET" && path.startsWith(`${prPath}/file?`)) {
+        const sp = new URL(path, "http://x").searchParams;
+        const p = sp.get("path") ?? "";
+        const sha = sp.get("sha") ?? "";
+        fileCalls.push(`${sha}:${p}`);
+        data = opts.fileBinary
+          ? { path: p, sha, binary: true, tooLarge: false }
+          : { path: p, sha, text: `line 1 of ${p} at ${sha}\nline 2\n`, binary: false, tooLarge: false };
       } else if (method === "PUT" && path === `${prPath}/viewed`) {
         const b = body as { path: string; viewed: boolean };
         fileList = fileList.map((f) => (f.path === b.path ? { ...f, viewed: b.viewed ? "viewed" : "unviewed" } : f));
@@ -218,6 +230,7 @@ beforeEach(() => {
   document.documentElement.removeAttribute("data-theme");
   diffCalls.length = 0;
   scrolled.length = 0;
+  fileCalls.length = 0;
 });
 
 afterEach(() => {
@@ -294,6 +307,72 @@ describe("files tab", () => {
     press("u");
     await waitFor(() => expect(lastDiff().layout).toBe("split"));
     expect(calls.filter((c) => c.method === "PUT" && c.path === "/api/settings").pop()?.body).toMatchObject({ diffLayout: "split" });
+  });
+
+  describe("expand context and full file", () => {
+    const fullBtn = () => q("review.file.action.fullfile")[0];
+
+    it("does not fetch file contents on load; loadFiles fetches both sides lazily, base and head", async () => {
+      renderReview();
+      await loaded();
+      await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
+      expect(fileCalls).toEqual([]);
+      const f = lastDiff().files.find((x) => x.path === "src/app.ts")!;
+      const sides = await lastDiff().loadFiles!(f);
+      expect(sides.oldText).toBe("line 1 of src/app.ts at base000\nline 2\n");
+      expect(sides.newText).toBe("line 1 of src/app.ts at head111\nline 2\n");
+      expect(fileCalls.sort()).toEqual(["base000:src/app.ts", "head111:src/app.ts"]);
+    });
+
+    it("an added file has no old side, a renamed file reads the old side under its old path", async () => {
+      renderReview();
+      await loaded();
+      await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
+      const added = await lastDiff().loadFiles!({ path: "src/util.ts", status: "added", patch: "@@ -0,0 +1 @@\n+a\n" });
+      expect(added.oldText).toBeNull();
+      await lastDiff().loadFiles!({ path: "src/new.ts", oldPath: "src/old.ts", status: "renamed", patch: "" });
+      expect(fileCalls).toContain("base000:src/old.ts");
+      expect(fileCalls).toContain("head111:src/new.ts");
+    });
+
+    it("loadFiles rejects when a side is binary, so the patch stays", async () => {
+      renderReview({ fileBinary: true });
+      await loaded();
+      await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
+      await expect(lastDiff().loadFiles!(lastDiff().files[0]!)).rejects.toThrow("binary");
+    });
+
+    it("the full-file button fetches the current file and passes both sides to the diff", async () => {
+      renderReview();
+      await loaded();
+      await waitFor(() => expect(fullBtn()).toBeDefined());
+      expect(lastDiff().fullFile).toBeUndefined();
+      expect(fileCalls).toEqual([]);
+      fireEvent.click(fullBtn()!);
+      await waitFor(() => expect(lastDiff().fullFile).toBeDefined());
+      // The first file of the tree is the current one.
+      expect(lastDiff().fullFile).toMatchObject({ path: "docs/readme.md" });
+      expect(lastDiff().fullFile!.newText).toContain("at head111");
+      expect(fullBtn()!.getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(fullBtn()!);
+      await waitFor(() => expect(lastDiff().fullFile).toBeUndefined());
+    });
+
+    it("a failing fetch keeps the patch and says so", async () => {
+      renderReview({ fileBinary: true });
+      await loaded();
+      await waitFor(() => expect(fullBtn()).toBeDefined());
+      fireEvent.click(fullBtn()!);
+      await waitFor(() => expect(q("review.file.fullfile-error")).toHaveLength(1));
+      expect(lastDiff().fullFile).toBeUndefined();
+    });
+
+    it("an added file has no full-file button", async () => {
+      renderReview({ files: [file("src/util.ts", { status: "added", deletions: 0 })] });
+      await loaded();
+      await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
+      expect(fullBtn()).toBeUndefined();
+    });
   });
 
   it("clicking the viewed box toggles it and the progress follows", async () => {
