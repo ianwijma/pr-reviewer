@@ -608,8 +608,7 @@ async fn get_patch(
     note_budget(&st, &cx);
     match fetched {
         Ok(f) if f.too_large => {
-            st.review
-                .put_patch(cx.account_id, ck, PatchEntry::TooLarge);
+            st.review.put_patch(cx.account_id, ck, PatchEntry::TooLarge);
             Err(forge_error(ForgeError::DiffTooLarge))
         }
         Ok(f) => {
@@ -618,8 +617,7 @@ async fn get_patch(
             Ok(Json(f))
         }
         Err(ForgeError::DiffTooLarge) => {
-            st.review
-                .put_patch(cx.account_id, ck, PatchEntry::TooLarge);
+            st.review.put_patch(cx.account_id, ck, PatchEntry::TooLarge);
             Err(forge_error(ForgeError::DiffTooLarge))
         }
         Err(e) => Err(forge_error(e)),

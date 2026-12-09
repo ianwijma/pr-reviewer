@@ -8,8 +8,7 @@ use prr_bitbucket::{
 };
 use prr_core::model::{
     CheckState, CiState, DiffSide, FileStatus, Forge, Mergeable, MyState, NoiseKind, PrRef,
-    PrState, PrSummary, ReviewDecision, ReviewerState, Section, TaskState, TokenKind,
-    ViewedState,
+    PrState, PrSummary, ReviewDecision, ReviewerState, Section, TaskState, TokenKind, ViewedState,
 };
 use prr_forge::{ForgeAdapter, ForgeError, InboxQuery};
 use prr_testkit::FakeBitbucket;
@@ -70,7 +69,11 @@ async fn viewer_and_token_test() {
     assert_eq!(t.token_kind, TokenKind::ApiToken);
     assert!(t.missing_scopes.is_empty());
     assert_eq!(t.scopes_found.len(), 3);
-    assert!(t.optional_scopes.iter().any(|s| s.contains("write:pullrequest")));
+    assert!(
+        t.optional_scopes
+            .iter()
+            .any(|s| s.contains("write:pullrequest"))
+    );
 }
 
 #[tokio::test]
@@ -84,7 +87,10 @@ async fn read_only_token_passes_the_read_test() {
 async fn bad_token_is_token_invalid() {
     let fake = FakeBitbucket::start().await;
     let a = adapter_for(&fake.base_url(), INVALID_TOKEN);
-    assert!(matches!(a.test_token().await, Err(ForgeError::TokenInvalid)));
+    assert!(matches!(
+        a.test_token().await,
+        Err(ForgeError::TokenInvalid)
+    ));
     assert!(matches!(a.viewer().await, Err(ForgeError::TokenInvalid)));
 }
 
@@ -122,7 +128,12 @@ async fn repos_are_grouped_by_workspace() {
     assert_eq!(groups[0].owner, WORKSPACE);
     let names: Vec<&str> = groups[0].repos.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(names, vec!["api", "web"]);
-    assert!(groups[0].repos.iter().all(|r| r.private && r.owner == WORKSPACE));
+    assert!(
+        groups[0]
+            .repos
+            .iter()
+            .all(|r| r.private && r.owner == WORKSPACE)
+    );
 }
 
 #[tokio::test]
@@ -157,7 +168,11 @@ async fn inbox_sections() {
     assert!(b.estimated && b.forge == Forge::Bitbucket);
 
     // Merged api#4 is not open.
-    assert!(page.prs.iter().all(|p| p.pr_key != "bitbucket:bitbucket.org/prr-sandbox/api#4"));
+    assert!(
+        page.prs
+            .iter()
+            .all(|p| p.pr_key != "bitbucket:bitbucket.org/prr-sandbox/api#4")
+    );
     let api1 = by_key(&page.prs, "bitbucket:bitbucket.org/prr-sandbox/api#1");
     assert_eq!(
         api1.sections,
@@ -207,7 +222,10 @@ async fn failed_repo_is_reported_and_others_stay() {
         })
         .await
         .unwrap();
-    assert_eq!(page.failed_watched, vec![(WORKSPACE.to_owned(), "gone".to_owned())]);
+    assert_eq!(
+        page.failed_watched,
+        vec![(WORKSPACE.to_owned(), "gone".to_owned())]
+    );
     assert!(page.warnings.iter().any(|w| w.contains("gone")));
     assert!(page.prs.iter().any(|p| p.repo == "prr-sandbox/api"));
 }
@@ -267,7 +285,10 @@ async fn get_pr_maps_the_detail() {
     let (_f, a) = setup().await;
     let d = a.get_pr(&pr("api", 1)).await.unwrap();
     assert_eq!(d.node_id, "1");
-    assert_eq!(d.summary.pr_key, "bitbucket:bitbucket.org/prr-sandbox/api#1");
+    assert_eq!(
+        d.summary.pr_key,
+        "bitbucket:bitbucket.org/prr-sandbox/api#1"
+    );
     assert_eq!(d.summary.state, PrState::Open);
     assert_eq!(d.head_ref, "feature/refresh");
     assert_eq!(d.base_ref, "main");
@@ -276,7 +297,10 @@ async fn get_pr_maps_the_detail() {
     assert!(d.base_sha.starts_with("0f1e2d3c4b5a"));
     assert_eq!(d.summary.head_sha, d.head_sha);
     assert!(d.body.contains("Refreshes the session token"));
-    assert_eq!(d.url, "https://bitbucket.org/prr-sandbox/api/pull-requests/1");
+    assert_eq!(
+        d.url,
+        "https://bitbucket.org/prr-sandbox/api/pull-requests/1"
+    );
     assert_eq!(d.viewer, "prr-tester");
     assert_eq!(d.mergeable, Mergeable::Unknown);
     assert_eq!(d.review_decision, Some(ReviewDecision::ChangesRequested));
@@ -345,7 +369,10 @@ async fn threads_are_mapped_with_lines_sides_and_resolution() {
 
     // `to` only: right side, with the reply in the same thread.
     let t3 = t("3");
-    assert_eq!((t3.line, t3.side, t3.comments.len()), (Some(12), DiffSide::Right, 2));
+    assert_eq!(
+        (t3.line, t3.side, t3.comments.len()),
+        (Some(12), DiffSide::Right, 2)
+    );
     assert!(!t3.outdated && !t3.resolved);
     // `to` and `from`: the new side.
     let t6 = t("6");
@@ -411,15 +438,32 @@ async fn files_are_lazy_and_marked() {
     let (_f, a) = setup().await;
     let files = a.list_files(&pr("api", 1), "ignored").await.unwrap();
     assert_eq!(files.len(), 6);
-    assert!(files.iter().all(|f| f.lazy && f.patch.is_none() && !f.too_large));
-    assert!(files.iter().all(|f| f.viewed == ViewedState::Unviewed && f.blob_sha.is_none()));
-    let added = files.iter().find(|f| f.path == "src/auth/refresh.rs").unwrap();
-    assert_eq!((added.status, added.additions, added.deletions), (FileStatus::Added, 24, 0));
+    assert!(
+        files
+            .iter()
+            .all(|f| f.lazy && f.patch.is_none() && !f.too_large)
+    );
+    assert!(
+        files
+            .iter()
+            .all(|f| f.viewed == ViewedState::Unviewed && f.blob_sha.is_none())
+    );
+    let added = files
+        .iter()
+        .find(|f| f.path == "src/auth/refresh.rs")
+        .unwrap();
+    assert_eq!(
+        (added.status, added.additions, added.deletions),
+        (FileStatus::Added, 24, 0)
+    );
     let renamed = files.iter().find(|f| f.path == "src/util/mod.rs").unwrap();
     assert_eq!(renamed.status, FileStatus::Renamed);
     assert_eq!(renamed.old_path.as_deref(), Some("src/util.rs"));
     assert_eq!(renamed.noise, Some(NoiseKind::Rename));
-    let removed = files.iter().find(|f| f.path == "docs/old-notes.md").unwrap();
+    let removed = files
+        .iter()
+        .find(|f| f.path == "docs/old-notes.md")
+        .unwrap();
     assert_eq!(removed.status, FileStatus::Removed);
 }
 
@@ -435,13 +479,21 @@ async fn file_patch_returns_hunks_and_maps_555() {
     let (_f, a) = setup().await;
     let d = a.get_pr(&pr("api", 1)).await.unwrap();
     let f = a
-        .file_patch(&pr("api", 1), &d.head_sha, &d.base_sha, "src/auth/refresh.rs")
+        .file_patch(
+            &pr("api", 1),
+            &d.head_sha,
+            &d.base_sha,
+            "src/auth/refresh.rs",
+        )
         .await
         .unwrap();
     let patch = f.patch.unwrap();
     assert!(patch.starts_with("@@"));
     // Counted from the patch text (the fixture's hunk header says 24, its body has 25).
-    assert_eq!(f.additions as usize, patch.lines().filter(|l| l.starts_with('+')).count());
+    assert_eq!(
+        f.additions as usize,
+        patch.lines().filter(|l| l.starts_with('+')).count()
+    );
     assert!(f.additions > 0 && f.deletions == 0);
     assert!(!f.binary);
 

@@ -35,8 +35,7 @@ use crate::audit;
 use crate::review::{Ctx, ReviewCache, forge_error, note_budget};
 use crate::state::AppState;
 use crate::write::{
-    STALE_DRAFTS_MESSAGE, STALE_POSTING_SECS, head_changed, place, plural, review_action,
-    thread_of,
+    STALE_DRAFTS_MESSAGE, STALE_POSTING_SECS, head_changed, place, plural, review_action, thread_of,
 };
 
 /// Slack for the clock difference between this machine and the forge when comparing
@@ -67,7 +66,10 @@ impl Drop for RunGuard {
 
 /// Why a run stopped.
 enum Stop {
-    Failed { at: &'static str, message: String },
+    Failed {
+        at: &'static str,
+        message: String,
+    },
     /// The head moved before the verdict.
     HeadMoved,
 }
@@ -160,7 +162,10 @@ fn find_pr_comment(
     d.comments
         .iter()
         .find(|c| {
-            c.is_mine && c.created_at >= since && !used.contains(&c.id) && normalized(&c.body) == want
+            c.is_mine
+                && c.created_at >= since
+                && !used.contains(&c.id)
+                && normalized(&c.body) == want
         })
         .map(|c| c.id.clone())
 }
@@ -186,7 +191,10 @@ fn find_draft_comment(
         })
         .flat_map(|t| &t.comments)
         .find(|c| {
-            c.is_mine && c.created_at >= since && !used.contains(&c.id) && normalized(&c.body) == want
+            c.is_mine
+                && c.created_at >= since
+                && !used.contains(&c.id)
+                && normalized(&c.body) == want
         })
         .map(|c| c.id.clone())
 }
@@ -354,7 +362,13 @@ impl Run<'_> {
         if let Err(e) = self
             .st
             .db
-            .set_draft_state(d.id, DraftState::Posted, None, Some(remote), Timestamp::now())
+            .set_draft_state(
+                d.id,
+                DraftState::Posted,
+                None,
+                Some(remote),
+                Timestamp::now(),
+            )
             .await
         {
             tracing::warn!("could not mark a draft posted: {e}");
@@ -375,13 +389,19 @@ impl Run<'_> {
             } else {
                 (DraftState::Draft, None)
             };
-            if let Err(db) = self.st.db.set_draft_state(d.id, state, error, None, now).await {
+            if let Err(db) = self
+                .st
+                .db
+                .set_draft_state(d.id, state, error, None, now)
+                .await
+            {
                 tracing::warn!("could not reset a draft: {db}");
             }
         }
         self.failing_draft = Some((picked[i].id, message.clone()));
         let (action, summary) = draft_audit(&picked[i], "failed");
-        self.audit(action, summary, false, Some(&e.to_string())).await;
+        self.audit(action, summary, false, Some(&e.to_string()))
+            .await;
         Stop::Failed {
             at: "comment",
             message,
@@ -399,18 +419,20 @@ impl Run<'_> {
     ) -> Result<(), Stop> {
         match self.state_of(kind) {
             None | Some(SubmitStepState::Posted) => return Ok(()),
-            Some(SubmitStepState::Posting) => {
-                match self.lookup_pr_comment(&body).await {
-                    Ok(Some(remote)) => {
-                        self.used.insert(remote.clone());
-                        self.step_posted(kind, remote, AuditAction::CommentPr, label, "found")
-                            .await;
-                        return Ok(());
-                    }
-                    Ok(None) => {}
-                    Err(e) => return Err(self.step_failed(kind, AuditAction::CommentPr, label, &e).await),
+            Some(SubmitStepState::Posting) => match self.lookup_pr_comment(&body).await {
+                Ok(Some(remote)) => {
+                    self.used.insert(remote.clone());
+                    self.step_posted(kind, remote, AuditAction::CommentPr, label, "found")
+                        .await;
+                    return Ok(());
                 }
-            }
+                Ok(None) => {}
+                Err(e) => {
+                    return Err(self
+                        .step_failed(kind, AuditAction::CommentPr, label, &e)
+                        .await);
+                }
+            },
             Some(_) => {}
         }
         self.put(kind, SubmitStepState::Posting, None, None).await;
@@ -435,7 +457,9 @@ impl Run<'_> {
                     .await;
                 Ok(())
             }
-            Err(e) => Err(self.step_failed(kind, AuditAction::CommentPr, label, &e).await),
+            Err(e) => Err(self
+                .step_failed(kind, AuditAction::CommentPr, label, &e)
+                .await),
         }
     }
 
@@ -447,7 +471,8 @@ impl Run<'_> {
         label: &str,
         verb: &str,
     ) {
-        self.put(kind, SubmitStepState::Posted, Some(remote), None).await;
+        self.put(kind, SubmitStepState::Posted, Some(remote), None)
+            .await;
         self.posted += 1;
         let summary = if verb == "posted" {
             format!("{label} posted")
@@ -467,8 +492,13 @@ impl Run<'_> {
         let message = forge_message(e);
         self.put(kind, SubmitStepState::Failed, None, Some(message.clone()))
             .await;
-        self.audit(action, format!("{label} failed"), false, Some(&e.to_string()))
-            .await;
+        self.audit(
+            action,
+            format!("{label} failed"),
+            false,
+            Some(&e.to_string()),
+        )
+        .await;
         Stop::Failed {
             at: step_name(kind),
             message,
@@ -495,7 +525,11 @@ impl Run<'_> {
         // A verdict left in `posting` is simply sent again: approving twice is a no-op, and
         // there is no comment to look up.
         self.put(kind, SubmitStepState::Posting, None, None).await;
-        let r = self.cx.adapter.set_verdict(&self.cx.pr, self.verdict, true).await;
+        let r = self
+            .cx
+            .adapter
+            .set_verdict(&self.cx.pr, self.verdict, true)
+            .await;
         note_budget(self.st, self.cx);
         match r {
             Ok(()) => {
@@ -551,7 +585,9 @@ fn result_of(run: &Run<'_>, o: &Outcome<'_>, stop: Option<&Stop>) -> SubmitResul
         .collect();
     let (error, failed_at, head_moved) = match stop {
         None => (None, None, false),
-        Some(Stop::Failed { at, message }) => (Some(message.clone()), Some((*at).to_owned()), false),
+        Some(Stop::Failed { at, message }) => {
+            (Some(message.clone()), Some((*at).to_owned()), false)
+        }
         Some(Stop::HeadMoved) => (
             Some(crate::write::HEAD_CHANGED_MESSAGE.to_owned()),
             Some("verdict".to_owned()),
@@ -744,7 +780,10 @@ mod tests {
         assert_eq!(needed_kinds(ReviewVerdict::Comment, false), vec![]);
         assert_eq!(needed_kinds(ReviewVerdict::Comment, true), vec![Summary]);
         // Approve: the note always, next to a summary too.
-        assert_eq!(needed_kinds(ReviewVerdict::Approve, false), vec![Verdict, Note]);
+        assert_eq!(
+            needed_kinds(ReviewVerdict::Approve, false),
+            vec![Verdict, Note]
+        );
         assert_eq!(
             needed_kinds(ReviewVerdict::Approve, true),
             vec![Summary, Verdict, Note]
@@ -764,14 +803,20 @@ mod tests {
     fn dedupe_text_ignores_footer_and_file_prefix() {
         let a = disclosure::append("Looks off");
         assert_eq!(normalized(&a), "Looks off");
-        assert_eq!(normalized(&disclosure::append("(file) Looks off")), "Looks off");
+        assert_eq!(
+            normalized(&disclosure::append("(file) Looks off")),
+            "Looks off"
+        );
         assert_eq!(normalized(DISCLOSURE_NOTE), "");
     }
 
     #[test]
     fn run_id_carries_start_and_fingerprint() {
         let id = new_run_id(ReviewVerdict::Approve, "x");
-        assert!(id.ends_with(&format!("{:016x}", fingerprint(ReviewVerdict::Approve, "x"))));
+        assert!(id.ends_with(&format!(
+            "{:016x}",
+            fingerprint(ReviewVerdict::Approve, "x")
+        )));
         assert!(run_started(&id) > Timestamp::UNIX_EPOCH);
         assert_ne!(
             fingerprint(ReviewVerdict::Approve, "x"),

@@ -455,7 +455,8 @@ impl crate::db::Db {
             let mut st = c.prepare(
                 "SELECT path, head_sha_at_view FROM file_viewed WHERE pr_key = ?1 ORDER BY path",
             )?;
-            st.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+            st.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
         })
         .await
     }
@@ -503,8 +504,7 @@ impl crate::db::Db {
     pub async fn list_pr_tags(&self, pr_key: &str) -> crate::db::DbResult<Vec<String>> {
         let key = pr_key.to_owned();
         self.read(move |c| {
-            let mut st =
-                c.prepare("SELECT tag FROM pr_tag WHERE pr_key = ?1 ORDER BY rowid")?;
+            let mut st = c.prepare("SELECT tag FROM pr_tag WHERE pr_key = ?1 ORDER BY rowid")?;
             st.query_map([key], |r| r.get(0))?.collect()
         })
         .await
@@ -516,7 +516,8 @@ impl crate::db::Db {
     ) -> crate::db::DbResult<std::collections::HashMap<String, Vec<String>>> {
         self.read(|c| {
             let mut st = c.prepare("SELECT pr_key, tag FROM pr_tag ORDER BY rowid")?;
-            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let rows =
+                st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             let mut map: std::collections::HashMap<String, Vec<String>> =
                 std::collections::HashMap::new();
             for row in rows {
@@ -612,13 +613,15 @@ mod tests {
         db.set_pr_tags("k1", vec!["Zed".into(), "Alpha".into()], now)
             .await
             .unwrap();
-        db.set_pr_tags("k2", vec!["alpha".into()], now).await.unwrap();
+        db.set_pr_tags("k2", vec!["alpha".into()], now)
+            .await
+            .unwrap();
         assert_eq!(db.list_pr_tags("k1").await.unwrap(), ["Zed", "Alpha"]);
         let counts = db.tag_counts().await.unwrap();
         assert_eq!(counts.len(), 2);
         assert_eq!((counts[0].tag.as_str(), counts[0].count), ("Alpha", 2));
         db.set_pr_tags("k1", vec![], now).await.unwrap();
-        assert!(db.list_all_pr_tags().await.unwrap().get("k1").is_none());
+        assert!(!db.list_all_pr_tags().await.unwrap().contains_key("k1"));
     }
 
     #[test]

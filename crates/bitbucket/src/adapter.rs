@@ -176,7 +176,11 @@ impl ForgeAdapter for BitbucketAdapter {
             .clone()
             .ok_or_else(|| ForgeError::Decode("no account_id".into()))?;
         Ok(Viewer {
-            login: u.nickname.clone().or(u.display_name.clone()).unwrap_or_else(|| id.clone()),
+            login: u
+                .nickname
+                .clone()
+                .or(u.display_name.clone())
+                .unwrap_or_else(|| id.clone()),
             id,
             avatar_url: u.links.and_then(|l| l.avatar).and_then(|a| a.href),
         })
@@ -205,10 +209,9 @@ impl ForgeAdapter for BitbucketAdapter {
         match slugs.first() {
             Some(first) if plain_slug(first) => {
                 let path = format!("/repositories/{first}?pagelen=1&role=member");
-                self.client
-                    .get_json(&path)
-                    .await
-                    .map_err(|e| step_error("GET /repositories/{workspace}", SCOPE_REPOSITORY, e))?;
+                self.client.get_json(&path).await.map_err(|e| {
+                    step_error("GET /repositories/{workspace}", SCOPE_REPOSITORY, e)
+                })?;
             }
             _ => warnings.push("No workspaces found for this account".to_owned()),
         }

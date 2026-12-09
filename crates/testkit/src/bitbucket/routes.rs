@@ -9,9 +9,7 @@ use super::state::{
     MergeTask, NOW, PrData, State, WriteRecord, expand_hash, patch_fixture, repo_known, repos,
     since_view_diffstat, synthetic_patch, viewer, viewer_ref, workspaces,
 };
-use super::{
-    HUGE_FILE, READ_ONLY_TOKEN, VALID_TOKEN, VIEWER_ACCOUNT_ID, WORKSPACE, auth_header,
-};
+use super::{HUGE_FILE, READ_ONLY_TOKEN, VALID_TOKEN, VIEWER_ACCOUNT_ID, WORKSPACE, auth_header};
 
 type Resp = HttpMockResponse;
 
@@ -127,7 +125,9 @@ fn pct_decode(s: &str) -> String {
     while i < b.len() {
         if b[i] == b'%'
             && i + 2 < b.len()
-            && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
+            && let Some(v) = s
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
         {
             o.push(v);
             i += 3;
@@ -254,11 +254,9 @@ fn repo_route(st: &mut State, c: &Ctx, m: &str, repo: &str, rest: &[&str], body:
             200,
             &json!({ "type": "commit", "hash": expand_hash(hash) }),
         ),
-        ("GET", ["src", commit, file @ ..]) => text_out(
-            c,
-            200,
-            &format!("// {} at {commit}\n", file.join("/")),
-        ),
+        ("GET", ["src", commit, file @ ..]) => {
+            text_out(c, 200, &format!("// {} at {commit}\n", file.join("/")))
+        }
         (_, ["pullrequests", id, tail @ ..]) => {
             let Some(id) = pr_id(id) else {
                 return not_found(c, "Pull request");
@@ -360,11 +358,7 @@ fn pr_route(
             empty(c, 204)
         }
         ("GET", ["tasks"]) => paged(c, st.prs[&key].tasks.clone(), 10, 100),
-        ("GET", ["tasks", tid]) => match st.prs[&key]
-            .tasks
-            .iter()
-            .find(|t| id_is(t, tid))
-        {
+        ("GET", ["tasks", tid]) => match st.prs[&key].tasks.iter().find(|t| id_is(t, tid)) {
             Some(t) => json_out(c, 200, t),
             None => not_found(c, "Task"),
         },
@@ -374,11 +368,11 @@ fn pr_route(
                 return err(c, 400, "content.raw is required");
             };
             let comment = match body["comment"]["id"].as_u64() {
-                Some(cid) if d.comments.iter().any(|x| x["id"] == cid) => Some(
-                    json!({ "id": cid, "links": { "self": { "href": format!(
+                Some(cid) if d.comments.iter().any(|x| x["id"] == cid) => {
+                    Some(json!({ "id": cid, "links": { "self": { "href": format!(
                         "https://api.bitbucket.org/2.0/repositories/{WORKSPACE}/{repo}/pullrequests/{id}/comments/{cid}"
-                    ) } } }),
-                ),
+                    ) } } }))
+                }
                 Some(_) => return err(c, 400, "Comment does not exist"),
                 None => None,
             };
@@ -437,7 +431,11 @@ fn pr_route(
         ("GET", ["statuses"]) => paged(c, st.prs[&key].statuses.clone(), 10, 100),
         ("GET", ["commits"]) => paged(c, st.prs[&key].commits.clone(), 10, 100),
         ("POST", ["approve"]) => {
-            let p = set_my_state(st.prs.get_mut(&key).expect("checked"), true, Some("approved"));
+            let p = set_my_state(
+                st.prs.get_mut(&key).expect("checked"),
+                true,
+                Some("approved"),
+            );
             json_out(c, 200, &p)
         }
         ("DELETE", ["approve"]) => {
@@ -583,7 +581,9 @@ fn post_comment(d: &mut PrData, c: &Ctx, pr_id: u64, body: &Value, file_comments
     };
     let mut inline = body.get("inline").filter(|v| !v.is_null()).cloned();
     if let Some(i) = &inline {
-        let Some(obj) = i.as_object().filter(|o| o.get("path").is_some_and(Value::is_string))
+        let Some(obj) = i
+            .as_object()
+            .filter(|o| o.get("path").is_some_and(Value::is_string))
         else {
             return err(c, 400, "inline.path is required");
         };
@@ -609,7 +609,9 @@ fn post_comment(d: &mut PrData, c: &Ctx, pr_id: u64, body: &Value, file_comments
     let id = d.next_comment_id();
     let base = format!(
         "https://api.bitbucket.org/2.0/repositories/{WORKSPACE}/{}/pullrequests/{pr_id}/comments",
-        d.pr["destination"]["repository"]["name"].as_str().unwrap_or("api")
+        d.pr["destination"]["repository"]["name"]
+            .as_str()
+            .unwrap_or("api")
     );
     // A new comment is stamped with the real time (the fixtures use `NOW`), so "made since
     // this run began" lookups behave as on Bitbucket.
@@ -626,7 +628,8 @@ fn post_comment(d: &mut PrData, c: &Ctx, pr_id: u64, body: &Value, file_comments
         cm["inline"] = i;
     }
     if let Some(pid) = parent {
-        cm["parent"] = json!({ "id": pid, "links": { "self": { "href": format!("{base}/{pid}") } } });
+        cm["parent"] =
+            json!({ "id": pid, "links": { "self": { "href": format!("{base}/{pid}") } } });
     }
     d.comments.push(cm.clone());
     json_out(c, 201, &cm)
@@ -674,7 +677,10 @@ fn paged(c: &Ctx, values: Vec<Value>, default_len: usize, max_len: usize) -> Res
 /// Value of `key="..."` in a `q` filter.
 fn q_value(q: &str, key: &str) -> Option<String> {
     let i = q.find(key)?;
-    let rest = q[i + key.len()..].trim_start().strip_prefix('=')?.trim_start();
+    let rest = q[i + key.len()..]
+        .trim_start()
+        .strip_prefix('=')?
+        .trim_start();
     let rest = rest.strip_prefix('"')?;
     Some(rest[..rest.find('"')?].to_owned())
 }
@@ -738,11 +744,7 @@ fn list_prs(st: &State, c: &Ctx, repo: Option<&str>, author: Option<String>) -> 
         })
         .collect();
     if c.query.get("sort") == Some("-updated_on") {
-        rows.sort_by(|a, b| {
-            b["updated_on"]
-                .as_str()
-                .cmp(&a["updated_on"].as_str())
-        });
+        rows.sort_by(|a, b| b["updated_on"].as_str().cmp(&a["updated_on"].as_str()));
     }
     for pr in &mut rows {
         if let Some(o) = pr.as_object_mut() {
@@ -775,7 +777,9 @@ fn spec_diffstat(st: &State, c: &Ctx, repo: &str, spec: &str) -> Resp {
 }
 
 fn entry_path(e: &Value) -> Option<&str> {
-    e["new"]["path"].as_str().or_else(|| e["old"]["path"].as_str())
+    e["new"]["path"]
+        .as_str()
+        .or_else(|| e["old"]["path"].as_str())
 }
 
 fn patch_for(path: &str) -> String {

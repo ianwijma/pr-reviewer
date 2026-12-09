@@ -248,7 +248,13 @@ async fn approve_posts_in_order_with_audit_and_reviewed_head() {
     let paths: Vec<_> = w.iter().map(|(_, p)| p.as_str()).collect();
     assert_eq!(
         paths,
-        ["/comments", "/comments", "/comments", "/approve", "/comments"]
+        [
+            "/comments",
+            "/comments",
+            "/comments",
+            "/approve",
+            "/comments"
+        ]
     );
     let comments = env.fake.comments("api", 1);
     let new = &comments[before..];
@@ -330,7 +336,13 @@ async fn failed_draft_stops_and_retry_posts_only_the_rest() {
     let paths: Vec<_> = env.writes().into_iter().map(|(_, p)| p).collect();
     assert_eq!(
         paths,
-        ["/comments", "/comments", "/comments", "/approve", "/comments"]
+        [
+            "/comments",
+            "/comments",
+            "/comments",
+            "/approve",
+            "/comments"
+        ]
     );
     assert_eq!(comment_count(&env) - before, 4, "no duplicate comment");
     // The audit log has the failed attempt as well.
@@ -353,8 +365,14 @@ async fn failed_verdict_resumes_at_the_verdict() {
     assert_eq!(v["posted"], 2);
     let steps = env.db.list_submit_steps(KEY).await.unwrap();
     let state = |k| steps.iter().find(|s| s.kind == k).map(|s| s.state);
-    assert_eq!(state(SubmitStepKind::Summary), Some(SubmitStepState::Posted));
-    assert_eq!(state(SubmitStepKind::Verdict), Some(SubmitStepState::Failed));
+    assert_eq!(
+        state(SubmitStepKind::Summary),
+        Some(SubmitStepState::Posted)
+    );
+    assert_eq!(
+        state(SubmitStepKind::Verdict),
+        Some(SubmitStepState::Failed)
+    );
     assert_eq!(state(SubmitStepKind::Note), Some(SubmitStepState::Pending));
 
     let (_, v) = env.submit("approve", "Summary", &[d1], &head).await;
@@ -393,7 +411,11 @@ async fn crash_while_a_draft_was_posting_does_not_post_it_twice() {
     let (s, v) = env.submit("comment", "", &[id], &head).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["ok"], true, "{v}");
-    assert_eq!(env.fake.writes().len(), writes_before, "nothing was posted again");
+    assert_eq!(
+        env.fake.writes().len(),
+        writes_before,
+        "nothing was posted again"
+    );
     assert_eq!(comment_count(&env), comments_before);
     let draft = env.db.get_draft(id).await.unwrap().unwrap();
     assert_eq!(draft.state, DraftState::Posted);
@@ -468,7 +490,11 @@ async fn moved_head_stops_the_submit_and_retry() {
     let (s, v) = env.submit("approve", "", &[d1, d2], &head).await;
     assert_eq!(s, 409, "{v}");
     assert_eq!(v["code"], "headChanged");
-    assert_eq!(env.fake.writes().len(), writes, "nothing posted after the push");
+    assert_eq!(
+        env.fake.writes().len(),
+        writes,
+        "nothing posted after the push"
+    );
 
     // On the new head the left-over draft is stale until it is moved or discarded.
     let new_head = env.head().await;
@@ -505,7 +531,10 @@ async fn merge_refuses_a_moved_head_and_merges_the_expected_one() {
         .await;
     assert_eq!(s, 409, "{v}");
     assert_eq!(v["code"], "headChanged");
-    assert!(env.fake.writes().is_empty(), "the merge call was never made");
+    assert!(
+        env.fake.writes().is_empty(),
+        "the merge call was never made"
+    );
     assert_eq!(env.fake.pr("api", 1).unwrap()["state"], "OPEN");
 
     let live = env.head().await;
@@ -515,10 +544,9 @@ async fn merge_refuses_a_moved_head_and_merges_the_expected_one() {
     assert_eq!(s, 200, "{v}");
     assert_eq!(env.fake.pr("api", 1).unwrap()["state"], "MERGED");
     let rows = env.audit().await;
-    assert!(
-        rows.iter()
-            .any(|r| r["action"] == "pr.merge" && r["result"] == "failed" && r["forge"] == "bitbucket")
-    );
+    assert!(rows.iter().any(|r| r["action"] == "pr.merge"
+        && r["result"] == "failed"
+        && r["forge"] == "bitbucket"));
     assert!(
         rows.iter()
             .any(|r| r["action"] == "pr.merge" && r["result"] == "ok" && r["forge"] == "bitbucket")
@@ -535,14 +563,22 @@ async fn decline_and_withdraw_are_audited_on_bitbucket() {
     // Withdraw only what I hold.
     let url = format!("/api/prs/{}/withdraw", enc(KEY));
     let (s, v) = env.post(&url, &json!({"verdict": "requestChanges"})).await;
-    assert_eq!((s, v["code"].clone()), (409, json!("notWithdrawable")), "{v}");
+    assert_eq!(
+        (s, v["code"].clone()),
+        (409, json!("notWithdrawable")),
+        "{v}"
+    );
     let (s, v) = env.post(&url, &json!({"verdict": "approve"})).await;
     assert_eq!(s, 200, "{v}");
     let (s, v) = env.post(&url, &json!({"verdict": "approve"})).await;
     assert_eq!(s, 409, "{v}");
     let (s, _) = env.post(&url, &json!({"verdict": "comment"})).await;
     assert_eq!(s, 400);
-    assert!(env.writes().iter().any(|w| w.0 == "DELETE" && w.1 == "/approve"));
+    assert!(
+        env.writes()
+            .iter()
+            .any(|w| w.0 == "DELETE" && w.1 == "/approve")
+    );
 
     // Decline closes; reopen does not exist on Bitbucket.
     let state = format!("/api/prs/{}/state", enc(KEY));

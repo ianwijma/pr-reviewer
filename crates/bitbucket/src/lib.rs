@@ -11,7 +11,6 @@ pub mod wire;
 pub mod write;
 
 pub use adapter::BitbucketAdapter;
-pub use write::MergePoll;
 pub use client::{
     BITBUCKET_BUDGET_CAPACITY, BitbucketClient, Clock, DEFAULT_BASE_URL, NoSleepClock, Priority,
     TokioClock, pagelen,
@@ -20,3 +19,4 @@ pub use inbox::{
     MAX_REPOS_PER_CYCLE, RepoKey, RepoPlan, apply_last_reviewed, plan_repos, repo_cap,
 };
 pub use mapping::same_sha;
+pub use write::MergePoll;

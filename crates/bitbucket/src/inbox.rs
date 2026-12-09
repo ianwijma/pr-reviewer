@@ -8,9 +8,7 @@ use prr_core::model::{MyState, PrSummary, Section};
 use prr_forge::{ForgeError, ForgeResult};
 
 use crate::client::{BitbucketClient, pagelen};
-use crate::mapping::{
-    Extras, is_author, is_reviewer, map_summary, my_verdict, same_sha, ts,
-};
+use crate::mapping::{Extras, is_author, is_reviewer, map_summary, my_verdict, same_sha, ts};
 use crate::review::pct;
 use crate::wire::WirePr;
 
@@ -64,7 +62,8 @@ pub fn plan_repos(
         }
     }
     // Most recent activity first; unknown activity leads.
-    candidates.sort_by_key(|r| std::cmp::Reverse(activity.get(*r).copied().unwrap_or(Timestamp::MAX)));
+    candidates
+        .sort_by_key(|r| std::cmp::Reverse(activity.get(*r).copied().unwrap_or(Timestamp::MAX)));
     let n = candidates.len();
     let mut polled = Vec::new();
     if n > 0 && cap > 0 {

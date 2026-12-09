@@ -7,8 +7,7 @@ use prr_bitbucket::{BitbucketAdapter, BitbucketClient, MergePoll, NoSleepClock};
 use prr_core::disclosure::DISCLOSURE_NOTE;
 use prr_core::model::{CommentKind, DiffSide, Forge, PrRef, PrState, ReviewerState, TaskState};
 use prr_forge::{
-    CommentSubject, ForgeAdapter, ForgeError, MergeMethod, MergeRequest, NewComment,
-    ReviewVerdict,
+    CommentSubject, ForgeAdapter, ForgeError, MergeMethod, MergeRequest, NewComment, ReviewVerdict,
 };
 use prr_testkit::FakeBitbucket;
 use prr_testkit::bitbucket::{EMAIL, READ_ONLY_TOKEN, VALID_TOKEN, WORKSPACE};
@@ -90,7 +89,10 @@ async fn pr_comment_carries_the_disclosure_note() {
     // Already disclosed: no second note.
     let again = prr_core::disclosure::append("x");
     post(&a, comment(CommentSubject::Pr, &again)).await;
-    let raw = last_comment(&f)["content"]["raw"].as_str().unwrap().to_owned();
+    let raw = last_comment(&f)["content"]["raw"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert_eq!(raw.matches(DISCLOSURE_NOTE).count(), 1);
 }
 
@@ -131,7 +133,10 @@ async fn a_range_across_sides_is_refused_before_any_call() {
         start_side: Some(DiffSide::Left),
         ..line("src/a.rs", DiffSide::Right, 12, "x")
     };
-    let e = a.post_comment(&pr("api", 1), "1", "h", bad).await.unwrap_err();
+    let e = a
+        .post_comment(&pr("api", 1), "1", "h", bad)
+        .await
+        .unwrap_err();
     assert!(matches!(e, ForgeError::Http { status: 422, .. }));
     assert_eq!(f.write_attempts(), 0);
 }
@@ -143,7 +148,12 @@ async fn file_comment_uses_path_only_inline_when_accepted() {
     post(&a, file("src/a.rs", "whole file")).await;
     let w = f.writes();
     assert_eq!(w[0].body["inline"], json!({"path": "src/a.rs"}));
-    assert!(!w[0].body["content"]["raw"].as_str().unwrap().starts_with("(file)"));
+    assert!(
+        !w[0].body["content"]["raw"]
+            .as_str()
+            .unwrap()
+            .starts_with("(file)")
+    );
     assert!(a.caps().file_comments);
 }
 
@@ -154,8 +164,18 @@ async fn file_comment_falls_back_to_line_one_and_remembers() {
     post(&a, file("src/a.rs", "whole file")).await;
     let c = last_comment(&f);
     assert_eq!(c["inline"], json!({"path": "src/a.rs", "to": 1}));
-    assert!(c["content"]["raw"].as_str().unwrap().starts_with("(file) whole file"));
-    assert!(c["content"]["raw"].as_str().unwrap().ends_with(DISCLOSURE_NOTE));
+    assert!(
+        c["content"]["raw"]
+            .as_str()
+            .unwrap()
+            .starts_with("(file) whole file")
+    );
+    assert!(
+        c["content"]["raw"]
+            .as_str()
+            .unwrap()
+            .ends_with(DISCLOSURE_NOTE)
+    );
     assert!(!a.caps().file_comments);
     // One refused try, one post.
     assert_eq!(f.write_attempts(), 2);
@@ -164,7 +184,10 @@ async fn file_comment_falls_back_to_line_one_and_remembers() {
     f.allow_file_comments(true);
     post(&a, file("src/b.rs", "again")).await;
     assert_eq!(f.write_attempts(), 3);
-    assert_eq!(last_comment(&f)["inline"], json!({"path": "src/b.rs", "to": 1}));
+    assert_eq!(
+        last_comment(&f)["inline"],
+        json!({"path": "src/b.rs", "to": 1})
+    );
 }
 
 #[tokio::test]
@@ -173,7 +196,10 @@ async fn suggestion_is_a_labelled_code_block() {
     assert!(!a.caps().suggestions);
     let body = "Use this\n\n```suggestion\nlet x = 2;\n```";
     post(&a, line("src/a.rs", DiffSide::Right, 3, body)).await;
-    let raw = last_comment(&f)["content"]["raw"].as_str().unwrap().to_owned();
+    let raw = last_comment(&f)["content"]["raw"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert!(raw.starts_with("Use this\n\n**Suggested change**\n```rust\nlet x = 2;\n```"));
     assert!(!raw.contains("```suggestion"));
     assert!(raw.ends_with(DISCLOSURE_NOTE));
@@ -188,7 +214,12 @@ async fn replies_work_on_thread_roots_and_pr_level_comments() {
     let w = f.writes();
     assert_eq!(w[0].body["parent"], json!({"id": 3}));
     assert_eq!(w[1].body["parent"], json!({"id": 1}));
-    assert!(w[1].body["content"]["raw"].as_str().unwrap().ends_with(DISCLOSURE_NOTE));
+    assert!(
+        w[1].body["content"]["raw"]
+            .as_str()
+            .unwrap()
+            .ends_with(DISCLOSURE_NOTE)
+    );
     assert_ne!(inline_reply.id, pr_reply.id);
 
     // The read side shows the new PR-level reply with its parent.
@@ -205,7 +236,10 @@ async fn edit_and_delete_comment() {
     a.edit_comment(&pr("api", 1), &p.id, CommentKind::Issue, "second")
         .await
         .unwrap();
-    let raw = last_comment(&f)["content"]["raw"].as_str().unwrap().to_owned();
+    let raw = last_comment(&f)["content"]["raw"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert!(raw.starts_with("second") && raw.ends_with(DISCLOSURE_NOTE));
     a.delete_comment(&pr("api", 1), &p.id, CommentKind::Issue)
         .await
@@ -228,7 +262,11 @@ async fn resolve_and_unresolve_a_thread() {
     assert!(!d.threads.iter().find(|t| t.id == "3").unwrap().resolved);
     // Already in the wanted state: still fine.
     a.set_thread_resolved(&p, "3", false).await.unwrap();
-    let paths: Vec<String> = f.writes().iter().map(|w| format!("{} {}", w.method, w.path)).collect();
+    let paths: Vec<String> = f
+        .writes()
+        .iter()
+        .map(|w| format!("{} {}", w.method, w.path))
+        .collect();
     assert!(paths[0].ends_with("/comments/3/resolve") && paths[0].starts_with("POST"));
     assert!(paths[1].starts_with("DELETE"));
 }
@@ -263,11 +301,17 @@ fn my_state(f: &FakeBitbucket) -> Option<String> {
 async fn approve_request_changes_and_withdraw() {
     let (f, a) = setup().await;
     let p = pr("api", 1);
-    a.set_verdict(&p, ReviewVerdict::Approve, true).await.unwrap();
+    a.set_verdict(&p, ReviewVerdict::Approve, true)
+        .await
+        .unwrap();
     assert_eq!(my_state(&f).as_deref(), Some("approved"));
-    a.set_verdict(&p, ReviewVerdict::Approve, false).await.unwrap();
+    a.set_verdict(&p, ReviewVerdict::Approve, false)
+        .await
+        .unwrap();
     assert_eq!(my_state(&f), None);
-    a.set_verdict(&p, ReviewVerdict::RequestChanges, true).await.unwrap();
+    a.set_verdict(&p, ReviewVerdict::RequestChanges, true)
+        .await
+        .unwrap();
     assert_eq!(my_state(&f).as_deref(), Some("changes_requested"));
     let d = a.get_pr(&p).await.unwrap();
     assert!(
@@ -275,9 +319,15 @@ async fn approve_request_changes_and_withdraw() {
             .iter()
             .any(|r| r.is_me && r.state == ReviewerState::ChangesRequested)
     );
-    a.set_verdict(&p, ReviewVerdict::RequestChanges, false).await.unwrap();
+    a.set_verdict(&p, ReviewVerdict::RequestChanges, false)
+        .await
+        .unwrap();
     assert_eq!(my_state(&f), None);
-    let calls: Vec<String> = f.writes().iter().map(|w| format!("{} {}", w.method, w.path)).collect();
+    let calls: Vec<String> = f
+        .writes()
+        .iter()
+        .map(|w| format!("{} {}", w.method, w.path))
+        .collect();
     assert_eq!(calls.len(), 4);
     assert!(calls[0].starts_with("POST") && calls[0].ends_with("/approve"));
     assert!(calls[1].starts_with("DELETE") && calls[1].ends_with("/approve"));
@@ -314,7 +364,10 @@ async fn task_lifecycle_without_disclosure_note() {
     let (f, a) = setup().await;
     let p = pr("api", 1);
     let before = a.list_tasks(&p).await.unwrap().len();
-    let t = a.create_task(&p, "  Add a test  ", Some("3")).await.unwrap();
+    let t = a
+        .create_task(&p, "  Add a test  ", Some("3"))
+        .await
+        .unwrap();
     assert_eq!(t.body, "Add a test");
     assert_eq!(t.state, TaskState::Open);
     assert_eq!(t.comment_id.as_deref(), Some("3"));
@@ -334,7 +387,10 @@ async fn task_lifecycle_without_disclosure_note() {
 
     // No disclosure note anywhere on a task (decision 99).
     assert!(f.tasks("api", 1).iter().all(|x| {
-        !x["content"]["raw"].as_str().unwrap().contains("Posted with prr")
+        !x["content"]["raw"]
+            .as_str()
+            .unwrap()
+            .contains("Posted with prr")
     }));
 
     // Without a comment.
@@ -428,7 +484,9 @@ async fn merge_refuses_a_strategy_the_branch_does_not_allow_and_plain_rebase() {
     assert!(matches!(e, ForgeError::Http { status: 422, .. }));
     assert_eq!(f.write_attempts(), 0);
     // A merged PR cannot merge again: the forge's 400 comes through.
-    a.merge(&pr("api", 1), "1", merge_req(MergeMethod::Merge)).await.unwrap();
+    a.merge(&pr("api", 1), "1", merge_req(MergeMethod::Merge))
+        .await
+        .unwrap();
     let e = a
         .merge(&pr("api", 1), "1", merge_req(MergeMethod::Merge))
         .await
@@ -466,7 +524,12 @@ async fn fail_nth_write_fails_that_write_and_the_retry_succeeds() {
     f.fail_nth_write(Some(2));
     post(&a, line("src/a.rs", DiffSide::Right, 1, "one")).await;
     let e = a
-        .post_comment(&pr("api", 1), "1", "h", line("src/a.rs", DiffSide::Right, 2, "two"))
+        .post_comment(
+            &pr("api", 1),
+            "1",
+            "h",
+            line("src/a.rs", DiffSide::Right, 2, "two"),
+        )
         .await
         .unwrap_err();
     assert!(matches!(e, ForgeError::Http { status: 500, .. }), "{e:?}");

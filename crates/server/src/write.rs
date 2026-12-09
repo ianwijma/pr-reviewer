@@ -14,19 +14,18 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use prr_core::disclosure;
+use prr_core::model::Forge;
 use prr_core::model::{
     CommentKind, DiffSide, EditTaskInput, FileDiff, NewTaskInput, PrDetail, ReviewerState,
     ServerEvent, Task, TaskState,
 };
-use prr_core::model::Forge;
 use prr_core::write::{
     AuditAction, AuditResult, ClaimOutcome, Draft, DraftState, DraftSubject, NewDraft, ReviewDraft,
 };
 use prr_forge::wire::{
     BodyInput, ContentsWrite, DismissInput, EditCommentInput, MergeOptionsReply, MoveDraftsInput,
     MoveDraftsReply, NewCommentInput, NewDraftInput, PrStateAction, PrStateInput, ResolveInput,
-    ReviewDraftInput, SubmitItemResult, SubmitResult, SubmitReviewRequest, WithdrawInput,
-    WriteOk,
+    ReviewDraftInput, SubmitItemResult, SubmitResult, SubmitReviewRequest, WithdrawInput, WriteOk,
 };
 use prr_forge::{
     BranchOutcome, CommentSubject, FileContent, ForgeError, MergeMethod, MergeRequest,
@@ -282,7 +281,9 @@ async fn edit_task(
 ) -> ApiResult<Json<Task>> {
     check_id(&id, "task id")?;
     let (action, summary) = match (&input.state, &input.body) {
-        (Some(TaskState::Resolved), None) => (AuditAction::TaskResolve, format!("Task {id} resolved")),
+        (Some(TaskState::Resolved), None) => {
+            (AuditAction::TaskResolve, format!("Task {id} resolved"))
+        }
         (Some(TaskState::Open), None) => (AuditAction::TaskReopen, format!("Task {id} reopened")),
         (None, Some(body)) => {
             check_body(body)?;

@@ -34,7 +34,9 @@ async fn put_tags(
     let tags = normalize_tags(&input.tags).map_err(ApiError::bad_request)?;
     // Same reach as every PR route: only PRs of a connected account.
     context(&st, &key).await?;
-    st.db.set_pr_tags(&key, tags.clone(), Timestamp::now()).await?;
+    st.db
+        .set_pr_tags(&key, tags.clone(), Timestamp::now())
+        .await?;
     Ok(Json(PrTagsReply { tags }))
 }
 

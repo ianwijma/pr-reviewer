@@ -28,7 +28,8 @@ pub fn ts(s: Option<&str>) -> Timestamp {
 
 /// `owner/repo` of a `full_name`.
 pub fn split_full_name(full: &str) -> Option<(&str, &str)> {
-    full.split_once('/').filter(|(o, r)| !o.is_empty() && !r.is_empty())
+    full.split_once('/')
+        .filter(|(o, r)| !o.is_empty() && !r.is_empty())
 }
 
 /// Bitbucket gives short hashes in some places and full ones in others: two
@@ -139,9 +140,10 @@ pub fn my_verdict(pr: &WirePr, viewer_id: Option<&str>) -> Option<ReviewerState>
 /// Whether the viewer is on the reviewer list.
 pub fn is_reviewer(pr: &WirePr, viewer_id: Option<&str>) -> bool {
     pr.reviewers.iter().any(|u| is_me(Some(u), viewer_id))
-        || pr.participants.iter().any(|p| {
-            p.role.as_deref() == Some("REVIEWER") && is_me(p.user.as_ref(), viewer_id)
-        })
+        || pr
+            .participants
+            .iter()
+            .any(|p| p.role.as_deref() == Some("REVIEWER") && is_me(p.user.as_ref(), viewer_id))
 }
 
 pub fn is_author(pr: &WirePr, viewer_id: Option<&str>) -> bool {
@@ -194,7 +196,10 @@ pub fn review_decision(reviewers: &[Reviewer]) -> ReviewDecision {
         ReviewDecision::ChangesRequested
     } else if reviewers.iter().any(|r| r.state == ReviewerState::Approved) {
         ReviewDecision::Approved
-    } else if reviewers.iter().any(|r| r.state == ReviewerState::Requested) {
+    } else if reviewers
+        .iter()
+        .any(|r| r.state == ReviewerState::Requested)
+    {
         ReviewDecision::ReviewRequired
     } else {
         ReviewDecision::None
@@ -583,7 +588,10 @@ mod tests {
 
     #[test]
     fn same_sha_is_a_prefix_match() {
-        assert!(same_sha("a1b2c3d4e5f6", "a1b2c3d4e5f60000000000000000000000000000"));
+        assert!(same_sha(
+            "a1b2c3d4e5f6",
+            "a1b2c3d4e5f60000000000000000000000000000"
+        ));
         assert!(!same_sha("a1b2c3", "b1b2c3"));
         assert!(!same_sha("", "abc"));
     }
@@ -616,8 +624,14 @@ mod tests {
     fn anchor_skips_the_destination_commit() {
         let c = comment(json!({"id": 1, "links": {"code": {"href":
             "https://api.bitbucket.org/2.0/repositories/w/r/diff/9f8e7d6c5b4a..0f1e2d3c4b5a?path=x"}}}));
-        assert_eq!(comment_anchor(&c, "0f1e2d3c4b5a").as_deref(), Some("9f8e7d6c5b4a"));
-        assert_eq!(comment_anchor(&c, "9f8e7d6c5b4a").as_deref(), Some("0f1e2d3c4b5a"));
+        assert_eq!(
+            comment_anchor(&c, "0f1e2d3c4b5a").as_deref(),
+            Some("9f8e7d6c5b4a")
+        );
+        assert_eq!(
+            comment_anchor(&c, "9f8e7d6c5b4a").as_deref(),
+            Some("0f1e2d3c4b5a")
+        );
         assert_eq!(comment_anchor(&comment(json!({"id": 2})), "x"), None);
     }
 
@@ -626,15 +640,24 @@ mod tests {
         let cs = vec![
             comment(json!({"id": 1, "content": {"raw": "pr"}})),
             comment(json!({"id": 2, "parent": {"id": 1}, "content": {"raw": "reply"}})),
-            comment(json!({"id": 3, "inline": {"path": "a.rs", "to": 4}, "content": {"raw": "root"}})),
-            comment(json!({"id": 4, "parent": {"id": 3}, "inline": {"path": "a.rs", "to": 4},
-                "content": {"raw": "r"}})),
+            comment(
+                json!({"id": 3, "inline": {"path": "a.rs", "to": 4}, "content": {"raw": "root"}}),
+            ),
+            comment(
+                json!({"id": 4, "parent": {"id": 3}, "inline": {"path": "a.rs", "to": 4},
+                "content": {"raw": "r"}}),
+            ),
             comment(json!({"id": 5, "deleted": true, "inline": {"path": "a.rs", "to": 9}})),
-            comment(json!({"id": 6, "inline": {"path": "b.rs"}, "resolution": {"type": "x"},
-                "content": {"raw": "file"}})),
+            comment(
+                json!({"id": 6, "inline": {"path": "b.rs"}, "resolution": {"type": "x"},
+                "content": {"raw": "file"}}),
+            ),
         ];
         let (pr, threads) = build_threads(&cs, None, "");
-        assert_eq!(pr.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["1", "2"]);
+        assert_eq!(
+            pr.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["1", "2"]
+        );
         assert_eq!(threads.len(), 2);
         assert_eq!(threads[0].thread.id, "3");
         assert_eq!(threads[0].thread.comments.len(), 2);
@@ -665,7 +688,8 @@ mod tests {
 
     #[test]
     fn patch_hunks_strip_the_header_and_spot_binary() {
-        let d = "diff --git a/x b/x\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-a\n+b\n+c\n";
+        let d =
+            "diff --git a/x b/x\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-a\n+b\n+c\n";
         let (p, bin) = patch_hunks(d);
         assert!(!bin);
         let p = p.unwrap();

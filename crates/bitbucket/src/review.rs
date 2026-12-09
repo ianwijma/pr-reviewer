@@ -4,18 +4,16 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use prr_core::model::{
-    Caps, FileDiff, FileStatus, Forge, Mergeable, PrDetail, PrRef, ViewedState,
-};
+use prr_core::model::{Caps, FileDiff, FileStatus, Forge, Mergeable, PrDetail, PrRef, ViewedState};
 use prr_core::noise::is_test_path;
 use prr_forge::{FileContent, ForgeError, ForgeResult};
 use serde_json::Value;
 
 use crate::client::{BitbucketClient, pagelen};
 use crate::mapping::{
-    Extras, MERGE_CONFLICT, base_hash, build_threads, ci_state, count_lines,
-    diffstat_paths, head_hash, map_check, map_commit, map_diffstat, map_reviewers, map_summary,
-    mark_outdated, patch_hunks, review_decision, same_sha,
+    Extras, MERGE_CONFLICT, base_hash, build_threads, ci_state, count_lines, diffstat_paths,
+    head_hash, map_check, map_commit, map_diffstat, map_reviewers, map_summary, mark_outdated,
+    patch_hunks, review_decision, same_sha,
 };
 use crate::tasks::{map_tasks, open_count};
 use crate::wire::{WireComment, WireCommit, WireDiffstat, WirePr, WireStatus, WireTask};
@@ -97,13 +95,11 @@ pub async fn expand_hash(
     if let Some(full) = caches.hashes.lock().unwrap().get(&key) {
         return Ok(full.clone());
     }
-    let url = format!(
-        "{}/commit/{}?fields=hash",
-        repo_path(pr)?,
-        pct(short)
-    );
+    let url = format!("{}/commit/{}?fields=hash", repo_path(pr)?, pct(short));
     let full = match client.get_json(&url).await {
-        Ok(v) => decode::<WireCommit>(v)?.hash.unwrap_or_else(|| short.to_owned()),
+        Ok(v) => decode::<WireCommit>(v)?
+            .hash
+            .unwrap_or_else(|| short.to_owned()),
         Err(ForgeError::NotFound) => short.to_owned(),
         Err(e) => return Err(e),
     };
@@ -112,7 +108,11 @@ pub async fn expand_hash(
 }
 
 /// Current head (full hash) of the PR: one cheap call, plus one for a short hash.
-pub async fn head_sha(client: &BitbucketClient, caches: &Caches, pr: &PrRef) -> ForgeResult<String> {
+pub async fn head_sha(
+    client: &BitbucketClient,
+    caches: &Caches,
+    pr: &PrRef,
+) -> ForgeResult<String> {
     let v = client
         .get_json(&format!("{}?fields=source.commit.hash", pr_path(pr)?))
         .await?;
@@ -180,7 +180,11 @@ pub async fn compare(
 ) -> ForgeResult<(Vec<FileDiff>, String)> {
     let stat = diffstat_range(client, pr, from, to).await?;
     let files: Vec<FileDiff> = stat.iter().filter_map(map_diffstat).collect();
-    let status = if files.is_empty() { "identical" } else { "ahead" };
+    let status = if files.is_empty() {
+        "identical"
+    } else {
+        "ahead"
+    };
     Ok((files, status.to_owned()))
 }
 

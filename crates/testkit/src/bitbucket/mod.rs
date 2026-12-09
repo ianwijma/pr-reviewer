@@ -18,8 +18,8 @@ use tokio::net::TcpListener;
 mod routes;
 mod state;
 
-pub use state::WriteRecord;
 use state::State;
+pub use state::WriteRecord;
 
 /// Atlassian account email that goes with every canned token (Basic auth user name).
 pub const EMAIL: &str = "tester@example.invalid";

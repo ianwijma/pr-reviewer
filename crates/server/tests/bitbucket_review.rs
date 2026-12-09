@@ -302,12 +302,7 @@ impl ForgeAdapter for Fake {
         }
         Ok(Self::file(path, false))
     }
-    async fn changed_paths(
-        &self,
-        _pr: &PrRef,
-        _from: &str,
-        _to: &str,
-    ) -> ForgeResult<Vec<String>> {
+    async fn changed_paths(&self, _pr: &PrRef, _from: &str, _to: &str) -> ForgeResult<Vec<String>> {
         self.world.changed_calls.fetch_add(1, Ordering::SeqCst);
         Ok(self.world.changed.lock().unwrap().clone())
     }
@@ -405,7 +400,9 @@ async fn start() -> Env {
         world,
         _dir: dir,
     };
-    let (s, v) = env.post("/api/accounts/github", &json!({"token": "ghp_FAKE"})).await;
+    let (s, v) = env
+        .post("/api/accounts/github", &json!({"token": "ghp_FAKE"}))
+        .await;
     assert_eq!(s, 200, "{v}");
     let (s, v) = env
         .post(
@@ -535,7 +532,10 @@ async fn patch_route_fetches_once_per_head_and_path() {
     assert_eq!(env.world.patch_calls.load(Ordering::SeqCst), 2);
     // A path with odd characters round-trips.
     let (s, v) = env
-        .get(&format!("/api/prs/{}/files/patch?path=src%2Fa%20b.rs", enc(BB1)))
+        .get(&format!(
+            "/api/prs/{}/files/patch?path=src%2Fa%20b.rs",
+            enc(BB1)
+        ))
         .await;
     assert_eq!(s, 200);
     assert_eq!(v["path"], "src/a b.rs");
@@ -571,7 +571,10 @@ async fn patch_route_with_from_fetches_the_two_commit_diff_and_caches_it_apart()
     assert_eq!(env.world.patch_calls.load(Ordering::SeqCst), 2);
     // Not a sha.
     let (s, _) = env
-        .get(&format!("/api/prs/{}/files/patch?path=a.rs&from=a..b", enc(BB1)))
+        .get(&format!(
+            "/api/prs/{}/files/patch?path=a.rs&from=a..b",
+            enc(BB1)
+        ))
         .await;
     assert_eq!(s, 400);
 }
@@ -600,7 +603,11 @@ async fn too_large_diff_has_its_own_code_and_is_cached() {
     assert_eq!(v["error"], "Diff too large to show here");
     let (s, v) = env.get(&url).await;
     assert_eq!((s, v["code"].as_str()), (422, Some("diffTooLarge")));
-    assert_eq!(env.world.patch_calls.load(Ordering::SeqCst), 1, "555 cached");
+    assert_eq!(
+        env.world.patch_calls.load(Ordering::SeqCst),
+        1,
+        "555 cached"
+    );
 }
 
 // ---- local viewed ----
@@ -617,7 +624,11 @@ async fn local_viewed_marks_and_resets_on_changed_files() {
     assert_eq!(files[0], ("a.rs".into(), "viewed".into()));
     assert_eq!(files[1], ("b.rs".into(), "viewed".into()));
     assert_eq!(files[2], ("huge.txt".into(), "unviewed".into()));
-    assert_eq!(env.world.changed_calls.load(Ordering::SeqCst), 0, "same head");
+    assert_eq!(
+        env.world.changed_calls.load(Ordering::SeqCst),
+        0,
+        "same head"
+    );
 
     // New head; a.rs changed since.
     *env.world.head.lock().unwrap() = "head2".into();
@@ -659,7 +670,11 @@ async fn local_viewed_is_per_pr_and_github_keeps_its_native_state() {
         )
         .await;
     assert_eq!((s, v["viewed"].as_str()), (200, Some("viewed")));
-    assert_eq!(env.viewed_of(GH_KEY).await[0].1, "unviewed", "the fake lists unviewed");
+    assert_eq!(
+        env.viewed_of(GH_KEY).await[0].1,
+        "unviewed",
+        "the fake lists unviewed"
+    );
 }
 
 // ---- tags ----
@@ -712,7 +727,10 @@ async fn tags_crud_normalize_and_count() {
 
     // Replacing the list and clearing it.
     let (_, v) = env
-        .put(&format!("/api/prs/{}/tags", enc(BB1)), &json!({"tags": ["Later"]}))
+        .put(
+            &format!("/api/prs/{}/tags", enc(BB1)),
+            &json!({"tags": ["Later"]}),
+        )
         .await;
     assert_eq!(v["tags"], json!(["Later"]));
     env.put(&format!("/api/prs/{}/tags", enc(BB1)), &json!({"tags": []}))
@@ -739,7 +757,10 @@ async fn tags_are_validated() {
     // A PR the app does not know.
     let (s, _) = env
         .put(
-            &format!("/api/prs/{}/tags", enc("bitbucket:bitbucket.org/prr-sandbox/other#9")),
+            &format!(
+                "/api/prs/{}/tags",
+                enc("bitbucket:bitbucket.org/prr-sandbox/other#9")
+            ),
             &json!({"tags": ["a"]}),
         )
         .await;
@@ -749,12 +770,21 @@ async fn tags_are_validated() {
 #[tokio::test]
 async fn inbox_filters_by_repeatable_tag_any_match() {
     let env = start().await;
-    env.put(&format!("/api/prs/{}/tags", enc(BB1)), &json!({"tags": ["alpha"]}))
-        .await;
-    env.put(&format!("/api/prs/{}/tags", enc(BB2)), &json!({"tags": ["Beta", "gamma"]}))
-        .await;
-    env.put(&format!("/api/prs/{}/tags", enc(GH_KEY)), &json!({"tags": ["delta"]}))
-        .await;
+    env.put(
+        &format!("/api/prs/{}/tags", enc(BB1)),
+        &json!({"tags": ["alpha"]}),
+    )
+    .await;
+    env.put(
+        &format!("/api/prs/{}/tags", enc(BB2)),
+        &json!({"tags": ["Beta", "gamma"]}),
+    )
+    .await;
+    env.put(
+        &format!("/api/prs/{}/tags", enc(GH_KEY)),
+        &json!({"tags": ["delta"]}),
+    )
+    .await;
 
     let keys = |v: &Value| -> Vec<String> {
         let mut k: Vec<String> = v["prs"]
@@ -773,8 +803,11 @@ async fn inbox_filters_by_repeatable_tag_any_match() {
     let (_, any) = env.get("/api/inbox?tag=alpha&tag=beta").await;
     assert_eq!(keys(&any), [BB1, BB2]);
     // Spaces and encoding.
-    env.put(&format!("/api/prs/{}/tags", enc(BB2)), &json!({"tags": ["needs work"]}))
-        .await;
+    env.put(
+        &format!("/api/prs/{}/tags", enc(BB2)),
+        &json!({"tags": ["needs work"]}),
+    )
+    .await;
     let (_, enc_q) = env.get("/api/inbox?tag=Needs%20Work").await;
     assert_eq!(keys(&enc_q), [BB2]);
     let (_, none) = env.get("/api/inbox?tag=nothing").await;
@@ -798,7 +831,10 @@ async fn task_routes_round_trip_with_audit_rows() {
         .post(&base, &json!({"body": "Fix the thing", "commentId": "55"}))
         .await;
     assert_eq!(s, 200, "{t}");
-    assert_eq!((t["state"].as_str(), t["commentId"].as_str()), (Some("open"), Some("55")));
+    assert_eq!(
+        (t["state"].as_str(), t["commentId"].as_str()),
+        (Some("open"), Some("55"))
+    );
     let id = t["id"].as_str().unwrap().to_owned();
 
     // The detail lists it.
@@ -823,7 +859,13 @@ async fn task_routes_round_trip_with_audit_rows() {
     actions.reverse();
     assert_eq!(
         actions,
-        ["task.create", "task.resolve", "task.reopen", "task.edit", "task.delete"]
+        [
+            "task.create",
+            "task.resolve",
+            "task.reopen",
+            "task.edit",
+            "task.delete"
+        ]
     );
     for r in &rows {
         assert_eq!(r["forge"], "bitbucket");
@@ -842,11 +884,17 @@ async fn task_input_is_validated() {
     let (s, t) = env.post(&base, &json!({"body": "one"})).await;
     assert_eq!(s, 200);
     let item = format!("{base}/{}", t["id"].as_str().unwrap());
-    for bad in [json!({}), json!({"state": "open", "body": "x"}), json!({"body": ""})] {
+    for bad in [
+        json!({}),
+        json!({"state": "open", "body": "x"}),
+        json!({"body": ""}),
+    ] {
         let (s, _) = env.patch(&item, &bad).await;
         assert_eq!(s, 400, "{bad}");
     }
-    let (s, _) = env.patch(&format!("{base}/999"), &json!({"state": "resolved"})).await;
+    let (s, _) = env
+        .patch(&format!("{base}/999"), &json!({"state": "resolved"}))
+        .await;
     assert_eq!(s, 404);
 }
 
@@ -856,7 +904,9 @@ async fn tasks_are_not_available_without_the_cap() {
     let base = format!("/api/prs/{}/tasks", enc(GH_KEY));
     let (s, v) = env.post(&base, &json!({"body": "nope"})).await;
     assert_eq!((s, v["code"].as_str()), (404, Some("unsupported")));
-    let (s, _) = env.patch(&format!("{base}/1"), &json!({"state": "resolved"})).await;
+    let (s, _) = env
+        .patch(&format!("{base}/1"), &json!({"state": "resolved"}))
+        .await;
     assert_eq!(s, 404);
     let (s, _) = env.delete(&format!("{base}/1")).await;
     assert_eq!(s, 404);
@@ -868,7 +918,10 @@ async fn failed_task_write_is_audited_as_failed() {
     let env = start().await;
     env.world.fail_tasks.store(true, Ordering::SeqCst);
     let (s, v) = env
-        .post(&format!("/api/prs/{}/tasks", enc(BB1)), &json!({"body": "x"}))
+        .post(
+            &format!("/api/prs/{}/tasks", enc(BB1)),
+            &json!({"body": "x"}),
+        )
         .await;
     assert_eq!(s, 502, "{v}");
     let rows = env.audit().await;

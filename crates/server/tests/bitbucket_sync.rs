@@ -8,9 +8,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use prr_bitbucket::{BitbucketAdapter, BitbucketClient, NoSleepClock};
 use prr_core::db::{Db, NewAccount, NewWatchedRepo, PrLocal};
-use prr_core::model::{
-    BannerKind, BudgetLevel, Forge, MyState, RateBudget, Section, ServerEvent,
-};
+use prr_core::model::{BannerKind, BudgetLevel, Forge, MyState, RateBudget, Section, ServerEvent};
 use prr_core::secrets::{MemoryStore, SecretStore};
 use prr_server::factory::{AdapterFactory, Adapters, BitbucketSecret};
 use prr_server::inbox::apply_local;
@@ -142,7 +140,13 @@ async fn polls_every_120s_not_before() {
     assert!(status.synced_at.is_some());
     let b = status.budget_of(Forge::Bitbucket).unwrap();
     assert!(b.estimated);
-    assert!(!env.db.list_pr_cache(env.account_id).await.unwrap().is_empty());
+    assert!(
+        !env.db
+            .list_pr_cache(env.account_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 
     // 60 s later nothing is due.
     let wait = env
@@ -173,7 +177,10 @@ async fn repo_cap_fills_repo_caps_and_keeps_rows() {
     let status = env.ctx.status();
     assert_eq!(status.repo_caps.len(), 1);
     let cap = status.repo_caps[0];
-    assert_eq!((cap.forge, cap.polled, cap.total), (Forge::Bitbucket, 30, 45));
+    assert_eq!(
+        (cap.forge, cap.polled, cap.total),
+        (Forge::Bitbucket, 30, 45)
+    );
     let inbox = prr_server::inbox::build(
         &env.db.list_pr_cache(env.account_id).await.unwrap(),
         &[],
@@ -201,7 +208,11 @@ async fn token_401_shows_the_banner_and_pauses() {
     let wait = env.cycle(true, Instant::now(), &mut schedule).await;
     let banner = env.ctx.status().banner.expect("banner");
     assert_eq!(banner.kind, BannerKind::TokenInvalid);
-    assert!(banner.message.starts_with("Bitbucket token stopped working"));
+    assert!(
+        banner
+            .message
+            .starts_with("Bitbucket token stopped working")
+    );
     // No hammering with a dead token.
     assert!(wait >= Duration::from_secs(60 * 60), "{wait:?}");
 }

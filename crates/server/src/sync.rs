@@ -366,9 +366,8 @@ pub async fn run_cycle(
             .min()
             .unwrap_or(interval)
     };
-    let is_due = |schedule: &Schedule, f: &Forge| {
-        manual || schedule.due.get(f).is_none_or(|d| *d <= now)
-    };
+    let is_due =
+        |schedule: &Schedule, f: &Forge| manual || schedule.due.get(f).is_none_or(|d| *d <= now);
     if !accounts.iter().any(|(f, _)| is_due(schedule, f)) {
         return wait(schedule);
     }

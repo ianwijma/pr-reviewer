@@ -624,7 +624,14 @@ impl Db {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (pr_key, run_id, kind) DO UPDATE \
                  SET state = excluded.state, remote_id = excluded.remote_id, \
                  error = excluded.error",
-                params![key, run, enum_text(&kind), enum_text(&state), remote_id, error],
+                params![
+                    key,
+                    run,
+                    enum_text(&kind),
+                    enum_text(&state),
+                    remote_id,
+                    error
+                ],
             )
             .map(|_| ())
         })

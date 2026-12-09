@@ -169,7 +169,9 @@ fn line_inline(c: &NewComment) -> ForgeResult<Value> {
         .as_deref()
         .filter(|p| !p.is_empty())
         .ok_or_else(|| invalid("a line comment needs a path"))?;
-    let line = c.line.ok_or_else(|| invalid("a line comment needs a line"))?;
+    let line = c
+        .line
+        .ok_or_else(|| invalid("a line comment needs a line"))?;
     let side = c.side.unwrap_or(DiffSide::Right);
     let (key, start_key) = match side {
         DiffSide::Right => ("to", "start_to"),

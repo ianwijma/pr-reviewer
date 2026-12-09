@@ -21,6 +21,7 @@ import {
   REVIEW_TABS,
   applyPatches,
   lazyWanted,
+  needsPatch,
   filterFiles,
   isViewed,
   nextUnviewed,
@@ -153,7 +154,13 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   const lazy = useLazyPatches(prKey, detail.headSha, lazyWanted(order0, shown), sinceFrom);
   // The PR's own diff (base..head) still decides which lines take a comment: in the since range
   // only the shown file is fetched for it.
-  const lazyPr = useLazyPatches(prKey, detail.headSha, sinceFrom ? (shown ? [shown] : []) : [], undefined);
+  const shownInAll = allQ.data?.files.find((f) => f.path === shown);
+  const lazyPr = useLazyPatches(
+    prKey,
+    detail.headSha,
+    sinceFrom && shown && shownInAll && needsPatch(shownInAll) ? [shown] : [],
+    undefined,
+  );
   const lazyAll = sinceFrom ? lazyPr : lazy;
   const files = useMemo(() => applyPatches(listed0 ?? [], lazy.results), [listed0, lazy.results]);
   const allFiles = useMemo(() => applyPatches(allQ.data?.files ?? [], lazyAll.results), [allQ.data, lazyAll.results]);

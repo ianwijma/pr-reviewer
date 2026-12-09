@@ -106,8 +106,13 @@ async fn auth_add_bitbucket_through_the_factory() {
     let fake = FakeBitbucket::start().await;
     let dir = tempfile::tempdir().unwrap();
     let mut c = prr(dir.path(), "http://127.0.0.1:1");
-    c.env("PRR_BITBUCKET_API_URL", fake.base_url())
-        .args(["auth", "add", "bitbucket", "--email", EMAIL]);
+    c.env("PRR_BITBUCKET_API_URL", fake.base_url()).args([
+        "auth",
+        "add",
+        "bitbucket",
+        "--email",
+        EMAIL,
+    ]);
     let out = run(&mut c, &format!("{VALID_TOKEN}\n")).await;
     let t = text(&out);
     assert!(out.status.success(), "{t}");

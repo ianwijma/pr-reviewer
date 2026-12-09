@@ -391,10 +391,12 @@ impl BitbucketClient {
                 .send(Method::GET, &url, None, self.priority, true)
                 .await
             {
-                Err(ForgeError::Http { status: 400, message })
-                    if pages == 0
-                        && len > FALLBACK_PAGELEN
-                        && message.to_lowercase().contains("pagelen") =>
+                Err(ForgeError::Http {
+                    status: 400,
+                    message,
+                }) if pages == 0
+                    && len > FALLBACK_PAGELEN
+                    && message.to_lowercase().contains("pagelen") =>
                 {
                     if !self.inner.pagelen_logged.swap(true, Ordering::Relaxed) {
                         tracing::warn!(
@@ -573,7 +575,8 @@ impl BitbucketClient {
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_owned)
             };
-            let near = header("x-ratelimit-nearlimit").is_some_and(|v| v.eq_ignore_ascii_case("true"));
+            let near =
+                header("x-ratelimit-nearlimit").is_some_and(|v| v.eq_ignore_ascii_case("true"));
             let retry_after = header("retry-after")
                 .and_then(|v| v.trim().parse::<u64>().ok())
                 .map(Duration::from_secs);
@@ -654,11 +657,9 @@ fn decode_body(bytes: &[u8]) -> ForgeResult<Value> {
 
 /// Bitbucket error JSON, or plain text (a 429 body may be text).
 fn error_message(bytes: &[u8]) -> String {
-    let from_json = serde_json::from_slice::<WireError>(bytes).ok().and_then(|e| {
-        e.error
-            .and_then(|d| d.message.or(d.detail))
-            .or(e.message)
-    });
+    let from_json = serde_json::from_slice::<WireError>(bytes)
+        .ok()
+        .and_then(|e| e.error.and_then(|d| d.message.or(d.detail)).or(e.message));
     let text = from_json.unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned());
     text.chars().take(200).collect()
 }
@@ -672,13 +673,9 @@ mod tests {
 
     fn client(server: &MockServer) -> (BitbucketClient, Arc<NoSleepClock>) {
         let clock = Arc::new(NoSleepClock::default());
-        let c = BitbucketClient::with_clock(
-            Some(&server.base_url()),
-            "me@x.io",
-            "tok",
-            clock.clone(),
-        )
-        .unwrap();
+        let c =
+            BitbucketClient::with_clock(Some(&server.base_url()), "me@x.io", "tok", clock.clone())
+                .unwrap();
         (c, clock)
     }
 
@@ -762,7 +759,9 @@ mod tests {
             .await;
         let ok = server
             .mock_async(|when, then| {
-                when.method(M::GET).path("/stat").query_param("pagelen", "50");
+                when.method(M::GET)
+                    .path("/stat")
+                    .query_param("pagelen", "50");
                 then.status(200).json_body(json!({"values": ["a"]}));
             })
             .await;
@@ -852,7 +851,8 @@ mod tests {
         let m = server
             .mock_async(|when, then| {
                 when.method(M::GET).path("/slow");
-                then.status(429).body("Rate limit for this resource has been exceeded");
+                then.status(429)
+                    .body("Rate limit for this resource has been exceeded");
             })
             .await;
         let (c, clock) = client(&server);
@@ -888,7 +888,9 @@ mod tests {
         server
             .mock_async(|when, then| {
                 when.method(M::GET).path("/slow");
-                then.status(429).header("retry-after", "42").body("slow down");
+                then.status(429)
+                    .header("retry-after", "42")
+                    .body("slow down");
             })
             .await;
         let (c, clock) = client(&server);
