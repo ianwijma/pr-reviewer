@@ -14,6 +14,7 @@ repository = "https://github.com/ianwijma/pr-reviewer"
 # write `name.workspace = true`. Unused entries cost nothing.
 [workspace.dependencies]
 # internal crates
+prr-bitbucket = { path = "crates/bitbucket" }
 prr-core = { path = "crates/core" }
 prr-forge = { path = "crates/forge" }
 prr-github = { path = "crates/github" }
