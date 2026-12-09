@@ -2,6 +2,7 @@ query PrDetail($owner: String!, $name: String!, $number: Int!, $viewerLogin: Str
   viewer { login }
   rateLimit { cost remaining limit resetAt }
   repository(owner: $owner, name: $name) {
+    viewerPermission
     pullRequest(number: $number) {
       id
       number

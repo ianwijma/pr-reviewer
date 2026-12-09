@@ -3,4 +3,8 @@ import type { AccountView } from "./AccountView";
 import type { SecretStoreKind } from "./SecretStoreKind";
 import type { Settings } from "./Settings";
 
-export type AppState = { accounts: Array<AccountView>, watchedRepoCount: number, settings: Settings, secretStore: SecretStoreKind, secretWarning?: string, };
+export type AppState = { accounts: Array<AccountView>, watchedRepoCount: number, settings: Settings, secretStore: SecretStoreKind, secretWarning?: string, 
+/**
+ * Appended to everything prr posts (without the `---` separator).
+ */
+disclosureNote: string, };

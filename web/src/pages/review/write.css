@@ -1,0 +1,80 @@
+/* Submit review and merge dialogs LAYOUT only, ported from the <style> blocks of docs/designs/confirm.html,
+   confirm-progress.html, merge.html and merge-blocked.html (same method as review.css).
+   Colours, surfaces, radii and shadows come from the theme layers (base.css hooks for these screens).
+   Every rule is scoped to `.wdlg` because the mockup class names (.inp, .cbx, .opt, .sum) exist globally.
+   Unlayered on purpose, like the mockup CSS. */
+.wscrim { position: fixed; inset: 0; z-index: 20; }
+.wstage { position: fixed; inset: 0; z-index: 25; display: flex; padding: 40px 36px; align-items: flex-start; justify-content: center; pointer-events: none; }
+.wstage .modal { position: static; transform: none; max-width: 100%; max-height: calc(100vh - 80px); display: flex; flex-direction: column; pointer-events: auto; outline: 0; }
+.wdlg.submit { width: 760px; }
+.wdlg.merge { width: 680px; }
+.wdlg .dh { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); flex: none; }
+.wdlg .dh h2 { font-size: 15px; }
+.wdlg .db { padding: 12px 16px; display: grid; gap: 10px; overflow: auto; min-height: 0; align-content: start; }
+.wdlg.merge .db { gap: 12px; }
+.wdlg .df { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); flex: none; }
+.wdlg .lbl { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.wdlg .verd { display: flex; gap: 8px; }
+.wdlg .vo { flex: 1; padding: 6px 10px; display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; text-align: left; }
+.wdlg .vo[data-disabled] { cursor: not-allowed; opacity: .55; }
+.wdlg .vo .radio { width: 14px; height: 14px; border: 2px solid currentColor; flex: none; }
+.wdlg .vo .kbd { margin-left: auto; }
+.wdlg .box { padding: 7px 10px; min-height: 52px; display: block; width: 100%; background: transparent; color: inherit; font: inherit; resize: vertical; outline: 0; }
+.wdlg textarea.box:focus-visible, .wdlg input.inp:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wdlg.merge .box { min-height: 84px; font-family: var(--mono); font-size: 12px; line-height: 1.55; white-space: pre-wrap; }
+.wdlg .disclosure { font-style: italic; font-size: 12px; margin-top: 4px; }
+.wdlg .dr { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid transparent; margin-bottom: 4px; cursor: pointer; width: 100%; text-align: left; background: transparent; color: inherit; font: inherit; }
+.wdlg .dr .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wdlg .cbx { width: 14px; height: 14px; display: grid; place-items: center; font-size: 10px; flex: none; border: 1px solid var(--border-strong, var(--border)); }
+.wdlg .cbx:not([data-checked]) { background: transparent; color: transparent; }
+.wdlg .order { border: 1px solid transparent; padding: 6px 10px; display: grid; gap: 3px; }
+.wdlg .order > div { display: flex; gap: 8px; align-items: center; }
+.wdlg .order .n { width: 18px; height: 18px; display: grid; place-items: center; font-weight: 700; font-size: 11px; flex: none; }
+.wdlg .order .hl { padding: 2px 4px; margin: 0 -4px; }
+.wdlg .hint { font-size: 12px; margin-top: 4px; }
+
+/* progress / result view (confirm-progress.html) */
+.wdlg .sum { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.wdlg .bar { height: 6px; overflow: hidden; flex: 1; }
+.wdlg .bar i { display: block; height: 100%; }
+.wdlg .list { display: grid; gap: 6px; }
+.wdlg .it { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid transparent; }
+.wdlg .it .n { width: 22px; height: 22px; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+.wdlg .it .t { min-width: 0; }
+.wdlg .it .t b { display: block; font-size: 13px; }
+.wdlg .it .t span { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wdlg .it .r { display: flex; align-items: center; gap: 8px; }
+.wdlg [data-tone="bad"].it { background: var(--bad-bg); }
+.wdlg [data-tone="bad"].it .n { color: var(--bad); }
+
+/* merge (merge.html, merge-blocked.html) */
+.wdlg .strat { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wdlg.merge .vo { padding: 7px 10px; align-items: flex-start; gap: 10px; flex: initial; }
+.wdlg.merge .vo .radio { margin-top: 3px; }
+.wdlg.merge .vo b { display: block; font-weight: 600; }
+.wdlg.merge .vo small { display: block; font-size: 12px; font-weight: 400; }
+.wdlg .inp { font-family: var(--font); font-size: 13px; padding: 6px 10px; display: block; width: 100%; margin-bottom: 6px; background: transparent; color: inherit; outline: 0; }
+.wdlg .opts { display: grid; gap: 2px; }
+.wdlg .opt { padding: 4px 0; display: flex; align-items: center; gap: 10px; }
+.wdlg .opt .d { flex: 1; }
+.wdlg .opt .d small { display: block; font-size: 12px; }
+.wdlg .opt .toggle { border: 0; padding: 0; }
+.wdlg .gate { border: 1px solid var(--border); }
+.wdlg .gate > div { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--border); }
+.wdlg .gate > div:last-child { border-bottom: 0; }
+.wdlg .gate > [data-tone="bad"] { background: var(--bad-bg); }
+.wdlg .gate > [data-tone="warn"] .ci { color: var(--warn, var(--text-2)); }
+
+/* small confirm popover of the More menu */
+.moremenu { display: grid; gap: 4px; min-width: 220px; padding: 6px; }
+.moremenu .mi { display: flex; align-items: center; gap: 8px; text-align: left; padding: 5px 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; border: 0; }
+.moremenu .mi:hover, .moremenu .mi:focus-visible { background: var(--sel-bg); }
+.moremenu .ask { padding: 6px 8px; display: grid; gap: 6px; font-size: 12px; }
+.moremenu .ask .row { display: flex; gap: 6px; }
+.moremenu .ask textarea { min-height: 64px; padding: 6px 8px; background: transparent; color: inherit; font: inherit; resize: vertical; outline: 0; width: 100%; }
+
+/* stale drafts banner above the tray (decision 92) */
+.banner.stale { align-items: flex-start; border-radius: 0; }
+.banner.stale .t { display: grid; gap: 2px; line-height: 1.45; }
+.banner.stale .list { margin: 2px 0; padding: 0; list-style: none; max-height: 96px; overflow: auto; font-size: 12px; }
+.banner.stale .list li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

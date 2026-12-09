@@ -1,0 +1,5 @@
+mutation DeleteRef($ref: ID!) {
+  deleteRef(input: { refId: $ref }) {
+    clientMutationId
+  }
+}

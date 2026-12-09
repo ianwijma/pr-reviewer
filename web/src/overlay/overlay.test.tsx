@@ -20,10 +20,10 @@ async function openOverlay() {
 }
 
 describe("shortcut overlay", () => {
-  it("lists the Global, Inbox and PR review groups from the registry, later keys marked", async () => {
+  it("lists the Global, Inbox, Audit log and PR review groups from the registry, later keys marked", async () => {
     const dialog = await openOverlay();
     const titles = Array.from(dialog.querySelectorAll('[data-prr="shortcuts.group.title"]')).map((e) => e.textContent);
-    expect(titles).toEqual(["Global", "Inbox", "PR review"]);
+    expect(titles).toEqual(["Global", "Inbox", "Audit log", "PR review"]);
     expect(dialog.querySelectorAll('[data-prr="shortcuts.group.row"]')).toHaveLength(shortcuts.length);
     const laterCount = shortcuts.filter((s) => s.later).length;
     expect(dialog.querySelectorAll('[data-prr="shortcuts.group.row.later"]')).toHaveLength(laterCount);

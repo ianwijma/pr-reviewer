@@ -7,6 +7,8 @@ import { LiveStore } from "../../api/events";
 import { App } from "../../App";
 import type { DiffViewHandle, DiffViewProps } from "../../diff/DiffView";
 import type { Check } from "../../generated/Check";
+import type { Comment } from "../../generated/Comment";
+import type { Draft } from "../../generated/Draft";
 import type { FileDiff } from "../../generated/FileDiff";
 import type { FilesResponse } from "../../generated/FilesResponse";
 import type { PrDetail } from "../../generated/PrDetail";
@@ -21,6 +23,8 @@ import { makePr } from "../inbox/testkit";
 // The real DiffView needs layout and a shadow DOM; the page logic does not. A light stand-in.
 const diffCalls: { props: DiffViewProps }[] = [];
 const scrolled: string[] = [];
+/** `sha:path` of every request to the file-content route. */
+const fileCalls: string[] = [];
 vi.mock("../../diff/DiffView", () => ({
   DiffView: (props: DiffViewProps & { ref?: Ref<DiffViewHandle> }) => {
     diffCalls.push({ props });
@@ -35,6 +39,11 @@ vi.mock("../../diff/DiffView", () => ({
           <pre key={f.path} data-prr="review.viewer.diff.fake.file" data-path={f.path}>
             {f.patch}
           </pre>
+        ))}
+        {(props.annotations ?? []).map((a, i) => (
+          <div key={i} data-prr="review.viewer.diff.fake.annotation" data-path={a.path} data-line={a.line} data-side={a.side}>
+            {a.node}
+          </div>
         ))}
       </div>
     );
@@ -57,8 +66,9 @@ const NOW = Date.now();
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
 
 const author = { login: "octo", isBot: false, avatarUrl: null };
-const comment = (id: string, body: string, ago: number) => ({
+const comment = (id: string, body: string, ago: number): Comment => ({
   id,
+  kind: "review",
   author,
   body,
   createdAt: iso(ago),
@@ -135,6 +145,7 @@ const detail = (over: Partial<PrDetail> = {}): PrDetail => ({
   changedFiles: 5,
   url: PR.url,
   viewer: "octo",
+  canDismiss: false,
   ...over,
 });
 
@@ -146,6 +157,10 @@ interface Opts {
   settings?: Partial<Settings>;
   path?: string;
   inboxPrs?: ReturnType<typeof makePr>[];
+  /** Answer of GET .../drafts. */
+  drafts?: Draft[];
+  /** The file-content route answers "binary". */
+  fileBinary?: boolean;
   /** Override the paging numbers of the files response. */
   shown?: number;
   changedFiles?: number;
@@ -191,6 +206,18 @@ function renderReview(opts: Opts = {}) {
           };
           data = res;
         }
+      } else if (method === "GET" && path.startsWith(`${prPath}/file?`)) {
+        const sp = new URL(path, "http://x").searchParams;
+        const p = sp.get("path") ?? "";
+        const sha = sp.get("sha") ?? "";
+        fileCalls.push(`${sha}:${p}`);
+        data = opts.fileBinary
+          ? { path: p, sha, binary: true, tooLarge: false }
+          : { path: p, sha, text: `line 1 of ${p} at ${sha}\nline 2\n`, binary: false, tooLarge: false };
+      } else if (method === "GET" && path === `${prPath}/drafts`) {
+        data = opts.drafts ?? [];
+      } else if (method === "POST" && path === `${prPath}/drafts`) {
+        data = { id: 1, prKey: KEY, ...(body as object), origin: "human", headSha: "head111", state: "draft", createdAt: iso(0), updatedAt: iso(0) };
       } else if (method === "PUT" && path === `${prPath}/viewed`) {
         const b = body as { path: string; viewed: boolean };
         fileList = fileList.map((f) => (f.path === b.path ? { ...f, viewed: b.viewed ? "viewed" : "unviewed" } : f));
@@ -218,6 +245,7 @@ beforeEach(() => {
   document.documentElement.removeAttribute("data-theme");
   diffCalls.length = 0;
   scrolled.length = 0;
+  fileCalls.length = 0;
 });
 
 afterEach(() => {
@@ -294,6 +322,72 @@ describe("files tab", () => {
     press("u");
     await waitFor(() => expect(lastDiff().layout).toBe("split"));
     expect(calls.filter((c) => c.method === "PUT" && c.path === "/api/settings").pop()?.body).toMatchObject({ diffLayout: "split" });
+  });
+
+  describe("expand context and full file", () => {
+    const fullBtn = () => q("review.file.action.fullfile")[0];
+
+    it("does not fetch file contents on load; loadFiles fetches both sides lazily, base and head", async () => {
+      renderReview();
+      await loaded();
+      await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
+      expect(fileCalls).toEqual([]);
+      const f = lastDiff().files.find((x) => x.path === "src/app.ts")!;
+      const sides = await lastDiff().loadFiles!(f);
+      expect(sides.oldText).toBe("line 1 of src/app.ts at base000\nline 2\n");
+      expect(sides.newText).toBe("line 1 of src/app.ts at head111\nline 2\n");
+      expect(fileCalls.sort()).toEqual(["base000:src/app.ts", "head111:src/app.ts"]);
+    });
+
+    it("an added file has no old side, a renamed file reads the old side under its old path", async () => {
+      renderReview();
+      await loaded();
+      await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
+      const added = await lastDiff().loadFiles!({ path: "src/util.ts", status: "added", patch: "@@ -0,0 +1 @@\n+a\n" });
+      expect(added.oldText).toBeNull();
+      await lastDiff().loadFiles!({ path: "src/new.ts", oldPath: "src/old.ts", status: "renamed", patch: "" });
+      expect(fileCalls).toContain("base000:src/old.ts");
+      expect(fileCalls).toContain("head111:src/new.ts");
+    });
+
+    it("loadFiles rejects when a side is binary, so the patch stays", async () => {
+      renderReview({ fileBinary: true });
+      await loaded();
+      await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
+      await expect(lastDiff().loadFiles!(lastDiff().files[0]!)).rejects.toThrow("binary");
+    });
+
+    it("the full-file button fetches the current file and passes both sides to the diff", async () => {
+      renderReview();
+      await loaded();
+      await waitFor(() => expect(fullBtn()).toBeDefined());
+      expect(lastDiff().fullFile).toBeUndefined();
+      expect(fileCalls).toEqual([]);
+      fireEvent.click(fullBtn()!);
+      await waitFor(() => expect(lastDiff().fullFile).toBeDefined());
+      // The first file of the tree is the current one.
+      expect(lastDiff().fullFile).toMatchObject({ path: "docs/readme.md" });
+      expect(lastDiff().fullFile!.newText).toContain("at head111");
+      expect(fullBtn()!.getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(fullBtn()!);
+      await waitFor(() => expect(lastDiff().fullFile).toBeUndefined());
+    });
+
+    it("a failing fetch keeps the patch and says so", async () => {
+      renderReview({ fileBinary: true });
+      await loaded();
+      await waitFor(() => expect(fullBtn()).toBeDefined());
+      fireEvent.click(fullBtn()!);
+      await waitFor(() => expect(q("review.file.fullfile-error")).toHaveLength(1));
+      expect(lastDiff().fullFile).toBeUndefined();
+    });
+
+    it("an added file has no full-file button", async () => {
+      renderReview({ files: [file("src/util.ts", { status: "added", deletions: 0 })] });
+      await loaded();
+      await waitFor(() => expect(diffCalls.length).toBeGreaterThan(0));
+      expect(fullBtn()).toBeUndefined();
+    });
   });
 
   it("clicking the viewed box toggles it and the progress follows", async () => {
@@ -506,34 +600,173 @@ describe("other tabs and keys", () => {
     expect(document.body.textContent).toContain("Add retry");
   });
 
-  it("later keys stay inert (n, c, a, r, Shift+S, ...)", async () => {
+  it("later keys stay inert (n, a, d, Shift+N)", async () => {
     const { calls, router } = renderReview();
     await loaded();
     await waitFor(() => expect(treeFiles()).toHaveLength(4));
     const before = calls.length;
-    for (const k of ["n", "c", "a", "r", "d", "e", "S", "A", "R", "M", "N", "C", "X"]) press(k);
+    for (const k of ["n", "a", "d", "N"]) press(k);
     expect(calls.length).toBe(before);
     expect(currentTab()).toBe("files");
     expect(router.state.location.pathname).toContain("/pr/");
   });
 });
 
+describe("comments", () => {
+  const prPath = `/api/prs/${encodeURIComponent(KEY)}`;
+  const field = () => q("review.composer.input.field")[0] as HTMLTextAreaElement;
+  const typeInto = (text: string) => fireEvent.change(field(), { target: { value: text } });
+  const writeCalls = (calls: Array<{ method: string; path: string; body: unknown }>) => calls.filter((c) => c.method !== "GET" && !c.path.startsWith("/api/metrics") && c.path !== "/api/settings");
+  const openApp = async () => {
+    const r = renderReview();
+    await loaded();
+    await waitFor(() => expect(treeFiles()).toHaveLength(4));
+    return r;
+  };
+  const selectAppTs = () => fireEvent.click(q("review.files.file").find((e) => e.textContent?.includes("app.ts") && !e.textContent.includes("test"))!);
+
+  it("c opens the box on the first line of the hunk; Add to drafts saves a draft and posts nothing", async () => {
+    const { calls } = await openApp();
+    press("c");
+    await waitFor(() => expect(field()).toBeDefined());
+    const ann = q("review.viewer.diff.fake.annotation").find((a) => a.querySelector('[data-prr="review.composer"]'))!;
+    expect(ann.getAttribute("data-path")).toBe("docs/readme.md");
+    expect(ann.getAttribute("data-line")).toBe("1");
+    expect(ann.getAttribute("data-side")).toBe("right");
+    typeInto("Typo here");
+    expect(writeCalls(calls)).toEqual([]);
+    fireEvent.keyDown(field(), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(writeCalls(calls)).toHaveLength(1));
+    expect(writeCalls(calls)[0]).toMatchObject({
+      method: "POST",
+      path: `${prPath}/drafts`,
+      body: { subject: "line", path: "docs/readme.md", side: "right", line: 1, body: "Typo here" },
+    });
+    await waitFor(() => expect(q("review.composer")).toHaveLength(0));
+  });
+
+  it("Post now posts the line comment right away", async () => {
+    const { calls } = await openApp();
+    press("c");
+    await waitFor(() => expect(field()).toBeDefined());
+    typeInto("Fix");
+    fireEvent.click(q("review.composer.action.post")[0]!);
+    await waitFor(() => expect(writeCalls(calls)).toHaveLength(1));
+    expect(writeCalls(calls)[0]).toMatchObject({
+      method: "POST",
+      path: `${prPath}/comments`,
+      body: { subject: "line", path: "docs/readme.md", side: "right", line: 1, body: "Fix" },
+    });
+  });
+
+  it("Shift+C opens a file comment under the file header", async () => {
+    const { calls } = await openApp();
+    press("C");
+    await waitFor(() => expect(field()).toBeDefined());
+    expect(q("review.viewer.file-comments")[0]!.contains(field())).toBe(true);
+    expect(q("review.composer.title.text")[0]!.textContent).toBe("Comment on docs/readme.md");
+    expect(q("review.composer.suggest")).toHaveLength(0);
+    typeInto("About the whole file");
+    fireEvent.click(q("review.composer.action.draft")[0]!);
+    await waitFor(() => expect(writeCalls(calls)).toHaveLength(1));
+    expect(writeCalls(calls)[0]!.body).toMatchObject({ subject: "file", path: "docs/readme.md", body: "About the whole file" });
+    expect((writeCalls(calls)[0]!.body as { line?: number }).line).toBeUndefined();
+  });
+
+  it("s opens the box with a suggestion block holding the line", async () => {
+    await openApp();
+    press("s");
+    await waitFor(() => expect(field()).toBeDefined());
+    expect(field().value).toBe("```suggestion\na\n```");
+    expect(q("review.composer.suggest")[0]!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("Esc closes the box without sending", async () => {
+    const { calls } = await openApp();
+    press("c");
+    await waitFor(() => expect(field()).toBeDefined());
+    typeInto("never mind");
+    fireEvent.keyDown(field(), { key: "Escape" });
+    await waitFor(() => expect(q("review.composer")).toHaveLength(0));
+    expect(writeCalls(calls)).toEqual([]);
+  });
+
+  it("g c goes to the conversation and focuses the PR comment box; it posts now", async () => {
+    const { calls } = await openApp();
+    press("g");
+    press("c");
+    await waitFor(() => expect(currentTab()).toBe("conversation"));
+    await waitFor(() => expect(document.activeElement).toBe(field()));
+    typeInto("LGTM overall");
+    fireEvent.keyDown(field(), { key: "Enter", metaKey: true });
+    await waitFor(() => expect(writeCalls(calls)).toHaveLength(1));
+    expect(writeCalls(calls)[0]).toMatchObject({ method: "POST", path: `${prPath}/comments`, body: { subject: "pr", body: "LGTM overall" } });
+  });
+
+  it("r on a thread opens Reply; Shift+X resolves it", async () => {
+    const { calls } = await openApp();
+    selectAppTs();
+    await waitFor(() => expect(q("review.viewer.thread")).toHaveLength(1));
+    const thread = q("review.viewer.thread")[0]!;
+    fireEvent.pointerDown(thread);
+    press("r");
+    await waitFor(() => expect(field()).toBeDefined());
+    typeInto("Because it is needed");
+    fireEvent.keyDown(field(), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(writeCalls(calls)).toHaveLength(1));
+    expect(writeCalls(calls)[0]).toMatchObject({ method: "POST", path: `${prPath}/threads/t-live/replies`, body: { body: "Because it is needed" } });
+    fireEvent.pointerDown(thread);
+    press("X");
+    await waitFor(() => expect(writeCalls(calls)).toHaveLength(2));
+    expect(writeCalls(calls)[1]).toMatchObject({ method: "PUT", path: `${prPath}/threads/t-live/resolved`, body: { resolved: true } });
+  });
+
+  it("drafts show in the diff with Edit and Delete; e edits the focused one", async () => {
+    const draft: Draft = {
+      id: 5,
+      prKey: KEY,
+      subject: "line",
+      path: "docs/readme.md",
+      side: "right",
+      line: 2,
+      body: "Check this",
+      origin: "human",
+      headSha: "head111",
+      state: "draft",
+      stale: false,
+      createdAt: iso(0),
+      updatedAt: iso(0),
+    };
+    const { calls } = renderReview({ drafts: [draft] });
+    await loaded();
+    await waitFor(() => expect(q("review.viewer.draft")).toHaveLength(1));
+    expect(q("review.viewer.draft")[0]!.textContent).toContain("Check this");
+    fireEvent.pointerDown(q("review.viewer.draft")[0]!);
+    press("e");
+    await waitFor(() => expect(q("review.viewer.draft.composer.input.field")).toHaveLength(1));
+    expect((q("review.viewer.draft.composer.input.field")[0] as HTMLTextAreaElement).value).toBe("Check this");
+    fireEvent.keyDown(q("review.viewer.draft.composer.input.field")[0]!, { key: "Escape" });
+    await waitFor(() => expect(q("review.viewer.draft.footer.delete")).toHaveLength(1));
+    fireEvent.click(q("review.viewer.draft.footer.delete")[0]!);
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === `${prPath}/drafts/5`)).toBe(true));
+  });
+});
+
 describe("rule 85: later-milestone UI is shown disabled", () => {
-  it("approve, request changes, merge, more and the draft actions are disabled", async () => {
+  // M3 enabled approve, request changes, merge, more and the draft tray (see WriteReview.test.tsx).
+  it("the AI chips stay disabled and the write actions are on", async () => {
     renderReview();
     await loaded();
-    for (const prr of [
-      "review.header.action.approve",
-      "review.header.action.request-changes",
-      "review.header.action.merge",
-      "review.header.action.more",
-      "review.drafts.discard",
-      "review.drafts.submit",
-    ]) {
-      const el = q(prr)[0];
-      expect(el, prr).toBeDefined();
-      expect(el, prr).toBeDisabled();
-      expect(el!.getAttribute("title")).toBe("Comes in a later version");
+    for (const prr of ["review.header.risk", "review.header.ai-status"]) {
+      expect(q(prr)[0]?.hasAttribute("data-disabled"), prr).toBe(true);
+    }
+    // The fixture's viewer wrote the PR, so only approve and request changes are off, with the reason.
+    for (const prr of ["review.header.action.approve", "review.header.action.request-changes"]) {
+      expect(q(prr)[0], prr).toBeDisabled();
+      expect(q(prr)[0]!.getAttribute("title")).toMatch(/own pull request/);
+    }
+    for (const prr of ["review.header.action.merge", "review.header.action.more", "review.drafts.submit"]) {
+      expect(q(prr)[0], prr).toBeEnabled();
     }
     expect(q("review.drafts.title")[0]?.textContent).toBe("Drafts 0");
   });

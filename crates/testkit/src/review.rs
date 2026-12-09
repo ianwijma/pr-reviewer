@@ -21,6 +21,8 @@ pub const PR1_HEAD: &str = "1111111111111111111111111111111111111111";
 pub const PR1_REVIEWED_SHA: &str = "1111111111111111111111111111111111111aaa";
 /// A commit that left the branch (force push): compare answers `diverged`.
 pub const PR1_DIVERGED_SHA: &str = "1111111111111111111111111111111111111ddd";
+/// A commit whose compare answer is capped at 300 files, none of them `sync.rs`.
+pub const PR1_CAPPED_SHA: &str = "1111111111111111111111111111111111111ccc";
 pub const PR1_NODE_ID: &str = "PR_kwDOSandbox0001";
 pub const PR2_HEAD: &str = "2222222222222222222222222222222222222bbb";
 pub const PR2_REVIEWED_SHA: &str = "2222222222222222222222222222222222222aaa";
@@ -236,6 +238,19 @@ pub fn detail_node(key: &str) -> Option<Value> {
             ] {
                 o.entry(k).or_insert(v);
             }
+            if key == "ianwijma/prr-sandbox#4" {
+                // The viewer approved this PR: the "withdraw approval" case.
+                o.insert(
+                    "reviews".into(),
+                    json!({"nodes": [{
+                        "id": "PRR_kwDOSandbox0004R1",
+                        "state": "APPROVED",
+                        "body": "Fine by me.",
+                        "submittedAt": "2026-12-08T10:00:00Z",
+                        "author": { "login": VIEWER_LOGIN },
+                    }]}),
+                );
+            }
             return Some(n);
         }
     };
@@ -268,9 +283,93 @@ fn compare_answer(from: &str, to: &str) -> Option<(&'static str, Vec<FileSpec>)>
             ],
         )),
         (PR1_DIVERGED_SHA, PR1_HEAD) => Some(("diverged", vec![row()])),
+        // GitHub stops listing at 300 files: the list may miss files that changed.
+        (PR1_CAPPED_SHA, PR1_HEAD) => Some((
+            "ahead",
+            (0..300)
+                .map(|i| {
+                    let path: &'static str = Box::leak(format!("filler/f{i}.txt").into_boxed_str());
+                    FileSpec::new(path, "modified", None)
+                })
+                .collect(),
+        )),
         (PR2_REVIEWED_SHA, PR2_HEAD) => Some(("ahead", vec![row()])),
         _ => None,
     }
+}
+
+// ---- file contents ----
+
+/// Full text of a file at a commit, for the paths that have a fixture. The text is built from the file's
+/// patch: hunk lines sit at their real line numbers and the gaps between hunks hold `unchanged line N`
+/// (N = the old line number, so both sides agree on every unchanged line).
+fn file_content(sha: &str, path: &str) -> Option<String> {
+    let old = match sha {
+        "0000000000000000000000000000000000000000" => true,
+        PR1_HEAD => false,
+        _ => return None,
+    };
+    (path == "crates/server/src/lib.rs").then(|| file_from_patch(P_SERVER_LIB, old))
+}
+
+fn file_from_patch(patch: &str, old_side: bool) -> String {
+    // Hunks as (old start, new start, old lines, new lines).
+    let mut hunks: Vec<(usize, usize, Vec<&str>, Vec<&str>)> = Vec::new();
+    for line in patch.lines() {
+        if let Some(h) = line.strip_prefix("@@ -") {
+            let h = h.split(" @@").next().unwrap_or(h);
+            let nums: Vec<usize> = h
+                .split(|c: char| !c.is_ascii_digit())
+                .filter(|s| !s.is_empty())
+                .filter_map(|s| s.parse().ok())
+                .collect();
+            // "a,b +c,d" or "a +c": the starts are the first number and the one after the old count.
+            let has_old_count = h.split(' ').next().is_some_and(|s| s.contains(','));
+            let new_start = if has_old_count { nums[2] } else { nums[1] };
+            hunks.push((nums[0], new_start, Vec::new(), Vec::new()));
+        } else if let Some(h) = hunks.last_mut() {
+            match line.as_bytes().first() {
+                // A blank context line may have lost its leading space in the fixture.
+                None => {
+                    h.2.push("");
+                    h.3.push("");
+                }
+                Some(b' ') => {
+                    h.2.push(&line[1..]);
+                    h.3.push(&line[1..]);
+                }
+                Some(b'-') => h.2.push(&line[1..]),
+                Some(b'+') => h.3.push(&line[1..]),
+                _ => {}
+            }
+        }
+    }
+    let mut out = String::new();
+    let mut cur = 1usize;
+    let mut delta = 0isize;
+    let gap = |out: &mut String, cur: usize, delta: isize| {
+        let n = cur.cast_signed() - delta;
+        let _ = writeln!(out, "// unchanged line {n}");
+    };
+    for (os, ns, old, new) in &hunks {
+        let start = if old_side { *os } else { *ns };
+        while cur < start {
+            gap(&mut out, cur, if old_side { 0 } else { delta });
+            cur += 1;
+        }
+        let lines = if old_side { old } else { new };
+        for l in lines {
+            out.push_str(l);
+            out.push('\n');
+        }
+        cur += lines.len();
+        delta = (ns + new.len()).cast_signed() - (os + old.len()).cast_signed();
+    }
+    for _ in 0..12 {
+        gap(&mut out, cur, if old_side { 0 } else { delta });
+        cur += 1;
+    }
+    out
 }
 
 // ---- HTTP plumbing ----
@@ -344,8 +443,10 @@ fn seed_viewed() -> ViewedStore {
 }
 
 /// Mount the review mocks: GraphQL `PrDetail`, `PrThreadsPage`, `PrViewedFiles`,
-/// `MarkViewed`, `UnmarkViewed`; REST files and compare.
-pub(crate) async fn mount(server: &MockServer) {
+/// `MarkViewed`, `UnmarkViewed`; REST files and compare. With `with_writes`, also canned answers
+/// for file content, the write mutations and merge options (the browser fake needs them; Rust
+/// tests mount their own, and the first mock registered wins in `httpmock`).
+pub(crate) async fn mount(server: &MockServer, with_writes: bool) {
     // PrDetail
     server
         .mock_async(|when, then| {
@@ -369,13 +470,19 @@ pub(crate) async fn mount(server: &MockServer) {
                         4980,
                     );
                 };
+                // The viewer owns the sandbox repository; elsewhere the token only reads.
+                let permission = if key.starts_with("ianwijma/") {
+                    "ADMIN"
+                } else {
+                    "READ"
+                };
                 respond(
                     200,
                     &json!({
                         "data": {
                             "viewer": { "login": VIEWER_LOGIN },
                             "rateLimit": rate_limit(4980),
-                            "repository": { "pullRequest": node }
+                            "repository": { "viewerPermission": permission, "pullRequest": node }
                         }
                     }),
                     4980,
@@ -520,6 +627,11 @@ pub(crate) async fn mount(server: &MockServer) {
         })
         .await;
 
+    if with_writes {
+        mount_file_content(server).await;
+        mount_write(server).await;
+    }
+
     // REST: compare
     server
         .mock_async(|when, then| {
@@ -550,6 +662,151 @@ pub(crate) async fn mount(server: &MockServer) {
         .await;
 }
 
+/// FileContent (expand context, full-file view): only `crates/server/src/lib.rs` of sandbox #1 has content;
+/// every other path answers `object: null` (missing), so the UI falls back to the patch.
+async fn mount_file_content(server: &MockServer) {
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query FileContent(");
+            then.respond_with(|req: &HttpMockRequest| {
+                let expr = body_json(req)["variables"]["expr"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_owned();
+                let object = expr
+                    .split_once(':')
+                    .and_then(|(sha, path)| file_content(sha, path));
+                let blob = object.map_or(Value::Null, |text| {
+                    json!({"text": text, "isBinary": false, "isTruncated": false, "byteSize": text.len()})
+                });
+                respond(
+                    200,
+                    &json!({"data": {"rateLimit": rate_limit(4976), "repository": {"object": blob}}}),
+                    4976,
+                )
+            });
+        })
+        .await;
+}
+
+/// Success-shaped answers for the write mutations and the merge-options query (M3). The fake keeps no
+/// state for them: a merged or closed PR is still open in the next `PrDetail`. Sandbox #2 answers the
+/// merge options as blocked (approval required), every other known PR as ready.
+async fn mount_write(server: &MockServer) {
+    let url = "https://github.com/ianwijma/prr-sandbox/pull/1#pullrequestreview-1";
+    let mutations: Vec<(&'static str, Value)> = vec![
+        (
+            "mutation AddPendingReview(",
+            json!({"addPullRequestReview": {"pullRequestReview": {"id": "PRR_fake1"}}}),
+        ),
+        (
+            "mutation AddReviewThread(",
+            json!({"addPullRequestReviewThread": {"thread": {"id": "PRT_fake1", "comments": {"nodes": [
+                {"id": "PRRC_fake1", "url": "https://github.com/ianwijma/prr-sandbox/pull/1#discussion_r1"}
+            ]}}}}),
+        ),
+        (
+            "mutation SubmitReview(",
+            json!({"submitPullRequestReview": {"pullRequestReview": {"id": "PRR_fake1", "url": url, "comments": {"nodes": []}}}}),
+        ),
+        (
+            "mutation DeleteReview(",
+            json!({"deletePullRequestReview": {"pullRequestReview": {"id": "PRR_fake1"}}}),
+        ),
+        (
+            "mutation DismissReview(",
+            json!({"dismissPullRequestReview": {"pullRequestReview": {"id": "PRR_kwDOSandbox0004R1", "state": "DISMISSED"}}}),
+        ),
+        (
+            "mutation MergePr(",
+            json!({"mergePullRequest": {"pullRequest": {
+                "id": PR1_NODE_ID, "state": "MERGED", "url": "https://github.com/ianwijma/prr-sandbox/pull/1",
+                "isCrossRepository": false, "headRef": {"id": "REF_fake1"}
+            }}}),
+        ),
+        (
+            "mutation DeleteRef(",
+            json!({"deleteRef": {"clientMutationId": null}}),
+        ),
+        (
+            "mutation ClosePr(",
+            json!({"closePullRequest": {"pullRequest": {"id": PR1_NODE_ID, "state": "CLOSED"}}}),
+        ),
+        (
+            "mutation ReopenPr(",
+            json!({"reopenPullRequest": {"pullRequest": {"id": PR1_NODE_ID, "state": "OPEN"}}}),
+        ),
+    ];
+    for (op, data) in mutations {
+        server
+            .mock_async(move |when, then| {
+                when.method(Method::POST).path("/graphql").body_includes(op);
+                then.respond_with(move |_req: &HttpMockRequest| {
+                    respond(200, &json!({"data": data}), 4975)
+                });
+            })
+            .await;
+    }
+
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query MergeOptions(");
+            then.respond_with(|req: &HttpMockRequest| {
+                let vars = body_json(req)["variables"].clone();
+                let number = vars["number"].as_i64().unwrap_or(0);
+                let (head, state, decision) = match number {
+                    1 => (PR1_HEAD, "CLEAN", "APPROVED"),
+                    2 => (PR2_HEAD, "BLOCKED", "REVIEW_REQUIRED"),
+                    _ => {
+                        return respond(
+                            200,
+                            &json!({"data": {"rateLimit": rate_limit(4974), "repository": {"mergeCommitAllowed": true, "pullRequest": null}}}),
+                            4974,
+                        );
+                    }
+                };
+                // The squash headline is the PR's own title, like GitHub's viewerMergeHeadlineText.
+                let (title, squash_body) = if number == 2 {
+                    (
+                        "Threads: inline review conversation",
+                        "* Start an inline review thread\n* Answer it",
+                    )
+                } else {
+                    (
+                        "Small change: two files",
+                        "* Add the first file\n* Add the second file",
+                    )
+                };
+                let pr = json!({
+                    "state": "OPEN", "isDraft": false,
+                    "mergeable": "MERGEABLE", "mergeStateStatus": state, "reviewDecision": decision,
+                    "headRefOid": head, "isCrossRepository": false, "headRef": {"id": "REF_fake1"},
+                    "mergeHeadline": format!("Merge pull request #{number} from ianwijma/sandbox"),
+                    "squashHeadline": format!("{title} (#{number})"),
+                    "rebaseHeadline": "",
+                    "mergeBody": "ianwijma/sandbox",
+                    "squashBody": squash_body,
+                    "rebaseBody": "",
+                    "commits": {"nodes": []}
+                });
+                respond(
+                    200,
+                    &json!({"data": {"rateLimit": rate_limit(4974), "repository": {
+                        "mergeCommitAllowed": true, "squashMergeAllowed": true, "rebaseMergeAllowed": false,
+                        "deleteBranchOnMerge": false, "viewerDefaultMergeMethod": "SQUASH",
+                        "pullRequest": pr
+                    }}}),
+                    4974,
+                )
+            });
+        })
+        .await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,6 +823,24 @@ mod tests {
         assert!(lines < 1000, "{lines} patch lines");
         let (a, d) = count_changes("@@ -1 +1 @@\n-a\n+b\n+c");
         assert_eq!((a, d), (2, 1));
+    }
+
+    #[test]
+    fn file_sides_agree_outside_the_hunks() {
+        let old = file_content(
+            "0000000000000000000000000000000000000000",
+            "crates/server/src/lib.rs",
+        )
+        .unwrap();
+        let new = file_content(PR1_HEAD, "crates/server/src/lib.rs").unwrap();
+        let (o, n): (Vec<_>, Vec<_>) = (old.lines().collect(), new.lines().collect());
+        // Hunk 2 of the patch: `-119,6 +122,7`; its first context line sits at those lines.
+        assert_eq!(o[118], n[121]);
+        // Hunk 1: the blank context line 30, then the added doc comment on line 31.
+        assert_eq!(n[29], "");
+        assert!(n[30].starts_with("/// How long"));
+        assert_eq!(n.len() - o.len(), 3 + 1 + 1 + 14);
+        assert!(file_content(PR1_HEAD, "nope.rs").is_none());
     }
 
     #[test]

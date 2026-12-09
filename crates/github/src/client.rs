@@ -289,9 +289,33 @@ impl GitHubClient {
     }
 
     pub async fn graphql(&self, query: &str, variables: Value) -> ForgeResult<GraphqlResponse> {
+        self.graphql_inner(query, variables, true).await
+    }
+
+    /// GraphQL mutation. Never retried and never sleeps: a 5xx, a rate limit
+    /// or a transport error returns at once and the user decides to retry.
+    /// Any GraphQL error, even next to data, is a failure. Returns `data`.
+    pub async fn graphql_mutation(&self, query: &str, variables: Value) -> ForgeResult<Value> {
+        let resp = self.graphql_inner(query, variables, false).await?;
+        if let Some(e) = resp.errors.first() {
+            return Err(mutation_error(e, resp.meta.status));
+        }
+        resp.data
+            .ok_or_else(|| ForgeError::Decode("empty GraphQL response".into()))
+    }
+
+    async fn graphql_inner(
+        &self,
+        query: &str,
+        variables: Value,
+        retry: bool,
+    ) -> ForgeResult<GraphqlResponse> {
         let url = format!("{}/graphql", self.inner.base);
         let body = json!({ "query": query, "variables": variables });
-        let (v, meta) = self.execute(Method::POST, &url, Some(&body)).await?;
+        let (v, meta) = self
+            .execute_with(Method::POST, &url, Some(&body), retry)
+            .await
+            .map_err(map_permission)?;
         let data = v.get("data").filter(|d| !d.is_null()).cloned();
         let errors: Vec<GraphqlError> = v
             .get("errors")
@@ -326,6 +350,11 @@ impl GitHubClient {
         }
         if data.is_none() {
             if let Some(e) = errors.first() {
+                if is_permission_message(&e.message) {
+                    return Err(ForgeError::TokenPermission {
+                        message: e.message.clone(),
+                    });
+                }
                 return Err(match e.kind.as_deref() {
                     Some("RATE_LIMITED") => ForgeError::RateLimited {
                         reset_at: self.reset_from(&meta),
@@ -364,6 +393,17 @@ impl GitHubClient {
         method: Method,
         url: &str,
         body: Option<&Value>,
+    ) -> ForgeResult<(Value, ResponseMeta)> {
+        self.execute_with(method, url, body, true).await
+    }
+
+    /// `retry == false`: no 5xx retry and no secondary-limit sleep.
+    async fn execute_with(
+        &self,
+        method: Method,
+        url: &str,
+        body: Option<&Value>,
+        retry: bool,
     ) -> ForgeResult<(Value, ResponseMeta)> {
         let mut attempt: u32 = 0;
         loop {
@@ -418,7 +458,7 @@ impl GitHubClient {
                     || message.to_lowercase().contains("rate limit");
                 if limited {
                     let wait = meta.retry_after.unwrap_or(SECONDARY_DEFAULT_WAIT);
-                    if self.no_wait || attempt >= MAX_RETRIES {
+                    if self.no_wait || !retry || attempt >= MAX_RETRIES {
                         return Err(ForgeError::SecondaryLimit {
                             retry_after: Some(wait),
                         });
@@ -428,7 +468,7 @@ impl GitHubClient {
                     continue;
                 }
             }
-            if status >= 500 && attempt < MAX_RETRIES {
+            if status >= 500 && retry && attempt < MAX_RETRIES {
                 let backoff = Duration::from_millis(500 * (1u64 << attempt)) + Self::jitter();
                 self.inner.clock.sleep(backoff).await;
                 attempt += 1;
@@ -439,6 +479,38 @@ impl GitHubClient {
             }
             return Err(ForgeError::Http { status, message });
         }
+    }
+}
+
+const PERMISSION_MESSAGE: &str = "Resource not accessible by personal access token";
+
+fn is_permission_message(message: &str) -> bool {
+    message.contains(PERMISSION_MESSAGE)
+}
+
+/// A REST-style 403 with GitHub's token-permission message.
+fn map_permission(e: ForgeError) -> ForgeError {
+    match e {
+        ForgeError::Http { message, .. } if is_permission_message(&message) => {
+            ForgeError::TokenPermission { message }
+        }
+        other => other,
+    }
+}
+
+fn mutation_error(e: &GraphqlError, status: u16) -> ForgeError {
+    if is_permission_message(&e.message) {
+        return ForgeError::TokenPermission {
+            message: e.message.clone(),
+        };
+    }
+    match e.kind.as_deref() {
+        Some("NOT_FOUND") => ForgeError::NotFound,
+        _ => ForgeError::Http {
+            // A GraphQL error rides on HTTP 200; report it as unprocessable.
+            status: if status == 200 { 422 } else { status },
+            message: e.message.clone(),
+        },
     }
 }
 

@@ -1,0 +1,5 @@
+mutation MergePr($pr: ID!, $method: PullRequestMergeMethod!, $headline: String, $body: String, $oid: GitObjectID) {
+  mergePullRequest(input: { pullRequestId: $pr, mergeMethod: $method, commitHeadline: $headline, commitBody: $body, expectedHeadOid: $oid }) {
+    pullRequest { id state url isCrossRepository headRef { id } }
+  }
+}

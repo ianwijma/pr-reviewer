@@ -1,9 +1,10 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
+import { useCommentWrites } from "../../api/comments";
 import { usePr, usePrFiles, useSaveSettings, useSetViewed, useSettings, useAppState } from "../../api/hooks";
 import type { DiffViewHandle } from "../../diff/DiffView";
-import { countHunks } from "../../diff/patch";
+import { countHunks, hunkRanges, type HunkRanges } from "../../diff/patch";
 import type { DiffRangeKind } from "../../generated/DiffRangeKind";
 import type { PrDetail } from "../../generated/PrDetail";
 import type { Settings } from "../../generated/Settings";
@@ -12,7 +13,8 @@ import { useMetrics } from "../../metrics/useMetrics";
 import { useNow } from "../../shell/time";
 import { ChecksTab } from "./ChecksTab";
 import { ConversationTab } from "./ConversationTab";
-import { FilesTab } from "./FilesTab";
+import { ReviewWriteContext, runFocusOp } from "./context";
+import { FilesTab, type FilesActions } from "./FilesTab";
 import { Header } from "./Header";
 import {
   DEFAULT_TAB,
@@ -27,25 +29,17 @@ import {
   type ReviewTab,
 } from "./model";
 import { OverviewTab } from "./OverviewTab";
-import { LaterButton } from "./parts";
+import { DraftTray } from "./DraftTray";
+import { StaleDrafts } from "./StaleDrafts";
+import { MergeDialog } from "./MergeDialog";
+import { SubmitDialog } from "./SubmitDialog";
+import { viewerIsAuthor } from "./writeModel";
+import type { ReviewVerdict } from "../../generated/ReviewVerdict";
 
-const SKELETON_WIDTHS = ["60%", "40%", "80%", "55%"];
+/** Used until /api/state has loaded; the server's text (AppState.disclosureNote) wins. */
+const DEFAULT_DISCLOSURE = "_Posted with prr · AI-assisted review_";
 
-function Tray() {
-  return (
-    <div className="tray" role="region" aria-label="Draft tray" data-surface="panel" data-prr="review.drafts">
-      <b data-prr="review.drafts.title">Drafts 0</b>
-      <div className="drafts" data-prr="review.drafts.list">
-        <span data-text="secondary" style={{ fontSize: 12 }} data-prr="review.drafts.empty">Commenting and drafts come in a later version</span>
-      </div>
-      <span data-text="tertiary" style={{ fontSize: 11.5 }} data-prr="review.drafts.note">
-        Each will end with: <i data-prr="review.drafts.note.text">Posted with prr · AI-assisted review</i>
-      </span>
-      <LaterButton prr="review.drafts.discard" variant="ghost">Discard all</LaterButton>
-      <LaterButton prr="review.drafts.submit" variant="primary" small={false} keyHint="⇧S">Submit review…</LaterButton>
-    </div>
-  );
-}
+const SKELETON_WIDTHS =["60%", "40%", "80%", "55%"];
 
 function Loading() {
   return (
@@ -150,6 +144,12 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   const visible = useMemo(() => treeOrder(visibleFiles(prepared, hideNoise)), [prepared, hideNoise]);
   const [filter, setFilter] = useState("");
   const listedFiles = useMemo(() => filterFiles(visible, filter), [visible, filter]);
+  // The PR diff (base..head), whichever range is on screen: only lines inside its hunks take a comment.
+  const prRanges = useMemo(() => {
+    const m = new Map<string, HunkRanges>();
+    for (const f of allQ.data?.files ?? []) if (f.patch && !f.binary) m.set(f.path, hunkRanges(f.patch));
+    return m;
+  }, [allQ.data]);
   const noiseCount = useMemo(() => prepared.filter((f) => f.noise).length, [prepared]);
 
   const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
@@ -182,6 +182,17 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   // ---- "updated" notice (B16) ---------------------------------------------------------------
   const [ackSha, setAckSha] = useState(detail.headSha);
 
+  // ---- comments (M3) ------------------------------------------------------------------------
+  const writes = useCommentWrites(prKey);
+  const disclosureNote = appState.data?.disclosureNote ?? DEFAULT_DISCLOSURE;
+  const writeCtx = useMemo(() => ({ prKey, writes, disclosureNote }), [prKey, writes, disclosureNote]);
+  const filesActions = useRef<FilesActions>(null);
+  const [prCommentToken, setPrCommentToken] = useState(0);
+  const commentOnPr = () => {
+    setPrCommentToken((n) => n + 1);
+    if (tab !== "conversation") setTab("conversation");
+  };
+
   // ---- keys (B19) ---------------------------------------------------------------------------
   const inFiles = tab === "files";
   const moveHunk = (delta: 1 | -1) => {
@@ -203,7 +214,19 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     if (!inFiles || interdiffDisabled) return;
     setRange(rangeKind === "all" ? "sinceReview" : "all");
   };
+  // Submit and merge dialogs (M3). They open only from a key or a click; nothing is sent until their own button.
+  const [dialog, setDialog] = useState<{ kind: "submit"; verdict?: ReviewVerdict } | { kind: "merge" } | null>(null);
+  const isOpen = detail.summary.state === "open";
+  const own = viewerIsAuthor(detail);
+  const openSubmit = (verdict?: ReviewVerdict) => isOpen && setDialog({ kind: "submit", verdict });
+  const openVerdict = (verdict: ReviewVerdict) => !own && openSubmit(verdict);
+  const openMerge = () => isOpen && setDialog({ kind: "merge" });
+  const closeDialog = () => setDialog(null);
   useKeyHandlers({
+    "review.submit": () => openSubmit(),
+    "review.approve": () => openVerdict("approve"),
+    "review.request-changes": () => openVerdict("requestChanges"),
+    "review.merge": openMerge,
     "review.hunk-next": () => moveHunk(1),
     "review.hunk-prev": () => moveHunk(-1),
     "review.file-next": () => moveFile(1),
@@ -220,13 +243,21 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     "review.github": () => {
       window.open(detail.url, "_blank", "noopener,noreferrer");
     },
+    // Comments (M3). Each key only opens a box; nothing is sent until a button or Mod+Enter in the box.
+    "review.comment": () => (inFiles ? filesActions.current?.comment() : commentOnPr()),
+    "review.comment-file": () => inFiles && filesActions.current?.commentFile(),
+    "review.comment-pr": commentOnPr,
+    "review.suggest": () => inFiles && filesActions.current?.suggest(),
+    "review.reply": () => runFocusOp("reply"),
+    "review.resolve": () => runFocusOp("resolve"),
+    "review.edit": () => runFocusOp("edit"),
   });
 
   const filesState = active.isError && !resp ? "error" : !resp ? "loading" : "ready";
   const viewedDone = visible.filter((f) => isViewed(f.file)).length;
 
   return (
-    <>
+    <ReviewWriteContext.Provider value={writeCtx}>
       <Header
         detail={detail}
         prKey={prKey}
@@ -236,9 +267,12 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
         viewed={{ done: viewedDone, total: visible.length }}
         updated={detail.headSha !== ackSha}
         onAckUpdated={() => setAckSha(detail.headSha)}
+        onApprove={() => openVerdict("approve")}
+        onRequestChanges={() => openVerdict("requestChanges")}
+        onMerge={openMerge}
       />
       {tab === "overview" && <OverviewTab detail={detail} now={now} />}
-      {tab === "conversation" && <ConversationTab detail={detail} now={now} onTab={setTab} />}
+      {tab === "conversation" && <ConversationTab detail={detail} now={now} onTab={setTab} focusToken={prCommentToken} />}
       {tab === "checks" && (
         <ChecksTab
           detail={detail}
@@ -251,6 +285,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
       )}
       {tab === "files" && (
         <FilesTab
+          prKey={prKey}
           detail={detail}
           prepared={prepared}
           visible={visible}
@@ -283,11 +318,16 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
           onFilter={setFilter}
           hunk={{ index: hunkIndex, count: hunkCount }}
           diffRef={diffRef}
+          actionsRef={filesActions}
           threads={detail.threads}
+          prRanges={prRanges}
           now={now}
         />
       )}
-      <Tray />
-    </>
+      <StaleDrafts prKey={prKey} headSha={detail.headSha} />
+      <DraftTray prKey={prKey} onSubmit={() => openSubmit()} />
+      {dialog?.kind === "submit" && <SubmitDialog prKey={prKey} detail={detail} initialVerdict={dialog.verdict} onClose={closeDialog} />}
+      {dialog?.kind === "merge" && <MergeDialog prKey={prKey} detail={detail} onClose={closeDialog} />}
+    </ReviewWriteContext.Provider>
   );
 }

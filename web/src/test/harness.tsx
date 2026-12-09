@@ -26,6 +26,7 @@ export const baseState: AppState = {
   watchedRepoCount: 1,
   settings: baseSettings,
   secretStore: "keychain",
+  disclosureNote: "_Posted with prr · AI-assisted review_",
 };
 
 export const emptyInbox: InboxResponse = {

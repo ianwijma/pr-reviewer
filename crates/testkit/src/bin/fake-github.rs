@@ -24,7 +24,7 @@ async fn main() {
                 std::process::exit(1);
             }
         },
-        None => FakeGitHub::start().await,
+        None => FakeGitHub::start_canned().await,
     };
     println!("{}", fake.base_url());
     // Keep the server (and its background thread) alive until killed.

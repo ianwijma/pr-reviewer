@@ -1,6 +1,7 @@
 import type { AccountView } from "../generated/AccountView";
 import type { AppState } from "../generated/AppState";
 import type { DiffRangeKind } from "../generated/DiffRangeKind";
+import type { FileContent } from "../generated/FileContent";
 import type { FilesResponse } from "../generated/FilesResponse";
 import type { InboxResponse } from "../generated/InboxResponse";
 import type { LocalUpdate } from "../generated/LocalUpdate";
@@ -37,6 +38,13 @@ export class ApiError extends Error {
   }
 }
 
+/** A write refused with 409 because the PR got new commits since the UI loaded it. */
+export function isHeadChanged(e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.status !== 409) return false;
+  const body = e.body;
+  return !!body && typeof body === "object" && (body as Record<string, unknown>).code === "headChanged";
+}
+
 function messageFrom(body: unknown, fallback: string): string {
   if (body && typeof body === "object") {
     const o = body as Record<string, unknown>;
@@ -46,7 +54,7 @@ function messageFrom(body: unknown, fallback: string): string {
   return typeof body === "string" && body ? body : fallback;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -90,6 +98,11 @@ export const api = {
   pr: (prKey: string) => request<PrDetail>("GET", `/api/prs/${encodeURIComponent(prKey)}`),
   prFiles: (prKey: string, range: DiffRangeKind) =>
     request<FilesResponse>("GET", `/api/prs/${encodeURIComponent(prKey)}/files?range=${range}`),
+  fileContent: (prKey: string, path: string, sha: string) =>
+    request<FileContent>(
+      "GET",
+      `/api/prs/${encodeURIComponent(prKey)}/file?path=${encodeURIComponent(path)}&sha=${encodeURIComponent(sha)}`,
+    ),
   setViewed: (prKey: string, path: string, viewed: boolean) =>
     request<ViewedResponse>("PUT", `/api/prs/${encodeURIComponent(prKey)}/viewed`, { path, viewed }),
   /** `keepalive` lets the request outlive the page when it is sent while leaving. */

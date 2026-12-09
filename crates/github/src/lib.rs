@@ -6,6 +6,7 @@ mod inbox;
 mod mapping;
 mod meta;
 mod review;
+mod write;
 
 pub use adapter::GitHubAdapter;
 pub use client::{
@@ -14,3 +15,4 @@ pub use client::{
 };
 pub use inbox::{MAX_QUERY_CHARS, RESULT_CAP, chunk_repo_queries};
 pub use meta::{RateInfo, ResponseMeta, Sso};
+pub use write::merge_blockers;

@@ -1,10 +1,18 @@
-import { useMemo, useState, type KeyboardEvent, type Ref } from "react";
-import { DiffView, type DiffAnnotationInput, type DiffFile, type DiffViewHandle } from "../../diff/DiffView";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useImperativeHandle, useMemo, useState, type KeyboardEvent, type Ref } from "react";
+import { useCreateDraft, useDrafts } from "../../api/drafts";
+import { fetchFileSides, useFileSides, useReloadPr, type FileSidesRequest } from "../../api/hooks";
+import { DiffView, type DiffAnnotationInput, type DiffFile, type DiffLineRange, type DiffViewHandle } from "../../diff/DiffView";
+import { commentableLine, commentableRange, hunkStarts, type HunkRanges } from "../../diff/patch";
 import type { DiffLayout } from "../../generated/DiffLayout";
 import type { DiffRange } from "../../generated/DiffRange";
 import type { DiffRangeKind } from "../../generated/DiffRangeKind";
 import type { PrDetail } from "../../generated/PrDetail";
 import type { Thread } from "../../generated/Thread";
+import { newSideLines, rangeTarget, targetLabel, type CommentTarget } from "./compose";
+import { Composer } from "./Composer";
+import { useReviewWrite } from "./context";
+import { DraftBox } from "./DraftBox";
 import { FileTree } from "./FileTree";
 import {
   fileNotice,
@@ -91,6 +99,7 @@ function Notice({ prr, tone, children }: { prr: string; tone?: "warn" | "bad"; c
 }
 
 export interface FilesTabProps {
+  prKey: string;
   detail: PrDetail;
   /** All files of the current range, prepared (whitespace transform applied). */
   prepared: PreparedFile[];
@@ -126,8 +135,24 @@ export interface FilesTabProps {
   onFilter: (q: string) => void;
   hunk: { index: number; count: number };
   diffRef: Ref<DiffViewHandle>;
+  /** What the keys `c`, Shift+C and `s` call. */
+  actionsRef?: Ref<FilesActions>;
   threads: Thread[];
+  /** Hunk ranges of the PR diff (base..head) per file: the only lines GitHub takes a comment on. */
+  prRanges: ReadonlyMap<string, HunkRanges>;
   now: number;
+}
+
+/** Comment keys of the files tab (`c`, Shift+C, `s`), called by the review page. */
+export interface FilesActions {
+  comment(): void;
+  commentFile(): void;
+  suggest(): void;
+}
+
+interface ComposerState {
+  target: CommentTarget;
+  suggest: boolean;
 }
 
 const NOTICE_TITLE = {
@@ -147,8 +172,40 @@ function threadCounts(threads: Thread[]): Record<string, number> {
 
 export function FilesTab(p: FilesTabProps) {
   const [railOpen, setRailOpen] = useState(true);
+  const qc = useQueryClient();
   const cur = p.current;
   const githubFilesUrl = `${p.detail.url}/files`;
+
+  // Contents of a file's two sides: the old side is the base, or the commit of my last review in the interdiff.
+  const oldSha = p.rangeKind === "sinceReview" && p.range?.fromSha ? p.range.fromSha : p.detail.baseSha;
+  const newSha = p.detail.headSha;
+  const prKey = p.prKey;
+  // Only when the reader expands hidden context (DiffView calls this lazily, once per file; react-query caches it).
+  const loadFiles = useCallback(
+    (f: DiffFile) => {
+      const req: FileSidesRequest = { path: f.path, oldPath: f.oldPath, status: f.status, oldSha, newSha };
+      return fetchFileSides(qc, prKey, req);
+    },
+    [qc, prKey, oldSha, newSha],
+  );
+
+  // Full-file view: per file, a toggle in the file header. Fetches only while it is on.
+  const [fullPaths, setFullPaths] = useState<ReadonlySet<string>>(new Set());
+  const curPath = cur?.file.path;
+  const canFull = !!cur && !cur.file.binary && !!cur.patch && cur.file.status !== "added" && cur.file.status !== "removed";
+  const fullOn = canFull && curPath !== undefined && fullPaths.has(curPath);
+  const sides = useFileSides(
+    prKey,
+    cur && curPath ? { path: curPath, oldPath: cur.file.oldPath, status: cur.file.status, oldSha, newSha } : undefined,
+    fullOn,
+  );
+  const fullFile = fullOn && sides.data && curPath ? { path: curPath, ...sides.data } : undefined;
+  const toggleFull = () => {
+    if (!curPath) return;
+    const next = new Set(fullPaths);
+    if (!next.delete(curPath)) next.add(curPath);
+    setFullPaths(next);
+  };
   // Memoized: DiffView re-parses and re-versions its items whenever these identities change.
   const diffFiles = useMemo<DiffFile[]>(() => {
     const out: DiffFile[] = [];
@@ -164,13 +221,108 @@ export function FilesTab(p: FilesTabProps) {
     }
     return out;
   }, [p.visible, p.continuous, githubFilesUrl]);
-  const annotations = useMemo<DiffAnnotationInput[]>(
-    () =>
-      p.threads
-        .filter((t) => !t.outdated && t.line != null && diffFiles.some((f) => f.path === t.path))
-        .map((t) => ({ path: t.path, side: t.side, line: t.line ?? 0, node: <ThreadBox thread={t} now={p.now} /> })),
-    [p.threads, diffFiles, p.now],
+  // ---- comments (M3): composer, drafts, selection -------------------------------------------
+  const rw = useReviewWrite();
+  const draftsQ = useDrafts(prKey);
+  const drafts = useMemo(() => (Array.isArray(draftsQ.data) ? draftsQ.data : []), [draftsQ.data]);
+  const createDraft = useCreateDraft(prKey);
+  const reloadPr = useReloadPr(prKey);
+  const [composer, setComposer] = useState<ComposerState | null>(null);
+  const [selection, setSelection] = useState<DiffLineRange | null>(null);
+  const patchOf = useCallback((path: string) => p.visible.find((f) => f.file.path === path)?.patch ?? "", [p.visible]);
+
+  const open = (target: CommentTarget, suggest = false) => {
+    if (rw) setComposer({ target, suggest });
+  };
+  const openRange = (r: DiffLineRange, suggest = false) => open(rangeTarget(r), suggest);
+  /** The line `c` acts on: the selection, else the first line of the current hunk. */
+  const sinceReview = p.rangeKind === "sinceReview";
+  const commentable = useCallback(
+    (path: string, side: "left" | "right", line: number) => commentableLine(p.prRanges, sinceReview, path, side, line),
+    [p.prRanges, sinceReview],
   );
+  const commentableSpan = useCallback(
+    (path: string, side: "left" | "right", start: number, end: number) =>
+      commentableRange(p.prRanges, sinceReview, path, side, start, end),
+    [p.prRanges, sinceReview],
+  );
+  const keyRange = ():DiffLineRange | null => {
+    if (selection && selection.path === curPath) return selection;
+    const start = cur?.patch ? hunkStarts(cur.patch)[p.hunk.index] : undefined;
+    if (!cur || !start) return null;
+    const side = start.side === "deletions" ? "left" : "right";
+    if (!commentable(cur.file.path, side, start.line)) return null;
+    return { path: cur.file.path, side, start: start.line, end: start.line, endSide: side };
+  };
+  useImperativeHandle(
+    p.actionsRef,
+    () => ({
+      comment() {
+        const r = keyRange();
+        if (r) openRange(r);
+      },
+      commentFile() {
+        if (cur) open({ subject: "file", path: cur.file.path });
+      },
+      suggest() {
+        const r = keyRange();
+        if (r && rangeTarget(r).side === "right" && (rangeTarget(r).startSide ?? "right") === "right") openRange(r, true);
+      },
+    }),
+  );
+
+  const draftOf = (t: CommentTarget) => ({
+    subject: t.subject,
+    path: t.path,
+    side: t.side,
+    line: t.line,
+    startLine: t.startLine,
+    startSide: t.startSide,
+  });
+  const composerNode = (c: ComposerState): React.ReactNode => {
+    if (!rw) return null;
+    const t = c.target;
+    const canSuggest = t.subject === "line" && t.side === "right" && (t.startSide ?? "right") === "right";
+    const seed = canSuggest ? (newSideLines(patchOf(t.path), t.startLine ?? t.line ?? 0, t.line ?? 0) ?? "") : undefined;
+    return (
+      <Composer
+        title={`Comment on ${targetLabel(t)}`}
+        disclosureNote={rw.disclosureNote}
+        stashKey={`${prKey}|${targetLabel(t)}|${t.side ?? ""}`}
+        suggestionSeed={seed}
+        startWithSuggestion={c.suggest}
+        onDraft={async (body) => {
+          await createDraft.mutateAsync({ ...draftOf(t), body, expectedHeadSha: newSha });
+          setComposer(null);
+        }}
+        onPost={async (body) => {
+          await rw.writes.post({ ...draftOf(t), body, expectedHeadSha: newSha });
+          setComposer(null);
+        }}
+        onReload={reloadPr}
+        onCancel={() => setComposer(null)}
+      />
+    );
+  };
+
+  const annotations = useMemo<DiffAnnotationInput[]>(() => {
+    const inDiff = (path: string) => diffFiles.some((f) => f.path === path);
+    const out: DiffAnnotationInput[] = p.threads
+      .filter((t) => !t.outdated && t.line != null && inDiff(t.path))
+      .map((t) => ({ path: t.path, side: t.side, line: t.line ?? 0, node: <ThreadBox thread={t} now={p.now} /> }));
+    for (const d of drafts) {
+      if (d.subject === "line" && d.line != null && inDiff(d.path)) {
+        out.push({ path: d.path, side: d.side ?? "right", line: d.line, node: <DraftBox draft={d} prKey={prKey} /> });
+      }
+    }
+    if (composer && composer.target.subject === "line" && composer.target.line != null && inDiff(composer.target.path)) {
+      out.push({ path: composer.target.path, side: composer.target.side ?? "right", line: composer.target.line, node: composerNode(composer) });
+    }
+    return out;
+    // composerNode closes over rw, createDraft and patchOf; they are stable or change with these deps.
+  },[p.threads, diffFiles, p.now, drafts, composer, rw, prKey, patchOf]);
+  const fileDrafts = cur ? drafts.filter((d) => d.subject === "file" && d.path === cur.file.path) : [];
+  const fileComposer = composer && cur && composer.target.subject === "file" && composer.target.path === cur.file.path ? composer : null;
   const notice = cur ? fileNotice(cur.file) : null;
   const outdated = cur ? outdatedThreads(p.threads, cur.file.path) : [];
   const githubFiles = githubFilesUrl;
@@ -238,10 +390,16 @@ export function FilesTab(p: FilesTabProps) {
         ref={p.diffRef}
         files={diffFiles}
         layout={p.layout}
+        loadFiles={loadFiles}
+        fullFile={fullFile}
         continuous={p.continuous}
         currentPath={cur?.file.path}
         annotations={annotations}
+        commentable={commentable}
+        commentableRange={commentableSpan}
         onVisibleFileChange={p.onVisibleFileChange}
+        onComment={(r) => openRange(r)}
+        onSelectionChange={setSelection}
       />
     );
   }
@@ -329,9 +487,51 @@ export function FilesTab(p: FilesTabProps) {
                 <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="review.viewer.file-header.dismissed">changed since viewed</span>
               )}
               <span className="spacer flex-1" data-prr="review.viewer.file-header.spacer" />
+              {fullOn && sides.isError && (
+                <span data-text="secondary" style={{ fontSize: 12 }} role="status" data-prr="review.file.fullfile-error">
+                  Full file not available, showing the patch
+                </span>
+              )}
+              {canFull && (
+                <button
+                  type="button"
+                  className="btn sm soft"
+                  data-ui="button"
+                  data-variant="soft"
+                  data-size="sm"
+                  aria-pressed={fullOn}
+                  data-selected={fullOn ? "" : undefined}
+                  title="Show the whole file with the changes marked"
+                  onClick={toggleFull}
+                  data-prr="review.file.action.fullfile"
+                >
+                  {fullOn ? (sides.isPending ? "Loading file…" : "Changes only") : "Full file"}
+                </button>
+              )}
+              {rw && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  data-ui="button"
+                  data-size="sm"
+                  onClick={() => open({ subject: "file", path: cur.file.path })}
+                  data-prr="review.file.action.comment"
+                >
+                  Comment on file <span className="kbd" data-ui="keycap" data-prr="review.file.action.comment.key">⇧C</span>
+                </button>
+              )}
               <span data-text="secondary" style={{ fontSize: 12 }} data-prr="review.viewer.file-header.position">
                 File {p.currentIndex + 1} of {p.visible.length}
               </span>
+            </div>
+          )}
+
+          {(fileComposer || fileDrafts.length > 0) && (
+            <div className="filec" data-prr="review.viewer.file-comments">
+              {fileDrafts.map((d) => (
+                <DraftBox key={d.id} draft={d} prKey={prKey} />
+              ))}
+              {fileComposer && composerNode(fileComposer)}
             </div>
           )}
 

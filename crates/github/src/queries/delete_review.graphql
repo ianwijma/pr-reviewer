@@ -1,0 +1,5 @@
+mutation DeleteReview($review: ID!) {
+  deletePullRequestReview(input: { pullRequestReviewId: $review }) {
+    pullRequestReview { id }
+  }
+}

@@ -1,6 +1,6 @@
 import type { UiStore } from "./ui";
 
-export type ShortcutScope = "global" | "inbox" | "review" | "palette" | "overlay";
+export type ShortcutScope = "global" | "inbox" | "review" | "audit" | "palette" | "overlay";
 
 /** What a global shortcut can do. Pages add their own handlers through useKeyHandlers. */
 export interface KeyContext {
@@ -40,6 +40,7 @@ const nav = (id: string, keys: string, label: string, to: string): Shortcut => (
 export const GLOBAL_GROUP = "Global";
 export const INBOX_GROUP = "Inbox";
 export const REVIEW_GROUP = "PR review";
+export const AUDIT_GROUP = "Audit log";
 
 const sections = [
   "Review requested",
@@ -98,6 +99,12 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
     ] as const
   ).map<Shortcut>(([id, keys, label]) => ({ id, keys, label, scope: "inbox", group: INBOX_GROUP, later: true })),
 
+  // Audit log (M3): the page supplies the handlers. `/` focuses the action filter through the
+  // page's own handler for `search.focus`.
+  { id: "audit.next", keys: "j", label: "Next entry", scope: "audit", group: AUDIT_GROUP },
+  { id: "audit.prev", keys: "k", label: "Previous entry", scope: "audit", group: AUDIT_GROUP },
+  { id: "audit.open", keys: "Enter", label: "Open PR", scope: "audit", group: AUDIT_GROUP },
+
   // PR review (M2, B19): definitions only; the review page supplies the handlers (useKeyHandlers).
   { id: "review.hunk-next", keys: "j", label: "Next hunk", scope: "review", group: REVIEW_GROUP },
   { id: "review.hunk-prev", keys: "k", label: "Previous hunk", scope: "review", group: REVIEW_GROUP },
@@ -118,29 +125,32 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   { id: "review.noise", keys: "h", label: "Toggle hidden noise", scope: "review", group: REVIEW_GROUP },
   { id: "review.filter", keys: "t", label: "Filter files (type to filter)", scope: "review", group: REVIEW_GROUP },
   { id: "review.github", keys: "f", label: "Open on GitHub", scope: "review", group: REVIEW_GROUP },
+  // Comments (M3). The review page supplies the handlers; `$mod+Enter` is handled by the text box itself.
+  // The chord comes first: tinykeys fires the first match, so `g c` must be tried before `c`.
+  { id: "review.comment-pr", keys: "g c", label: "Comment on the PR", scope: "review", group: REVIEW_GROUP },
+  { id: "review.comment", keys: "c", label: "Comment on current line", scope: "review", group: REVIEW_GROUP },
+  { id: "review.comment-file", keys: "Shift+C", label: "Comment on whole file", scope: "review", group: REVIEW_GROUP },
+  { id: "review.suggest", keys: "s", label: "Suggested change on selection", scope: "review", group: REVIEW_GROUP },
+  { id: "review.edit", keys: "e", label: "Edit draft", scope: "review", group: REVIEW_GROUP },
+  { id: "review.reply", keys: "r", label: "Reply on focused thread", scope: "review", group: REVIEW_GROUP },
+  { id: "review.resolve", keys: "Shift+X", label: "Resolve / unresolve thread", scope: "review", group: REVIEW_GROUP },
+  { id: "review.send", keys: "$mod+Enter", label: "Send / save in any text box", scope: "review", group: REVIEW_GROUP },
+  // Submit, approve, request changes and merge open their dialogs (M3).
+  { id: "review.submit", keys: "Shift+S", label: "Submit review", scope: "review", group: REVIEW_GROUP },
+  { id: "review.approve", keys: "Shift+A", label: "Approve", scope: "review", group: REVIEW_GROUP },
+  { id: "review.request-changes", keys: "Shift+R", label: "Request changes", scope: "review", group: REVIEW_GROUP },
+  { id: "review.merge", keys: "Shift+M", label: "Merge", scope: "review", group: REVIEW_GROUP },
   ...(
     [
       ["review.finding-next", "]", "Next AI finding"],
       ["review.finding-prev", "[", "Previous AI finding"],
       ["review.queue-next", "n", "Next PR in queue"],
       ["review.queue-prev", "Shift+N", "Previous PR in queue"],
-      ["review.comment", "c", "Comment on current line"],
-      ["review.comment-file", "Shift+C", "Comment on whole file"],
-      ["review.comment-pr", "g c", "Comment on the PR"],
-      ["review.suggest", "s", "Suggested change on selection"],
       ["review.accept", "Enter", "Accept finding to draft"],
       ["review.dismiss", "d", "Dismiss finding"],
-      ["review.edit", "e", "Edit finding or draft"],
-      ["review.reply", "r", "Reply on focused thread"],
-      ["review.resolve", "Shift+X", "Resolve / unresolve thread"],
       ["review.chat", ".", "Open chat drawer"],
       ["review.ask", "Shift+.", "Ask about selection"],
       ["review.ai-review", "Shift+I", "Start AI review"],
-      ["review.submit", "Shift+S", "Submit review"],
-      ["review.approve", "Shift+A", "Approve"],
-      ["review.request-changes", "Shift+R", "Request changes"],
-      ["review.merge", "Shift+M", "Merge"],
-      ["review.send", "$mod+Enter", "Send / save in any text box"],
     ] as const
   ).map<Shortcut>(([id, keys, label]) => ({ id, keys, label, scope: "review", group: REVIEW_GROUP, later: true })),
 ];

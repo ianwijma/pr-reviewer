@@ -1,10 +1,14 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { PrDetail } from "../../generated/PrDetail";
 import type { ReviewerState } from "../../generated/ReviewerState";
 import { relativeAgo } from "../../shell/time";
+import { shownBody } from "./compose";
+import { useCommentOps } from "./CommentOps";
+import { Composer } from "./Composer";
+import { useReviewWrite } from "./context";
 import { Markdown } from "./Markdown";
 import { conversationCount, shortSha, timeline, type ReviewTab, type TimelineItem } from "./model";
-import { ActionLink, Avatar, LaterButton } from "./parts";
+import { ActionLink, Avatar } from "./parts";
 import { ThreadBox } from "./ThreadBox";
 
 const REVIEW_CHIP: Record<ReviewerState, { text: string; tone: string }> = {
@@ -72,7 +76,91 @@ function CommitList({ commits, headSha }: { commits: PrDetail["commits"]; headSh
   );
 }
 
-function Item({ item, detail, now, onTab }: { item: TimelineItem; detail: PrDetail; now: number; onTab: (t: ReviewTab) => void }) {
+/** A PR-level comment. GitHub has no replies to these, so Reply goes to the PR comment box below. */
+function PrComment({ item, now, onReply }: { item: Extract<TimelineItem, { kind: "comment" }>; now: number; onReply: () => void }) {
+  const c = item.comment;
+  const ops = useCommentOps(c, "review.conversation.comment.actions");
+  const rw = useReviewWrite();
+  return (
+    <Event
+      lane={<Avatar login={c.author.login} mine={c.isMine} bot={c.author.isBot} prr="review.conversation.event.avatar" />}
+      head={
+        <>
+          <b data-prr="review.conversation.event.author">{c.isMine ? "you" : c.author.login}</b>
+          <span data-text="secondary" data-prr="review.conversation.event.text">commented</span>
+          <Time at={item.at} now={now} />
+        </>
+      }
+    >
+      <div className="box" data-ui="inline-comment" data-prr="review.conversation.comment">
+        {ops.editing ? (
+          ops.editor
+        ) : (
+          <>
+            <div data-prr="review.conversation.comment.body">
+              <Markdown text={shownBody(c)} prr="review.conversation.comment.body.markdown" />
+            </div>
+            {c.hasDisclosure && <div className="disclosure" data-text="secondary" data-prr="review.conversation.comment.disclosure">Posted with prr · AI-assisted review</div>}
+          </>
+        )}
+        {ops.error}
+        {rw && !ops.editing && (
+          <div className="acts" data-prr="review.conversation.comment.actions">
+            <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={onReply} data-prr="review.conversation.comment.actions.reply">
+              Reply <span className="kbd" data-ui="keycap" data-prr="review.conversation.comment.actions.reply.key">r</span>
+            </button>
+            {ops.actions}
+          </div>
+        )}
+      </div>
+    </Event>
+  );
+}
+
+/** PR comment box at the bottom of the timeline: posts now (spec 1, interim reading). */
+function PrComposer({ focusToken }: { focusToken: number }) {
+  const rw = useReviewWrite();
+  const [round, setRound] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusToken > 0) box.current?.querySelector<HTMLElement>("textarea")?.focus();
+  }, [focusToken]);
+  if (!rw) return null;
+  return (
+    <div className="ti compose" ref={box} data-prr="review.conversation.compose">
+      <div className="lane" data-prr="review.conversation.compose.lane" />
+      <div className="body" data-prr="review.conversation.compose.body">
+        <Composer
+          key={round}
+          title="Comment on the pull request"
+          disclosureNote={rw.disclosureNote}
+          postLabel="Comment"
+          autoFocus={false}
+          focusId="pr-comment"
+          onPost={async (body) => {
+            await rw.writes.post({ subject: "pr", body });
+            setRound(round + 1);
+          }}
+          onCancel={() => setRound(round + 1)}
+        />
+      </div>
+    </div>
+  );
+}
+
+function Item({
+  item,
+  detail,
+  now,
+  onTab,
+  onReplyPr,
+}: {
+  item: TimelineItem;
+  detail: PrDetail;
+  now: number;
+  onTab: (t: ReviewTab) => void;
+  onReplyPr: () => void;
+}) {
   switch (item.kind) {
     case "opened": {
       const excerpt = item.body.length > 280 ? `${item.body.slice(0, 280)}…` : item.body;
@@ -135,33 +223,8 @@ function Item({ item, detail, now, onTab }: { item: TimelineItem; detail: PrDeta
         </Event>
       );
     }
-    case "comment": {
-      const c = item.comment;
-      return (
-        <Event
-          lane={<Avatar login={c.author.login} mine={c.isMine} bot={c.author.isBot} prr="review.conversation.event.avatar" />}
-          head={
-            <>
-              <b data-prr="review.conversation.event.author">{c.isMine ? "you" : c.author.login}</b>
-              <span data-text="secondary" data-prr="review.conversation.event.text">commented</span>
-              <Time at={item.at} now={now} />
-            </>
-          }
-        >
-          <div className="box" data-ui="inline-comment" data-prr="review.conversation.comment">
-            <div data-prr="review.conversation.comment.body">
-              <Markdown text={c.body} prr="review.conversation.comment.body.markdown" />
-            </div>
-            {c.hasDisclosure && <div className="disclosure" data-text="secondary" data-prr="review.conversation.comment.disclosure">Posted with prr · AI-assisted review</div>}
-            <div className="acts" data-prr="review.conversation.comment.actions">
-              <LaterButton prr="review.conversation.comment.actions.reply" keyHint="r">Reply</LaterButton>
-              {c.isMine && <LaterButton prr="review.conversation.comment.actions.edit">Edit</LaterButton>}
-              {c.isMine && <LaterButton prr="review.conversation.comment.actions.delete">Delete</LaterButton>}
-            </div>
-          </div>
-        </Event>
-      );
-    }
+    case "comment":
+      return <PrComment item={item} now={now} onReply={onReplyPr} />;
     case "thread": {
       const t = item.thread;
       const first = t.comments[0];
@@ -199,22 +262,34 @@ function Item({ item, detail, now, onTab }: { item: TimelineItem; detail: PrDeta
   }
 }
 
-export function ConversationTab({ detail, now, onTab }: { detail: PrDetail; now: number; onTab: (t: ReviewTab) => void }) {
+export function ConversationTab({
+  detail,
+  now,
+  onTab,
+  focusToken = 0,
+}: {
+  detail: PrDetail;
+  now: number;
+  onTab: (t: ReviewTab) => void;
+  /** Bumped by `g c` / `c`: focus the PR comment box. */
+  focusToken?: number;
+}) {
   const items = timeline(detail);
   const count = conversationCount(detail);
+  const [replyToken, setReplyToken] = useState(0);
+  const focusBox = focusToken + replyToken;
   return (
     <div className="grid conv" data-prr="review.grid">
       <div className="card" data-ui="card" data-surface="panel" data-prr="review.conversation">
         <div className="ch" data-ui="card-header" data-prr="review.conversation.header">
           <h2 data-prr="review.conversation.header.title">Timeline</h2>
           <span className="chip" data-ui="chip" data-prr="review.conversation.header.count">{count} comment{count === 1 ? "" : "s"}</span>
-          <span className="spacer flex-1" data-prr="review.conversation.header.spacer" />
-          <span data-text="secondary" style={{ fontSize: 12 }} data-prr="review.conversation.header.hint">Reply and resolve come in a later version</span>
         </div>
         <div className="cb" data-ui="scroll" data-prr="review.conversation.body">
           {items.map((item, i) => (
-            <Item key={i} item={item} detail={detail} now={now} onTab={onTab} />
+            <Item key={i} item={item} detail={detail} now={now} onTab={onTab} onReplyPr={() => setReplyToken((n) => n + 1)} />
           ))}
+          <PrComposer focusToken={focusBox} />
         </div>
       </div>
     </div>

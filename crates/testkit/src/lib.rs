@@ -7,6 +7,7 @@ use httpmock::{Method, MockServer};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 
+mod comments;
 pub mod review;
 
 pub const VIEWER_LOGIN: &str = "ianwijma";
@@ -134,7 +135,17 @@ impl FakeGitHub {
     /// Start on a free port (pooled by `httpmock`).
     pub async fn start() -> Self {
         let server = MockServer::start_async().await;
-        Self::mount(&server).await;
+        Self::mount(&server, false).await;
+        let base = server.base_url();
+        Self { server, base }
+    }
+
+    /// Like `start`, with canned answers for file content, the write mutations and merge
+    /// options (the browser fake). Rust tests use `start` and mount their own, since the
+    /// first mock registered wins in `httpmock`.
+    pub async fn start_canned() -> Self {
+        let server = MockServer::start_async().await;
+        Self::mount(&server, true).await;
         let base = server.base_url();
         Self { server, base }
     }
@@ -144,7 +155,7 @@ impl FakeGitHub {
     /// behind a plain TCP forwarder, since a remote one cannot run closures.
     pub async fn start_on(port: u16) -> Result<Self, String> {
         let server = MockServer::start_async().await;
-        Self::mount(&server).await;
+        Self::mount(&server, true).await;
         let listener = TcpListener::bind(("127.0.0.1", port))
             .await
             .map_err(|e| format!("cannot bind 127.0.0.1:{port}: {e}"))?;
@@ -169,7 +180,7 @@ impl FakeGitHub {
         &self.server
     }
 
-    async fn mount(server: &MockServer) {
+    async fn mount(server: &MockServer, with_writes: bool) {
         let base = server.base_url();
 
         // /user: bad token, fine-grained token, then any other token (classic).
@@ -261,6 +272,9 @@ impl FakeGitHub {
         }
 
         // Review read side (PrDetail, files, compare, viewed).
-        review::mount(server).await;
+        review::mount(server, with_writes).await;
+        if with_writes {
+            comments::mount(server).await;
+        }
     }
 }

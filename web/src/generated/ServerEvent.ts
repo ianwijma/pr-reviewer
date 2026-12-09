@@ -5,4 +5,4 @@ import type { RateBudget } from "./RateBudget";
 /**
  * Server-sent events on `GET /api/events`; `type` is the SSE discriminator.
  */
-export type ServerEvent = { "type": "syncStarted" } | { "type": "syncDone" } | { "type": "syncError", message: string, } | { "type": "inboxChanged" } | { "type": "budget", budget: RateBudget, } | { "type": "banner", kind: BannerKind, message: string, url?: string, } | { "type": "bannerCleared" };
+export type ServerEvent = { "type": "syncStarted" } | { "type": "syncDone" } | { "type": "syncError", message: string, } | { "type": "inboxChanged" } | { "type": "budget", budget: RateBudget, } | { "type": "banner", kind: BannerKind, message: string, url?: string, } | { "type": "bannerCleared" } | { "type": "prChanged", key: string, };

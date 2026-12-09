@@ -75,6 +75,7 @@ export class LiveStore {
         this.set({ banner: null });
         break;
       case "inboxChanged":
+      case "prChanged":
         break;
     }
   }
@@ -105,6 +106,7 @@ const EVENT_TYPES: ReadonlyArray<ServerEvent["type"]> = [
   "budget",
   "banner",
   "bannerCleared",
+  "prChanged",
 ];
 
 function parse(raw: MessageEvent, fallbackType: string): ServerEvent | null {
@@ -134,6 +136,11 @@ export function useServerEvents(path = "/api/events") {
       store.apply(ev);
       if (ev.type === "inboxChanged" || ev.type === "syncDone") {
         void qcRef.current.invalidateQueries({ queryKey: queryKeys.inbox });
+      }
+      if (ev.type === "prChanged") {
+        void qcRef.current.invalidateQueries({ queryKey: queryKeys.pr(ev.key) });
+        void qcRef.current.invalidateQueries({ queryKey: ["drafts", ev.key] });
+        void qcRef.current.invalidateQueries({ queryKey: ["audit"] });
       }
     };
     const onMessage = (m: Event) => {

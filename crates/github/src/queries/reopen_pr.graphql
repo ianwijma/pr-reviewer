@@ -1,0 +1,5 @@
+mutation ReopenPr($pr: ID!) {
+  reopenPullRequest(input: { pullRequestId: $pr }) {
+    pullRequest { id state }
+  }
+}

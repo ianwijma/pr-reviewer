@@ -26,4 +26,9 @@ comments: Array<Comment>, threads: Array<Thread>, checks: Array<Check>, linkedIs
 /**
  * Login of the token's user.
  */
-viewer: string, };
+viewer: string, 
+/**
+ * The token's user may dismiss reviews: GitHub requires write access to the repository,
+ * so this is `repository.viewerPermission` in WRITE, MAINTAIN or ADMIN (decision 93).
+ */
+canDismiss: boolean, };

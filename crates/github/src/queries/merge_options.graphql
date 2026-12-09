@@ -1,0 +1,35 @@
+query MergeOptions($owner: String!, $name: String!, $number: Int!) {
+  rateLimit { cost remaining limit resetAt }
+  repository(owner: $owner, name: $name) {
+    mergeCommitAllowed
+    squashMergeAllowed
+    rebaseMergeAllowed
+    deleteBranchOnMerge
+    viewerDefaultMergeMethod
+    pullRequest(number: $number) {
+      state
+      isDraft
+      mergeable
+      mergeStateStatus
+      reviewDecision
+      headRefOid
+      isCrossRepository
+      headRef { id }
+      mergeHeadline: viewerMergeHeadlineText(mergeType: MERGE)
+      squashHeadline: viewerMergeHeadlineText(mergeType: SQUASH)
+      rebaseHeadline: viewerMergeHeadlineText(mergeType: REBASE)
+      mergeBody: viewerMergeBodyText(mergeType: MERGE)
+      squashBody: viewerMergeBodyText(mergeType: SQUASH)
+      rebaseBody: viewerMergeBodyText(mergeType: REBASE)
+      commits(last: 1) {
+        nodes { commit { statusCheckRollup {
+          contexts(first: 100) { nodes {
+            __typename
+            ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
+            ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
+          } }
+        } } }
+      }
+    }
+  }
+}

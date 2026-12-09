@@ -1,0 +1,5 @@
+mutation AddPendingReview($pr: ID!, $oid: GitObjectID!) {
+  addPullRequestReview(input: { pullRequestId: $pr, commitOID: $oid }) {
+    pullRequestReview { id }
+  }
+}

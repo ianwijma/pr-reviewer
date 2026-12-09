@@ -147,6 +147,12 @@ pub async fn connect_github(
             return Err(e.into());
         }
     };
+    // A new token may carry the permission the old one lacked (merge needs Contents: write).
+    for account_id in old_github.iter().map(|a| a.id).chain([id]) {
+        if let Err(e) = db.clear_contents_write_denied(account_id).await {
+            tracing::warn!("could not clear the contents-write flag: {e}");
+        }
+    }
     // Only after the commit: the old secrets are no longer referenced.
     for a in &old_github {
         if a.keychain_ref != keychain_ref
@@ -178,6 +184,7 @@ pub async fn remove_account(
         return Ok(false);
     };
     db.delete_account(id).await?;
+    db.clear_contents_write_denied(id).await?;
     secrets.delete(&a.keychain_ref)?;
     Ok(true)
 }
