@@ -55,6 +55,8 @@ export interface DiffViewProps {
    * Omitted = every line.
    */
   commentable?: (path: string, side: "left" | "right", line: number) => boolean;
+  /** Can GitHub take a comment on the lines `start`..`end` of one side? A range must lie inside one hunk. Omitted = yes. */
+  commentableRange?: (path: string, side: "left" | "right", start: number, end: number) => boolean;
   /** The gutter "+" was clicked: comment on this line (or on the selected range it sits in). */
   onComment?: (range: DiffLineRange) => void;
   /** The line selection changed (click or drag on the line numbers); `null` = cleared. */
@@ -168,6 +170,7 @@ export function DiffView({
   annotations,
   onVisibleFileChange,
   commentable,
+  commentableRange,
   onComment,
   onSelectionChange,
   ref,
@@ -177,6 +180,13 @@ export function DiffView({
   commentRef.current = onComment;
   const commentableRef = useRef(commentable);
   commentableRef.current = commentable;
+  const rangeRef = useRef(commentableRange);
+  rangeRef.current = commentableRange;
+  // A range of one side must sit in one hunk; a range across both sides is checked at its two ends only.
+  const canCommentRange = (r: DiffLineRange) =>
+    canComment(r.path, r.side, r.start) &&
+    canComment(r.path, r.endSide, r.end) &&
+    (r.side !== r.endSide || r.start === r.end || (rangeRef.current?.(r.path, r.side, r.start, r.end) ?? true));
   const canComment = (path: string, side: "left" | "right", line: number) => commentableRef.current?.(path, side, line) ?? true;
   // Whether the line under the pointer takes a comment; the gutter "+" hides itself when it does not.
   const hoverStore = useMemo(() => {
@@ -323,7 +333,7 @@ export function DiffView({
             ? { path: sel.id, side: sideOf(sel.range.side), start: sel.range.start, end: sel.range.end, endSide: sideOf(sel.range.endSide ?? sel.range.side) }
             : null;
           // A selection that touches a line GitHub cannot take a comment on is dropped.
-          if (next && !(canComment(next.path, next.side, next.start) && canComment(next.path, next.endSide, next.end))) {
+          if (next && !canCommentRange(next)) {
             handle.current?.clearSelectedLines();
             next = null;
           }

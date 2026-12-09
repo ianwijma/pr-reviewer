@@ -3,7 +3,7 @@ import { useCallback, useImperativeHandle, useMemo, useState, type KeyboardEvent
 import { useCreateDraft, useDrafts } from "../../api/drafts";
 import { fetchFileSides, useFileSides, useReloadPr, type FileSidesRequest } from "../../api/hooks";
 import { DiffView, type DiffAnnotationInput, type DiffFile, type DiffLineRange, type DiffViewHandle } from "../../diff/DiffView";
-import { commentableLine, hunkStarts, type HunkRanges } from "../../diff/patch";
+import { commentableLine, commentableRange, hunkStarts, type HunkRanges } from "../../diff/patch";
 import type { DiffLayout } from "../../generated/DiffLayout";
 import type { DiffRange } from "../../generated/DiffRange";
 import type { DiffRangeKind } from "../../generated/DiffRangeKind";
@@ -241,7 +241,12 @@ export function FilesTab(p: FilesTabProps) {
     (path: string, side: "left" | "right", line: number) => commentableLine(p.prRanges, sinceReview, path, side, line),
     [p.prRanges, sinceReview],
   );
-  const keyRange = (): DiffLineRange | null => {
+  const commentableSpan = useCallback(
+    (path: string, side: "left" | "right", start: number, end: number) =>
+      commentableRange(p.prRanges, sinceReview, path, side, start, end),
+    [p.prRanges, sinceReview],
+  );
+  const keyRange = ():DiffLineRange | null => {
     if (selection && selection.path === curPath) return selection;
     const start = cur?.patch ? hunkStarts(cur.patch)[p.hunk.index] : undefined;
     if (!cur || !start) return null;
@@ -391,6 +396,7 @@ export function FilesTab(p: FilesTabProps) {
         currentPath={cur?.file.path}
         annotations={annotations}
         commentable={commentable}
+        commentableRange={commentableSpan}
         onVisibleFileChange={p.onVisibleFileChange}
         onComment={(r) => openRange(r)}
         onSelectionChange={setSelection}

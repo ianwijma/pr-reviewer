@@ -328,6 +328,9 @@ async fn remove_draft(
 
 // ---- stale drafts (decision 92) ----
 
+/// GitHub's compare lists at most this many files.
+const COMPARE_FILE_CAP: usize = 300;
+
 /// Decides where a stale draft sits at the live head, from the PR diff at that head.
 struct MoveCtx<'a> {
     /// The PR diff at the live head, by path.
@@ -366,14 +369,20 @@ impl MoveCtx<'_> {
         }
         let pr_hunks = self.pr_hunks(&d.path)?;
         let (new_start, new_line) = match side {
-            // The base side does not change with a new head.
-            DiffSide::Left => (start, line),
+            // A base line only stays put while the PR base is unchanged, and the draft does not
+            // store the base sha it was made against: it stays stale.
+            DiffSide::Left => return None,
             DiffSide::Right => {
                 let changes = since?;
                 let touched = changes
                     .iter()
                     .find(|f| f.path == d.path || f.old_path.as_deref() == Some(d.path.as_str()));
                 let Some(f) = touched else {
+                    // Not listed means untouched only when the list is complete: GitHub stops at
+                    // 300 files, and a file past the cap may have changed.
+                    if changes.len() >= COMPARE_FILE_CAP {
+                        return None;
+                    }
                     // Untouched since the draft's head: same lines.
                     return self.commentable(&pr_hunks, side, start, line);
                 };
@@ -490,9 +499,10 @@ async fn move_drafts(
 async fn discard_stale(
     State(st): State<AppState>,
     Path(key): Path<String>,
+    Json(input): Json<MoveDraftsInput>,
 ) -> ApiResult<StatusCode> {
-    let cx = context(&st, &key).await?;
-    let m = live_meta(&st, &cx, &key).await?;
+    // Only the drafts stale at the head the UI shows go; a newer head is a 409.
+    let (_cx, m) = prepare_at(&st, &key, &input.expected_head_sha).await?;
     st.db.delete_stale_drafts(&key, &m.head_sha).await?;
     Ok(StatusCode::NO_CONTENT)
 }

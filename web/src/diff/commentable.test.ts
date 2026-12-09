@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildDiffOptions } from "./DiffView";
-import { commentableLine, hunkRanges, inHunks } from "./patch";
+import { commentableLine, commentableRange, hunkRanges, inHunks } from "./patch";
 
 // PR diff of src/a.ts: old lines 10-13 and 40 (deleted), new lines 10-14 and 41-42.
 const patch = ["@@ -10,4 +10,5 @@", " a", "-b", "+B", "+B2", " c", " d", "@@ -40,1 +41,2 @@", " x", "+y", ""].join("\n");
@@ -52,6 +52,18 @@ describe("which lines take a comment", () => {
 });
 
 describe("the diff options track the hovered line", () => {
+  it("a range comment must lie inside one hunk of the PR diff", () => {
+    const r = (side: "left" | "right", a: number, b: number, since = false) => commentableRange(ranges, since, "src/a.ts", side, a, b);
+    expect(r("right", 10, 14)).toBe(true);
+    expect(r("right", 14, 10)).toBe(true);
+    expect(r("right", 12, 42)).toBe(false); // both ends commentable, but two hunks
+    expect(r("right", 41, 42)).toBe(true);
+    expect(r("left", 10, 40)).toBe(false);
+    expect(r("left", 40, 40)).toBe(true);
+    expect(r("left", 10, 13, true)).toBe(false);
+    expect(commentableRange(ranges, false, "src/other.ts", "right", 10, 11)).toBe(false);
+  });
+
   it("passes the file, side and line of the entered line on", () => {
     const seen: unknown[] = [];
     const o = buildDiffOptions({ layout: "unified", continuous: false, css: "", onHover: (...a) => seen.push(a) });

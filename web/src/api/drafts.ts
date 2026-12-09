@@ -39,9 +39,11 @@ export const useMoveDrafts = (prKey: string) =>
     request<MoveDraftsReply>("POST", `${base(prKey)}/move`, { expectedHeadSha } satisfies MoveDraftsInput),
   );
 
-/** Delete the drafts written on an older commit; the others stay. */
+/** Delete the drafts written on an older commit than the head the page shows; the server refuses (409) if the head moved again. */
 export const useDiscardStaleDrafts = (prKey: string) =>
-  useDraftMutation<void>(prKey, () => request<void>("POST", `${base(prKey)}/discard-stale`, {}));
+  useDraftMutation<string>(prKey, (expectedHeadSha) =>
+    request<void>("POST", `${base(prKey)}/discard-stale`, { expectedHeadSha } satisfies MoveDraftsInput),
+  );
 
 export const useDiscardDrafts = (prKey: string) =>
   useDraftMutation<void>(prKey, () => request<void>("DELETE", base(prKey)));

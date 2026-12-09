@@ -78,7 +78,7 @@ export function StaleDrafts({ prKey, headSha }: StaleDraftsProps) {
               data-variant="danger"
               data-size="sm"
               disabled={busy}
-              onClick={() => discard.mutate(undefined, { onSettled: () => setConfirming(false) })}
+              onClick={() => discard.mutate(headSha, { onSettled: () => setConfirming(false) })}
               data-prr="review.stale.discard.yes"
             >
               Discard

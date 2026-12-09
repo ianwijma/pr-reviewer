@@ -1522,7 +1522,7 @@ async fn stale_drafts_move_only_where_the_line_is_unchanged_and_in_the_diff() {
         .post(&pr("/drafts/move"), &json!({"expectedHeadSha": PR1_HEAD}))
         .await;
     assert_eq!(s, 200, "{v}");
-    assert_eq!(v, json!({"moved": 4, "kept": 4}));
+    assert_eq!(v, json!({"moved": 3, "kept": 5}));
 
     let get = |id: i64| {
         let db = env.db.clone();
@@ -1538,12 +1538,10 @@ async fn stale_drafts_move_only_where_the_line_is_unchanged_and_in_the_diff() {
         (d.head_sha.as_str(), d.line, d.start_line),
         (PR1_HEAD, Some(245), Some(243))
     );
-    // The base side does not move with the head.
-    let d = get(left).await;
-    assert_eq!((d.head_sha.as_str(), d.line), (PR1_HEAD, Some(236)));
     let d = get(file).await;
     assert_eq!(d.head_sha, PR1_HEAD);
-    for id in [rewritten, range_over_rewrite, outside_diff, gone_file] {
+    // A base-side draft does not store the base sha it was made on: it stays stale.
+    for id in [left, rewritten, range_over_rewrite, outside_diff, gone_file] {
         let d = get(id).await;
         assert_eq!(d.head_sha, from, "draft {id} stays stale");
         assert_eq!(d.state, prr_core::write::DraftState::Draft);
@@ -1562,10 +1560,34 @@ async fn stale_drafts_move_only_where_the_line_is_unchanged_and_in_the_diff() {
         .collect();
     assert_eq!(
         stale,
-        vec![rewritten, range_over_rewrite, outside_diff, gone_file]
+        vec![left, rewritten, range_over_rewrite, outside_diff, gone_file]
     );
     // Moving writes nothing to GitHub and nothing to the audit log.
     assert!(env.audit().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_capped_compare_never_counts_a_missing_file_as_untouched() {
+    use prr_core::model::DiffSide::Right;
+    use prr_core::write::DraftSubject::{File, Line};
+    let (_fake, env) = ready().await;
+    // The compare lists 300 files (the cap) and sync.rs is not among them: it may still have changed.
+    let from = prr_testkit::review::PR1_CAPPED_SHA;
+    let line = draft_on(&env, from, Line, SYNC_RS, Some(Right), Some(234), None).await;
+    // A file comment needs no comparison and still moves.
+    let file = draft_on(&env, from, File, SYNC_RS, None, None, None).await;
+    let (s, v) = env
+        .post(&pr("/drafts/move"), &json!({"expectedHeadSha": PR1_HEAD}))
+        .await;
+    assert_eq!((s, v), (200, json!({"moved": 1, "kept": 1})));
+    assert_eq!(
+        env.db.get_draft(line).await.unwrap().unwrap().head_sha,
+        from
+    );
+    assert_eq!(
+        env.db.get_draft(file).await.unwrap().unwrap().head_sha,
+        PR1_HEAD
+    );
 }
 
 #[tokio::test]
@@ -1609,7 +1631,21 @@ async fn discard_stale_removes_only_stale_drafts_that_are_not_posting() {
         .set_draft_state(busy, Posting, None, None, jiff::Timestamp::now())
         .await
         .unwrap();
-    let (s, _) = env.post(&pr("/drafts/discard-stale"), &json!({})).await;
+    // The UI shows another head: refused, nothing deleted.
+    let (s, v) = env
+        .post(
+            &pr("/drafts/discard-stale"),
+            &json!({"expectedHeadSha": OLD_HEAD}),
+        )
+        .await;
+    assert_eq!((s, &v["code"]), (409, &json!("headChanged")), "{v}");
+    assert!(env.db.get_draft(stale1).await.unwrap().is_some());
+    let (s, _) = env
+        .post(
+            &pr("/drafts/discard-stale"),
+            &json!({"expectedHeadSha": PR1_HEAD}),
+        )
+        .await;
     assert_eq!(s, 204);
     assert!(env.db.get_draft(stale1).await.unwrap().is_none());
     assert!(env.db.get_draft(stale2).await.unwrap().is_none());

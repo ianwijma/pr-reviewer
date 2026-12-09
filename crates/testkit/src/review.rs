@@ -21,6 +21,8 @@ pub const PR1_HEAD: &str = "1111111111111111111111111111111111111111";
 pub const PR1_REVIEWED_SHA: &str = "1111111111111111111111111111111111111aaa";
 /// A commit that left the branch (force push): compare answers `diverged`.
 pub const PR1_DIVERGED_SHA: &str = "1111111111111111111111111111111111111ddd";
+/// A commit whose compare answer is capped at 300 files, none of them `sync.rs`.
+pub const PR1_CAPPED_SHA: &str = "1111111111111111111111111111111111111ccc";
 pub const PR1_NODE_ID: &str = "PR_kwDOSandbox0001";
 pub const PR2_HEAD: &str = "2222222222222222222222222222222222222bbb";
 pub const PR2_REVIEWED_SHA: &str = "2222222222222222222222222222222222222aaa";
@@ -281,6 +283,16 @@ fn compare_answer(from: &str, to: &str) -> Option<(&'static str, Vec<FileSpec>)>
             ],
         )),
         (PR1_DIVERGED_SHA, PR1_HEAD) => Some(("diverged", vec![row()])),
+        // GitHub stops listing at 300 files: the list may miss files that changed.
+        (PR1_CAPPED_SHA, PR1_HEAD) => Some((
+            "ahead",
+            (0..300)
+                .map(|i| {
+                    let path: &'static str = Box::leak(format!("filler/f{i}.txt").into_boxed_str());
+                    FileSpec::new(path, "modified", None)
+                })
+                .collect(),
+        )),
         (PR2_REVIEWED_SHA, PR2_HEAD) => Some(("ahead", vec![row()])),
         _ => None,
     }

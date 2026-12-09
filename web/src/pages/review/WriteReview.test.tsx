@@ -637,7 +637,7 @@ describe("stale drafts (decision 92)", () => {
     expect(writes(calls)).toHaveLength(0);
     expect(one("review.stale.discard.ask").textContent).toBe("Discard 1 draft?");
     click("review.stale.discard.yes");
-    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "POST", path: `${PR_PATH}/drafts/discard-stale`, body: {} }));
+    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "POST", path: `${PR_PATH}/drafts/discard-stale`, body: { expectedHeadSha: "head111" } }));
     await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 1"));
     expect(q("review.stale")).toHaveLength(0);
   });

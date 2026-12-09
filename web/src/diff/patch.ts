@@ -83,6 +83,26 @@ export function inHunks(ranges: HunkRanges | undefined, side: "left" | "right", 
   return (side === "left" ? ranges.left : ranges.right).some(([lo, hi]) => line >= lo && line <= hi);
 }
 
+/**
+ * May a comment span `start`..`end` of one side? GitHub takes a range comment only inside one hunk of the
+ * PR diff, so both ends and every line between must sit in the same hunk (each end must also be commentable).
+ */
+export function commentableRange(
+  prRanges: ReadonlyMap<string, HunkRanges> | undefined,
+  sinceReview: boolean,
+  path: string,
+  side: "left" | "right",
+  start: number,
+  end: number,
+): boolean {
+  if (sinceReview && side === "left") return false;
+  const ranges = prRanges?.get(path);
+  if (!ranges) return false;
+  const lo = Math.min(start, end);
+  const hi = Math.max(start, end);
+  return (side === "left" ? ranges.left : ranges.right).some(([a, b]) => lo >= a && hi <= b);
+}
+
 /** Wrap a GitHub hunk list into a git patch that `parsePatchFiles` accepts. */
 export function toGitPatch(file: Pick<DiffFile, "path" | "oldPath" | "status" | "patch">): string {
   const oldPath = file.oldPath ?? file.path;
