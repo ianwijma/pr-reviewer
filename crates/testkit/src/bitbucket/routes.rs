@@ -162,6 +162,14 @@ fn route(st: &mut State, req: &HttpMockRequest) -> Resp {
         near: st.near_limit,
     };
 
+    // Control endpoint for out-of-process runs (e2e): `POST /__control/fail-nth-write` with
+    // `{"n": 2}` (or `{"n": null}`), the same as `FakeBitbucket::fail_nth_write`. No auth.
+    if c.path == "/__control/fail-nth-write" && req.method_str().eq_ignore_ascii_case("POST") {
+        let v: Value = serde_json::from_str(&req.body_string()).unwrap_or(Value::Null);
+        st.fail_in = v["n"].as_u64().map(|n| n as u32);
+        return empty(&c, 204);
+    }
+
     if let Some(retry) = st.rate_limit {
         let extra: Vec<(&str, String)> = retry
             .map(|s| vec![("retry-after", s.to_string())])

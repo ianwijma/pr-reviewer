@@ -43,11 +43,21 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const fake = spawn(fakeBin, [], { stdio: ["ignore", "pipe", "inherit"] });
   const fakeUrl = await firstLine(fake, "fake-github");
 
+  const fakeBb = spawn(binary("FAKE_BITBUCKET_BIN", "fake-bitbucket"), [], { stdio: ["ignore", "pipe", "inherit"] });
+  let fakeBbUrl: string;
+  try {
+    fakeBbUrl = await firstLine(fakeBb, "fake-bitbucket");
+  } catch (e) {
+    fake.kill();
+    throw e;
+  }
+
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...(shots ? { HOME: root } : { PRR_CONFIG_DIR: configDir }),
     PRR_SECRETS: "file",
     PRR_GITHUB_API_URL: fakeUrl,
+    PRR_BITBUCKET_API_URL: fakeBbUrl,
   };
   if (shots) {
     delete env.PRR_CONFIG_DIR;
@@ -59,9 +69,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     appUrl = await firstLine(prr, "prr");
   } catch (e) {
     fake.kill();
+    fakeBb.kill();
     throw e;
   }
 
+  process.env.PRR_E2E_FAKE_BB = fakeBbUrl;
   process.env.PRR_E2E_URL = appUrl;
   process.env.PRR_E2E_CONFIG = configDir;
   process.env.PRR_E2E_FAKE = fakeUrl;
@@ -70,6 +82,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     spawnSync(prrBin, ["stop"], { env, stdio: "ignore" });
     prr.kill();
     fake.kill();
+    fakeBb.kill();
     fs.rmSync(root, { recursive: true, force: true });
   };
 }

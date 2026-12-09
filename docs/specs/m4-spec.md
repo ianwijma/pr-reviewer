@@ -1,6 +1,6 @@
 # M4 spec: Bitbucket parity
 
-Status: ready to build; open choices decided (decisions 94-100, section 11). Date: 2026-12-09.
+Status: built on fixtures; live Bitbucket check pending before merge (decision 94); tags UI and tasks UI wait for mockups (decisions 97, 98). Date: 2026-12-09.
 Sources (binding): `docs/plan.md` section 6 row M4 and what it relies on (2.1-2.4, 3.1-3.5, 3.13, 3.14, 4.3, 4.4, 4.5, 4.6, 4.8, risks 1-6, 19-21, section 8 parity table, "Still to verify" row "Bitbucket real-token checks"), `docs/decisions.md` (esp. 5, 10, 11, 24, 25, 45, 46, 60, 66, 77, 85, 87, 88-93), `docs/spikes/bitbucket-api.md`, `docs/designs/confirm.html` (Bitbucket submit, approved mockup), `docs/designs/connect.html`, `connect-repos.html`, `banners.html`, `docs/specs/m1-spec.md` and `m2-spec.md` (conventions).
 Every coder brief names this file and `docs/decisions.md`. Rules for every agent: create and change files only with the Read/Edit/Write tools, never via shell redirection, `sed`, heredocs or scripts; commands with long output go to the scratchpad; no live Bitbucket token in CI, fixtures only; a choice not covered here or in the decisions: stop and report `QUESTION:`.
 
@@ -86,7 +86,7 @@ New caps: `prCommentReplies` (GitHub false, decision 90; Bitbucket true, decisio
 ## 5. Bitbucket client, auth and sync
 
 ### 5.1 New crate `crates/bitbucket` (`prr-bitbucket`)
-Hand-written, thin `reqwest` (decision 68 list gains `prr-bitbucket`; record as a decision when M4 lands). Files: `client.rs` (auth, paging, budget, errors), `wire.rs` (all-`Option` structs, `#[serde(default)]`, `Page<T> { values, next, size }`), `inbox.rs`, `review.rs`, `write.rs`, `tasks.rs`, `mapping.rs`, `adapter.rs`.
+Hand-written, thin `reqwest` (decision 68 list gains `prr-bitbucket`; record as a decision when M4 lands). Note: `prr-bitbucket` joins the decision 68 crate list; `docs/decisions.md` is not edited here. Files: `client.rs` (auth, paging, budget, errors), `wire.rs` (all-`Option` structs, `#[serde(default)]`, `Page<T> { values, next, size }`), `inbox.rs`, `review.rs`, `write.rs`, `tasks.rs`, `mapping.rs`, `adapter.rs`.
 - Base URL `https://api.bitbucket.org/2.0`, overridable for tests (same as GitHub client).
 - Auth: Basic `email:token` (plan 4.4). Bearer is not used in M4 (documented, unverified).
 - Paging: follow `next` only, never build page URLs. `pagelen` table: PR list 50, comments 100, tasks 100, statuses 100, diffstat 500 (fallback to 50 on 400 "Invalid pagelen", logged once).
