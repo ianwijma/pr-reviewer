@@ -84,6 +84,39 @@ pub enum ClaimOutcome {
     Busy,
 }
 
+/// The non-comment steps of a sequenced submit (M4 spec 7.1). Table `submit_step`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubmitStepKind {
+    /// The summary as a PR comment.
+    Summary,
+    /// The approve / request-changes call.
+    Verdict,
+    /// The short disclosure comment after the verdict (decisions 11, 24).
+    Note,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubmitStepState {
+    Pending,
+    Posting,
+    Posted,
+    Failed,
+}
+
+/// One row of `submit_step`: what a sequenced submit did for a step, so a retry
+/// resumes at the first step that is not posted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubmitStep {
+    pub pr_key: String,
+    pub run_id: String,
+    pub kind: SubmitStepKind,
+    pub state: SubmitStepState,
+    pub remote_id: Option<String>,
+    pub error: Option<String>,
+}
+
 /// Input for a new draft. `now` becomes created_at and updated_at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewDraft {
@@ -546,6 +579,63 @@ impl Db {
             Ok(ClaimOutcome::Claimed(claimed))
         })
         .await
+    }
+
+    // submit steps (sequenced submit, M4 spec 7.1)
+
+    /// Steps of the PR's open submit run (a run is deleted when it completes), oldest first.
+    pub async fn list_submit_steps(&self, pr_key: &str) -> DbResult<Vec<SubmitStep>> {
+        let key = pr_key.to_owned();
+        self.read(move |c| {
+            let mut st = c.prepare(
+                "SELECT pr_key, run_id, kind, state, remote_id, error FROM submit_step \
+                 WHERE pr_key = ?1 ORDER BY rowid",
+            )?;
+            st.query_map([key], |r| {
+                Ok(SubmitStep {
+                    pr_key: r.get(0)?,
+                    run_id: r.get(1)?,
+                    kind: enum_col(r, 2)?,
+                    state: enum_col(r, 3)?,
+                    remote_id: r.get(4)?,
+                    error: r.get(5)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()
+        })
+        .await
+    }
+
+    /// Insert or update one step of a run (`error` and `remote_id` are overwritten).
+    pub async fn put_submit_step(
+        &self,
+        pr_key: &str,
+        run_id: &str,
+        kind: SubmitStepKind,
+        state: SubmitStepState,
+        remote_id: Option<String>,
+        error: Option<String>,
+    ) -> DbResult<()> {
+        let key = pr_key.to_owned();
+        let run = run_id.to_owned();
+        self.write(move |c| {
+            c.execute(
+                "INSERT INTO submit_step (pr_key, run_id, kind, state, remote_id, error) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (pr_key, run_id, kind) DO UPDATE \
+                 SET state = excluded.state, remote_id = excluded.remote_id, \
+                 error = excluded.error",
+                params![key, run, enum_text(&kind), enum_text(&state), remote_id, error],
+            )
+            .map(|_| ())
+        })
+        .await
+    }
+
+    /// Forget every submit step of the PR (the run finished, or a new one starts).
+    pub async fn delete_submit_steps(&self, pr_key: &str) -> DbResult<usize> {
+        let key = pr_key.to_owned();
+        self.write(move |c| c.execute("DELETE FROM submit_step WHERE pr_key = ?1", [key]))
+            .await
     }
 
     // review draft

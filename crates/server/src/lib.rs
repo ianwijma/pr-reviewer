@@ -11,6 +11,7 @@ pub mod metrics;
 pub mod review;
 pub mod security;
 pub mod state;
+pub mod submit;
 pub mod sync;
 pub mod tags;
 pub mod themes;

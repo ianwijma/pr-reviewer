@@ -131,6 +131,18 @@ impl FakeBitbucket {
         self.st().fail_in = n;
     }
 
+    /// Move the source branch of a PR to a new commit (a push): `source.commit.hash` becomes
+    /// `short_hash`. Returns false for an unknown PR.
+    pub fn push_commit(&self, repo: &str, id: u64, short_hash: &str) -> bool {
+        match self.st().prs.get_mut(&(repo.to_owned(), id)) {
+            Some(d) => {
+                d.pr["source"]["commit"]["hash"] = serde_json::json!(short_hash);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Answer every request `429` with a plain-text body, with `Retry-After` when given.
     pub fn rate_limit(&self, retry_after_secs: Option<u64>) {
         self.st().rate_limit = Some(retry_after_secs);

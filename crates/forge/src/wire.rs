@@ -153,6 +153,30 @@ pub struct SubmitResult {
     #[ts(optional)]
     pub error: Option<String>,
     pub items: Vec<SubmitItemResult>,
+    /// Sequenced submit (forges without an atomic review): steps posted so far in this
+    /// run, earlier attempts included. Counts drafts, summary, verdict and note.
+    #[serde(default)]
+    pub posted: u32,
+    /// Steps the run has in all (`posted` of `total`).
+    #[serde(default)]
+    pub total: u32,
+    /// The step that stopped the run: `comment`, `summary`, `verdict` or `note`. A retry
+    /// resumes there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub failed_at: Option<String>,
+    /// The PR head moved before the verdict: show the stale banner, then retry.
+    #[serde(default)]
+    pub head_changed: bool,
+}
+
+/// Body of `POST /api/prs/:key/withdraw`: take back my approval or change request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WithdrawInput {
+    /// `approve` or `requestChanges`; it must match my state on the PR.
+    pub verdict: ReviewVerdict,
 }
 
 /// Answer of a write that went through.

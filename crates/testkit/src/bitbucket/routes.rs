@@ -603,9 +603,12 @@ fn post_comment(d: &mut PrData, c: &Ctx, pr_id: u64, body: &Value, file_comments
         "https://api.bitbucket.org/2.0/repositories/{WORKSPACE}/{}/pullrequests/{pr_id}/comments",
         d.pr["destination"]["repository"]["name"].as_str().unwrap_or("api")
     );
+    // A new comment is stamped with the real time (the fixtures use `NOW`), so "made since
+    // this run began" lookups behave as on Bitbucket.
+    let made = jiff::Timestamp::now().to_string();
     let mut cm = json!({
         "type": "pullrequest_comment", "id": id, "deleted": false, "pending": false,
-        "created_on": NOW, "updated_on": NOW,
+        "created_on": made, "updated_on": made,
         "content": { "type": "rendered", "raw": raw, "markup": "markdown", "html": format!("<p>{raw}</p>") },
         "user": viewer_ref(),
         "pullrequest": { "type": "pullrequest", "id": pr_id },

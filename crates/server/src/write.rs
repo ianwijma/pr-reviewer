@@ -18,13 +18,15 @@ use prr_core::model::{
     CommentKind, DiffSide, EditTaskInput, FileDiff, NewTaskInput, PrDetail, ReviewerState,
     ServerEvent, Task, TaskState,
 };
+use prr_core::model::Forge;
 use prr_core::write::{
     AuditAction, AuditResult, ClaimOutcome, Draft, DraftState, DraftSubject, NewDraft, ReviewDraft,
 };
 use prr_forge::wire::{
     BodyInput, ContentsWrite, DismissInput, EditCommentInput, MergeOptionsReply, MoveDraftsInput,
     MoveDraftsReply, NewCommentInput, NewDraftInput, PrStateAction, PrStateInput, ResolveInput,
-    ReviewDraftInput, SubmitItemResult, SubmitResult, SubmitReviewRequest, WriteOk,
+    ReviewDraftInput, SubmitItemResult, SubmitResult, SubmitReviewRequest, WithdrawInput,
+    WriteOk,
 };
 use prr_forge::{
     BranchOutcome, CommentSubject, FileContent, ForgeError, MergeMethod, MergeRequest,
@@ -39,11 +41,12 @@ use crate::review::{
     Ctx, PrMeta, context, detail_of, forge_error, live_meta, meta, not_found, note_budget,
 };
 use crate::state::AppState;
+use crate::submit;
 
 /// Longest comment or summary text accepted (GitHub allows 65536 with the footer).
 const MAX_BODY: usize = 60_000;
 /// A draft stuck in `posting` this long (crash, lost response) may be submitted again.
-const STALE_POSTING_SECS: i64 = 120;
+pub(crate) const STALE_POSTING_SECS: i64 = 120;
 
 /// GitHub's wording when a fine-grained token lacks a permission.
 const PAT_MESSAGE: &str = "Resource not accessible by personal access token";
@@ -88,6 +91,7 @@ pub fn routes() -> Router<AppState> {
             "/api/prs/{key}/reviews/{review_id}/dismiss",
             post(dismiss_review),
         )
+        .route("/api/prs/{key}/withdraw", post(withdraw_verdict))
         .route("/api/prs/{key}/merge-options", get(merge_options))
         .route("/api/prs/{key}/merge", post(merge))
         .route("/api/prs/{key}/state", post(set_state))
@@ -108,7 +112,7 @@ fn check_body(body: &str) -> ApiResult<()> {
     check_summary(body)
 }
 
-fn check_summary(text: &str) -> ApiResult<()> {
+pub(crate) fn check_summary(text: &str) -> ApiResult<()> {
     if text.chars().count() > MAX_BODY {
         return Err(ApiError::bad_request("the text is too long"));
     }
@@ -122,7 +126,7 @@ fn check_path(path: &str) -> ApiResult<()> {
     Ok(())
 }
 
-fn check_id(id: &str, what: &str) -> ApiResult<()> {
+pub(crate) fn check_id(id: &str, what: &str) -> ApiResult<()> {
     if id.is_empty() || id.len() > 200 {
         return Err(ApiError::bad_request(format!("invalid {what}")));
     }
@@ -130,7 +134,7 @@ fn check_id(id: &str, what: &str) -> ApiResult<()> {
 }
 
 /// `path:line` or `path:start-line` for audit summaries.
-fn place(path: &str, start_line: Option<u32>, line: Option<u32>) -> String {
+pub(crate) fn place(path: &str, start_line: Option<u32>, line: Option<u32>) -> String {
     match (start_line, line) {
         (Some(s), Some(l)) if s != l => format!("{path}:{s}-{l}"),
         (_, Some(l)) => format!("{path}:{l}"),
@@ -138,7 +142,7 @@ fn place(path: &str, start_line: Option<u32>, line: Option<u32>) -> String {
     }
 }
 
-fn plural(n: usize) -> String {
+pub(crate) fn plural(n: usize) -> String {
     if n == 1 {
         "1 comment".to_owned()
     } else {
@@ -147,7 +151,7 @@ fn plural(n: usize) -> String {
 }
 
 /// Record a write that went through, then tell everyone the PR changed.
-async fn done(
+pub(crate) async fn done(
     st: &AppState,
     cx: &Ctx,
     key: &str,
@@ -198,13 +202,13 @@ async fn prepare(st: &AppState, key: &str) -> ApiResult<(Ctx, PrMeta)> {
     Ok((cx, m))
 }
 
-const HEAD_CHANGED_MESSAGE: &str =
+pub(crate) const HEAD_CHANGED_MESSAGE: &str =
     "The PR changed since you loaded it (new commits). Reload to review the latest changes.";
 
-const STALE_DRAFTS_MESSAGE: &str = "Some drafts were written on an older commit. Move them to \
+pub(crate) const STALE_DRAFTS_MESSAGE: &str = "Some drafts were written on an older commit. Move them to \
      the new head or discard them first.";
 
-fn head_changed() -> ApiError {
+pub(crate) fn head_changed() -> ApiError {
     ApiError::new(StatusCode::CONFLICT, "headChanged", HEAD_CHANGED_MESSAGE)
 }
 
@@ -931,7 +935,7 @@ async fn remove_comment(
 
 // ---- review ----
 
-fn thread_of(d: &Draft) -> ReviewThreadInput {
+pub(crate) fn thread_of(d: &Draft) -> ReviewThreadInput {
     let to_u32 = |v: Option<i64>| v.and_then(|v| u32::try_from(v).ok());
     let line = to_u32(d.line);
     let start_line = match line {
@@ -952,7 +956,7 @@ fn thread_of(d: &Draft) -> ReviewThreadInput {
     }
 }
 
-fn review_action(v: ReviewVerdict) -> (AuditAction, &'static str) {
+pub(crate) fn review_action(v: ReviewVerdict) -> (AuditAction, &'static str) {
     match v {
         ReviewVerdict::Comment => (AuditAction::ReviewComment, "Review posted"),
         ReviewVerdict::Approve => (AuditAction::ReviewApprove, "Approved"),
@@ -967,7 +971,16 @@ async fn submit_review(
 ) -> ApiResult<Json<SubmitResult>> {
     let summary = req.summary.trim().to_owned();
     check_summary(&summary)?;
-    let (cx, m) = prepare_at(&st, &key, &req.expected_head_sha).await?;
+    check_id(&req.expected_head_sha, "expectedHeadSha")?;
+    let cx = context(&st, &key).await?;
+    if !cx.adapter.caps().atomic_review {
+        // Bitbucket: one call per step, with resume (M4 spec 7.1).
+        return submit::submit_sequenced(&st, &key, cx, req, summary).await;
+    }
+    let m = live_meta(&st, &cx, &key).await?;
+    if m.head_sha != req.expected_head_sha {
+        return Err(head_changed());
+    }
 
     let now = Timestamp::now();
     let mut ids: Vec<i64> = req.draft_ids.clone();
@@ -1071,6 +1084,10 @@ async fn submit_review(
                         error: None,
                     })
                     .collect(),
+                posted: u32::try_from(picked.len()).unwrap_or(u32::MAX),
+                total: u32::try_from(picked.len()).unwrap_or(u32::MAX),
+                failed_at: None,
+                head_changed: false,
             }))
         }
         Err(e) => {
@@ -1118,6 +1135,10 @@ async fn submit_review(
                 review_url: None,
                 error: Some(message),
                 items,
+                posted: 0,
+                total: u32::try_from(picked.len()).unwrap_or(u32::MAX),
+                failed_at: None,
+                head_changed: false,
             }))
         }
     }
@@ -1180,6 +1201,59 @@ async fn dismiss_review(
     }
 }
 
+/// Withdraw my approval or change request as its own call (Bitbucket, M4 spec 7). The
+/// UI offers it per my participant state: approved shows "withdraw approval", changes
+/// requested shows "withdraw change request". GitHub keeps `dismiss_review` above.
+async fn withdraw_verdict(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(input): Json<WithdrawInput>,
+) -> ApiResult<Json<WriteOk>> {
+    let (want, action, summary) = match input.verdict {
+        ReviewVerdict::Approve => (
+            ReviewerState::Approved,
+            AuditAction::ReviewWithdraw,
+            "Approval withdrawn",
+        ),
+        ReviewVerdict::RequestChanges => (
+            ReviewerState::ChangesRequested,
+            AuditAction::ReviewWithdraw,
+            "Change request withdrawn",
+        ),
+        ReviewVerdict::Comment => {
+            return Err(ApiError::bad_request(
+                "only an approval or a change request can be withdrawn",
+            ));
+        }
+    };
+    let cx = context(&st, &key).await?;
+    if cx.adapter.caps().atomic_review {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "unsupported",
+            "This forge withdraws a review by dismissing it",
+        ));
+    }
+    // My state, from a fresh detail: only a verdict I hold can be withdrawn.
+    let detail = detail_of(&st, &cx, &key).await?;
+    if !detail.reviewers.iter().any(|r| r.is_me && r.state == want) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "notWithdrawable",
+            "Only an approval or a change request of yours can be withdrawn",
+        ));
+    }
+    let result = cx.adapter.set_verdict(&cx.pr, input.verdict, false).await;
+    note_budget(&st, &cx);
+    match result {
+        Ok(()) => {
+            done(&st, &cx, &key, action, summary.to_owned(), None).await;
+            Ok(ok_reply())
+        }
+        Err(e) => Err(failed(&st, &cx, action, summary.to_owned(), e).await),
+    }
+}
+
 // ---- merge, close, reopen ----
 
 async fn merge_options(
@@ -1224,6 +1298,32 @@ async fn merge(
     check_summary(&req.commit_headline)?;
     check_summary(&req.commit_body)?;
     let (cx, m) = prepare(&st, &key).await?;
+    if cx.pr.forge == Forge::Bitbucket {
+        // Bitbucket's merge call has no expected-head parameter (GitHub's `expectedHeadOid`),
+        // so the head is checked here, right before the POST. A push in the few milliseconds
+        // between this check and the merge still merges the new head: the window is small
+        // and accepted (M4 spec 7.4).
+        let live = cx.adapter.head_sha(&cx.pr).await;
+        note_budget(&st, &cx);
+        let live = live.map_err(forge_error)?;
+        if live != req.expected_head_sha {
+            audit::record(
+                &st,
+                &cx.pr,
+                AuditAction::PrMerge,
+                "Merge refused: new commits were pushed".to_owned(),
+                AuditResult::Failed,
+                Some("head moved since the PR was loaded"),
+                None,
+            )
+            .await;
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "headChanged",
+                MERGE_HEAD_MOVED_MESSAGE,
+            ));
+        }
+    }
     let method = req.method;
     let result = cx.adapter.merge(&cx.pr, &m.node_id, req).await;
     note_budget(&st, &cx);
@@ -1290,6 +1390,14 @@ async fn set_state(
 ) -> ApiResult<Json<WriteOk>> {
     let (cx, m) = prepare(&st, &key).await?;
     let close = input.action == PrStateAction::Close;
+    if !close && !cx.adapter.caps().reopen {
+        // Bitbucket has no reopen (decline is final).
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "unsupported",
+            "This forge cannot reopen a pull request",
+        ));
+    }
     let result = cx.adapter.set_pr_state(&cx.pr, &m.node_id, close).await;
     note_budget(&st, &cx);
     let (action, summary) = if close {

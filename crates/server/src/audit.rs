@@ -40,6 +40,23 @@ pub(crate) async fn record(
     detail: Option<&str>,
     url: Option<String>,
 ) {
+    record_in(st, pr, action, summary, result, detail, url, None).await;
+}
+
+/// [`record`] with a `bulk_id`: the rows of one sequenced submit share its run id, so the
+/// audit screen can list the steps of one review (M4 spec 7.1). The `forge` column comes
+/// from the PR, so Bitbucket steps are logged with `forge = bitbucket`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn record_in(
+    st: &AppState,
+    pr: &PrRef,
+    action: AuditAction,
+    summary: String,
+    result: AuditResult,
+    detail: Option<&str>,
+    url: Option<String>,
+    bulk_id: Option<String>,
+) {
     let entry = NewAuditEntry {
         at: Timestamp::now(),
         forge: pr.forge.as_str().to_owned(),
@@ -48,7 +65,7 @@ pub(crate) async fn record(
         number: Some(i64::from(pr.number)),
         action,
         summary,
-        bulk_id: None,
+        bulk_id,
         result,
         detail: detail.map(|d| clip(d, MAX_DETAIL)),
         url: url.filter(|u| !u.is_empty()),

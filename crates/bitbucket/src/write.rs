@@ -396,8 +396,8 @@ pub async fn merge(
     if !message.is_empty() {
         body["message"] = json!(message);
     }
-    let first = client
-        .post_json(&format!("{}/merge?async=true", pr_path(pr)?), &body)
+    let (first, location) = client
+        .post_json_located(&format!("{}/merge?async=true", pr_path(pr)?), &body)
         .await?;
     let outcome = MergeOutcome {
         warning: None,
@@ -411,11 +411,17 @@ pub async fn merge(
     if first["state"] == "MERGED" || first["task_status"] == "SUCCESS" {
         return Ok(outcome);
     }
-    let link = first
-        .pointer("/links/self/href")
-        .and_then(Value::as_str)
-        .ok_or_else(|| ForgeError::Decode("merge answer has no task-status link".into()))?
-        .to_owned();
+    // The 202 names its task-status URL in `Location`; the body's `links.self.href`
+    // is the fallback.
+    let link = location
+        .filter(|l| !l.is_empty())
+        .or_else(|| {
+            first
+                .pointer("/links/self/href")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .ok_or_else(|| ForgeError::Decode("merge answer has no task-status link".into()))?;
     // Polls are part of the write: they never wait for the bucket.
     let p0 = client.with_priority(Priority::P0);
     for _ in 0..poll.max_polls() {

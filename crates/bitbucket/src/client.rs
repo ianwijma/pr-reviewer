@@ -440,13 +440,24 @@ impl BitbucketClient {
         self.write(Method::DELETE, path, None).await
     }
 
+    /// Like [`Self::post_json`], also returning the response `Location` header
+    /// (the 202 merge answer names its task-status URL there).
+    pub async fn post_json_located(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> ForgeResult<(Value, Option<String>)> {
+        let url = self.abs(path);
+        let (bytes, location) = self
+            .send_located(Method::POST, &url, Some(body), Priority::P0, false)
+            .await?;
+        Ok((decode_body(&bytes)?, location))
+    }
+
     async fn write(&self, method: Method, path: &str, body: Option<&Value>) -> ForgeResult<Value> {
         let url = self.abs(path);
         let bytes = self.send(method, &url, body, Priority::P0, false).await?;
-        if bytes.is_empty() {
-            return Ok(Value::Null);
-        }
-        serde_json::from_slice(&bytes).map_err(|e| ForgeError::Decode(e.to_string()))
+        decode_body(&bytes)
     }
 
     async fn get_bytes(&self, path_or_url: &str) -> ForgeResult<Vec<u8>> {
@@ -515,6 +526,20 @@ impl BitbucketClient {
         prio: Priority,
         retry: bool,
     ) -> ForgeResult<Vec<u8>> {
+        self.send_located(method, url, body, prio, retry)
+            .await
+            .map(|(bytes, _)| bytes)
+    }
+
+    /// [`Self::send`] plus the `Location` header of a 2xx answer.
+    async fn send_located(
+        &self,
+        method: Method,
+        url: &str,
+        body: Option<&Value>,
+        prio: Priority,
+        retry: bool,
+    ) -> ForgeResult<(Vec<u8>, Option<String>)> {
         let is_get = method == Method::GET;
         self.check_blocked()?;
         let cached = if is_get {
@@ -558,7 +583,7 @@ impl BitbucketClient {
 
             if (200..300).contains(&status) {
                 self.on_success();
-                return Ok(bytes.to_vec());
+                return Ok((bytes.to_vec(), location));
             }
             if is_get
                 && matches!(status, 301 | 302 | 303 | 307 | 308)
@@ -617,6 +642,14 @@ impl BitbucketClient {
 fn with_query(url: &str, key: &str, value: u32) -> String {
     let sep = if url.contains('?') { '&' } else { '?' };
     format!("{url}{sep}{key}={value}")
+}
+
+/// JSON body of a write answer; an empty body is `null`.
+fn decode_body(bytes: &[u8]) -> ForgeResult<Value> {
+    if bytes.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(bytes).map_err(|e| ForgeError::Decode(e.to_string()))
 }
 
 /// Bitbucket error JSON, or plain text (a 429 body may be text).
@@ -974,6 +1007,31 @@ mod tests {
         ));
         w.assert_calls_async(1).await;
         r.assert_calls_async(4).await;
+    }
+
+    #[tokio::test]
+    async fn post_json_located_returns_the_location_header() {
+        let server = MockServer::start_async().await;
+        server
+            .mock_async(|when, then| {
+                when.method(M::POST).path("/merge");
+                then.status(202)
+                    .header("location", "https://x.test/task/7")
+                    .json_body(json!({"task_status": "PENDING"}));
+            })
+            .await;
+        server
+            .mock_async(|when, then| {
+                when.method(M::POST).path("/plain");
+                then.status(201).json_body(json!({"id": 1}));
+            })
+            .await;
+        let (c, _) = client(&server);
+        let (body, loc) = c.post_json_located("/merge", &json!({})).await.unwrap();
+        assert_eq!(body["task_status"], "PENDING");
+        assert_eq!(loc.as_deref(), Some("https://x.test/task/7"));
+        let (_, loc) = c.post_json_located("/plain", &json!({})).await.unwrap();
+        assert_eq!(loc, None);
     }
 
     #[test]

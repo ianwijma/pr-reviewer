@@ -98,9 +98,26 @@ fn evict<K: Clone + Eq + std::hash::Hash, V>(map: &mut HashMap<K, (u64, V)>, max
 #[derive(Default)]
 pub struct ReviewCache {
     inner: Mutex<Inner>,
+    /// PRs with a sequenced submit running (`crate::submit`).
+    submitting: Mutex<HashSet<String>>,
 }
 
 impl ReviewCache {
+    /// Mark `key` as being submitted; false when a submit of it is already running.
+    pub(crate) fn begin_submit(&self, key: &str) -> bool {
+        self.submitting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.to_owned())
+    }
+
+    pub(crate) fn end_submit(&self, key: &str) {
+        self.submitting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(key);
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
