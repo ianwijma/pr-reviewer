@@ -844,8 +844,8 @@ Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 6
 | M1 | Skeleton + GitHub inbox | Rust workspace, `web/` UI embedded in one binary, CI (clippy, tests, Linux and macOS), generated types. `prr` opens UI; connect GitHub; unified inbox, newest activity first (decision 54), with all six sections working incl. Done and Snoozed (decision 71), filters, light/dark, keyboard core, palette and shortcut overview (two overlays). Theme system: structure layer, tokens, `data-prr` hooks, Raycast default, theme picker, user themes folder | L | Done ([PR #4](https://github.com/ianwijma/pr-reviewer/pull/4)) |
 | M2 | GitHub PR read | Review screen: diff, file tree, native viewed, threads, checks, hide noise, interdiff | M | Done ([PR #6](https://github.com/ianwijma/pr-reviewer/pull/6)) |
 | M3 | GitHub write | Comments, replies, resolve, suggestions, draft batch, submit review, single-PR merge, close, disclosure note, audit log. Diff: expand context and full-file view (decision 88), hunk separator row and the blank space above the first diff line (decision 89) | M | Done (2026-12-09, [PR #9](https://github.com/ianwijma/pr-reviewer/pull/9)) |
-| M4 | Bitbucket parity | BB auth, fan-out sync with budget, review screen, all BB actions, local viewed / tags / draft batch, tasks | L | Next |
-| M5 | AI engines | Claude + Codex engines, API-only context, user-started AI review (selected or all in list), engine selector, findings in diff, accept/dismiss, chat, jobs panel | L | Later |
+| M4 | Bitbucket parity | BB auth, fan-out sync with budget, review screen, all BB actions, local viewed / tags / draft batch, tasks | L | Done (2026-12-09, [PR #11](https://github.com/ianwijma/pr-reviewer/pull/11)) |
+| M5 | AI engines | Claude + Codex engines, API-only context, user-started AI review (selected or all in list), engine selector, findings in diff, accept/dismiss, chat, jobs panel | L | Next |
 | M6 | Speed features | Risk score and risk-ranked inbox order (replaces newest-first, decision 54), next-reviewable queue, guided order (done/snooze already in M1, decision 71), verify pass, review-summary draft | M | Later |
 | M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L | Later |
 | M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M | Later |
@@ -864,7 +864,7 @@ The thread that builds a milestone does 2 and 3 itself, right after the merge, b
 | What | When |
 | --- | --- |
 | Codex `codex exec` live run (`--json`, `--output-schema`, `resume`, permission profile) and the config-override test (`sandbox_mode` in user config, `--ignore-user-config`) | After 2026-12-10, before M5 |
-| Bitbucket real-token checks: scopes, authenticated 429 shape, file-level comments, drafts, diffstat `pagelen` (scopes and test data in [spikes/bitbucket-api](spikes/bitbucket-api.md#re-check-with-a-real-token)) | Before M4 |
+| Bitbucket real-token checks: scopes, authenticated 429 shape, file-level comments, drafts, diffstat `pagelen` (scopes and test data in [spikes/bitbucket-api](spikes/bitbucket-api.md#re-check-with-a-real-token)) | After all milestones (decision 107) |
 | macOS: keyring, signing and notarization, a real self-update run | M10 |
 | Fine-grained GitHub PAT checks; SSO and PAT-approval org behaviour | M1 |
 | Claude usage-limit error shape; symlinks, MCP servers and hooks in the context dir | M5 |
