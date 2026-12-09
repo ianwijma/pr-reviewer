@@ -97,3 +97,10 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 91 | Line, range and file comments have two buttons: "Add to drafts" (default) and "Post now". PR comments and replies post at once (Ian, 2026-12-09). | code (M3) |
 | 92 | When the PR head changes while drafts exist, the drafts become stale and are not posted. A banner lets the user move them to the new head (only where the line still exists) or discard them; the rest stay marked stale (Ian, 2026-12-09). | code (M3) |
 | 93 | Withdraw approval or request-changes on GitHub is built in M3 by dismissing the user's own review. It is hidden when the token has no write access to the repo (Ian, 2026-12-09). | code (M3) |
+| 94 | M4 is built on test data. A live Bitbucket check with a scoped token and a throwaway workspace must pass before the M4 PR merges (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 95 | M4 supports one Bitbucket account, like GitHub in decision 77 (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 96 | Bitbucket PR-level comments get native reply threads. GitHub stays as in decision 90 (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 97 | The local tags UI gets a mockup round before it is built (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 98 | The Bitbucket tasks UI gets a mockup round before its place on the review screen is chosen (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 99 | Tasks do not get the disclosure note of decision 10 (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
+| 100 | The top bar shows one rate-budget chip per connected forge (Ian, 2026-12-09). | `docs/specs/m4-spec.md` |
