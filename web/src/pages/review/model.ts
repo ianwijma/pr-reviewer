@@ -108,11 +108,44 @@ export type FileNotice = "binary" | "tooLarge" | "noContent" | null;
 export function fileNotice(f: FileDiff): FileNotice {
   if (f.binary) return "binary";
   if (f.patch) return null;
+  if (f.tooLarge) return "tooLarge";
+  // A lazy file's patch is not fetched yet: there is nothing to say about it.
+  if (f.lazy) return null;
   if (f.truncated || f.additions + f.deletions > 0) return "tooLarge";
   return "noContent";
 }
 
-export const isViewed = (f: FileDiff) => f.viewed === "viewed";
+/** A lazy file whose patch has not arrived (and was not refused): its diff is still to fetch. */
+export const needsPatch = (f: FileDiff): boolean => f.lazy && !f.patch && !f.binary && !f.tooLarge;
+
+/** What the lazy fetch of one file came to. */
+export type PatchResult = { kind: "ok"; file: FileDiff } | { kind: "tooLarge" };
+
+/** Merge fetched patches into a file list. A refused diff marks the file `tooLarge`. */
+export function applyPatches(files: FileDiff[], results: ReadonlyMap<string, PatchResult>): FileDiff[] {
+  if (results.size === 0) return files;
+  return files.map((f) => {
+    const r = results.get(f.path);
+    if (!r || !f.lazy) return f;
+    if (r.kind === "tooLarge") return { ...f, tooLarge: true };
+    return { ...f, patch: r.file.patch, binary: r.file.binary, truncated: r.file.truncated };
+  });
+}
+
+/** Lazy files to fetch now: the current one and the next `ahead` in order (prefetch). */
+export function lazyWanted(order: FileDiff[], current: string | undefined, ahead = 2): string[] {
+  const i = Math.max(0, order.findIndex((f) => f.path === current));
+  return order
+    .slice(i, i + 1 + ahead)
+    .filter(needsPatch)
+    .map((f) => f.path);
+}
+
+/** Where "Open on <forge>" goes for the files: GitHub has a files page, Bitbucket uses the PR page. */
+export const filesUrl = (d: Pick<PrDetail, "url" | "summary">): string =>
+  d.summary.ref.forge === "github" ? `${d.url}/files` : d.url;
+
+export const isViewed =(f: FileDiff) => f.viewed === "viewed";
 
 /** The next file after `from` (wrapping) that is not viewed yet, or undefined when all are. */
 export function nextUnviewed(order: FileDiff[], from: string): string | undefined {
@@ -259,8 +292,33 @@ export type TimelineItem =
   | { kind: "opened"; at: string; author: string; body: string }
   | { kind: "commits"; at: string; author: string; commits: PrDetail["commits"] }
   | { kind: "review"; at: string; author: string; state: ReviewerState; body: string }
-  | { kind: "comment"; at: string; comment: Comment }
+  | { kind: "comment"; at: string; comment: Comment; replies: Comment[] }
   | { kind: "thread"; at: string; thread: Thread };
+
+/** PR-level comments as roots with their replies (`parentId`, Bitbucket). A reply whose parent is gone stays a root. */
+export function commentTree(comments: Comment[]): { comment: Comment; replies: Comment[] }[] {
+  const ids = new Set(comments.map((c) => c.id));
+  const byParent = new Map<string, Comment[]>();
+  const roots: Comment[] = [];
+  for (const c of comments) {
+    if (c.parentId && ids.has(c.parentId) && c.parentId !== c.id) byParent.set(c.parentId, [...(byParent.get(c.parentId) ?? []), c]);
+    else roots.push(c);
+  }
+  // A reply to a reply is shown under the root of its chain.
+  const rootOf = (id: string, seen = new Set<string>()): string => {
+    const p = comments.find((c) => c.id === id)?.parentId;
+    return p && ids.has(p) && !seen.has(p) ? rootOf(p, seen.add(id)) : id;
+  };
+  const replies = new Map<string, Comment[]>();
+  for (const [parent, list] of byParent) {
+    const root = rootOf(parent);
+    replies.set(root, [...(replies.get(root) ?? []), ...list]);
+  }
+  return roots.map((comment) => ({
+    comment,
+    replies: (replies.get(comment.id) ?? []).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)),
+  }));
+}
 
 export function timeline(d: PrDetail): TimelineItem[] {
   const raw: TimelineItem[] = [
@@ -269,7 +327,7 @@ export function timeline(d: PrDetail): TimelineItem[] {
     ...d.reviews
       .filter((r) => r.submittedAt)
       .map<TimelineItem>((r) => ({ kind: "review", at: r.submittedAt ?? "", author: r.author, state: r.state, body: r.body })),
-    ...d.comments.map<TimelineItem>((c) => ({ kind: "comment", at: c.createdAt, comment: c })),
+    ...commentTree(d.comments).map<TimelineItem>((n) => ({ kind: "comment", at: n.comment.createdAt, comment: n.comment, replies: n.replies })),
     ...d.threads
       .filter((t) => t.comments.length > 0)
       .map<TimelineItem>((t) => ({ kind: "thread", at: t.comments[0]?.createdAt ?? "", thread: t })),

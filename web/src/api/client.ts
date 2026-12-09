@@ -2,6 +2,7 @@ import type { AccountView } from "../generated/AccountView";
 import type { AppState } from "../generated/AppState";
 import type { DiffRangeKind } from "../generated/DiffRangeKind";
 import type { FileContent } from "../generated/FileContent";
+import type { FileDiff } from "../generated/FileDiff";
 import type { FilesResponse } from "../generated/FilesResponse";
 import type { Forge } from "../generated/Forge";
 import type { InboxResponse } from "../generated/InboxResponse";
@@ -62,6 +63,13 @@ export function isHeadChanged(e: unknown): boolean {
   return !!body && typeof body === "object" && (body as Record<string, unknown>).code === "headChanged";
 }
 
+/** The forge refused to show a file's diff as too large (422 `diffTooLarge`). */
+export function isDiffTooLarge(e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.status !== 422) return false;
+  const code = e.body && typeof e.body === "object" ? (e.body as Record<string, unknown>).code : undefined;
+  return code === undefined || code === "diffTooLarge" || code === "tooLarge";
+}
+
 function messageFrom(body: unknown, fallback: string): string {
   if (body && typeof body === "object") {
     const o = body as Record<string, unknown>;
@@ -107,7 +115,9 @@ export const api = {
   forgeRepos: (forge: Forge) => request<Array<RepoGroup>>("GET", `/api/forges/${forge}/repos`),
   watchedRepos: () => request<Array<WatchedRepoView>>("GET", "/api/watched-repos"),
   setWatchedRepos: (body: WatchedReposBody) => request<void>("PUT", "/api/watched-repos", body),
-  inbox: () => request<InboxResponse>("GET", "/api/inbox"),
+  /** `tags` narrows the inbox to PRs carrying all of them (repeated `?tag=`). */
+  inbox: (tags: readonly string[] = []) =>
+    request<InboxResponse>("GET", `/api/inbox${tags.length ? `?${tags.map((t) => `tag=${encodeURIComponent(t)}`).join("&")}` : ""}`),
   sync: () => request<void>("POST", "/api/sync"),
   updateLocal: (prKey: string, body: LocalUpdate) =>
     request<void>("PUT", `/api/prs/${encodeURIComponent(prKey)}/local`, body),
@@ -117,6 +127,9 @@ export const api = {
   pr: (prKey: string) => request<PrDetail>("GET", `/api/prs/${encodeURIComponent(prKey)}`),
   prFiles: (prKey: string, range: DiffRangeKind) =>
     request<FilesResponse>("GET", `/api/prs/${encodeURIComponent(prKey)}/files?range=${range}`),
+  /** The patch of one file of a forge that lists files without patches (`FileDiff.lazy`). */
+  filePatch: (prKey: string, path: string) =>
+    request<FileDiff>("GET", `/api/prs/${encodeURIComponent(prKey)}/files/patch?path=${encodeURIComponent(path)}`),
   fileContent: (prKey: string, path: string, sha: string) =>
     request<FileContent>(
       "GET",

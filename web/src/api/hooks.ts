@@ -22,7 +22,8 @@ export const queryKeys = {
 };
 
 export const useAppState = () => useQuery({ queryKey: queryKeys.state, queryFn: api.state, retry: false });
-export const useInbox = () => useQuery({ queryKey: queryKeys.inbox, queryFn: api.inbox });
+export const useInbox = (tags: readonly string[] = []) =>
+  useQuery({ queryKey: tags.length ? [...queryKeys.inbox, { tags }] : queryKeys.inbox, queryFn: () => api.inbox(tags) });
 export const useSettings = () => useQuery({ queryKey: queryKeys.settings, queryFn: api.settings });
 export const useThemes = () => useQuery({ queryKey: queryKeys.themes, queryFn: api.themes });
 /** Repos one forge's token can see, grouped by owner (GitHub) or workspace (Bitbucket). */

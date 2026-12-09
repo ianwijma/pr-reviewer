@@ -1,6 +1,6 @@
 import type { PrDetail } from "../../generated/PrDetail";
 import { relativeAgo } from "../../shell/time";
-import { GithubForge } from "../inbox/ForgeLogo";
+import { ForgeLogo } from "../inbox/ForgeLogo";
 import {
   ciHeadline,
   conversationCount,
@@ -50,7 +50,7 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
   return (
     <div className="phead" data-prr="review.header">
       <div className="l1" data-prr="review.header.title-row">
-        <GithubForge prr="review.header.forge" />
+        <ForgeLogo forge={s.ref.forge} prr="review.header.forge" />
         <span className="mono" data-text="secondary" data-prr="review.header.ref">{s.repo} #{s.ref.number}</span>
         <h1 className="min-w-0 truncate" title={s.title} data-prr="review.header.title">{s.title}</h1>
         <span className={`chip ${state.tone === "accent" ? "acc" : state.tone}`} data-ui="chip" data-tone={state.tone} data-prr="review.header.state">{state.text}</span>

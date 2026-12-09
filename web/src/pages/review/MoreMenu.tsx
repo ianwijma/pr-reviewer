@@ -5,6 +5,7 @@ import { useDismissReview, useSetPrState } from "../../api/review";
 import type { PrDetail } from "../../generated/PrDetail";
 import type { PrStateAction } from "../../generated/PrStateAction";
 import { useScope } from "../../keys/KeysProvider";
+import { forgeName } from "../inbox/ForgeLogo";
 import { noteText, withdrawableReview } from "./writeModel";
 import "./write.css";
 
@@ -31,7 +32,7 @@ function Withdraw({ detail, prKey, onDone, onCancel }: { detail: PrDetail; prKey
   return (
     <div className="ask" role="alertdialog" aria-label={label} data-prr="review.header.more.menu.withdraw.dialog">
       <span data-prr="review.header.more.menu.withdraw.text">
-        This dismisses your review on GitHub. Say why; the text is shown there.
+        This dismisses your review on {forgeName(detail.summary.ref.forge)}. Say why; the text is shown there.
       </span>
       <textarea
         autoFocus
@@ -80,7 +81,8 @@ function Inner({ detail, prKey, onDone }: { detail: PrDetail; prKey: string; onD
   const [withdrawing, setWithdrawing] = useState(false);
   const state = detail.summary.state;
   // A merged PR can be neither closed nor reopened.
-  const action: PrStateAction | null = state === "open" ? "close" : state === "closed" ? "reopen" : null;
+  // Reopen only where the forge can (caps.reopen: Bitbucket cannot reopen a declined PR).
+  const action: PrStateAction | null = state === "open" ? "close" : state === "closed" && detail.caps.reopen ? "reopen" : null;
   const run = (a: PrStateAction) => set.mutate(a, { onSuccess: onDone });
   // Only with write access to the repo, and only for the viewer's own approval or change request.
   const withdrawable = withdrawableReview(detail);
@@ -135,7 +137,7 @@ function Inner({ detail, prKey, onDone }: { detail: PrDetail; prKey: string; onD
         onClick={onDone}
         data-prr="review.header.more.menu.github"
       >
-        Open on GitHub <span className="kbd" data-ui="keycap" data-prr="review.header.more.menu.github.key">f</span>
+        Open on {forgeName(detail.summary.ref.forge)} <span className="kbd" data-ui="keycap" data-prr="review.header.more.menu.github.key">f</span>
       </a>
     </div>
   );

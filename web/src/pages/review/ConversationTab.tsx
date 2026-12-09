@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import type { Comment } from "../../generated/Comment";
 import type { PrDetail } from "../../generated/PrDetail";
 import type { ReviewerState } from "../../generated/ReviewerState";
 import { relativeAgo } from "../../shell/time";
 import { shownBody } from "./compose";
 import { useCommentOps } from "./CommentOps";
 import { Composer } from "./Composer";
-import { useReviewWrite } from "./context";
+import { useFocusTarget, useReviewWrite } from "./context";
 import { Markdown } from "./Markdown";
 import { conversationCount, shortSha, timeline, type ReviewTab, type TimelineItem } from "./model";
 import { ActionLink, Avatar } from "./parts";
@@ -76,11 +77,54 @@ function CommitList({ commits, headSha }: { commits: PrDetail["commits"]; headSh
   );
 }
 
-/** A PR-level comment. GitHub has no replies to these, so Reply goes to the PR comment box below. */
-function PrComment({ item, now, onReply }: { item: Extract<TimelineItem, { kind: "comment" }>; now: number; onReply: () => void }) {
+/** One reply under a PR-level comment (Bitbucket, decision 96). */
+function PrReply({ c, now }: { c: Comment; now: number }) {
+  const ops = useCommentOps(c, "review.conversation.reply.actions");
+  return (
+    <div className="box" data-ui="inline-comment" data-reply="" data-comment-id={c.id} data-prr="review.conversation.reply">
+      <div className="flex items-center gap-1.5" data-prr="review.conversation.reply.head">
+        <Avatar login={c.author.login} mine={c.isMine} bot={c.author.isBot} prr="review.conversation.reply.avatar" />
+        <b data-prr="review.conversation.reply.author">{c.isMine ? "you" : c.author.login}</b>
+        <span data-text="secondary" data-prr="review.conversation.reply.time">{relativeAgo(Date.parse(c.createdAt), now)}</span>
+      </div>
+      {ops.editing ? (
+        ops.editor
+      ) : (
+        <>
+          <div data-prr="review.conversation.reply.body">
+            <Markdown text={shownBody(c)} prr="review.conversation.reply.body.markdown" />
+          </div>
+          {c.hasDisclosure && <div className="disclosure" data-text="secondary" data-prr="review.conversation.reply.disclosure">Posted with prr · AI-assisted review</div>}
+        </>
+      )}
+      {ops.error}
+      {ops.actions && !ops.editing && <div className="acts" data-prr="review.conversation.reply.actions">{ops.actions}</div>}
+    </div>
+  );
+}
+
+/**
+ * A PR-level comment. Where the forge has native replies (`caps.prCommentReplies`, Bitbucket, decision 96)
+ * Reply posts a reply under it and the replies show nested below. On GitHub there are no replies to these,
+ * so Reply goes to the PR comment box below (decision 90).
+ */
+function PrComment({
+  item,
+  now,
+  nativeReplies,
+  onReply,
+}: {
+  item: Extract<TimelineItem, { kind: "comment" }>;
+  now: number;
+  nativeReplies: boolean;
+  onReply: () => void;
+}) {
   const c = item.comment;
   const ops = useCommentOps(c, "review.conversation.comment.actions");
   const rw = useReviewWrite();
+  const [replying, setReplying] = useState(false);
+  const native = nativeReplies && !!rw;
+  const focus = useFocusTarget(`comment:${c.id}`, native ? { reply: () => setReplying(true) } : {});
   return (
     <Event
       lane={<Avatar login={c.author.login} mine={c.isMine} bot={c.author.isBot} prr="review.conversation.event.avatar" />}
@@ -92,7 +136,15 @@ function PrComment({ item, now, onReply }: { item: Extract<TimelineItem, { kind:
         </>
       }
     >
-      <div className="box" data-ui="inline-comment" data-prr="review.conversation.comment">
+      <div
+        className="box"
+        data-ui="inline-comment"
+        data-comment-id={c.id}
+        data-prr="review.conversation.comment"
+        ref={focus.ref}
+        onPointerDownCapture={focus.onPointerDownCapture}
+        onFocusCapture={focus.onFocusCapture}
+      >
         {ops.editing ? (
           ops.editor
         ) : (
@@ -104,11 +156,38 @@ function PrComment({ item, now, onReply }: { item: Extract<TimelineItem, { kind:
           </>
         )}
         {ops.error}
+        {item.replies.map((r) => (
+          <PrReply key={r.id} c={r} now={now} />
+        ))}
+        {native && replying && rw && (
+          <div data-prr="review.conversation.comment.reply-box">
+            <Composer
+              title="Reply"
+              disclosureNote={rw.disclosureNote}
+              placeholder="Reply (Markdown)"
+              postLabel="Reply"
+              onPost={async (body) => {
+                await rw.writes.reply({ threadId: c.id, body });
+                setReplying(false);
+              }}
+              onCancel={() => setReplying(false)}
+            />
+          </div>
+        )}
         {rw && !ops.editing && (
           <div className="acts" data-prr="review.conversation.comment.actions">
-            <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={onReply} data-prr="review.conversation.comment.actions.reply">
-              Reply <span className="kbd" data-ui="keycap" data-prr="review.conversation.comment.actions.reply.key">r</span>
-            </button>
+            {!(native && replying) && (
+              <button
+                type="button"
+                className="btn sm"
+                data-ui="button"
+                data-size="sm"
+                onClick={native ? () => setReplying(true) : onReply}
+                data-prr="review.conversation.comment.actions.reply"
+              >
+                Reply <span className="kbd" data-ui="keycap" data-prr="review.conversation.comment.actions.reply.key">r</span>
+              </button>
+            )}
             {ops.actions}
           </div>
         )}
@@ -224,7 +303,7 @@ function Item({
       );
     }
     case "comment":
-      return <PrComment item={item} now={now} onReply={onReplyPr} />;
+      return <PrComment item={item} now={now} nativeReplies={detail.caps.prCommentReplies} onReply={onReplyPr} />;
     case "thread": {
       const t = item.thread;
       const first = t.comments[0];

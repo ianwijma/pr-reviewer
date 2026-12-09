@@ -3,6 +3,11 @@ import type { Check } from "../../generated/Check";
 import type { FileDiff } from "../../generated/FileDiff";
 import type { Thread } from "../../generated/Thread";
 import {
+  applyPatches,
+  commentTree,
+  filesUrl,
+  lazyWanted,
+  needsPatch,
   checkSummary,
   ciHeadline,
   duration,
@@ -129,5 +134,62 @@ describe("mergeLine", () => {
   it("names the blocking reason", () => {
     expect(mergeLine({ mergeable: "conflicting", mergeState: "dirty", reviewDecision: undefined })).toBe("Has conflicts");
     expect(mergeLine({ mergeable: "mergeable", mergeState: "blocked", reviewDecision: "reviewRequired" })).toBe("Mergeable · needs approval");
+  });
+});
+
+describe("lazy diffs", () => {
+  const lazy = (path: string, over: Partial<FileDiff> = {}) => file(path, { lazy: true, patch: undefined, ...over });
+
+  it("a lazy file without a patch has no notice yet; a refused one is too large", () => {
+    expect(fileNotice(lazy("a.ts"))).toBeNull();
+    expect(needsPatch(lazy("a.ts"))).toBe(true);
+    expect(fileNotice(lazy("a.ts", { tooLarge: true }))).toBe("tooLarge");
+    expect(needsPatch(lazy("a.ts", { tooLarge: true }))).toBe(false);
+    expect(needsPatch(lazy("a.png", { binary: true }))).toBe(false);
+    expect(needsPatch(file("a.ts"))).toBe(false);
+  });
+
+  it("wants the current lazy file and the next two", () => {
+    const order = ["a", "b", "c", "d", "e"].map((p) => lazy(p));
+    expect(lazyWanted(order, "b")).toEqual(["b", "c", "d"]);
+    expect(lazyWanted(order, undefined)).toEqual(["a", "b", "c"]);
+    expect(lazyWanted([lazy("a"), file("b"), lazy("c"), lazy("d")], "a")).toEqual(["a", "c"]);
+  });
+
+  it("applyPatches fills a patch or marks the file too large, and leaves other files alone", () => {
+    const files = [lazy("a"), lazy("b"), file("c")];
+    const out = applyPatches(
+      files,
+      new Map([
+        ["a", { kind: "ok" as const, file: file("a", { patch: "@@ -1 +1 @@\n-x\n+y\n" }) }],
+        ["b", { kind: "tooLarge" as const }],
+        ["c", { kind: "tooLarge" as const }],
+      ]),
+    );
+    expect(out[0]?.patch).toContain("+y");
+    expect(out[1]?.tooLarge).toBe(true);
+    expect(out[2]).toBe(files[2]);
+    expect(applyPatches(files, new Map())).toBe(files);
+  });
+
+  it("Open on forge goes to the GitHub files page or the Bitbucket PR page", () => {
+    const d = (forge: "github" | "bitbucket") => ({ url: "https://x/pr/1", summary: { ref: { forge } } }) as never;
+    expect(filesUrl(d("github"))).toBe("https://x/pr/1/files");
+    expect(filesUrl(d("bitbucket"))).toBe("https://x/pr/1");
+  });
+});
+
+describe("commentTree", () => {
+  const c = (id: string, parentId?: string, at = 0) =>
+    ({ id, parentId, createdAt: new Date(at).toISOString() }) as never;
+
+  it("nests replies under their parent, in time order, and flattens deeper chains to the root", () => {
+    const tree = commentTree([c("1"), c("3", "2", 3), c("2", "1", 2), c("4")]);
+    expect(tree.map((n) => n.comment.id)).toEqual(["1", "4"]);
+    expect(tree[0]?.replies.map((r) => r.id)).toEqual(["2", "3"]);
+  });
+
+  it("keeps a reply whose parent is missing as a root", () => {
+    expect(commentTree([c("2", "gone")]).map((n) => n.comment.id)).toEqual(["2"]);
   });
 });

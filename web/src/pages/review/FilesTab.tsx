@@ -14,13 +14,17 @@ import { Composer } from "./Composer";
 import { useReviewWrite } from "./context";
 import { DraftBox } from "./DraftBox";
 import { FileTree } from "./FileTree";
+import { forgeName } from "../inbox/ForgeLogo";
 import {
   fileNotice,
+  filesUrl,
+  needsPatch,
   outdatedThreads,
   STATUS_CLASS,
   STATUS_LETTER,
   type PreparedFile,
 } from "./model";
+import type { LazyStatus } from "./lazyPatches";
 import { LaterButton, Stat } from "./parts";
 import { ThreadBox } from "./ThreadBox";
 
@@ -110,6 +114,9 @@ export interface FilesTabProps {
   noiseCount: number;
   filesState: "loading" | "error" | "ready";
   onRetry: () => void;
+  /** Lazy files (Bitbucket) whose patch is loading or failed. */
+  lazyStatus: ReadonlyMap<string, LazyStatus>;
+  onRetryPatch: (path: string) => void;
   shown: number;
   changedFiles: number;
   range: DiffRange | undefined;
@@ -174,7 +181,10 @@ export function FilesTab(p: FilesTabProps) {
   const [railOpen, setRailOpen] = useState(true);
   const qc = useQueryClient();
   const cur = p.current;
-  const githubFilesUrl = `${p.detail.url}/files`;
+  const forge = p.detail.summary.ref.forge;
+  const forgeLabel = forgeName(forge);
+  const caps = p.detail.caps;
+  const githubFilesUrl = filesUrl(p.detail);
 
   // Contents of a file's two sides: the old side is the base, or the commit of my last review in the interdiff.
   const oldSha = p.rangeKind === "sinceReview" && p.range?.fromSha ? p.range.fromSha : p.detail.baseSha;
@@ -217,10 +227,15 @@ export function FilesTab(p: FilesTabProps) {
       }
       // Continuous scroll lists a file without a text diff as a per-file notice (B15).
       const n = p.continuous ? fileNotice(f.file) : null;
-      if (n) out.push({ ...base, patch: "", notice: { text: NOTICE_TITLE[n], href: n === "noContent" ? undefined : githubFilesUrl } });
+      if (n) {
+        out.push({ ...base, patch: "", notice: { text: NOTICE_TITLE[n], href: n === "noContent" ? undefined : githubFilesUrl } });
+      } else if (p.continuous && needsPatch(f.file)) {
+        // A lazy diff that has not arrived: the file keeps its place in the scroll.
+        out.push({ ...base, patch: "", notice: { text: p.lazyStatus.get(f.file.path) === "error" ? "Could not load this diff" : "Loading diff…" } });
+      }
     }
     return out;
-  }, [p.visible, p.continuous, githubFilesUrl]);
+  }, [p.visible, p.continuous, githubFilesUrl, p.lazyStatus]);
   // ---- comments (M3): composer, drafts, selection -------------------------------------------
   const rw = useReviewWrite();
   const draftsQ = useDrafts(prKey);
@@ -262,11 +277,11 @@ export function FilesTab(p: FilesTabProps) {
         if (r) openRange(r);
       },
       commentFile() {
-        if (cur) open({ subject: "file", path: cur.file.path });
+        if (cur && caps.fileComments) open({ subject: "file", path: cur.file.path });
       },
       suggest() {
         const r = keyRange();
-        if (r && rangeTarget(r).side === "right" && (rangeTarget(r).startSide ?? "right") === "right") openRange(r, true);
+        if (caps.suggestions && r &&rangeTarget(r).side === "right" && (rangeTarget(r).startSide ?? "right") === "right") openRange(r, true);
       },
     }),
   );
@@ -282,7 +297,7 @@ export function FilesTab(p: FilesTabProps) {
   const composerNode = (c: ComposerState): React.ReactNode => {
     if (!rw) return null;
     const t = c.target;
-    const canSuggest = t.subject === "line" && t.side === "right" && (t.startSide ?? "right") === "right";
+    const canSuggest = caps.suggestions && t.subject === "line" && t.side === "right" && (t.startSide ?? "right") === "right";
     const seed = canSuggest ? (newSideLines(patchOf(t.path), t.startLine ?? t.line ?? 0, t.line ?? 0) ?? "") : undefined;
     return (
       <Composer
@@ -362,16 +377,31 @@ export function FilesTab(p: FilesTabProps) {
         <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={p.onNoise} data-prr="review.state.noise.action">Show them</button>
       </div>
     );
+  } else if (!perFile && cur && needsPatch(cur.file)) {
+    // Lazy diff (Bitbucket): the patch of this file is on its way.
+    body =
+      p.lazyStatus.get(cur.file.path) === "error" ? (
+        <div className="m-3 p-2" role="alert" style={{ fontSize: 12 }} data-ui="notice" data-tone="bad" data-prr="review.viewer.patch-error">
+          <b data-prr="review.viewer.patch-error.title">Could not load this diff.</b>{" "}
+          <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => p.onRetryPatch(cur.file.path)} data-prr="review.viewer.patch-error.action">Retry</button>
+        </div>
+      ) : (
+        <div className="p-3 flex flex-col gap-3" aria-busy="true" aria-label="Loading diff" data-prr="review.viewer.patch-loading">
+          {["80%", "60%", "70%"].map((w, i) => (
+            <div key={i} className="skl" style={{ width: w }} data-ui="skeleton" data-prr="review.viewer.patch-loading.row" />
+          ))}
+        </div>
+      );
   } else if (!perFile && cur && notice) {
     body = (
       <div className="emp" data-ui="empty" data-prr="review.viewer.notice">
         <b data-prr="review.viewer.notice.title">{NOTICE_TITLE[notice]}</b>
         <span data-prr="review.viewer.notice.hint">
-          {notice === "tooLarge" ? "GitHub did not return a patch for this file." : notice === "binary" ? "There is no text diff for this file." : "The file was renamed or its mode changed."}
+          {notice === "tooLarge" ? `${forgeLabel} did not return a patch for this file.` : notice === "binary" ? "There is no text diff for this file." : "The file was renamed or its mode changed."}
         </span>
         {notice !== "noContent" && (
           <a className="btn sm" href={githubFiles} target="_blank" rel="noopener noreferrer" data-ui="button" data-size="sm" data-prr="review.viewer.notice.action">
-            Open on GitHub ↗
+            Open on {forgeLabel} ↗
           </a>
         )}
       </div>
@@ -419,6 +449,7 @@ export function FilesTab(p: FilesTabProps) {
           onSelect={p.onSelect}
           onToggleViewed={p.onToggleViewed}
           onToggleNoise={p.onNoise}
+          viewedLocal={!caps.viewedFiles}
         />
 
         <div className="viewer" data-surface="panel" data-prr="review.viewer">
@@ -465,10 +496,10 @@ export function FilesTab(p: FilesTabProps) {
           {p.shown < p.changedFiles && p.rangeKind === "all" && (
             <Notice prr="review.viewer.paging-notice" tone="warn">
               {p.shown.toLocaleString("en-US")} of {p.changedFiles.toLocaleString("en-US")} files shown.{" "}
-              <a href={githubFiles} target="_blank" rel="noopener noreferrer" data-ui="link" data-prr="review.viewer.paging-notice.link">Open on GitHub ↗</a>
+              <a href={githubFiles} target="_blank" rel="noopener noreferrer" data-ui="link" data-prr="review.viewer.paging-notice.link">Open on {forgeLabel} ↗</a>
             </Notice>
           )}
-          {p.rangeKind === "sinceReview" && p.shown >= COMPARE_FILE_CAP && (
+          {forge === "github" && p.rangeKind === "sinceReview" && p.shown >= COMPARE_FILE_CAP && (
             <Notice prr="review.viewer.compare-notice" tone="warn">
               {p.shown.toLocaleString("en-US")} of at most {Math.max(p.changedFiles, p.shown).toLocaleString("en-US")} files shown: GitHub lists
               at most {COMPARE_FILE_CAP} files in a comparison.{" "}
@@ -484,7 +515,7 @@ export function FilesTab(p: FilesTabProps) {
               </span>
               <Stat add={cur.file.additions} del={cur.file.deletions} prr="review.viewer.file-header" />
               {cur.file.viewed === "dismissed" && (
-                <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="review.viewer.file-header.dismissed">changed since viewed</span>
+                <span className="chip outline" data-ui="chip" data-tone="outline" title={caps.viewedFiles ? undefined : "Saved in prr only"} data-prr="review.viewer.file-header.dismissed">changed since viewed</span>
               )}
               <span className="spacer flex-1" data-prr="review.viewer.file-header.spacer" />
               {fullOn && sides.isError && (
@@ -508,7 +539,7 @@ export function FilesTab(p: FilesTabProps) {
                   {fullOn ? (sides.isPending ? "Loading file…" : "Changes only") : "Full file"}
                 </button>
               )}
-              {rw && (
+              {rw && caps.fileComments && (
                 <button
                   type="button"
                   className="btn sm"

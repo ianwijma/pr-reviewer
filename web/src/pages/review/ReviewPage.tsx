@@ -19,6 +19,8 @@ import { Header } from "./Header";
 import {
   DEFAULT_TAB,
   REVIEW_TABS,
+  applyPatches,
+  lazyWanted,
   filterFiles,
   isViewed,
   nextUnviewed,
@@ -28,6 +30,7 @@ import {
   visibleFiles,
   type ReviewTab,
 } from "./model";
+import { useLazyPatches } from "./lazyPatches";
 import { OverviewTab } from "./OverviewTab";
 import { DraftTray } from "./DraftTray";
 import { StaleDrafts } from "./StaleDrafts";
@@ -140,19 +143,26 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     rangeNotice = `The commits since your review are ${resp.range.compareStatus}: changes may include commits from the base branch.`;
   }
 
-  const prepared = useMemo(() => prepareFiles(resp?.files ?? [], hideWhitespace), [resp, hideWhitespace]);
+  // Lazy diffs (Bitbucket): the shown file and the next two fetch their patch; the rest wait until shown.
+  const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
+  const listed0 = resp?.files;
+  const order0 = useMemo(() => treeOrder(visibleFiles(prepareFiles(listed0 ?? [], false), hideNoise)).map((p) => p.file), [listed0, hideNoise]);
+  const lazy = useLazyPatches(prKey, detail.headSha, lazyWanted(order0, currentPath ?? order0[0]?.path));
+  const files = useMemo(() => applyPatches(listed0 ?? [], lazy.results), [listed0, lazy.results]);
+  const allFiles = useMemo(() => applyPatches(allQ.data?.files ?? [], lazy.results), [allQ.data, lazy.results]);
+
+  const prepared = useMemo(() => prepareFiles(files, hideWhitespace), [files, hideWhitespace]);
   const visible = useMemo(() => treeOrder(visibleFiles(prepared, hideNoise)), [prepared, hideNoise]);
   const [filter, setFilter] = useState("");
   const listedFiles = useMemo(() => filterFiles(visible, filter), [visible, filter]);
   // The PR diff (base..head), whichever range is on screen: only lines inside its hunks take a comment.
   const prRanges = useMemo(() => {
     const m = new Map<string, HunkRanges>();
-    for (const f of allQ.data?.files ?? []) if (f.patch && !f.binary) m.set(f.path, hunkRanges(f.patch));
+    for (const f of allFiles) if (f.patch && !f.binary) m.set(f.path, hunkRanges(f.patch));
     return m;
-  }, [allQ.data]);
+  }, [allFiles]);
   const noiseCount = useMemo(() => prepared.filter((f) => f.noise).length, [prepared]);
 
-  const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
   const current = visible.find((f) => f.file.path === currentPath) ?? visible[0];
   const currentIndex = current ? visible.indexOf(current) : -1;
   const [hunkIndex, setHunkIndex] = useState(0);
@@ -276,7 +286,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
       {tab === "checks" && (
         <ChecksTab
           detail={detail}
-          files={allQ.data?.files ?? []}
+          files={allFiles}
           onOpenFile={(path) => {
             select(path);
             setTab("files");
@@ -293,6 +303,8 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
           noiseCount={noiseCount}
           filesState={filesState}
           onRetry={() => void active.refetch()}
+          lazyStatus={lazy.status}
+          onRetryPatch={lazy.retry}
           shown={resp?.shown ?? 0}
           changedFiles={resp?.changedFiles ?? 0}
           range={resp?.range}

@@ -156,7 +156,53 @@ describe("ConversationTab", () => {
       comments: [comment("p1", { kind: "issue", isMine: true, body: "mine" }), comment("p2", { kind: "issue" })],
       threads: [],
       viewer: "octo",
+      caps: { prCommentReplies: false },
     }) as unknown as PrDetail;
+
+  const bbDetail = (): PrDetail => ({
+    ...detail(),
+    caps: { prCommentReplies: true } as PrDetail["caps"],
+    comments: [
+      comment("p1", { kind: "issue" }),
+      comment("p2", { kind: "issue", parentId: "p1", isMine: true, createdAt: iso(30_000), body: "a reply" }),
+      comment("p3", { kind: "issue", parentId: "p2", createdAt: iso(20_000), body: "reply to the reply" }),
+    ],
+  });
+
+  it("Bitbucket: Reply posts a reply under the comment and replies show nested", async () => {
+    const w = writes();
+    wrap(w, <ConversationTab detail={bbDetail()} now={NOW} onTab={() => {}} />);
+    expect(qa("review.conversation.comment")).toHaveLength(1);
+    expect(qa("review.conversation.reply").map((e) => e.getAttribute("data-comment-id"))).toEqual(["p2", "p3"]);
+    expect(q("review.conversation.comment").contains(q("review.conversation.reply"))).toBe(true);
+    fireEvent.click(q("review.conversation.comment.actions.reply"));
+    const field = q("review.conversation.comment.reply-box").querySelector("textarea") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "thanks" } });
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(w.reply).toHaveBeenCalledWith({ threadId: "p1", body: "thanks" }));
+    await waitFor(() => expect(qa("review.conversation.comment.reply-box")).toHaveLength(0));
+    expect(w.post).not.toHaveBeenCalled();
+  });
+
+  it("Bitbucket: r replies to the comment last touched", () => {
+    wrap(writes(), <ConversationTab detail={bbDetail()} now={NOW} onTab={() => {}} />);
+    fireEvent.pointerDown(q("review.conversation.comment"));
+    act(() => runFocusOp("reply"));
+    expect(qa("review.conversation.comment.reply-box")).toHaveLength(1);
+  });
+
+  it("GitHub: Reply goes to the PR box and no reply box opens (decision 90)", () => {
+    wrap(writes(), <ConversationTab detail={detail()} now={NOW} onTab={() => {}} />);
+    fireEvent.click(qa("review.conversation.comment.actions.reply")[0]!);
+    expect(qa("review.conversation.comment.reply-box")).toHaveLength(0);
+    expect(document.activeElement).toBe(q("review.composer.input.field"));
+  });
+
+  it("Bitbucket: every element has a data-prr hook", () => {
+    wrap(writes(), <ConversationTab detail={bbDetail()} now={NOW} onTab={() => {}} />);
+    fireEvent.click(q("review.conversation.comment.actions.reply"));
+    expectAllHooked(q("review.conversation"));
+  });
 
   it("posts a PR comment from the box at the bottom and clears it", async () => {
     const w = writes();
