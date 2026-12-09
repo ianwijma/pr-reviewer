@@ -510,6 +510,9 @@ fn pr_route(
             }
         }
         ("GET", ["merge", "task-status", tid]) => {
+            if let Some(status) = st.merge_poll_status {
+                return err(c, status, "Injected poll failure");
+            }
             let Some(task) = st.merge_tasks.get_mut(*tid) else {
                 return not_found(c, "Merge task");
             };

@@ -647,7 +647,11 @@ impl BitbucketClient {
 /// names the current commits; a cached target would serve the old head after
 /// a push. Those redirects are resolved again on every call.
 fn redirect_cacheable(url: &str) -> bool {
-    !url.split('?').next().unwrap_or(url).contains("/pullrequests/")}
+    !url.split('?')
+        .next()
+        .unwrap_or(url)
+        .contains("/pullrequests/")
+}
 
 fn with_query(url: &str, key: &str, value: u32) -> String {
     let sep = if url.contains('?') { '&' } else { '?' };

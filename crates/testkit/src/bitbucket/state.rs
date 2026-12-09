@@ -213,6 +213,8 @@ pub(crate) struct State {
     pub near_limit: bool,
     pub file_comments: bool,
     pub merge_polls: u32,
+    /// Status every merge task-status poll answers (the merge itself is still accepted).
+    pub merge_poll_status: Option<u16>,
     pub merge_tasks: HashMap<String, MergeTask>,
     pub next_merge_task: u64,
 }
@@ -244,6 +246,7 @@ impl State {
             near_limit: false,
             file_comments: true,
             merge_polls: 1,
+            merge_poll_status: None,
             merge_tasks: HashMap::new(),
             next_merge_task: 1,
         }

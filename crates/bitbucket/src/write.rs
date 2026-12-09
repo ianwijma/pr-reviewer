@@ -198,6 +198,14 @@ pub struct FileCommentFlags<'a> {
     pub fallback: &'a AtomicBool,
 }
 
+/// The body of a draft exactly as `post_comment` rewrites it before posting
+/// (suggestion fences become `**Suggested change**` plus a plain block in the
+/// language of `path`), without the disclosure note. For comparing a draft with
+/// what is already on the forge.
+pub fn rewritten_body(body: &str, path: Option<&str>) -> String {
+    serialize_suggestions(body, &fence_lang(path))
+}
+
 /// Posts a PR, line or file comment (spec 7, 7.2, 7.3).
 pub async fn post_comment(
     client: &BitbucketClient,
@@ -205,8 +213,7 @@ pub async fn post_comment(
     pr: &PrRef,
     c: NewComment,
 ) -> ForgeResult<PostedComment> {
-    let lang = fence_lang(c.path.as_deref());
-    let body = serialize_suggestions(&c.body, &lang);
+    let body = rewritten_body(&c.body, c.path.as_deref());
     match c.subject {
         CommentSubject::Pr => post_raw(client, pr, &disclosure::append(&body), None, None).await,
         CommentSubject::Line => {
@@ -426,9 +433,20 @@ pub async fn merge(
         .ok_or_else(|| ForgeError::Decode("merge answer has no task-status link".into()))?;
     // Polls are part of the write: they never wait for the bucket.
     let p0 = client.with_priority(Priority::P0);
+    let still_merging = || ForgeError::Http {
+        status: 408,
+        message: format!(
+            "Bitbucket is still merging after {} s; check the pull request",
+            poll.timeout.as_secs()
+        ),
+    };
     for _ in 0..poll.max_polls() {
         client.clock().sleep(poll.interval).await;
-        let v = p0.get_json(&link).await?;
+        // The 202 is in: the merge runs on the forge whatever the poll says. A
+        // failed poll (429, 401, offline, 404) is "unknown", never "failed".
+        let Ok(v) = p0.get_json(&link).await else {
+            return Err(still_merging());
+        };
         match v["task_status"].as_str() {
             Some("SUCCESS") => return Ok(outcome),
             Some("PENDING") | None => {}
@@ -440,13 +458,7 @@ pub async fn merge(
             }
         }
     }
-    Err(ForgeError::Http {
-        status: 408,
-        message: format!(
-            "Bitbucket is still merging after {} s; check the pull request",
-            poll.timeout.as_secs()
-        ),
-    })
+    Err(still_merging())
 }
 
 /// Merge options from the PR's own strategy list (`raw`) and the full detail
@@ -556,6 +568,15 @@ mod tests {
         let body = "```js\nconst a = 1;\n```\n\n````md\n```suggestion\nx\n```\n````";
         assert_eq!(serialize_suggestions(body, "rust"), body);
         assert_eq!(serialize_suggestions("plain", "rust"), "plain");
+    }
+
+    #[test]
+    fn rewritten_body_uses_the_language_of_the_path() {
+        assert_eq!(
+            rewritten_body("```suggestion\nx\n```", Some("src/a.rs")),
+            "**Suggested change**\n```rust\nx\n```"
+        );
+        assert_eq!(rewritten_body("plain", None), "plain");
     }
 
     #[test]

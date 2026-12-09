@@ -171,6 +171,12 @@ impl FakeBitbucket {
         self.st().file_comments = on;
     }
 
+    /// Every poll of `/merge/task-status/{id}` answers this error status (`None` clears it). The
+    /// `POST /merge` is still accepted with `202`, so the merge is under way on the forge.
+    pub fn fail_merge_polls(&self, status: Option<u16>) {
+        self.st().merge_poll_status = status;
+    }
+
     /// How many polls of `/merge/task-status/{id}` answer `PENDING` before `SUCCESS`
     /// (default 1). The PR turns `MERGED` on the `SUCCESS` poll.
     pub fn merge_pending_polls(&self, n: u32) {

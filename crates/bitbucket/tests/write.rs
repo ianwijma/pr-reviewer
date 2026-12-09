@@ -458,6 +458,26 @@ async fn merge_times_out_after_two_minutes() {
 }
 
 #[tokio::test]
+async fn a_poll_error_after_the_202_is_still_merging_not_failed() {
+    for status in [401, 404, 429, 500] {
+        let fake = FakeBitbucket::start().await;
+        fake.fail_merge_polls(Some(status));
+        let (a, _) = adapter_with(&fake.base_url(), VALID_TOKEN);
+        let e = a
+            .merge(&pr("api", 1), "1", merge_req(MergeMethod::Merge))
+            .await
+            .unwrap_err();
+        match e {
+            ForgeError::Http {
+                status: 408,
+                message,
+            } => assert!(message.contains("still merging"), "{message}"),
+            other => panic!("poll status {status}: {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
 async fn merge_poll_is_injectable() {
     let fake = FakeBitbucket::start().await;
     fake.merge_pending_polls(1000);

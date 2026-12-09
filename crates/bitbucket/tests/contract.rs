@@ -478,9 +478,8 @@ async fn a_push_changes_the_files_the_same_adapter_lists() {
     // The PR-level diffstat redirect names the new commits: it must not be
     // served from the first answer.
     let after = a.list_files(&pr("api", 1), "x").await.unwrap();
-    let paths = |v: &[prr_core::model::FileDiff]| {
-        v.iter().map(|f| f.path.clone()).collect::<Vec<_>>()
-    };
+    let paths =
+        |v: &[prr_core::model::FileDiff]| v.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
     let mut expected = paths(&before);
     expected.push("pushed/0123456789ab.txt".into());
     assert_eq!(paths(&after), expected);
