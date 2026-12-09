@@ -236,6 +236,19 @@ pub fn detail_node(key: &str) -> Option<Value> {
             ] {
                 o.entry(k).or_insert(v);
             }
+            if key == "ianwijma/prr-sandbox#4" {
+                // The viewer approved this PR: the "withdraw approval" case.
+                o.insert(
+                    "reviews".into(),
+                    json!({"nodes": [{
+                        "id": "PRR_kwDOSandbox0004R1",
+                        "state": "APPROVED",
+                        "body": "Fine by me.",
+                        "submittedAt": "2026-12-08T10:00:00Z",
+                        "author": { "login": VIEWER_LOGIN },
+                    }]}),
+                );
+            }
             return Some(n);
         }
     };
@@ -445,13 +458,19 @@ pub(crate) async fn mount(server: &MockServer, with_writes: bool) {
                         4980,
                     );
                 };
+                // The viewer owns the sandbox repository; elsewhere the token only reads.
+                let permission = if key.starts_with("ianwijma/") {
+                    "ADMIN"
+                } else {
+                    "READ"
+                };
                 respond(
                     200,
                     &json!({
                         "data": {
                             "viewer": { "login": VIEWER_LOGIN },
                             "rateLimit": rate_limit(4980),
-                            "repository": { "pullRequest": node }
+                            "repository": { "viewerPermission": permission, "pullRequest": node }
                         }
                     }),
                     4980,
@@ -683,6 +702,10 @@ async fn mount_write(server: &MockServer) {
         (
             "mutation DeleteReview(",
             json!({"deletePullRequestReview": {"pullRequestReview": {"id": "PRR_fake1"}}}),
+        ),
+        (
+            "mutation DismissReview(",
+            json!({"dismissPullRequestReview": {"pullRequestReview": {"id": "PRR_kwDOSandbox0004R1", "state": "DISMISSED"}}}),
         ),
         (
             "mutation MergePr(",

@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Draft } from "../generated/Draft";
+import type { MoveDraftsInput } from "../generated/MoveDraftsInput";
+import type { MoveDraftsReply } from "../generated/MoveDraftsReply";
 import type { NewDraftInput } from "../generated/NewDraftInput";
 import { request } from "./client";
 
@@ -30,6 +32,16 @@ export const useUpdateDraft = (prKey: string) =>
 
 export const useDeleteDraft = (prKey: string) =>
   useDraftMutation<number>(prKey, (id) => request<void>("DELETE", `${base(prKey)}/${id}`));
+
+/** Move the stale drafts to the head the page shows, where their line still exists (decision 92). */
+export const useMoveDrafts = (prKey: string) =>
+  useDraftMutation<string, MoveDraftsReply>(prKey, (expectedHeadSha) =>
+    request<MoveDraftsReply>("POST", `${base(prKey)}/move`, { expectedHeadSha } satisfies MoveDraftsInput),
+  );
+
+/** Delete the drafts written on an older commit; the others stay. */
+export const useDiscardStaleDrafts = (prKey: string) =>
+  useDraftMutation<void>(prKey, () => request<void>("POST", `${base(prKey)}/discard-stale`, {}));
 
 export const useDiscardDrafts = (prKey: string) =>
   useDraftMutation<void>(prKey, () => request<void>("DELETE", base(prKey)));

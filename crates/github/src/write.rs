@@ -18,6 +18,7 @@ const ADD_PENDING_REVIEW: &str = include_str!("queries/add_pending_review.graphq
 const ADD_REVIEW_THREAD: &str = include_str!("queries/add_review_thread.graphql");
 const SUBMIT_REVIEW: &str = include_str!("queries/submit_review.graphql");
 const DELETE_REVIEW: &str = include_str!("queries/delete_review.graphql");
+const DISMISS_REVIEW: &str = include_str!("queries/dismiss_review.graphql");
 const ADD_PR_COMMENT: &str = include_str!("queries/add_pr_comment.graphql");
 const REPLY_THREAD: &str = include_str!("queries/reply_thread.graphql");
 const RESOLVE_THREAD: &str = include_str!("queries/resolve_thread.graphql");
@@ -396,6 +397,22 @@ pub async fn submit_review(
     Ok(SubmitOutcome {
         review_url: published.url,
     })
+}
+
+/// Withdraws an approval or change request by dismissing the review
+/// (`dismissPullRequestReview`; GitHub requires write access to the repository).
+pub async fn dismiss_review(
+    client: &GitHubClient,
+    review_id: &str,
+    message: &str,
+) -> ForgeResult<()> {
+    client
+        .graphql_mutation(
+            DISMISS_REVIEW,
+            json!({"review": review_id, "message": message}),
+        )
+        .await
+        .map(|_| ())
 }
 
 // ---- PR state and merge ----

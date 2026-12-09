@@ -491,6 +491,7 @@ fn map_detail(
     node_json: &Value,
     viewer: &str,
     extra_threads: Vec<Thread>,
+    viewer_permission: Option<&str>,
 ) -> ForgeResult<PrDetail> {
     let decode = |e: serde_json::Error| ForgeError::Decode(e.to_string());
     let pr_node: PrNode = serde_json::from_value(node_json.clone()).map_err(decode)?;
@@ -590,6 +591,7 @@ fn map_detail(
         changed_files: d.changed_files,
         url: d.url.clone(),
         viewer: viewer.to_owned(),
+        can_dismiss: matches!(viewer_permission, Some("WRITE" | "MAINTAIN" | "ADMIN")),
         summary,
     })
 }
@@ -661,7 +663,10 @@ pub async fn get_pr(
         );
         page = conn.page_info;
     }
-    map_detail(pr, node, &viewer, extra)
+    let permission = data
+        .pointer("/repository/viewerPermission")
+        .and_then(Value::as_str);
+    map_detail(pr, node, &viewer, extra, permission)
 }
 
 // ---- files ----

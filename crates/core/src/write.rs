@@ -67,6 +67,10 @@ pub struct Draft {
     pub remote_id: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Written on an older commit than the live head (decision 92). Filled by the server on
+    /// read; never stored.
+    #[serde(default)]
+    pub stale: bool,
 }
 
 /// Result of `claim_drafts_for_posting`.
@@ -135,6 +139,8 @@ pub enum AuditAction {
     ReviewApprove,
     #[serde(rename = "review.request_changes")]
     ReviewRequestChanges,
+    #[serde(rename = "review.withdraw")]
+    ReviewWithdraw,
     #[serde(rename = "pr.merge")]
     PrMerge,
     #[serde(rename = "pr.close")]
@@ -268,6 +274,7 @@ fn draft_row(r: &Row<'_>) -> rusqlite::Result<Draft> {
         remote_id: r.get(14)?,
         created_at: ts_col(r, 15)?,
         updated_at: ts_col(r, 16)?,
+        stale: false,
     })
 }
 
@@ -355,18 +362,25 @@ impl Db {
         .await
     }
 
-    /// Replace a draft body. Returns the updated draft, or none when the id is unknown.
+    /// Replace the body of an unposted draft of a PR and clear a past failure, in one
+    /// conditional UPDATE: a draft that is `posting` (or `posted`) is never touched, so an
+    /// edit cannot race a submit. Returns the updated draft, or none when no row matched
+    /// (unknown id, other PR, or the draft is being posted).
     pub async fn update_draft_body(
         &self,
+        pr_key: &str,
         id: i64,
         body: &str,
         now: Timestamp,
     ) -> DbResult<Option<Draft>> {
         let body = body.to_owned();
+        let key = pr_key.to_owned();
         self.write(move |c| {
             let n = c.execute(
-                "UPDATE draft_comment SET body = ?2, updated_at = ?3 WHERE id = ?1",
-                params![id, body, now.to_string()],
+                "UPDATE draft_comment SET body = ?3, updated_at = ?4, \
+                 state = 'draft', error = NULL \
+                 WHERE id = ?1 AND pr_key = ?2 AND state IN ('draft', 'failed')",
+                params![id, key, body, now.to_string()],
             )?;
             if n == 0 {
                 return Ok(None);
@@ -381,13 +395,55 @@ impl Db {
         .await
     }
 
-    /// Delete one draft of a PR. Returns whether a row was removed.
+    /// Delete one unposted draft of a PR, unless it is `posting` (one conditional DELETE).
+    /// Returns whether a row was removed.
     pub async fn delete_draft(&self, pr_key: &str, id: i64) -> DbResult<bool> {
         let key = pr_key.to_owned();
         self.write(move |c| {
             c.execute(
-                "DELETE FROM draft_comment WHERE id = ?1 AND pr_key = ?2",
+                "DELETE FROM draft_comment WHERE id = ?1 AND pr_key = ?2 \
+                 AND state IN ('draft', 'failed')",
                 params![id, key],
+            )
+            .map(|n| n > 0)
+        })
+        .await
+    }
+
+    /// Delete the unposted drafts of a PR written on a head other than `live_head`, except
+    /// those being posted. Returns how many were removed.
+    pub async fn delete_stale_drafts(&self, pr_key: &str, live_head: &str) -> DbResult<usize> {
+        let key = pr_key.to_owned();
+        let head = live_head.to_owned();
+        self.write(move |c| {
+            c.execute(
+                "DELETE FROM draft_comment WHERE pr_key = ?1 AND head_sha != ?2 \
+                 AND state IN ('draft', 'failed')",
+                params![key, head],
+            )
+        })
+        .await
+    }
+
+    /// Move one draft written on `from_head` to `to_head` with its new line numbers (none
+    /// for a file draft). Only a `draft` or `failed` draft still on `from_head` moves; a
+    /// failure is cleared. Returns whether a row moved.
+    pub async fn move_draft(
+        &self,
+        id: i64,
+        from_head: &str,
+        to_head: &str,
+        line: Option<i64>,
+        start_line: Option<i64>,
+        now: Timestamp,
+    ) -> DbResult<bool> {
+        let (from, to) = (from_head.to_owned(), to_head.to_owned());
+        self.write(move |c| {
+            c.execute(
+                "UPDATE draft_comment SET head_sha = ?3, line = ?4, start_line = ?5, \
+                 state = 'draft', error = NULL, updated_at = ?6 \
+                 WHERE id = ?1 AND head_sha = ?2 AND state IN ('draft', 'failed')",
+                params![id, from, to, line, start_line, now.to_string()],
             )
             .map(|n| n > 0)
         })
@@ -733,14 +789,21 @@ mod tests {
         assert_eq!(db.list_drafts("k").await.unwrap().len(), 2);
 
         let upd = db
-            .update_draft_body(d.id, "edited", ts("2026-02-01T11:00:00Z"))
+            .update_draft_body("k", d.id, "edited", ts("2026-02-01T11:00:00Z"))
             .await
             .unwrap()
             .unwrap();
         assert_eq!(upd.body, "edited");
         assert_eq!(upd.updated_at, ts("2026-02-01T11:00:00Z"));
         assert!(
-            db.update_draft_body(999, "x", ts("2026-02-01T11:00:00Z"))
+            db.update_draft_body("k", 999, "x", ts("2026-02-01T11:00:00Z"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        // another PR's key reaches nothing
+        assert!(
+            db.update_draft_body("other", d.id, "x", ts("2026-02-01T11:00:00Z"))
                 .await
                 .unwrap()
                 .is_none()
@@ -779,6 +842,58 @@ mod tests {
         assert_eq!(db.delete_drafts("k").await.unwrap(), 1);
         assert!(db.get_draft(f.id).await.unwrap().is_some());
         assert_eq!(db.list_drafts("other").await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_posting_draft_cannot_be_edited_deleted_moved_or_discarded() {
+        let db = Db::open_in_memory().await.unwrap();
+        let d = db.insert_draft(new_draft("k", "a")).await.unwrap();
+        let now = ts("2026-02-01T12:00:00Z");
+        db.set_draft_state(d.id, DraftState::Posting, None, None, now)
+            .await
+            .unwrap();
+        assert!(
+            db.update_draft_body("k", d.id, "x", now)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(!db.delete_draft("k", d.id).await.unwrap());
+        assert!(
+            !db.move_draft(d.id, &d.head_sha, "new", Some(1), None, now)
+                .await
+                .unwrap()
+        );
+        assert_eq!(db.delete_stale_drafts("k", "new").await.unwrap(), 0);
+        let kept = db.get_draft(d.id).await.unwrap().unwrap();
+        assert_eq!((kept.state, kept.body.as_str()), (DraftState::Posting, "a"));
+    }
+
+    #[tokio::test]
+    async fn stale_drafts_move_and_discard() {
+        let db = Db::open_in_memory().await.unwrap();
+        let d = db.insert_draft(new_draft("k", "a")).await.unwrap();
+        let now = ts("2026-02-01T12:00:00Z");
+        assert!(
+            db.move_draft(d.id, &d.head_sha, "new", Some(40), Some(38), now)
+                .await
+                .unwrap()
+        );
+        let moved = db.get_draft(d.id).await.unwrap().unwrap();
+        assert_eq!(
+            (moved.head_sha.as_str(), moved.line, moved.start_line),
+            ("new", Some(40), Some(38))
+        );
+        // already on the new head: a second move changes nothing
+        assert!(
+            !db.move_draft(d.id, &d.head_sha, "newer", Some(1), None, now)
+                .await
+                .unwrap()
+        );
+        let other = db.insert_draft(new_draft("k", "b")).await.unwrap();
+        assert_eq!(db.delete_stale_drafts("k", "new").await.unwrap(), 1);
+        assert!(db.get_draft(other.id).await.unwrap().is_none());
+        assert!(db.get_draft(d.id).await.unwrap().is_some());
     }
 
     #[tokio::test]

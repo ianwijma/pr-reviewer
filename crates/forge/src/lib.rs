@@ -412,6 +412,10 @@ pub trait ForgeAdapter: Send + Sync {
     ) -> ForgeResult<MergeOutcome> {
         Err(ForgeError::Unsupported)
     }
+    /// Withdraws the viewer's approval or change request by dismissing that review.
+    async fn dismiss_review(&self, _review_id: &str, _message: &str) -> ForgeResult<()> {
+        Err(ForgeError::Unsupported)
+    }
     /// Closes or reopens the PR.
     async fn set_pr_state(&self, _pr_node_id: &str, _close: bool) -> ForgeResult<()> {
         Err(ForgeError::Unsupported)

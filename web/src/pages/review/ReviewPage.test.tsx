@@ -145,6 +145,7 @@ const detail = (over: Partial<PrDetail> = {}): PrDetail => ({
   changedFiles: 5,
   url: PR.url,
   viewer: "octo",
+  canDismiss: false,
   ...over,
 });
 
@@ -732,6 +733,7 @@ describe("comments", () => {
       origin: "human",
       headSha: "head111",
       state: "draft",
+      stale: false,
       createdAt: iso(0),
       updatedAt: iso(0),
     };

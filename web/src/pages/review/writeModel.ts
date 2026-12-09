@@ -1,6 +1,7 @@
 import type { Draft } from "../../generated/Draft";
 import type { MergeMethod } from "../../generated/MergeMethod";
 import type { PrDetail } from "../../generated/PrDetail";
+import type { ReviewInfo } from "../../generated/ReviewInfo";
 import type { ReviewVerdict } from "../../generated/ReviewVerdict";
 
 /** `path:line`, `path:start-line` for a range, or the bare path for a file comment. */
@@ -17,6 +18,20 @@ export const noteText = (note: string | undefined): string =>
 
 /** GitHub refuses approving or requesting changes on your own pull request. */
 export const viewerIsAuthor = (d: PrDetail): boolean => d.summary.author.login === d.viewer;
+
+/** Why a stale draft is not posted (decision 92). */
+export const STALE_REASON = "Written on an older commit; move it to the new head first";
+
+/** The viewer's own latest approval or change request, the one "Withdraw" dismisses (decision 93). */
+export function withdrawableReview(d: PrDetail): ReviewInfo | undefined {
+  if (!d.canDismiss) return undefined;
+  // A plain comment review does not change the viewer's standing, so it does not count here.
+  const mine = d.reviews.filter(
+    (r) => r.author.toLowerCase() === d.viewer.toLowerCase() && r.state !== "commented" && r.state !== "requested",
+  );
+  const latest = mine[mine.length - 1];
+  return latest && (latest.state === "approved" || latest.state === "changesRequested") ? latest : undefined;
+}
 
 export const OWN_PR_TIP = "You cannot approve or request changes on your own pull request";
 

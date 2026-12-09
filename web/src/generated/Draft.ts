@@ -7,4 +7,9 @@ import type { DraftSubject } from "./DraftSubject";
 /**
  * A local draft comment, not yet on the forge.
  */
-export type Draft = { id: number, prKey: string, subject: DraftSubject, path: string, side?: DiffSide, line?: number, startLine?: number, startSide?: DiffSide, body: string, origin: DraftOrigin, findingId?: string, headSha: string, state: DraftState, error?: string, remoteId?: string, createdAt: string, updatedAt: string, };
+export type Draft = { id: number, prKey: string, subject: DraftSubject, path: string, side?: DiffSide, line?: number, startLine?: number, startSide?: DiffSide, body: string, origin: DraftOrigin, findingId?: string, headSha: string, state: DraftState, error?: string, remoteId?: string, createdAt: string, updatedAt: string, 
+/**
+ * Written on an older commit than the live head (decision 92). Filled by the server on
+ * read; never stored.
+ */
+stale: boolean, };

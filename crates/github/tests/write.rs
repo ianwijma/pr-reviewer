@@ -328,6 +328,35 @@ async fn close_and_reopen() {
     assert_eq!(vars(&calls, "ClosePr"), json!({"pr": PR_ID}));
 }
 
+#[tokio::test]
+async fn dismiss_review_sends_the_review_id_and_message() {
+    let (server, calls) = serve(|_, _| {
+        ok(json!({"data": {"dismissPullRequestReview": {"pullRequestReview": {"id": "PRR_1", "state": "DISMISSED"}}}}))
+    })
+    .await;
+    let a = adapter(&server);
+    a.dismiss_review("PRR_1", "Changed my mind").await.unwrap();
+    assert_eq!(ops(&calls), vec!["DismissReview"]);
+    assert_eq!(
+        vars(&calls, "DismissReview"),
+        json!({"review": "PRR_1", "message": "Changed my mind"})
+    );
+}
+
+#[tokio::test]
+async fn dismiss_review_error_is_returned_not_retried() {
+    let (server, calls) = serve(|_, _| {
+        gql_error(
+            "Could not resolve to a node with the global id of 'x'",
+            json!(null),
+        )
+    })
+    .await;
+    let a = adapter(&server);
+    assert!(a.dismiss_review("x", "m").await.is_err());
+    assert_eq!(ops(&calls), vec!["DismissReview"]);
+}
+
 // ---- review ----
 
 #[tokio::test]

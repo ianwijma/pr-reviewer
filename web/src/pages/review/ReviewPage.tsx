@@ -30,6 +30,7 @@ import {
 } from "./model";
 import { OverviewTab } from "./OverviewTab";
 import { DraftTray } from "./DraftTray";
+import { StaleDrafts } from "./StaleDrafts";
 import { MergeDialog } from "./MergeDialog";
 import { SubmitDialog } from "./SubmitDialog";
 import { viewerIsAuthor } from "./writeModel";
@@ -316,6 +317,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
           now={now}
         />
       )}
+      <StaleDrafts prKey={prKey} headSha={detail.headSha} />
       <DraftTray prKey={prKey} onSubmit={() => openSubmit()} />
       {dialog?.kind === "submit" && <SubmitDialog prKey={prKey} detail={detail} initialVerdict={dialog.verdict} onClose={closeDialog} />}
       {dialog?.kind === "merge" && <MergeDialog prKey={prKey} detail={detail} onClose={closeDialog} />}

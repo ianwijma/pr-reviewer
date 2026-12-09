@@ -4,6 +4,7 @@ pub mod accounts;
 pub mod api;
 pub mod assets;
 pub mod audit;
+mod hunks;
 pub mod inbox;
 pub mod metrics;
 pub mod review;

@@ -1245,7 +1245,11 @@ async fn drafts_made_on_another_head_are_not_submitted() {
             &json!({"verdict": "comment", "summary": "", "draftIds": [old.id], "expectedHeadSha": PR1_HEAD}),
         )
         .await;
-    assert_eq!((s, &v["code"]), (409, &json!("headChanged")), "{v}");
+    assert_eq!((s, &v["code"]), (409, &json!("staleDrafts")), "{v}");
+    assert_eq!(
+        v["error"],
+        "Some drafts were written on an older commit. Move them to the new head or discard them first."
+    );
     pending.assert_calls_async(0).await;
     let d = env.db.get_draft(old.id).await.unwrap().unwrap();
     assert_eq!(d.state, prr_core::write::DraftState::Draft);
@@ -1409,6 +1413,330 @@ async fn reply_and_resolve_need_a_thread_of_this_pr() {
     reply.assert_calls_async(0).await;
     resolve.assert_calls_async(0).await;
     assert!(env.audit().await.is_empty());
+}
+
+// ---- stale drafts (decision 92) ----
+
+const SYNC_RS: &str = "crates/server/src/sync.rs";
+
+/// A draft written on `head` (an older commit than the live head).
+async fn draft_on(
+    env: &Env,
+    head: &str,
+    subject: prr_core::write::DraftSubject,
+    path: &str,
+    side: Option<prr_core::model::DiffSide>,
+    line: Option<i64>,
+    start_line: Option<i64>,
+) -> i64 {
+    env.db
+        .insert_draft(prr_core::write::NewDraft {
+            pr_key: SANDBOX1.into(),
+            subject,
+            path: path.into(),
+            side,
+            line,
+            start_line,
+            start_side: start_line.and(side),
+            body: format!("note on {path}"),
+            origin: prr_core::write::DraftOrigin::Human,
+            finding_id: None,
+            head_sha: head.into(),
+            now: jiff::Timestamp::now(),
+        })
+        .await
+        .unwrap()
+        .id
+}
+
+#[tokio::test]
+async fn drafts_are_flagged_stale_when_written_on_another_head() {
+    let (_fake, env) = ready().await;
+    let fresh = env.draft("fresh", "src/a.rs", 3).await["id"]
+        .as_i64()
+        .unwrap();
+    let old = draft_on(
+        &env,
+        OLD_HEAD,
+        prr_core::write::DraftSubject::File,
+        "src/a.rs",
+        None,
+        None,
+        None,
+    )
+    .await;
+    let (s, v) = env.get(&pr("/drafts")).await;
+    assert_eq!(s, 200, "{v}");
+    let stale_of = |id: i64| {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == id)
+            .unwrap()["stale"]
+            .clone()
+    };
+    assert_eq!(stale_of(fresh), json!(false));
+    assert_eq!(stale_of(old), json!(true));
+}
+
+#[tokio::test]
+async fn stale_drafts_move_only_where_the_line_is_unchanged_and_in_the_diff() {
+    use prr_core::model::DiffSide::{Left, Right};
+    use prr_core::write::DraftSubject::{File, Line};
+    let (_fake, env) = ready().await;
+    let from = prr_testkit::review::PR1_REVIEWED_SHA;
+    // Since `from`, sync.rs got 6 lines at 243 (old 234 is its first context line, old 237 was
+    // rewritten); the PR diff shows new lines 243-255 and old lines 234-240 of that hunk.
+    let ctx_line = draft_on(&env, from, Line, SYNC_RS, Some(Right), Some(234), None).await;
+    let range = draft_on(&env, from, Line, SYNC_RS, Some(Right), Some(236), Some(234)).await;
+    let left = draft_on(&env, from, Line, SYNC_RS, Some(Left), Some(236), None).await;
+    let file = draft_on(&env, from, File, SYNC_RS, None, None, None).await;
+    let rewritten = draft_on(&env, from, Line, SYNC_RS, Some(Right), Some(237), None).await;
+    let range_over_rewrite =
+        draft_on(&env, from, Line, SYNC_RS, Some(Right), Some(238), Some(236)).await;
+    let outside_diff = draft_on(&env, from, Line, SYNC_RS, Some(Right), Some(100), None).await;
+    let gone_file = draft_on(&env, from, File, "src/a.rs", None, None, None).await;
+
+    let (s, v) = env
+        .post(&pr("/drafts/move"), &json!({"expectedHeadSha": PR1_HEAD}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v, json!({"moved": 4, "kept": 4}));
+
+    let get = |id: i64| {
+        let db = env.db.clone();
+        async move { db.get_draft(id).await.unwrap().unwrap() }
+    };
+    let d = get(ctx_line).await;
+    assert_eq!(
+        (d.head_sha.as_str(), d.line, d.start_line),
+        (PR1_HEAD, Some(243), None)
+    );
+    let d = get(range).await;
+    assert_eq!(
+        (d.head_sha.as_str(), d.line, d.start_line),
+        (PR1_HEAD, Some(245), Some(243))
+    );
+    // The base side does not move with the head.
+    let d = get(left).await;
+    assert_eq!((d.head_sha.as_str(), d.line), (PR1_HEAD, Some(236)));
+    let d = get(file).await;
+    assert_eq!(d.head_sha, PR1_HEAD);
+    for id in [rewritten, range_over_rewrite, outside_diff, gone_file] {
+        let d = get(id).await;
+        assert_eq!(d.head_sha, from, "draft {id} stays stale");
+        assert_eq!(d.state, prr_core::write::DraftState::Draft);
+    }
+    let d = get(outside_diff).await;
+    assert_eq!(d.line, Some(100), "a kept draft keeps its numbers");
+
+    // The list now flags exactly the kept ones.
+    let (_, list) = env.get(&pr("/drafts")).await;
+    let stale: Vec<i64> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["stale"] == true)
+        .map(|d| d["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        stale,
+        vec![rewritten, range_over_rewrite, outside_diff, gone_file]
+    );
+    // Moving writes nothing to GitHub and nothing to the audit log.
+    assert!(env.audit().await.is_empty());
+}
+
+#[tokio::test]
+async fn nothing_moves_when_the_old_commit_cannot_be_compared() {
+    use prr_core::model::DiffSide::Right;
+    use prr_core::write::DraftSubject::Line;
+    let (_fake, env) = ready().await;
+    // The fake has no comparison for this commit (as after a force push).
+    let id = draft_on(&env, OLD_HEAD, Line, SYNC_RS, Some(Right), Some(234), None).await;
+    let (s, v) = env
+        .post(&pr("/drafts/move"), &json!({"expectedHeadSha": PR1_HEAD}))
+        .await;
+    assert_eq!((s, v), (200, json!({"moved": 0, "kept": 1})));
+    assert_eq!(
+        env.db.get_draft(id).await.unwrap().unwrap().head_sha,
+        OLD_HEAD
+    );
+}
+
+#[tokio::test]
+async fn move_refuses_when_the_ui_shows_another_head() {
+    let (_fake, env) = ready().await;
+    let (s, v) = env
+        .post(&pr("/drafts/move"), &json!({"expectedHeadSha": OLD_HEAD}))
+        .await;
+    assert_eq!((s, &v["code"]), (409, &json!("headChanged")), "{v}");
+}
+
+#[tokio::test]
+async fn discard_stale_removes_only_stale_drafts_that_are_not_posting() {
+    use prr_core::write::DraftState::Posting;
+    use prr_core::write::DraftSubject::File;
+    let (_fake, env) = ready().await;
+    let fresh = env.draft("fresh", "src/a.rs", 3).await["id"]
+        .as_i64()
+        .unwrap();
+    let stale1 = draft_on(&env, OLD_HEAD, File, "a", None, None, None).await;
+    let stale2 = draft_on(&env, OLD_HEAD, File, "b", None, None, None).await;
+    let busy = draft_on(&env, OLD_HEAD, File, "c", None, None, None).await;
+    env.db
+        .set_draft_state(busy, Posting, None, None, jiff::Timestamp::now())
+        .await
+        .unwrap();
+    let (s, _) = env.post(&pr("/drafts/discard-stale"), &json!({})).await;
+    assert_eq!(s, 204);
+    assert!(env.db.get_draft(stale1).await.unwrap().is_none());
+    assert!(env.db.get_draft(stale2).await.unwrap().is_none());
+    assert!(env.db.get_draft(fresh).await.unwrap().is_some());
+    assert!(env.db.get_draft(busy).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn a_draft_that_is_posting_cannot_be_edited_or_deleted() {
+    use prr_core::write::DraftState::{Failed, Posting};
+    let (_fake, env) = ready().await;
+    let id = env.draft("original", "src/a.rs", 3).await["id"]
+        .as_i64()
+        .unwrap();
+    env.db
+        .set_draft_state(id, Posting, None, None, jiff::Timestamp::now())
+        .await
+        .unwrap();
+    let (s, v) = env
+        .patch(&pr(&format!("/drafts/{id}")), &json!({"body": "changed"}))
+        .await;
+    assert_eq!((s, &v["code"]), (409, &json!("draftBusy")), "{v}");
+    let (s, v) = env.delete(&pr(&format!("/drafts/{id}"))).await;
+    assert_eq!((s, &v["code"]), (409, &json!("draftBusy")), "{v}");
+    let d = env.db.get_draft(id).await.unwrap().unwrap();
+    assert_eq!((d.body.as_str(), d.state), ("original", Posting));
+
+    // A failed draft is editable, and editing resets it to a plain draft.
+    env.db
+        .set_draft_state(id, Failed, Some("422".into()), None, jiff::Timestamp::now())
+        .await
+        .unwrap();
+    let (s, v) = env
+        .patch(&pr(&format!("/drafts/{id}")), &json!({"body": "fixed"}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        (v["body"].as_str(), v["state"].as_str()),
+        (Some("fixed"), Some("draft"))
+    );
+    assert!(v.get("error").is_none_or(Value::is_null));
+}
+
+// ---- withdraw (decision 93) ----
+
+const SANDBOX4: &str = "github:github.com/ianwijma/prr-sandbox#4";
+/// The viewer's approval on sandbox #4.
+const MY_APPROVAL: &str = "PRR_kwDOSandbox0004R1";
+/// alice's approval on sandbox #1; the viewer's comment review there.
+const ALICE_APPROVAL: &str = "PRR_kwDOSandbox0001R2";
+const MY_COMMENT_REVIEW: &str = "PRR_kwDOSandbox0001R1";
+
+fn dismiss_path(key: &str, review: &str) -> String {
+    format!("/api/prs/{}/reviews/{review}/dismiss", enc(key))
+}
+
+#[tokio::test]
+async fn withdrawing_your_approval_dismisses_the_review_with_the_disclosure() {
+    let (fake, env) = ready().await;
+    let exact = format!(r#""message":"Changed my mind{FOOTER_JSON}""#);
+    let m = mount(
+        &fake,
+        "mutation DismissReview",
+        Some(&exact),
+        gql_ok(&json!({"dismissPullRequestReview": {"pullRequestReview": {"id": MY_APPROVAL, "state": "DISMISSED"}}})),
+    )
+    .await;
+    let (s, v) = env
+        .post(
+            &dismiss_path(SANDBOX4, MY_APPROVAL),
+            &json!({"message": "Changed my mind"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    m.assert_calls_async(1).await;
+    let rows = env.audit().await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].action, prr_core::write::AuditAction::ReviewWithdraw);
+    assert_eq!(rows[0].summary, "Approval withdrawn");
+    assert_eq!(rows[0].result, AuditResult::Ok);
+}
+
+#[tokio::test]
+async fn withdraw_refuses_other_peoples_reviews_unknown_ids_and_plain_comments() {
+    let (fake, env) = ready().await;
+    let m = mount(
+        &fake,
+        "mutation DismissReview",
+        None,
+        gql_ok(&json!({"dismissPullRequestReview": {"pullRequestReview": {"id": "x", "state": "DISMISSED"}}})),
+    )
+    .await;
+    let body = json!({"message": "no longer applies"});
+    // alice's approval
+    let (s, v) = env
+        .post(&dismiss_path(SANDBOX1, ALICE_APPROVAL), &body)
+        .await;
+    assert_eq!((s, &v["code"]), (403, &json!("notYours")), "{v}");
+    // not a review of this PR
+    let (s, _) = env.post(&dismiss_path(SANDBOX1, "PRR_nope"), &body).await;
+    assert_eq!(s, 404);
+    // the viewer's own review, but only a comment
+    let (s, v) = env
+        .post(&dismiss_path(SANDBOX1, MY_COMMENT_REVIEW), &body)
+        .await;
+    assert_eq!((s, &v["code"]), (409, &json!("notWithdrawable")), "{v}");
+    // a message is required
+    let (s, _) = env
+        .post(
+            &dismiss_path(SANDBOX4, MY_APPROVAL),
+            &json!({"message": "  "}),
+        )
+        .await;
+    assert_eq!(s, 400);
+    m.assert_calls_async(0).await;
+    assert!(env.audit().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_dismissal_is_audited_as_failed() {
+    let (fake, env) = ready().await;
+    mount(
+        &fake,
+        "mutation DismissReview",
+        None,
+        gql_err("Resource not accessible by personal access token"),
+    )
+    .await;
+    let (s, _) = env
+        .post(
+            &dismiss_path(SANDBOX4, MY_APPROVAL),
+            &json!({"message": "withdrawn"}),
+        )
+        .await;
+    assert!(s >= 400, "status {s}");
+    let rows = env.audit().await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].result, AuditResult::Failed);
+    assert_eq!(rows[0].action, prr_core::write::AuditAction::ReviewWithdraw);
+}
+
+#[tokio::test]
+async fn the_detail_says_whether_the_viewer_may_dismiss() {
+    let (_fake, env) = ready().await;
+    let (s, v) = env.get(&format!("/api/prs/{}", enc(SANDBOX4))).await;
+    assert_eq!(s, 200, "{v}");
+    // The fake answers ADMIN for the viewer's own repository.
+    assert_eq!(v["canDismiss"], json!(true));
 }
 
 #[tokio::test]

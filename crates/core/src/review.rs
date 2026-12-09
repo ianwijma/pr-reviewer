@@ -198,6 +198,9 @@ pub struct PrDetail {
     pub url: String,
     /// Login of the token's user.
     pub viewer: String,
+    /// The token's user may dismiss reviews: GitHub requires write access to the repository,
+    /// so this is `repository.viewerPermission` in WRITE, MAINTAIN or ADMIN (decision 93).
+    pub can_dismiss: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

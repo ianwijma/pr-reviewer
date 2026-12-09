@@ -31,6 +31,7 @@ const draft = (id: number, body: string, over: Partial<Draft> = {}): Draft => ({
   origin: "human",
   headSha: "head111",
   state: "draft",
+  stale: false,
   createdAt: NOW,
   updatedAt: NOW,
   ...over,
@@ -59,6 +60,7 @@ const detail = (over: Partial<PrDetail> = {}): PrDetail => ({
   changedFiles: 0,
   url: PR.url,
   viewer: "reviewer",
+  canDismiss: false,
   ...over,
 });
 
@@ -85,6 +87,8 @@ interface Opts {
   submitRefused?: { status: number; body: unknown };
   merge?: MergeOptionsReply;
   mergeAnswer?: { status: number; body: unknown };
+  moveAnswer?: { moved: number; kept: number };
+  dismissRefused?: { status: number; body: unknown };
 }
 
 type Call = { method: string; path: string; body: unknown };
@@ -118,6 +122,16 @@ function renderReview(opts: Opts = {}) {
         const id = Number(path.split("/").pop());
         drafts = drafts.filter((d) => d.id !== id);
         status = 204;
+      } else if (method === "POST" && path === `${PR_PATH}/drafts/move`) {
+        // Everything moves unless the test scripts an answer (then the drafts stay as they are).
+        if (!opts.moveAnswer) drafts = drafts.map((d) => ({ ...d, stale: false }));
+        data = opts.moveAnswer ?? { moved: drafts.length, kept: 0 };
+      } else if (method === "POST" && path === `${PR_PATH}/drafts/discard-stale`) {
+        drafts = drafts.filter((d) => !d.stale);
+        status = 204;
+      } else if (method === "POST" && path.startsWith(`${PR_PATH}/reviews/`) && path.endsWith("/dismiss")) {
+        if (opts.dismissRefused) ({ status, body: data } = opts.dismissRefused);
+        else data = { ok: true };
       } else if (method === "GET" && path === `${PR_PATH}/review-draft`)
         data = { prKey: KEY, summary: "", updatedAt: NOW, ...opts.reviewDraft };
       else if (method === "PUT" && path === `${PR_PATH}/review-draft`) data = { prKey: KEY, updatedAt: NOW, ...(body as object) };
@@ -548,5 +562,178 @@ describe("close and reopen", () => {
     await openMenu();
     expect(q("review.header.more.menu.state")).toHaveLength(0);
     expect(q("review.header.more.menu.github")).toHaveLength(1);
+  });
+});
+
+describe("stale drafts (decision 92)", () => {
+  const fresh = draft(1, "Fresh note");
+  const old = draft(2, "Written before the push", { stale: true, headSha: "head000", path: "src/old.ts", line: 40 });
+  const stale = [fresh, old];
+
+  it("a banner lists the stale drafts, the tray marks them, and a fresh set shows no banner", async () => {
+    renderReview({ drafts: [fresh] });
+    await loaded();
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 1"));
+    expect(q("review.stale")).toHaveLength(0);
+    cleanup();
+    renderReview({ drafts: stale });
+    await loaded();
+    await waitFor(() => expect(q("review.stale")).toHaveLength(1));
+    expect(one("review.stale.title").textContent).toBe("1 draft was written on an older commit");
+    expect(q("review.stale.item").map((e) => e.textContent)).toEqual(["src/old.ts:40 Written before the push"]);
+    expect(q("review.drafts.item.stale")).toHaveLength(1);
+    expectAllHooked(one("review.stale"));
+  });
+
+  it("Move to new head posts the head shown and keeps the banner for what could not move", async () => {
+    const { calls } = renderReview({ drafts: stale, moveAnswer: { moved: 0, kept: 1 } });
+    await loaded();
+    await waitFor(() => expect(q("review.stale.move")).toHaveLength(1));
+    click("review.stale.move");
+    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "POST", path: `${PR_PATH}/drafts/move`, body: { expectedHeadSha: "head111" } }));
+    await waitFor(() => expect(one("review.stale.result").textContent).toContain("1 draft could not move"));
+    expect(q("review.stale")).toHaveLength(1);
+  });
+
+  it("Move clears the banner when everything moved", async () => {
+    renderReview({ drafts: stale });
+    await loaded();
+    await waitFor(() => expect(q("review.stale.move")).toHaveLength(1));
+    click("review.stale.move");
+    await waitFor(() => expect(q("review.stale")).toHaveLength(0));
+  });
+
+  it("Discard asks first, then removes only the stale drafts", async () => {
+    const { calls } = renderReview({ drafts: stale });
+    await loaded();
+    await waitFor(() => expect(q("review.stale.discard")).toHaveLength(1));
+    click("review.stale.discard");
+    expect(writes(calls)).toHaveLength(0);
+    expect(one("review.stale.discard.ask").textContent).toBe("Discard 1 draft?");
+    click("review.stale.discard.yes");
+    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "POST", path: `${PR_PATH}/drafts/discard-stale`, body: {} }));
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 1"));
+    expect(q("review.stale")).toHaveLength(0);
+  });
+
+  it("the submit dialog shows stale drafts unticked and disabled, and never sends them", async () => {
+    const { calls } = renderReview({ drafts: stale });
+    await loaded();
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 2"));
+    shift("S");
+    await waitFor(() => expect(q("confirm.drafts.item")).toHaveLength(2));
+    const [first, second] = q("confirm.drafts.item");
+    expect(first!.getAttribute("aria-checked")).toBe("true");
+    expect(second!.getAttribute("aria-checked")).toBe("false");
+    expect(second!.getAttribute("aria-disabled")).toBe("true");
+    expect(one("confirm.drafts.item.stale").textContent).toBe("Written on an older commit; move it to the new head first");
+    expect(one("confirm.drafts.label").textContent).toBe("Drafts to post (1)");
+    // Clicking the stale row does not tick it.
+    click("confirm.drafts.item", 1);
+    expect(second!.getAttribute("aria-checked")).toBe("false");
+    expect(one("confirm.footer.submit").textContent).toContain("with 1 comment");
+    click("confirm.footer.submit");
+    await waitFor(() => expect(writes(calls).find((c) => c.path === `${PR_PATH}/review`)?.body).toMatchObject({ draftIds: [1] }));
+  });
+
+  it("only stale drafts: the submit button needs a summary", async () => {
+    renderReview({ drafts: [old] });
+    await loaded();
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 1"));
+    shift("S");
+    await waitFor(() => expect(q("confirm.drafts.item")).toHaveLength(1));
+    expect((one("confirm.footer.submit") as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("withdraw (decision 93)", () => {
+  const review = (state: "approved" | "changesRequested" | "commented", over = {}) => ({
+    id: "PRR_1",
+    author: "reviewer",
+    state,
+    body: "",
+    submittedAt: NOW,
+    ...over,
+  });
+  const openMenu = async () => {
+    fireEvent.pointerDown(one("review.header.action.more"), { button: 0, ctrlKey: false });
+    fireEvent.click(one("review.header.action.more"));
+    await waitFor(() => expect(q("review.header.more.menu")).toHaveLength(1));
+  };
+
+  it("shows Withdraw approval for the viewer's approval when the token can dismiss", async () => {
+    renderReview({ detail: { canDismiss: true, reviews: [review("approved")] } });
+    await loaded();
+    await openMenu();
+    expect(one("review.header.more.menu.withdraw").textContent).toBe("Withdraw approval");
+  });
+
+  it("shows Withdraw change request for a change request", async () => {
+    renderReview({ detail: { canDismiss: true, reviews: [review("changesRequested")] } });
+    await loaded();
+    await openMenu();
+    expect(one("review.header.more.menu.withdraw").textContent).toBe("Withdraw change request");
+  });
+
+  it.each([
+    ["the token has no write access", { canDismiss: false, reviews: [review("approved")] }],
+    ["the viewer only commented", { canDismiss: true, reviews: [review("commented")] }],
+    ["the approval is someone else's", { canDismiss: true, reviews: [review("approved", { author: "alice" })] }],
+    ["a newer review dismissed the approval", { canDismiss: true, reviews: [review("approved"), review("approved", { id: "PRR_2", state: "dismissed" })] }],
+    ["there is no review", { canDismiss: true, reviews: [] }],
+  ])("hides Withdraw when %s", async (_why, detailOver) => {
+    renderReview({ detail: detailOver as Partial<PrDetail> });
+    await loaded();
+    await openMenu();
+    expect(q("review.header.more.menu.withdraw")).toHaveLength(0);
+    expect(q("review.header.more.menu.github")).toHaveLength(1);
+  });
+
+  it("a later comment review does not hide the withdraw of the approval before it", async () => {
+    renderReview({ detail: { canDismiss: true, reviews: [review("approved"), review("commented", { id: "PRR_2" })] } });
+    await loaded();
+    await openMenu();
+    expect(q("review.header.more.menu.withdraw")).toHaveLength(1);
+  });
+
+  it("the dialog needs a reason, shows the note, and dismisses the review", async () => {
+    const { calls } = renderReview({ detail: { canDismiss: true, reviews: [review("approved")] } });
+    await loaded();
+    await openMenu();
+    click("review.header.more.menu.withdraw");
+    expect(writes(calls)).toHaveLength(0);
+    expect(one("review.header.more.menu.withdraw.note").textContent).toContain("Posted with prr · AI-assisted review");
+    expectAllHooked(one("review.header.more.menu.withdraw.dialog"));
+    const yes = one("review.header.more.menu.withdraw.yes") as HTMLButtonElement;
+    expect(yes.disabled).toBe(true);
+    fireEvent.change(one("review.header.more.menu.withdraw.input"), { target: { value: "Found a regression" } });
+    expect(yes.disabled).toBe(false);
+    click("review.header.more.menu.withdraw.yes");
+    await waitFor(() =>
+      expect(writes(calls)).toContainEqual({ method: "POST", path: `${PR_PATH}/reviews/PRR_1/dismiss`, body: { message: "Found a regression" } }),
+    );
+  });
+
+  it("Keep it closes the dialog without a write", async () => {
+    const { calls } = renderReview({ detail: { canDismiss: true, reviews: [review("approved")] } });
+    await loaded();
+    await openMenu();
+    click("review.header.more.menu.withdraw");
+    click("review.header.more.menu.withdraw.no");
+    expect(q("review.header.more.menu.withdraw.dialog")).toHaveLength(0);
+    expect(writes(calls)).toHaveLength(0);
+  });
+
+  it("shows the answer when GitHub refuses", async () => {
+    renderReview({
+      detail: { canDismiss: true, reviews: [review("approved")] },
+      dismissRefused: { status: 403, body: { error: "Withdrawing a review needs write access to the repository", code: "tokenPermission" } },
+    });
+    await loaded();
+    await openMenu();
+    click("review.header.more.menu.withdraw");
+    fireEvent.change(one("review.header.more.menu.withdraw.input"), { target: { value: "why" } });
+    click("review.header.more.menu.withdraw.yes");
+    await waitFor(() => expect(one("review.header.more.menu.withdraw.error").textContent).toContain("needs write access"));
   });
 });

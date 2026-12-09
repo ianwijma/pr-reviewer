@@ -71,3 +71,10 @@
 .moremenu .mi:hover, .moremenu .mi:focus-visible { background: var(--sel-bg); }
 .moremenu .ask { padding: 6px 8px; display: grid; gap: 6px; font-size: 12px; }
 .moremenu .ask .row { display: flex; gap: 6px; }
+.moremenu .ask textarea { min-height: 64px; padding: 6px 8px; background: transparent; color: inherit; font: inherit; resize: vertical; outline: 0; width: 100%; }
+
+/* stale drafts banner above the tray (decision 92) */
+.banner.stale { align-items: flex-start; border-radius: 0; }
+.banner.stale .t { display: grid; gap: 2px; line-height: 1.45; }
+.banner.stale .list { margin: 2px 0; padding: 0; list-style: none; max-height: 96px; overflow: auto; font-size: 12px; }
+.banner.stale .list li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

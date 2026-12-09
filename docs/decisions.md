@@ -93,3 +93,7 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 87 | `pr_local.last_reviewed_head_sha` is written when a review is submitted from prr, so with the write milestone. M2 only reads it; until then interdiff uses the viewer's latest submitted review on GitHub (Ian, 2026-12-09). | `docs/specs/m2-spec.md`, `docs/plan.md` |
 | 88 | Expand context and full-file view in the diff are part of M3. M2 shipped without them and no milestone covered them (Ian, 2026-12-09). | `docs/plan.md` |
 | 89 | Two M2 diff defects are fixed in M3: no separator row between hunks, and about 30px blank space above the first diff line. The M2 review screen is otherwise accepted as built (Ian, 2026-12-09). | `docs/plan.md` |
+| 90 | GitHub has no replies on PR-level comments. "Reply" on such a comment focuses the PR comment box at the bottom of Conversation (Ian, 2026-12-09). | code (M3) |
+| 91 | Line, range and file comments have two buttons: "Add to drafts" (default) and "Post now". PR comments and replies post at once (Ian, 2026-12-09). | code (M3) |
+| 92 | When the PR head changes while drafts exist, the drafts become stale and are not posted. A banner lets the user move them to the new head (only where the line still exists) or discard them; the rest stay marked stale (Ian, 2026-12-09). | code (M3) |
+| 93 | Withdraw approval or request-changes on GitHub is built in M3 by dismissing the user's own review. It is hidden when the token has no write access to the repo (Ian, 2026-12-09). | code (M3) |

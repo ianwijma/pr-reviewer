@@ -88,6 +88,32 @@ pub struct EditCommentInput {
     pub body: String,
 }
 
+/// `POST /api/prs/{key}/drafts/move`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveDraftsInput {
+    /// The head sha the UI is showing; the route refuses (409) when the PR moved on again.
+    pub expected_head_sha: String,
+}
+
+/// Answer of the move route: stale drafts now on the new head, and stale drafts that stay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveDraftsReply {
+    pub moved: u32,
+    pub kept: u32,
+}
+
+/// `POST /api/prs/{key}/reviews/{id}/dismiss`. `message` is the user's text, required.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DismissInput {
+    pub message: String,
+}
+
 /// `POST /api/prs/{key}/review`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

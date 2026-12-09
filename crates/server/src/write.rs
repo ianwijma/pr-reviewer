@@ -14,14 +14,14 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use prr_core::disclosure;
-use prr_core::model::{CommentKind, PrDetail, ServerEvent};
+use prr_core::model::{CommentKind, DiffSide, FileDiff, PrDetail, ReviewerState, ServerEvent};
 use prr_core::write::{
     AuditAction, AuditResult, ClaimOutcome, Draft, DraftState, DraftSubject, NewDraft, ReviewDraft,
 };
 use prr_forge::wire::{
-    BodyInput, ContentsWrite, EditCommentInput, MergeOptionsReply, NewCommentInput, NewDraftInput,
-    PrStateAction, PrStateInput, ResolveInput, ReviewDraftInput, SubmitItemResult, SubmitResult,
-    SubmitReviewRequest, WriteOk,
+    BodyInput, ContentsWrite, DismissInput, EditCommentInput, MergeOptionsReply, MoveDraftsInput,
+    MoveDraftsReply, NewCommentInput, NewDraftInput, PrStateAction, PrStateInput, ResolveInput,
+    ReviewDraftInput, SubmitItemResult, SubmitResult, SubmitReviewRequest, WriteOk,
 };
 use prr_forge::{
     BranchOutcome, CommentSubject, FileContent, ForgeError, MergeMethod, MergeRequest,
@@ -31,6 +31,7 @@ use serde::Deserialize;
 
 use crate::api::{ApiError, ApiResult, forge_message};
 use crate::audit;
+use crate::hunks;
 use crate::review::{
     Ctx, PrMeta, context, detail_of, forge_error, live_meta, meta, not_found, note_budget,
 };
@@ -53,6 +54,8 @@ pub fn routes() -> Router<AppState> {
             "/api/prs/{key}/drafts",
             get(list_drafts).post(create_draft).delete(clear_drafts),
         )
+        .route("/api/prs/{key}/drafts/move", post(move_drafts))
+        .route("/api/prs/{key}/drafts/discard-stale", post(discard_stale))
         .route(
             "/api/prs/{key}/drafts/{id}",
             patch(edit_draft).delete(remove_draft),
@@ -72,6 +75,10 @@ pub fn routes() -> Router<AppState> {
             put(set_resolved),
         )
         .route("/api/prs/{key}/review", post(submit_review))
+        .route(
+            "/api/prs/{key}/reviews/{review_id}/dismiss",
+            post(dismiss_review),
+        )
         .route("/api/prs/{key}/merge-options", get(merge_options))
         .route("/api/prs/{key}/merge", post(merge))
         .route("/api/prs/{key}/state", post(set_state))
@@ -180,6 +187,9 @@ async fn prepare(st: &AppState, key: &str) -> ApiResult<(Ctx, PrMeta)> {
 const HEAD_CHANGED_MESSAGE: &str =
     "The PR changed since you loaded it (new commits). Reload to review the latest changes.";
 
+const STALE_DRAFTS_MESSAGE: &str = "Some drafts were written on an older commit. Move them to \
+     the new head or discard them first.";
+
 fn head_changed() -> ApiError {
     ApiError::new(StatusCode::CONFLICT, "headChanged", HEAD_CHANGED_MESSAGE)
 }
@@ -210,8 +220,16 @@ async fn list_drafts(
     State(st): State<AppState>,
     Path(key): Path<String>,
 ) -> ApiResult<Json<Vec<Draft>>> {
-    context(&st, &key).await?;
-    Ok(Json(st.db.list_drafts(&key).await?))
+    let cx = context(&st, &key).await?;
+    let mut drafts = st.db.list_drafts(&key).await?;
+    if !drafts.is_empty() {
+        // A draft written on another commit than the live head is stale (decision 92).
+        let m = meta(&st, &cx, &key).await?;
+        for d in &mut drafts {
+            d.stale = d.head_sha != m.head_sha;
+        }
+    }
+    Ok(Json(drafts))
 }
 
 async fn create_draft(
@@ -258,21 +276,18 @@ async fn create_draft(
     Ok(Json(draft))
 }
 
-async fn editable_draft(st: &AppState, key: &str, id: i64) -> ApiResult<Draft> {
-    let d = st
-        .db
-        .get_draft(id)
-        .await?
-        .filter(|d| d.pr_key == key)
-        .ok_or_else(|| not_found("no such draft"))?;
-    if matches!(d.state, DraftState::Posting | DraftState::Posted) {
-        return Err(ApiError::new(
+/// A conditional write matched no row: the draft is gone (404) or is being posted (409).
+async fn draft_refusal(st: &AppState, key: &str, id: i64) -> ApiResult<ApiError> {
+    let exists = st.db.get_draft(id).await?.is_some_and(|d| d.pr_key == key);
+    Ok(if exists {
+        ApiError::new(
             StatusCode::CONFLICT,
             "draftBusy",
             "this draft is being posted",
-        ));
-    }
-    Ok(d)
+        )
+    } else {
+        not_found("no such draft")
+    })
 }
 
 async fn edit_draft(
@@ -282,20 +297,15 @@ async fn edit_draft(
 ) -> ApiResult<Json<Draft>> {
     check_body(&input.body)?;
     context(&st, &key).await?;
-    let d = editable_draft(&st, &key, id).await?;
-    let now = Timestamp::now();
-    st.db.update_draft_body(id, &input.body, now).await?;
-    if d.state == DraftState::Failed {
-        st.db
-            .set_draft_state(id, DraftState::Draft, None, None, now)
-            .await?;
-    }
-    let updated = st
+    // One conditional UPDATE: a draft that is posting is never touched (no check-then-write).
+    match st
         .db
-        .get_draft(id)
+        .update_draft_body(&key, id, &input.body, Timestamp::now())
         .await?
-        .ok_or_else(|| not_found("no such draft"))?;
-    Ok(Json(updated))
+    {
+        Some(updated) => Ok(Json(updated)),
+        None => Err(draft_refusal(&st, &key, id).await?),
+    }
 }
 
 async fn remove_draft(
@@ -303,8 +313,181 @@ async fn remove_draft(
     Path((key, id)): Path<(String, i64)>,
 ) -> ApiResult<StatusCode> {
     context(&st, &key).await?;
-    editable_draft(&st, &key, id).await?;
-    st.db.delete_draft(&key, id).await?;
+    if st.db.delete_draft(&key, id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(draft_refusal(&st, &key, id).await?)
+    }
+}
+
+// ---- stale drafts (decision 92) ----
+
+/// Decides where a stale draft sits at the live head, from the PR diff at that head.
+struct MoveCtx<'a> {
+    /// The PR diff at the live head, by path.
+    pr_files: &'a [FileDiff],
+}
+
+impl MoveCtx<'_> {
+    fn pr_hunks(&self, path: &str) -> Option<Vec<hunks::Hunk>> {
+        let f = self.pr_files.iter().find(|f| f.path == path)?;
+        f.patch.as_deref().map(hunks::parse)
+    }
+
+    /// New `(line, start_line)` for the draft at the live head, or `None` when it cannot move
+    /// (the line changed, left the diff, or the file did). `since` holds the files changed
+    /// from the draft's head to the live head (`None` when that cannot be known).
+    fn place(&self, d: &Draft, since: Option<&[FileDiff]>) -> Option<(Option<i64>, Option<i64>)> {
+        if d.subject == DraftSubject::File {
+            // A file comment only needs the file to be in the PR diff.
+            return self
+                .pr_files
+                .iter()
+                .any(|f| f.path == d.path)
+                .then_some((None, None));
+        }
+        let side = d.side?;
+        let line = u32::try_from(d.line?).ok()?;
+        let start = match d.start_line {
+            Some(s) => u32::try_from(s).ok().filter(|s| *s <= line)?,
+            None => line,
+        };
+        if start != line && d.start_side.is_some_and(|s| s != side) {
+            return None;
+        }
+        if line - start > 2000 {
+            return None;
+        }
+        let pr_hunks = self.pr_hunks(&d.path)?;
+        let (new_start, new_line) = match side {
+            // The base side does not change with a new head.
+            DiffSide::Left => (start, line),
+            DiffSide::Right => {
+                let changes = since?;
+                let touched = changes
+                    .iter()
+                    .find(|f| f.path == d.path || f.old_path.as_deref() == Some(d.path.as_str()));
+                let Some(f) = touched else {
+                    // Untouched since the draft's head: same lines.
+                    return self.commentable(&pr_hunks, side, start, line);
+                };
+                if f.path != d.path || f.old_path.as_deref().is_some_and(|o| o != d.path) {
+                    return None;
+                }
+                let h = hunks::parse(f.patch.as_deref()?);
+                // Every line of the range must survive unchanged and keep its distance.
+                let new_start = hunks::map_old_line(&h, start)?;
+                for n in start..=line {
+                    hunks::map_old_line(&h, n)?;
+                }
+                let new_line = hunks::map_old_line(&h, line)?;
+                if new_line - new_start != line - start {
+                    return None;
+                }
+                (new_start, new_line)
+            }
+        };
+        self.commentable(&pr_hunks, side, new_start, new_line)
+    }
+
+    /// The lines must sit in one hunk of the PR diff, the only place GitHub takes comments.
+    fn commentable(
+        &self,
+        pr_hunks: &[hunks::Hunk],
+        side: DiffSide,
+        start: u32,
+        line: u32,
+    ) -> Option<(Option<i64>, Option<i64>)> {
+        let a = hunks::hunk_of(pr_hunks, side, start)?;
+        let b = hunks::hunk_of(pr_hunks, side, line)?;
+        (a == b).then(|| {
+            (
+                Some(i64::from(line)),
+                (start != line).then_some(i64::from(start)),
+            )
+        })
+    }
+}
+
+async fn move_drafts(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(input): Json<MoveDraftsInput>,
+) -> ApiResult<Json<MoveDraftsReply>> {
+    let (cx, m) = prepare_at(&st, &key, &input.expected_head_sha).await?;
+    let stale: Vec<Draft> = st
+        .db
+        .list_drafts(&key)
+        .await?
+        .into_iter()
+        .filter(|d| {
+            d.head_sha != m.head_sha && matches!(d.state, DraftState::Draft | DraftState::Failed)
+        })
+        .collect();
+    if stale.is_empty() {
+        return Ok(Json(MoveDraftsReply { moved: 0, kept: 0 }));
+    }
+    // Reads only: the PR diff at the live head, and what changed since each old head.
+    let listed = cx.adapter.list_files(&cx.pr, &m.head_sha).await;
+    note_budget(&st, &cx);
+    let pr_files = listed.map_err(forge_error)?;
+    let mctx = MoveCtx {
+        pr_files: &pr_files,
+    };
+    let mut since: Vec<(String, Option<Vec<FileDiff>>)> = Vec::new();
+    let (mut moved, mut kept) = (0u32, 0u32);
+    for d in &stale {
+        // Only a draft on a base line needs no comparison.
+        let needs_compare = d.subject == DraftSubject::Line && d.side == Some(DiffSide::Right);
+        let changes = if needs_compare {
+            if !since.iter().any(|(sha, _)| *sha == d.head_sha) {
+                let compared = cx.adapter.compare(&cx.pr, &d.head_sha, &m.head_sha).await;
+                note_budget(&st, &cx);
+                // A commit that left the branch (force push) cannot be compared: nothing moves.
+                let files = match compared {
+                    Ok((files, status)) if status == "ahead" => Some(files),
+                    _ => None,
+                };
+                since.push((d.head_sha.clone(), files));
+            }
+            since
+                .iter()
+                .find(|(sha, _)| *sha == d.head_sha)
+                .and_then(|(_, f)| f.as_deref())
+        } else {
+            None
+        };
+        let done = match mctx.place(d, changes) {
+            Some((line, start_line)) => {
+                st.db
+                    .move_draft(
+                        d.id,
+                        &d.head_sha,
+                        &m.head_sha,
+                        line,
+                        start_line,
+                        Timestamp::now(),
+                    )
+                    .await?
+            }
+            None => false,
+        };
+        if done {
+            moved += 1;
+        } else {
+            kept += 1;
+        }
+    }
+    Ok(Json(MoveDraftsReply { moved, kept }))
+}
+
+async fn discard_stale(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+) -> ApiResult<StatusCode> {
+    let cx = context(&st, &key).await?;
+    let m = live_meta(&st, &cx, &key).await?;
+    st.db.delete_stale_drafts(&key, &m.head_sha).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -651,12 +834,16 @@ async fn submit_review(
     if let Some(unknown) = wanted.iter().find(|id| !all.iter().any(|d| d.id == **id)) {
         return Err(ApiError::bad_request(format!("unknown draft {unknown}")));
     }
-    // Every draft was made on the head the UI shows, which is the live head.
+    // A draft written on an older commit is stale: it must be moved or discarded first.
     if all
         .iter()
         .any(|d| wanted.contains(&d.id) && d.head_sha != m.head_sha)
     {
-        return Err(head_changed());
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "staleDrafts",
+            STALE_DRAFTS_MESSAGE,
+        ));
     }
     if ids.is_empty() && summary.is_empty() && req.verdict != ReviewVerdict::Approve {
         return Err(ApiError::bad_request(
@@ -789,6 +976,63 @@ async fn submit_review(
                 items,
             }))
         }
+    }
+}
+
+// ---- withdraw (decision 93) ----
+
+/// Withdraw the viewer's approval or change request by dismissing that review.
+async fn dismiss_review(
+    State(st): State<AppState>,
+    Path((key, review_id)): Path<(String, String)>,
+    Json(input): Json<DismissInput>,
+) -> ApiResult<Json<WriteOk>> {
+    check_body(&input.message)?;
+    check_id(&review_id, "review id")?;
+    let cx = context(&st, &key).await?;
+    // The review must be the viewer's own, from a fresh detail.
+    let detail = detail_of(&st, &cx, &key).await?;
+    let review = detail
+        .reviews
+        .iter()
+        .find(|r| r.id == review_id)
+        .ok_or_else(|| not_found("no such review"))?;
+    if !review.author.eq_ignore_ascii_case(&detail.viewer) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "notYours",
+            "You can only withdraw your own review",
+        ));
+    }
+    let (action, summary) = match review.state {
+        ReviewerState::Approved => (AuditAction::ReviewWithdraw, "Approval withdrawn"),
+        ReviewerState::ChangesRequested => {
+            (AuditAction::ReviewWithdraw, "Change request withdrawn")
+        }
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "notWithdrawable",
+                "Only an approval or a change request can be withdrawn",
+            ));
+        }
+    };
+    if !detail.can_dismiss {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "tokenPermission",
+            "Withdrawing a review needs write access to the repository",
+        ));
+    }
+    let message = disclosure::append(&input.message);
+    let result = cx.adapter.dismiss_review(&review_id, &message).await;
+    note_budget(&st, &cx);
+    match result {
+        Ok(()) => {
+            done(&st, &cx, &key, action, summary.to_owned(), None).await;
+            Ok(ok_reply())
+        }
+        Err(e) => Err(failed(&st, &cx, action, summary.to_owned(), e).await),
     }
 }
 

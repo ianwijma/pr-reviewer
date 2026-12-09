@@ -2,14 +2,19 @@ import { useState } from "react";
 import { useDeleteDraft, useDiscardDrafts, useDrafts, useUpdateDraft } from "../../api/drafts";
 import { useAppState } from "../../api/hooks";
 import type { Draft } from "../../generated/Draft";
-import { draftLocation, firstLine, noteText } from "./writeModel";
+import { draftLocation, firstLine, noteText, STALE_REASON } from "./writeModel";
 
 const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
 function Chip({ d }: { d: Draft }) {
   const where = d.subject === "file" || d.line == null ? basename(d.path) : `${basename(d.path)}:${d.line}`;
   return (
-    <span className="dr" data-ui="draft" data-author={d.origin === "ai" ? "ai" : undefined} data-state={d.state} data-prr="review.drafts.item">
+    <span className="dr" data-ui="draft" data-author={d.origin === "ai" ? "ai" : undefined} data-state={d.state} data-stale={d.stale ? "" : undefined} title={d.stale ? STALE_REASON : undefined} data-prr="review.drafts.item">
+      {d.stale && (
+        <>
+          <span className="chip warn" data-ui="chip" data-tone="warn" style={{ height: 16 }} data-prr="review.drafts.item.stale">Older commit</span>{" "}
+        </>
+      )}
       {d.origin === "ai" ? (
         <>
           <span className="chip ai" data-ui="chip" data-tone="ai" style={{ height: 16 }} data-prr="review.drafts.item.badge">AI</span>{" "}
@@ -48,6 +53,9 @@ function Row({ prKey, d }: { prKey: string; d: Draft }) {
           <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="review.drafts.row.source">me</span>
         )}
         {d.state === "failed" && <span className="chip high" data-ui="chip" data-tone="high" data-prr="review.drafts.row.state">Failed</span>}
+        {d.stale && (
+          <span className="chip warn" data-ui="chip" data-tone="warn" title={STALE_REASON} data-prr="review.drafts.row.stale">Older commit</span>
+        )}
         <span className="spacer" style={{ flex: 1 }} data-prr="review.drafts.row.spacer" />
         {!editing && (
           <>

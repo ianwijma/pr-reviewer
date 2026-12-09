@@ -400,6 +400,10 @@ impl ForgeAdapter for GitHubAdapter {
         write::merge(&self.client, pr_node_id, req).await
     }
 
+    async fn dismiss_review(&self, review_id: &str, message: &str) -> ForgeResult<()> {
+        write::dismiss_review(&self.client, review_id, message).await
+    }
+
     async fn set_pr_state(&self, pr_node_id: &str, close: bool) -> ForgeResult<()> {
         write::set_pr_state(&self.client, pr_node_id, close).await
     }

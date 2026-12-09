@@ -18,6 +18,7 @@ import {
   isTyping,
   noteText,
   OWN_PR_TIP,
+  STALE_REASON,
   submitLabel,
   VERDICT_KEY,
   VERDICT_LABEL,
@@ -171,7 +172,8 @@ function SubmitForm({
   };
 
   // ---- what will be posted --------------------------------------------------------------------
-  const selected = useMemo(() => drafts.filter((d) => !unchecked.has(d.id)), [drafts, unchecked]);
+  // A stale draft is never posted: it stays unticked until it is moved to the new head.
+  const selected = useMemo(() => drafts.filter((d) => !d.stale && !unchecked.has(d.id)), [drafts, unchecked]);
   const hasSummary = summary.trim() !== "";
   const canSubmit = verdict === "approve" || hasSummary || selected.length > 0;
 
@@ -420,23 +422,31 @@ function FormBody({
           <span data-text="secondary" style={{ fontSize: 12 }} data-prr="confirm.drafts.empty">No drafts. Only the summary and verdict are posted.</span>
         )}
         {drafts.map((d, i) => {
-          const checked = !unchecked.has(d.id);
+          const stale = d.stale;
+          const checked = !stale && !unchecked.has(d.id);
           return (
             <button
               key={d.id}
               type="button"
               role="checkbox"
               aria-checked={checked}
+              aria-disabled={stale || undefined}
+              title={stale ? STALE_REASON : undefined}
               className="dr"
               data-ui="draft"
               data-alt={i % 2 ? "" : undefined}
-              onClick={() => onToggle(d.id)}
+              data-stale={stale ? "" : undefined}
+              data-disabled={stale ? "" : undefined}
+              onClick={() => !stale && onToggle(d.id)}
               data-prr="confirm.drafts.item"
             >
               <span className="cbx" data-ui="checkbox" data-checked={checked ? "" : undefined} data-prr="confirm.drafts.item.checkbox">✓</span>
               <span className="mono" style={{ fontSize: 12 }} data-prr="confirm.drafts.item.location">{draftLocation(d)}</span>
               <span className="txt" data-prr="confirm.drafts.item.text">{firstLine(d.body)}</span>
               <span className="spacer" style={{ flex: 1 }} data-prr="confirm.drafts.item.spacer" />
+              {stale && (
+                <span data-text="secondary" style={{ fontSize: 12 }} data-prr="confirm.drafts.item.stale">{STALE_REASON}</span>
+              )}
               {d.state === "failed" && (
                 <span className="chip high" data-ui="chip" data-tone="high" title={d.error} data-prr="confirm.drafts.item.failed">Failed before</span>
               )}

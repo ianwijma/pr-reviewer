@@ -20,6 +20,7 @@ const ACTIONS: ReadonlyArray<[AuditAction, string]> = [
   ["review.comment", "Review: comment"],
   ["review.approve", "Review: approve"],
   ["review.request_changes", "Review: request changes"],
+  ["review.withdraw", "Review: withdraw"],
   ["pr.merge", "Merge"],
   ["pr.close", "Close"],
   ["pr.reopen", "Reopen"],

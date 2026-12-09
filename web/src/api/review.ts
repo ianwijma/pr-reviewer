@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { DismissInput } from "../generated/DismissInput";
 import type { MergeOptionsReply } from "../generated/MergeOptionsReply";
 import type { MergeRequest } from "../generated/MergeRequest";
 import type { PrStateAction } from "../generated/PrStateAction";
@@ -72,6 +73,19 @@ export function useMerge(prKey: string) {
   const refresh = useRefresh(prKey);
   return useMutation({
     mutationFn: (body: MergeRequest) => request<WriteOk>("POST", `${pr(prKey)}/merge`, body),
+    retry: false,
+    onSettled: refresh,
+  });
+}
+
+/** Withdraw the viewer's approval or change request by dismissing that review (decision 93). */
+export function useDismissReview(prKey: string) {
+  const refresh = useRefresh(prKey);
+  return useMutation({
+    mutationFn: ({ reviewId, message }: { reviewId: string; message: string }) =>
+      request<WriteOk>("POST", `${pr(prKey)}/reviews/${encodeURIComponent(reviewId)}/dismiss`, {
+        message,
+      } satisfies DismissInput),
     retry: false,
     onSettled: refresh,
   });
