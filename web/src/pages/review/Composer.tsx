@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { isHeadChanged } from "../../api/client";
 import { displayKeys } from "../../keys/registry";
 import { disclosureText, hasSuggestion, withSuggestion, withoutSuggestion } from "./compose";
 
@@ -23,6 +24,8 @@ export interface ComposerProps {
   /** Start with the suggestion block already in. */
   startWithSuggestion?: boolean;
   onCancel: () => void;
+  /** Refetch the PR. When set, a "the PR changed" refusal offers a Reload button (the text is kept). */
+  onReload?: () => void;
   autoFocus?: boolean;
   /** Marks the textarea so a key can focus it (`data-prr-focus`). */
   focusId?: string;
@@ -55,6 +58,7 @@ export function Composer({
   suggestionSeed,
   startWithSuggestion,
   onCancel,
+  onReload,
   autoFocus = true,
   focusId,
   hideDisclosure,
@@ -71,6 +75,7 @@ export function Composer({
   };
   const [busy, setBusy] = useState<"draft" | "post" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [headChanged, setHeadChanged] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const alive = useRef(true);
   useEffect(() => {
@@ -93,11 +98,15 @@ export function Composer({
     if (!fn || empty || busy) return;
     setBusy(kind);
     setError(null);
+    setHeadChanged(false);
     try {
       await fn(body);
       if (stashKey) stash.delete(stashKey);
     } catch (e) {
-      if (alive.current) setError(errorText(e));
+      if (alive.current) {
+        setError(errorText(e));
+        setHeadChanged(isHeadChanged(e));
+      }
     } finally {
       if (alive.current) setBusy(null);
     }
@@ -156,6 +165,25 @@ export function Composer({
         {error && (
           <div className="mt-1 p-2" role="alert" style={{ fontSize: 12 }} data-ui="notice" data-tone="bad" data-prr={`${prr}.error`}>
             <b data-prr={`${prr}.error.title`}>Could not post.</b> <span data-prr={`${prr}.error.message`}>{error}</span>
+            {headChanged && onReload && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="btn sm"
+                  data-ui="button"
+                  data-size="sm"
+                  onClick={() => {
+                    onReload();
+                    setError(null);
+                    setHeadChanged(false);
+                  }}
+                  data-prr={`${prr}.error.reload`}
+                >
+                  Reload
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>

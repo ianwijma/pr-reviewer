@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useImperativeHandle, useMemo, useState, type KeyboardEvent, type Ref } from "react";
 import { useCreateDraft, useDrafts } from "../../api/drafts";
-import { fetchFileSides, useFileSides, type FileSidesRequest } from "../../api/hooks";
+import { fetchFileSides, useFileSides, useReloadPr, type FileSidesRequest } from "../../api/hooks";
 import { DiffView, type DiffAnnotationInput, type DiffFile, type DiffLineRange, type DiffViewHandle } from "../../diff/DiffView";
 import { hunkStarts } from "../../diff/patch";
 import type { DiffLayout } from "../../generated/DiffLayout";
@@ -224,6 +224,7 @@ export function FilesTab(p: FilesTabProps) {
   const draftsQ = useDrafts(prKey);
   const drafts = useMemo(() => (Array.isArray(draftsQ.data) ? draftsQ.data : []), [draftsQ.data]);
   const createDraft = useCreateDraft(prKey);
+  const reloadPr = useReloadPr(prKey);
   const [composer, setComposer] = useState<ComposerState | null>(null);
   const [selection, setSelection] = useState<DiffLineRange | null>(null);
   const patchOf = useCallback((path: string) => p.visible.find((f) => f.file.path === path)?.patch ?? "", [p.visible]);
@@ -278,13 +279,14 @@ export function FilesTab(p: FilesTabProps) {
         suggestionSeed={seed}
         startWithSuggestion={c.suggest}
         onDraft={async (body) => {
-          await createDraft.mutateAsync({ ...draftOf(t), body });
+          await createDraft.mutateAsync({ ...draftOf(t), body, expectedHeadSha: newSha });
           setComposer(null);
         }}
         onPost={async (body) => {
-          await rw.writes.post({ ...draftOf(t), body });
+          await rw.writes.post({ ...draftOf(t), body, expectedHeadSha: newSha });
           setComposer(null);
         }}
+        onReload={reloadPr}
         onCancel={() => setComposer(null)}
       />
     );

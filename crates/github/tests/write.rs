@@ -471,6 +471,67 @@ async fn submit_failure_also_deletes_the_pending_review() {
 }
 
 #[tokio::test]
+async fn a_failed_rollback_says_a_pending_review_may_remain() {
+    for failing_step in ["AddReviewThread", "SubmitReview"] {
+        let (server, calls) = serve(move |op, v| match op {
+            "DeleteReview" => {
+                gql_error("Could not delete", json!({"deletePullRequestReview": null}))
+            }
+            o if o == failing_step => gql_error("Refused", json!({o: null})),
+            _ => review_flow(op, v),
+        })
+        .await;
+        let input = SubmitReviewInput {
+            commit_sha: HEAD.into(),
+            verdict: ReviewVerdict::Comment,
+            body: "s".into(),
+            threads: vec![thread("a.rs", CommentSubject::Line, "x")],
+        };
+        let err = adapter(&server)
+            .submit_review(&pr(), PR_ID, input)
+            .await
+            .unwrap_err();
+        let ForgeError::ReviewFailed { message, .. } = &err else {
+            panic!("{failing_step}: {err:?}");
+        };
+        assert!(message.contains("Refused"), "{message}");
+        assert!(message.contains("pending review may remain"), "{message}");
+        assert!(
+            message.contains("https://github.com/ianwijma/prr-sandbox/pull/1/files"),
+            "{message}"
+        );
+        // One delete attempt, never retried.
+        assert_eq!(
+            ops(&calls).iter().filter(|o| *o == "DeleteReview").count(),
+            1,
+            "{failing_step}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_one_line_range_sends_no_start() {
+    let (server, calls) = serve(review_flow).await;
+    let mut t = thread("a.rs", CommentSubject::Line, "x");
+    t.start_line = Some(7);
+    t.start_side = Some(DiffSide::Right);
+    let input = SubmitReviewInput {
+        commit_sha: HEAD.into(),
+        verdict: ReviewVerdict::Comment,
+        body: String::new(),
+        threads: vec![t],
+    };
+    adapter(&server)
+        .submit_review(&pr(), PR_ID, input)
+        .await
+        .unwrap();
+    let sent = vars(&calls, "AddReviewThread");
+    assert_eq!(sent["line"], 7);
+    assert!(sent["startLine"].is_null(), "{sent}");
+    assert!(sent["startSide"].is_null(), "{sent}");
+}
+
+#[tokio::test]
 async fn existing_pending_review_is_a_clear_error() {
     let (server, calls) = serve(|_, _| {
         ok(json!({"data": null, "errors": [{"type": "UNPROCESSABLE",
@@ -488,10 +549,10 @@ async fn existing_pending_review_is_a_clear_error() {
         .await
         .unwrap_err();
     assert!(matches!(err, ForgeError::PendingReview));
-    assert_eq!(
-        err.to_string(),
-        "You have a pending review on GitHub for this PR. Submit or discard it there first."
-    );
+    let text = err.to_string();
+    assert!(text.contains("pending review on GitHub"), "{text}");
+    assert!(text.contains("Files changed"), "{text}");
+    assert!(text.contains("discard"), "{text}");
     // Nothing to roll back: only the first mutation ran.
     assert_eq!(ops(&calls), vec!["AddPendingReview"]);
 }

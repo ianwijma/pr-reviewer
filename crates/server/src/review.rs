@@ -299,6 +299,14 @@ pub(crate) async fn meta(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrMeta
     Ok(m)
 }
 
+/// Meta from a fresh detail call (never the cache), remembered for the next call.
+pub(crate) async fn live_meta(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<PrMeta> {
+    let d = detail_of(st, cx, key).await?;
+    let m = meta_of(&d);
+    st.review.put_meta(cx.account_id, key, m.clone());
+    Ok(m)
+}
+
 // ---- routes ----
 
 async fn get_pr(State(st): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<PrDetail>> {

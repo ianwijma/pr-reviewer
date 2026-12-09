@@ -156,6 +156,15 @@ export function useFileSides(prKey: string, f: FileSidesRequest | undefined, ena
   });
 }
 
+/** Refetch the PR and its file lists (after a "the PR changed" refusal). Local drafts are kept. */
+export function useReloadPr(prKey: string) {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: queryKeys.pr(prKey) });
+    void qc.invalidateQueries({ queryKey: ["prFiles", prKey] });
+  };
+}
+
 /** Viewed toggle: optimistic update of every cached file list of the PR, rollback on error. */
 export function useSetViewed(prKey: string) {
   const qc = useQueryClient();

@@ -418,8 +418,10 @@ fn seed_viewed() -> ViewedStore {
 }
 
 /// Mount the review mocks: GraphQL `PrDetail`, `PrThreadsPage`, `PrViewedFiles`,
-/// `MarkViewed`, `UnmarkViewed`; REST files and compare.
-pub(crate) async fn mount(server: &MockServer) {
+/// `MarkViewed`, `UnmarkViewed`; REST files and compare. With `with_writes`, also canned answers
+/// for file content, the write mutations and merge options (the browser fake needs them; Rust
+/// tests mount their own, and the first mock registered wins in `httpmock`).
+pub(crate) async fn mount(server: &MockServer, with_writes: bool) {
     // PrDetail
     server
         .mock_async(|when, then| {
@@ -594,34 +596,10 @@ pub(crate) async fn mount(server: &MockServer) {
         })
         .await;
 
-    // FileContent (expand context, full-file view): only `crates/server/src/lib.rs` of sandbox #1 has content;
-    // every other path answers `object: null` (missing), so the UI falls back to the patch.
-    server
-        .mock_async(|when, then| {
-            when.method(Method::POST)
-                .path("/graphql")
-                .body_includes("query FileContent(");
-            then.respond_with(|req: &HttpMockRequest| {
-                let expr = body_json(req)["variables"]["expr"]
-                    .as_str()
-                    .unwrap_or("")
-                    .to_owned();
-                let object = expr
-                    .split_once(':')
-                    .and_then(|(sha, path)| file_content(sha, path));
-                let blob = object.map_or(Value::Null, |text| {
-                    json!({"text": text, "isBinary": false, "isTruncated": false, "byteSize": text.len()})
-                });
-                respond(
-                    200,
-                    &json!({"data": {"rateLimit": rate_limit(4976), "repository": {"object": blob}}}),
-                    4976,
-                )
-            });
-        })
-        .await;
-
-    mount_write(server).await;
+    if with_writes {
+        mount_file_content(server).await;
+        mount_write(server).await;
+    }
 
     // REST: compare
     server
@@ -648,6 +626,35 @@ pub(crate) async fn mount(server: &MockServer) {
                     ),
                     None => respond(404, &json!({"message": "No commit found for SHA"}), 4899),
                 }
+            });
+        })
+        .await;
+}
+
+/// FileContent (expand context, full-file view): only `crates/server/src/lib.rs` of sandbox #1 has content;
+/// every other path answers `object: null` (missing), so the UI falls back to the patch.
+async fn mount_file_content(server: &MockServer) {
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query FileContent(");
+            then.respond_with(|req: &HttpMockRequest| {
+                let expr = body_json(req)["variables"]["expr"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_owned();
+                let object = expr
+                    .split_once(':')
+                    .and_then(|(sha, path)| file_content(sha, path));
+                let blob = object.map_or(Value::Null, |text| {
+                    json!({"text": text, "isBinary": false, "isTruncated": false, "byteSize": text.len()})
+                });
+                respond(
+                    200,
+                    &json!({"data": {"rateLimit": rate_limit(4976), "repository": {"object": blob}}}),
+                    4976,
+                )
             });
         })
         .await;
@@ -773,7 +780,11 @@ mod tests {
 
     #[test]
     fn file_sides_agree_outside_the_hunks() {
-        let old = file_content("0000000000000000000000000000000000000000", "crates/server/src/lib.rs").unwrap();
+        let old = file_content(
+            "0000000000000000000000000000000000000000",
+            "crates/server/src/lib.rs",
+        )
+        .unwrap();
         let new = file_content(PR1_HEAD, "crates/server/src/lib.rs").unwrap();
         let (o, n): (Vec<_>, Vec<_>) = (old.lines().collect(), new.lines().collect());
         // Hunk 2 of the patch: `-119,6 +122,7`; its first context line sits at those lines.

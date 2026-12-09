@@ -6,7 +6,7 @@ use prr_core::write::{AuditEntry, DraftOrigin, DraftSubject};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{MergeOptions, ReviewVerdict};
+use crate::{MergeOptions, NewComment, ReviewVerdict};
 
 /// `POST /api/prs/{key}/drafts`. `side` and `line` are required for a line draft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -34,6 +34,22 @@ pub struct NewDraftInput {
     #[serde(default)]
     #[ts(optional)]
     pub finding_id: Option<String>,
+    /// The head sha the UI is showing; the route refuses (409) when the PR moved on.
+    pub expected_head_sha: String,
+}
+
+/// `POST /api/prs/{key}/comments`. `expected_head_sha` is required for line and file
+/// comments (the head the UI is showing), unused for a PR-level comment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NewCommentInput {
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub comment: NewComment,
+    #[serde(default)]
+    #[ts(optional)]
+    pub expected_head_sha: Option<String>,
 }
 
 /// `PATCH /api/prs/{key}/drafts/{id}` and `POST .../threads/{id}/replies`.
@@ -81,6 +97,8 @@ pub struct SubmitReviewRequest {
     pub summary: String,
     #[ts(type = "Array<number>")]
     pub draft_ids: Vec<i64>,
+    /// The head sha the UI is showing; the drafts must belong to it, else 409.
+    pub expected_head_sha: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

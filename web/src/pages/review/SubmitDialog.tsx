@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAppState } from "../../api/hooks";
+import { isHeadChanged } from "../../api/client";
+import { useAppState, useReloadPr } from "../../api/hooks";
 import { useDrafts } from "../../api/drafts";
 import { useReviewDraft, useSaveReviewDraft, useSubmitReview } from "../../api/review";
 import type { Draft } from "../../generated/Draft";
@@ -130,6 +131,8 @@ function SubmitForm({
   const [phase, setPhase] = useState<Phase>("form");
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [netError, setNetError] = useState<string | null>(null);
+  const [headChanged, setHeadChanged] = useState(false);
+  const reloadPr = useReloadPr(prKey);
   const [snapshot, setSnapshot] = useState<Draft[]>([]);
 
   // ---- debounced review-draft save (summary and verdict) --------------------------------------
@@ -178,8 +181,9 @@ function SubmitForm({
     setPhase("posting");
     setResult(null);
     setNetError(null);
+    setHeadChanged(false);
     onLock(true);
-    const body = { verdict, summary, draftIds: selected.map((d) => d.id) };
+    const body = { verdict, summary, draftIds: selected.map((d) => d.id), expectedHeadSha: detail.headSha };
     void flush().then(() =>
       submitMutation.mutate(body, {
         onSuccess: (r) => {
@@ -188,6 +192,7 @@ function SubmitForm({
           onLock(false);
         },
         onError: (e) => {
+          setHeadChanged(isHeadChanged(e));
           setNetError(e instanceof Error ? e.message : "Could not reach prr");
           setPhase("result");
           onLock(false);
@@ -271,6 +276,16 @@ function SubmitForm({
           result={result}
           netError={netError}
           onRetry={submit}
+          onReload={
+            headChanged
+              ? () => {
+                  reloadPr();
+                  setHeadChanged(false);
+                  setNetError(null);
+                  setPhase("form");
+                }
+              : undefined
+          }
         />
       )}
 
@@ -471,6 +486,7 @@ function ProgressBody({
   result,
   netError,
   onRetry,
+  onReload,
 }: {
   phase: Phase;
   verdict: ReviewVerdict;
@@ -479,6 +495,8 @@ function ProgressBody({
   result: SubmitResult | null;
   netError: string | null;
   onRetry: () => void;
+  /** Set when the PR changed under the review: refetch it (drafts are kept). */
+  onReload?: () => void;
 }) {
   const rows = useMemo<Row[]>(() => {
     const ok = result?.ok === true;
@@ -526,6 +544,14 @@ function ProgressBody({
         <div role="alert" style={{ fontSize: 12, padding: "6px 10px" }} data-ui="notice" data-tone="bad" data-prr="confirm-progress.error">
           <b data-prr="confirm-progress.error.title">Could not post the review.</b>{" "}
           <span data-prr="confirm-progress.error.message">{topError}</span>
+          {onReload && (
+            <>
+              {" "}
+              <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={onReload} data-prr="confirm-progress.error.reload">
+                Reload
+              </button>
+            </>
+          )}
         </div>
       )}
       <div className="list" data-ui="list" data-prr="confirm-progress.list">

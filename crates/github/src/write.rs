@@ -4,9 +4,9 @@
 
 use prr_core::model::{Check, CheckState, CommentKind, DiffSide, PrRef};
 use prr_forge::{
-    CommentSubject, FileContent, ForgeError, ForgeResult, MergeBlocker, MergeBlockerKind,
-    MergeMethod, MergeOptions, MergeOutcome, MergeRequest, MergeTexts, NewComment, PostedComment,
-    ReviewThreadInput, ReviewVerdict, SubmitOutcome, SubmitReviewInput,
+    BranchOutcome, CommentSubject, FileContent, ForgeError, ForgeResult, MergeBlocker,
+    MergeBlockerKind, MergeMethod, MergeOptions, MergeOutcome, MergeRequest, MergeTexts,
+    NewComment, PostedComment, ReviewThreadInput, ReviewVerdict, SubmitOutcome, SubmitReviewInput,
 };
 use serde_json::{Value, json};
 
@@ -86,10 +86,13 @@ fn thread_vars(t: &ReviewThreadInput) -> ForgeResult<Value> {
             let (Some(line), Some(s)) = (t.line, t.side) else {
                 return Err(invalid("A line comment needs a line and a side"));
             };
+            // A one-line range is a plain line comment: GitHub rejects start == end.
+            let start = t.start_line.filter(|s| *s != line);
+            let start_side = start.and(t.start_side.or(Some(s)));
             Ok(json!({
                 "path": t.path, "body": t.body, "subject": "LINE",
                 "line": line, "side": side(s),
-                "startLine": t.start_line, "startSide": t.start_side.map(side),
+                "startLine": start, "startSide": start_side.map(side),
             }))
         }
         CommentSubject::File => Ok(json!({
@@ -112,6 +115,7 @@ fn check_sha(sha: &str) -> ForgeResult<()> {
 
 pub async fn post_comment(
     client: &GitHubClient,
+    pr: &PrRef,
     pr_node_id: &str,
     head_sha: &str,
     c: NewComment,
@@ -177,6 +181,7 @@ pub async fn post_comment(
             };
             let published = publish_review(
                 client,
+                pr,
                 pr_node_id,
                 head_sha,
                 "COMMENT",
@@ -262,6 +267,7 @@ struct Published {
 /// pending review (best effort) so nothing is published.
 async fn publish_review(
     client: &GitHubClient,
+    pr: &PrRef,
     pr_node_id: &str,
     commit_sha: &str,
     event: &str,
@@ -289,10 +295,7 @@ async fn publish_review(
         .await;
         match step {
             Ok(c) => comments.push(c),
-            Err(e) => {
-                discard_review(client, &review_id).await;
-                return Err(wrap_failure(Some(i), e));
-            }
+            Err(e) => return Err(roll_back(client, pr, &review_id, Some(i), e).await),
         }
     }
 
@@ -312,10 +315,7 @@ async fn publish_review(
             url: str_at(&data, "/submitPullRequestReview/pullRequestReview/url"),
             comments,
         }),
-        Err(e) => {
-            discard_review(client, &review_id).await;
-            Err(wrap_failure(None, e))
-        }
+        Err(e) => Err(roll_back(client, pr, &review_id, None, e).await),
     }
 }
 
@@ -337,17 +337,39 @@ fn wrap_failure(index: Option<usize>, e: ForgeError) -> ForgeError {
     }
 }
 
-async fn discard_review(client: &GitHubClient, review_id: &str) {
-    if let Err(e) = client
+/// Delete the pending review after `cause`, then return the error to report. When the
+/// deletion fails too, the error says a pending review may remain and how to discard it.
+async fn roll_back(
+    client: &GitHubClient,
+    pr: &PrRef,
+    review_id: &str,
+    index: Option<usize>,
+    cause: ForgeError,
+) -> ForgeError {
+    let deleted = client
         .graphql_mutation(DELETE_REVIEW, json!({"review": review_id}))
-        .await
-    {
-        tracing::warn!("could not delete the pending review after a failure: {e}");
+        .await;
+    let Err(delete_err) = deleted else {
+        return wrap_failure(index, cause);
+    };
+    tracing::warn!("could not delete the pending review after a failure: {delete_err}");
+    let reason = match wrap_failure(index, cause) {
+        ForgeError::ReviewFailed { message, .. } => message,
+        other => other.to_string(),
+    };
+    ForgeError::ReviewFailed {
+        thread_index: index,
+        message: format!(
+            "{reason}. A pending review may remain on GitHub: open https://{}/{}/{}/pull/{}/files, \
+             click Review changes, then discard the pending review before trying again",
+            pr.host, pr.owner, pr.repo, pr.number
+        ),
     }
 }
 
 pub async fn submit_review(
     client: &GitHubClient,
+    pr: &PrRef,
     pr_node_id: &str,
     input: SubmitReviewInput,
 ) -> ForgeResult<SubmitOutcome> {
@@ -363,6 +385,7 @@ pub async fn submit_review(
     }
     let published = publish_review(
         client,
+        pr,
         pr_node_id,
         &input.commit_sha,
         event,
@@ -423,24 +446,30 @@ pub async fn merge(
         .unwrap_or(true);
     let ref_id = str_at(&data, "/mergePullRequest/pullRequest/headRef/id");
     let mut warning = None;
-    if req.delete_branch && !cross {
+    let mut branch = BranchOutcome::Kept;
+    if req.delete_branch && cross {
+        branch = BranchOutcome::SkippedCrossRepo;
+    } else if req.delete_branch {
+        branch = BranchOutcome::Deleted;
         match ref_id {
             Some(id) => {
                 if let Err(e) = client
                     .graphql_mutation(DELETE_REF, json!({"ref": id}))
                     .await
                 {
+                    branch = BranchOutcome::DeleteFailed;
                     warning = Some(format!(
                         "Merged, but the source branch could not be deleted: {e}"
                     ));
                 }
             }
             None => {
+                branch = BranchOutcome::DeleteFailed;
                 warning = Some("Merged, but the source branch was already gone".to_owned());
             }
         }
     }
-    Ok(MergeOutcome { warning })
+    Ok(MergeOutcome { warning, branch })
 }
 
 fn blocker(kind: MergeBlockerKind, label: &str, detail: Option<&str>) -> MergeBlocker {

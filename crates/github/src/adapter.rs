@@ -354,12 +354,12 @@ impl ForgeAdapter for GitHubAdapter {
 
     async fn post_comment(
         &self,
-        _pr: &PrRef,
+        pr: &PrRef,
         pr_node_id: &str,
         head_sha: &str,
         comment: NewComment,
     ) -> ForgeResult<PostedComment> {
-        write::post_comment(&self.client, pr_node_id, head_sha, comment).await
+        write::post_comment(&self.client, pr, pr_node_id, head_sha, comment).await
     }
 
     async fn reply(&self, _pr: &PrRef, thread_id: &str, body: &str) -> ForgeResult<PostedComment> {
@@ -380,11 +380,11 @@ impl ForgeAdapter for GitHubAdapter {
 
     async fn submit_review(
         &self,
-        _pr: &PrRef,
+        pr: &PrRef,
         pr_node_id: &str,
         input: SubmitReviewInput,
     ) -> ForgeResult<SubmitOutcome> {
-        write::submit_review(&self.client, pr_node_id, input).await
+        write::submit_review(&self.client, pr, pr_node_id, input).await
     }
 
     async fn merge_options(&self, pr: &PrRef) -> ForgeResult<MergeOptions> {

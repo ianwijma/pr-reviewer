@@ -4,4 +4,8 @@ import type { ReviewVerdict } from "./ReviewVerdict";
 /**
  * `POST /api/prs/{key}/review`.
  */
-export type SubmitReviewRequest = { verdict: ReviewVerdict, summary: string, draftIds: Array<number>, };
+export type SubmitReviewRequest = { verdict: ReviewVerdict, summary: string, draftIds: Array<number>, 
+/**
+ * The head sha the UI is showing; the drafts must belong to it, else 409.
+ */
+expectedHeadSha: string, };

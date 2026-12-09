@@ -81,6 +81,8 @@ interface Opts {
   drafts?: Draft[];
   reviewDraft?: Partial<ReviewDraft>;
   submit?: SubmitResult | ((body: unknown) => SubmitResult);
+  /** The review route answers with this status and body instead of a result. */
+  submitRefused?: { status: number; body: unknown };
   merge?: MergeOptionsReply;
   mergeAnswer?: { status: number; body: unknown };
 }
@@ -121,6 +123,8 @@ function renderReview(opts: Opts = {}) {
       else if (method === "PUT" && path === `${PR_PATH}/review-draft`) data = { prKey: KEY, updatedAt: NOW, ...(body as object) };
       else if (method === "POST" && path === `${PR_PATH}/review`) {
         const b = body as { draftIds: number[] };
+        if (opts.submitRefused) ({ status, body: data } = opts.submitRefused);
+        else
         data =
           typeof opts.submit === "function"
             ? opts.submit(body)
@@ -275,7 +279,7 @@ describe("submit dialog", () => {
     expect(one("confirm.footer.submit").textContent).toContain("Request changes and post 1 comment");
     press("Enter", { ctrlKey: true });
     await waitFor(() =>
-      expect(writes(calls).find((c) => c.path === `${PR_PATH}/review`)?.body).toEqual({ verdict: "requestChanges", summary: "Needs work", draftIds: [1] }),
+      expect(writes(calls).find((c) => c.path === `${PR_PATH}/review`)?.body).toEqual({ verdict: "requestChanges", summary: "Needs work", draftIds: [1], expectedHeadSha: "head111" }),
     );
     await waitFor(() => expect(one("confirm-progress.header.state").textContent).toBe("Posted"));
     expect(q("confirm-progress.list.item.state").map((e) => e.textContent)).toEqual(["Posted", "Posted"]);
@@ -283,6 +287,37 @@ describe("submit dialog", () => {
     expect(writes(calls).findIndex((c) => c.method === "PUT")).toBeLessThan(writes(calls).findIndex((c) => c.path === `${PR_PATH}/review`));
     click("confirm-progress.footer.close");
     await waitFor(() => expect(q("confirm-progress.footer.close")).toHaveLength(0));
+  });
+
+  it("a refusal because the PR got new commits shows the message with a Reload that refetches and keeps the drafts", async () => {
+    const message = "The PR changed since you loaded it (new commits). Reload to review the latest changes.";
+    const { calls } = renderReview({ drafts: two, submitRefused: { status: 409, body: { error: message, code: "headChanged" } } });
+    await loaded();
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 2"));
+    shift("S");
+    await dialog();
+    click("confirm.footer.submit");
+    await waitFor(() => expect(one("confirm-progress.error.message").textContent).toBe(message));
+    const prGets = () => calls.filter((c) => c.method === "GET" && c.path === PR_PATH).length;
+    const before = prGets();
+    click("confirm-progress.error.reload");
+    await waitFor(() => expect(prGets()).toBeGreaterThan(before));
+    // Back on the form, nothing was discarded, and no other write went out.
+    await dialog();
+    expect(q("confirm-progress.error")).toHaveLength(0);
+    expect(writes(calls).map((c) => `${c.method} ${c.path}`)).not.toContain(`DELETE ${PR_PATH}/drafts`);
+    expect(one("review.drafts.title").textContent).toBe("Drafts 2");
+  });
+
+  it("a refusal that is not about the head shows no Reload", async () => {
+    renderReview({ drafts: two, submitRefused: { status: 409, body: { error: "A review is already being posted", code: "draftBusy" } } });
+    await loaded();
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 2"));
+    shift("S");
+    await dialog();
+    click("confirm.footer.submit");
+    await waitFor(() => expect(one("confirm-progress.error.message").textContent).toBe("A review is already being posted"));
+    expect(q("confirm-progress.error.reload")).toHaveLength(0);
   });
 
   it("opens preselected from the header and the keys, and starts from the saved draft", async () => {

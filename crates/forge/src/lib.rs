@@ -55,7 +55,10 @@ pub enum ForgeError {
     #[error("token lacks permission: {message}")]
     TokenPermission { message: String },
     /// The viewer already has a pending review on the PR.
-    #[error("You have a pending review on GitHub for this PR. Submit or discard it there first.")]
+    #[error(
+        "You have a pending review on GitHub for this PR. Open the PR's Files changed page on \
+         GitHub, click Review changes, then submit or discard the pending review and try again."
+    )]
     PendingReview,
     /// A review was not published. `thread_index` names the draft thread that
     /// failed; nothing was posted.
@@ -295,6 +298,22 @@ pub struct MergeRequest {
 pub struct MergeOutcome {
     #[ts(optional)]
     pub warning: Option<String>,
+    /// What happened to the source branch.
+    pub branch: BranchOutcome,
+}
+
+/// What a merge did with the source branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BranchOutcome {
+    /// Deleting was not asked for.
+    Kept,
+    Deleted,
+    /// Asked for, but the head branch lives in a fork.
+    SkippedCrossRepo,
+    /// Asked for, but the delete call failed or the branch was already gone.
+    DeleteFailed,
 }
 
 /// Content of one file at one commit.

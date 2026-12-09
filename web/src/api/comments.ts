@@ -3,7 +3,7 @@ import { useMemo, useRef } from "react";
 import type { BodyInput } from "../generated/BodyInput";
 import type { CommentKind } from "../generated/CommentKind";
 import type { EditCommentInput } from "../generated/EditCommentInput";
-import type { NewComment } from "../generated/NewComment";
+import type { NewCommentInput } from "../generated/NewCommentInput";
 import type { ResolveInput } from "../generated/ResolveInput";
 import type { WriteOk } from "../generated/WriteOk";
 import { request } from "./client";
@@ -24,7 +24,7 @@ export function useCommentWrites(prKey: string): CommentWrites {
   };
   const opts = { onSuccess: done };
   const post = useMutation({
-    mutationFn: (c: NewComment) => request<WriteOk>("POST", `${base(prKey)}/comments`, c),
+    mutationFn: (c: NewCommentInput) => request<WriteOk>("POST", `${base(prKey)}/comments`, c),
     ...opts,
   });
   const reply = useMutation({
@@ -65,7 +65,8 @@ export function useCommentWrites(prKey: string): CommentWrites {
 
 /** The five comment writes. Each call is one request; failures reject with an `ApiError`. */
 export interface CommentWrites {
-  post(c: NewComment): Promise<WriteOk>;
+  /** Line and file comments carry `expectedHeadSha`, the head the UI shows. */
+  post(c: NewCommentInput): Promise<WriteOk>;
   reply(v: { threadId: string; body: string }): Promise<WriteOk>;
   resolve(v: { threadId: string; resolved: boolean }): Promise<WriteOk>;
   edit(v: { id: string; kind: CommentKind; body: string }): Promise<WriteOk>;

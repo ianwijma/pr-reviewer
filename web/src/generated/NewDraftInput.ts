@@ -6,4 +6,8 @@ import type { DraftSubject } from "./DraftSubject";
 /**
  * `POST /api/prs/{key}/drafts`. `side` and `line` are required for a line draft.
  */
-export type NewDraftInput = { subject: DraftSubject, path: string, side?: DiffSide, line?: number, startLine?: number, startSide?: DiffSide, body: string, origin?: DraftOrigin, findingId?: string, };
+export type NewDraftInput = { subject: DraftSubject, path: string, side?: DiffSide, line?: number, startLine?: number, startSide?: DiffSide, body: string, origin?: DraftOrigin, findingId?: string, 
+/**
+ * The head sha the UI is showing; the route refuses (409) when the PR moved on.
+ */
+expectedHeadSha: string, };

@@ -21,7 +21,8 @@ fn respond(data: &Value) -> HttpMockResponse {
 }
 
 pub(crate) async fn mount(server: &MockServer) {
-    let node = |n: u32| json!({"id": format!("PRRC_fake{n}"), "url": format!("{PR_URL}#discussion_r{n}")});
+    let node =
+        |n: u32| json!({"id": format!("PRRC_fake{n}"), "url": format!("{PR_URL}#discussion_r{n}")});
     let mutations: Vec<(&'static str, Value)> = vec![
         (
             "mutation AddLineComment(",
@@ -66,9 +67,7 @@ pub(crate) async fn mount(server: &MockServer) {
     for (op, data) in mutations {
         server
             .mock_async(move |when, then| {
-                when.method(Method::POST)
-                    .path("/graphql")
-                    .body_includes(op);
+                when.method(Method::POST).path("/graphql").body_includes(op);
                 then.respond_with(move |_req: &httpmock::HttpMockRequest| respond(&data));
             })
             .await;

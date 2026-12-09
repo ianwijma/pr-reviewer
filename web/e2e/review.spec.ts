@@ -236,8 +236,22 @@ test("comments: a line comment from the gutter + goes to the drafts, not to GitH
   await tree("lib.rs").click();
   await expect(rows().first()).toBeVisible();
   await expect(rows().nth(3)).toBeVisible();
-  await rows().nth(3).hover({ position: { x: 8, y: 8 } });
-  await q("review.composer.gutter").first().click();
+  // The "+" belongs to the hovered line: the diff library moves it there after the pointer arrives,
+  // and the click reads the hovered line, so a click before that does nothing. Wait until the button
+  // sits on the row we hover, then click it.
+  const row = rows().nth(3);
+  await row.scrollIntoViewIfNeeded();
+  const gutter = q("review.composer.gutter");
+  await expect(async () => {
+    await row.hover({ position: { x: 8, y: 8 } });
+    const [r, g] = [await row.boundingBox(), await gutter.first().boundingBox()];
+    expect(r).not.toBeNull();
+    expect(g).not.toBeNull();
+    const mid = g!.y + g!.height / 2;
+    expect(mid).toBeGreaterThanOrEqual(r!.y);
+    expect(mid).toBeLessThanOrEqual(r!.y + r!.height);
+  }).toPass();
+  await gutter.first().click();
   await expect(q("review.composer")).toBeVisible();
   await expect(q("review.composer.title.text")).toContainText("Comment on crates/server/src/lib.rs:");
   await expect(q("review.composer.disclosure")).toContainText("Posted with prr");
@@ -309,10 +323,12 @@ test("comments: reply and resolve on a thread reach GitHub (fake) and show in th
 
 test("submit a review with one draft, then merge from the dialog", async () => {
   const pk = key(1);
+  // The head the UI would be showing: a draft is made on it, and a submit says which head it saw.
+  const { headSha } = (await (await page.request.get(`${origin()}/api/prs/${pk}`)).json()) as { headSha: string };
   const created = await page.request.fetch(`${origin()}/api/prs/${pk}/drafts`, {
     method: "POST",
     headers: { Origin: origin() },
-    data: { subject: "line", path: "crates/server/src/lib.rs", side: "right", line: 3, body: "Is this lock needed?" },
+    data: { subject: "line", path: "crates/server/src/lib.rs", side: "right", line: 3, body: "Is this lock needed?", expectedHeadSha: headSha },
   });
   expect(created.status()).toBe(200);
 

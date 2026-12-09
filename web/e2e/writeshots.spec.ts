@@ -38,8 +38,9 @@ for (const scheme of ["light", "dark"] as const) {
     await shot(page, `review-header-after${sfx}`);
 
     const pk = key(1);
+    const { headSha } = (await (await api(page, "GET", `/api/prs/${pk}`)).json()) as { headSha: string };
     const draft = (body: string, line: number, ai = false) =>
-      api(page, "POST", `/api/prs/${pk}/drafts`, { subject: "line", path: "src/lib.rs", side: "right", line, body, origin: ai ? "ai" : "human" });
+      api(page, "POST", `/api/prs/${pk}/drafts`, { subject: "line", path: "src/lib.rs", side: "right", line, body, origin: ai ? "ai" : "human", expectedHeadSha: headSha });
     for (const res of [
       await draft("Old token stays valid after rotate(); revoke it first.", 78, true),
       await draft("Lock around rotate() so two tabs cannot race.", 41),

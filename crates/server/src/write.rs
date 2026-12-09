@@ -16,28 +16,33 @@ use jiff::Timestamp;
 use prr_core::disclosure;
 use prr_core::model::{CommentKind, PrDetail, ServerEvent};
 use prr_core::write::{
-    AuditAction, AuditResult, Draft, DraftState, DraftSubject, NewDraft, ReviewDraft,
+    AuditAction, AuditResult, ClaimOutcome, Draft, DraftState, DraftSubject, NewDraft, ReviewDraft,
 };
 use prr_forge::wire::{
-    BodyInput, ContentsWrite, EditCommentInput, MergeOptionsReply, NewDraftInput, PrStateAction,
-    PrStateInput, ResolveInput, ReviewDraftInput, SubmitItemResult, SubmitResult,
+    BodyInput, ContentsWrite, EditCommentInput, MergeOptionsReply, NewCommentInput, NewDraftInput,
+    PrStateAction, PrStateInput, ResolveInput, ReviewDraftInput, SubmitItemResult, SubmitResult,
     SubmitReviewRequest, WriteOk,
 };
 use prr_forge::{
-    CommentSubject, FileContent, ForgeError, MergeMethod, MergeRequest, NewComment,
+    BranchOutcome, CommentSubject, FileContent, ForgeError, MergeMethod, MergeRequest,
     ReviewThreadInput, ReviewVerdict, SubmitReviewInput,
 };
 use serde::Deserialize;
 
 use crate::api::{ApiError, ApiResult, forge_message};
 use crate::audit;
-use crate::review::{Ctx, PrMeta, context, detail_of, forge_error, meta, not_found, note_budget};
+use crate::review::{
+    Ctx, PrMeta, context, detail_of, forge_error, live_meta, meta, not_found, note_budget,
+};
 use crate::state::AppState;
 
 /// Longest comment or summary text accepted (GitHub allows 65536 with the footer).
 const MAX_BODY: usize = 60_000;
 /// A draft stuck in `posting` this long (crash, lost response) may be submitted again.
 const STALE_POSTING_SECS: i64 = 120;
+
+/// GitHub's wording when a fine-grained token lacks a permission.
+const PAT_MESSAGE: &str = "Resource not accessible by personal access token";
 
 const MERGE_PERMISSION_MESSAGE: &str = "Your token lacks Contents: write (for merging). Add it to \
      the token on GitHub, then replace the token in Settings > Accounts.";
@@ -172,6 +177,29 @@ async fn prepare(st: &AppState, key: &str) -> ApiResult<(Ctx, PrMeta)> {
     Ok((cx, m))
 }
 
+const HEAD_CHANGED_MESSAGE: &str =
+    "The PR changed since you loaded it (new commits). Reload to review the latest changes.";
+
+fn head_changed() -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, "headChanged", HEAD_CHANGED_MESSAGE)
+}
+
+/// Context and the live PR meta, refusing (409) when the head is not the one the UI shows.
+async fn prepare_at(st: &AppState, key: &str, expected_head_sha: &str) -> ApiResult<(Ctx, PrMeta)> {
+    check_id(expected_head_sha, "expectedHeadSha")?;
+    let cx = context(st, key).await?;
+    let m = live_meta(st, &cx, key).await?;
+    if m.head_sha != expected_head_sha {
+        return Err(head_changed());
+    }
+    Ok((cx, m))
+}
+
+/// A one-line range is a plain line: no start.
+fn range_start(start_line: Option<u32>, line: u32) -> Option<u32> {
+    start_line.filter(|s| *s != line)
+}
+
 fn nonempty(s: String) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
@@ -203,17 +231,13 @@ async fn create_draft(
             if line == 0 || input.start_line.is_some_and(|s| s == 0 || s > line) {
                 return Err(ApiError::bad_request("invalid line range"));
             }
-            let start_side = input.start_line.map(|_| input.start_side.unwrap_or(side));
-            (
-                Some(side),
-                Some(i64::from(line)),
-                input.start_line,
-                start_side,
-            )
+            let start = range_start(input.start_line, line);
+            let start_side = start.map(|_| input.start_side.unwrap_or(side));
+            (Some(side), Some(i64::from(line)), start, start_side)
         }
         DraftSubject::File => (None, None, None, None),
     };
-    let (_, m) = prepare(&st, &key).await?;
+    let (_, m) = prepare_at(&st, &key, &input.expected_head_sha).await?;
     let draft = st
         .db
         .insert_draft(NewDraft {
@@ -333,8 +357,12 @@ async fn put_review_draft(
 async fn create_comment(
     State(st): State<AppState>,
     Path(key): Path<String>,
-    Json(mut c): Json<NewComment>,
+    Json(input): Json<NewCommentInput>,
 ) -> ApiResult<Json<WriteOk>> {
+    let NewCommentInput {
+        comment: mut c,
+        expected_head_sha,
+    } = input;
     check_body(&c.body)?;
     let (action, summary) = match c.subject {
         CommentSubject::Pr => {
@@ -363,9 +391,8 @@ async fn create_comment(
             if line == 0 || c.start_line.is_some_and(|s| s == 0 || s > line) {
                 return Err(ApiError::bad_request("invalid line range"));
             }
-            if c.start_line.is_some() && c.start_side.is_none() {
-                c.start_side = Some(side);
-            }
+            c.start_line = range_start(c.start_line, line);
+            c.start_side = c.start_line.map(|_| c.start_side.unwrap_or(side));
             let summary = format!(
                 "Line comment posted ({})",
                 place(path, c.start_line, Some(line))
@@ -373,7 +400,13 @@ async fn create_comment(
             (AuditAction::CommentLine, summary)
         }
     };
-    let (cx, m) = prepare(&st, &key).await?;
+    let (cx, m) = if c.subject == CommentSubject::Pr {
+        prepare(&st, &key).await?
+    } else {
+        let expected = expected_head_sha
+            .ok_or_else(|| ApiError::bad_request("expectedHeadSha is required"))?;
+        prepare_at(&st, &key, &expected).await?
+    };
     c.body = disclosure::append(&c.body);
     let result = cx
         .adapter
@@ -394,6 +427,16 @@ async fn create_comment(
     }
 }
 
+/// The thread must belong to this PR (from a fresh PR detail), else 404.
+async fn own_thread(st: &AppState, cx: &Ctx, key: &str, thread_id: &str) -> ApiResult<()> {
+    let detail = detail_of(st, cx, key).await?;
+    if detail.threads.iter().any(|t| t.id == thread_id) {
+        Ok(())
+    } else {
+        Err(not_found("no such thread"))
+    }
+}
+
 async fn reply(
     State(st): State<AppState>,
     Path((key, thread_id)): Path<(String, String)>,
@@ -402,6 +445,7 @@ async fn reply(
     check_body(&input.body)?;
     check_id(&thread_id, "thread id")?;
     let cx = context(&st, &key).await?;
+    own_thread(&st, &cx, &key, &thread_id).await?;
     let body = disclosure::append(&input.body);
     let result = cx.adapter.reply(&cx.pr, &thread_id, &body).await;
     note_budget(&st, &cx);
@@ -430,6 +474,7 @@ async fn set_resolved(
 ) -> ApiResult<Json<WriteOk>> {
     check_id(&thread_id, "thread id")?;
     let cx = context(&st, &key).await?;
+    own_thread(&st, &cx, &key, &thread_id).await?;
     let result = cx
         .adapter
         .set_thread_resolved(&thread_id, input.resolved)
@@ -561,6 +606,11 @@ async fn remove_comment(
 
 fn thread_of(d: &Draft) -> ReviewThreadInput {
     let to_u32 = |v: Option<i64>| v.and_then(|v| u32::try_from(v).ok());
+    let line = to_u32(d.line);
+    let start_line = match line {
+        Some(l) => range_start(to_u32(d.start_line), l),
+        None => None,
+    };
     ReviewThreadInput {
         path: d.path.clone(),
         subject: match d.subject {
@@ -568,9 +618,9 @@ fn thread_of(d: &Draft) -> ReviewThreadInput {
             DraftSubject::File => CommentSubject::File,
         },
         side: d.side,
-        line: to_u32(d.line),
-        start_line: to_u32(d.start_line),
-        start_side: d.start_side,
+        line,
+        start_line,
+        start_side: start_line.and(d.start_side),
         body: disclosure::append(&d.body),
     }
 }
@@ -583,10 +633,6 @@ fn review_action(v: ReviewVerdict) -> (AuditAction, &'static str) {
     }
 }
 
-fn is_stale(d: &Draft, now: Timestamp) -> bool {
-    now.as_second() - d.updated_at.as_second() > STALE_POSTING_SECS
-}
-
 async fn submit_review(
     State(st): State<AppState>,
     Path(key): Path<String>,
@@ -594,36 +640,48 @@ async fn submit_review(
 ) -> ApiResult<Json<SubmitResult>> {
     let summary = req.summary.trim().to_owned();
     check_summary(&summary)?;
-    let (cx, m) = prepare(&st, &key).await?;
+    let (cx, m) = prepare_at(&st, &key, &req.expected_head_sha).await?;
 
     let now = Timestamp::now();
-    let wanted: HashSet<i64> = req.draft_ids.iter().copied().collect();
+    let mut ids: Vec<i64> = req.draft_ids.clone();
+    ids.sort_unstable();
+    ids.dedup();
+    let wanted: HashSet<i64> = ids.iter().copied().collect();
     let all = st.db.list_drafts(&key).await?;
     if let Some(unknown) = wanted.iter().find(|id| !all.iter().any(|d| d.id == **id)) {
         return Err(ApiError::bad_request(format!("unknown draft {unknown}")));
     }
-    let picked: Vec<Draft> = all.into_iter().filter(|d| wanted.contains(&d.id)).collect();
-    if picked
+    // Every draft was made on the head the UI shows, which is the live head.
+    if all
         .iter()
-        .any(|d| d.state == DraftState::Posting && !is_stale(d, now))
+        .any(|d| wanted.contains(&d.id) && d.head_sha != m.head_sha)
     {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "draftBusy",
-            "A review is already being posted",
-        ));
+        return Err(head_changed());
     }
-    if picked.is_empty() && summary.is_empty() && req.verdict != ReviewVerdict::Approve {
+    if ids.is_empty() && summary.is_empty() && req.verdict != ReviewVerdict::Approve {
         return Err(ApiError::bad_request(
             "Nothing to submit: add a summary or at least one comment",
         ));
     }
 
-    for d in &picked {
-        st.db
-            .set_draft_state(d.id, DraftState::Posting, None, None, now)
-            .await?;
-    }
+    // One atomic claim: a second submit of the same drafts finds them `posting`.
+    let picked: Vec<Draft> = match st
+        .db
+        .claim_drafts_for_posting(&key, &ids, now, STALE_POSTING_SECS)
+        .await?
+    {
+        ClaimOutcome::Claimed(drafts) => drafts,
+        ClaimOutcome::Unknown(id) => {
+            return Err(ApiError::bad_request(format!("unknown draft {id}")));
+        }
+        ClaimOutcome::Busy => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "draftBusy",
+                "A review is already being posted",
+            ));
+        }
+    };
     let input = SubmitReviewInput {
         commit_sha: m.head_sha.clone(),
         verdict: req.verdict,
@@ -775,16 +833,20 @@ async fn merge(
     check_summary(&req.commit_body)?;
     let (cx, m) = prepare(&st, &key).await?;
     let method = req.method;
-    let delete_branch = req.delete_branch;
     let result = cx.adapter.merge(&cx.pr, &m.node_id, req).await;
     note_budget(&st, &cx);
     let base = format!("Merged with {}", method_label(method));
     match result {
         Ok(outcome) => {
-            let summary = match (delete_branch, &outcome.warning) {
-                (true, None) => format!("{base}, source branch deleted"),
-                (true, Some(_)) => format!("{base}, source branch not deleted"),
-                (false, _) => base,
+            let summary = match outcome.branch {
+                BranchOutcome::Kept => base,
+                BranchOutcome::Deleted => format!("{base}, source branch deleted"),
+                BranchOutcome::SkippedCrossRepo => {
+                    format!("{base}, source branch not deleted (it lives in a fork)")
+                }
+                BranchOutcome::DeleteFailed => {
+                    format!("{base}, source branch could not be deleted")
+                }
             };
             done(&st, &cx, &key, AuditAction::PrMerge, summary, None).await;
             Ok(Json(WriteOk {
@@ -794,7 +856,12 @@ async fn merge(
             }))
         }
         Err(e) => {
-            let permission = matches!(e, ForgeError::TokenPermission { .. });
+            // Only GitHub's personal-access-token refusal of the merge itself means the
+            // token lacks Contents: write; any other permission error keeps its message.
+            let permission = matches!(
+                &e,
+                ForgeError::TokenPermission { message } if message.contains(PAT_MESSAGE)
+            );
             if permission && let Err(db_err) = st.db.set_contents_write_denied(cx.account_id).await
             {
                 tracing::warn!("could not set the contents-write flag: {db_err}");

@@ -38,6 +38,13 @@ export class ApiError extends Error {
   }
 }
 
+/** A write refused with 409 because the PR got new commits since the UI loaded it. */
+export function isHeadChanged(e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.status !== 409) return false;
+  const body = e.body;
+  return !!body && typeof body === "object" && (body as Record<string, unknown>).code === "headChanged";
+}
+
 function messageFrom(body: unknown, fallback: string): string {
   if (body && typeof body === "object") {
     const o = body as Record<string, unknown>;

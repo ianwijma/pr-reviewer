@@ -69,6 +69,17 @@ pub struct Draft {
     pub updated_at: Timestamp,
 }
 
+/// Result of `claim_drafts_for_posting`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClaimOutcome {
+    /// Every draft is now `posting`; the drafts as they were claimed, in the order asked.
+    Claimed(Vec<Draft>),
+    /// This id is not an unposted draft of the PR.
+    Unknown(i64),
+    /// A draft is already being posted (or posted); nothing was changed.
+    Busy,
+}
+
 /// Input for a new draft. `now` becomes created_at and updated_at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewDraft {
@@ -416,6 +427,61 @@ impl Db {
         .await
     }
 
+    /// Atomically move the drafts `ids` of a PR to `posting`, in one transaction. Only
+    /// drafts in `draft` or `failed` state (or `posting` for longer than `stale_secs`)
+    /// can be claimed; any other state, or an unknown id, claims nothing.
+    pub async fn claim_drafts_for_posting(
+        &self,
+        pr_key: &str,
+        ids: &[i64],
+        now: Timestamp,
+        stale_secs: i64,
+    ) -> DbResult<ClaimOutcome> {
+        let key = pr_key.to_owned();
+        let ids = ids.to_vec();
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let mut claimed = Vec::with_capacity(ids.len());
+            for id in &ids {
+                let Some(d) = tx
+                    .query_row(
+                        &format!(
+                            "SELECT {DRAFT_COLS} FROM draft_comment \
+                             WHERE id = ?1 AND pr_key = ?2 AND state != 'posted'"
+                        ),
+                        params![id, key],
+                        draft_row,
+                    )
+                    .optional()?
+                else {
+                    return Ok(ClaimOutcome::Unknown(*id));
+                };
+                let stale = now.as_second() - d.updated_at.as_second() > stale_secs;
+                let free = matches!(d.state, DraftState::Draft | DraftState::Failed)
+                    || (d.state == DraftState::Posting && stale);
+                if !free {
+                    return Ok(ClaimOutcome::Busy);
+                }
+                claimed.push(d);
+            }
+            for d in &claimed {
+                // The state guard makes a lost race affect no row.
+                let n = tx.execute(
+                    "UPDATE draft_comment SET state = 'posting', error = NULL, \
+                     remote_id = NULL, updated_at = ?2 \
+                     WHERE id = ?1 AND state = ?3",
+                    params![d.id, now.to_string(), enum_text(&d.state)],
+                )?;
+                if n != 1 {
+                    return Ok(ClaimOutcome::Busy);
+                }
+            }
+            tx.commit()?;
+            Ok(ClaimOutcome::Claimed(claimed))
+        })
+        .await
+    }
+
     // review draft
 
     pub async fn get_review_draft(&self, pr_key: &str) -> DbResult<Option<ReviewDraft>> {
@@ -713,6 +779,65 @@ mod tests {
         assert_eq!(db.delete_drafts("k").await.unwrap(), 1);
         assert!(db.get_draft(f.id).await.unwrap().is_some());
         assert_eq!(db.list_drafts("other").await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn claim_drafts_is_atomic() {
+        let db = Db::open_in_memory().await.unwrap();
+        let a = db.insert_draft(new_draft("k", "a")).await.unwrap();
+        let b = db.insert_draft(new_draft("k", "b")).await.unwrap();
+        let other = db.insert_draft(new_draft("o", "x")).await.unwrap();
+        let now = ts("2026-02-01T12:00:00Z");
+
+        let first = db
+            .claim_drafts_for_posting("k", &[a.id, b.id], now, 120)
+            .await
+            .unwrap();
+        assert!(matches!(first, ClaimOutcome::Claimed(ref v) if v.len() == 2));
+        // the second claim sees `posting` and changes nothing
+        let again = db
+            .claim_drafts_for_posting("k", &[a.id], now, 120)
+            .await
+            .unwrap();
+        assert_eq!(again, ClaimOutcome::Busy);
+        // a stale posting draft can be claimed again
+        let later = ts("2026-02-01T12:05:00Z");
+        let stale = db
+            .claim_drafts_for_posting("k", &[a.id], later, 120)
+            .await
+            .unwrap();
+        assert!(matches!(stale, ClaimOutcome::Claimed(_)));
+
+        // one busy draft in the set rolls the whole claim back
+        let c = db.insert_draft(new_draft("k", "c")).await.unwrap();
+        let mixed = db
+            .claim_drafts_for_posting("k", &[c.id, b.id], ts("2026-02-01T12:00:30Z"), 120)
+            .await
+            .unwrap();
+        assert_eq!(mixed, ClaimOutcome::Busy);
+        assert_eq!(
+            db.get_draft(c.id).await.unwrap().unwrap().state,
+            DraftState::Draft
+        );
+        // other PR's draft and unknown ids are unknown
+        assert_eq!(
+            db.claim_drafts_for_posting("k", &[other.id], later, 120)
+                .await
+                .unwrap(),
+            ClaimOutcome::Unknown(other.id)
+        );
+        // failed drafts can be claimed
+        db.set_draft_state(c.id, DraftState::Failed, Some("x".into()), None, later)
+            .await
+            .unwrap();
+        let retry = db
+            .claim_drafts_for_posting("k", &[c.id], later, 120)
+            .await
+            .unwrap();
+        assert!(
+            matches!(retry, ClaimOutcome::Claimed(ref v) if v[0].error.as_deref() == Some("x"))
+        );
+        assert_eq!(db.get_draft(c.id).await.unwrap().unwrap().error, None);
     }
 
     #[tokio::test]
