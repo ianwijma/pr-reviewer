@@ -224,6 +224,14 @@ function TagContent({
     if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
   }, [current, entries]);
 
+  // Rename and delete open text under the row (a note, an error, the confirm): keep the row and that text in view.
+  const editedTag = mode.kind === "rename" || mode.kind === "delete" ? mode.tag : null;
+  const editedText = mode.kind === "rename" ? `${mode.server ?? ""}|${renameProblem(known, mode.tag, mode.value) ?? ""}` : "";
+  useEffect(() => {
+    const wrap = editedTag ? rowEls.current.get(editedTag)?.parentElement : null;
+    if (wrap && typeof wrap.scrollIntoView === "function") wrap.scrollIntoView({ block: "nearest" });
+  }, [editedTag, editedText]);
+
   const openMenu = (tag: string, idx = 0) => {
     const row = rowEls.current.get(tag);
     const box = content.current?.getBoundingClientRect();
@@ -623,12 +631,13 @@ function TagContent({
               aria-label="Your tags"
               aria-multiselectable="true"
               data-ui="scroll"
+              data-editing={editedTag ? "" : undefined}
               onScroll={(ev) => setScroll({ top: ev.currentTarget.scrollTop, height: ev.currentTarget.clientHeight })}
               data-prr="tags.popover.list"
             >
               {tagEntries.map(renderRow)}
             </div>
-            {hidden > 0 && (
+            {hidden > 0 && !editedTag && (
               <div className="more" data-text="tertiary" data-prr="tags.popover.more">
                 <span aria-hidden="true" data-prr="tags.popover.more.arrow">▾</span>
                 <span data-prr="tags.popover.more.text">{hidden} more · scroll</span>
