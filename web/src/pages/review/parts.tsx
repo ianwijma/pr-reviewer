@@ -52,6 +52,48 @@ export function LaterButton({
   );
 }
 
+/** A header action button with a key hint. Same markup as LaterButton; `disabled` keeps the tooltip. */
+export function ActionButton({
+  prr,
+  children,
+  keyHint,
+  variant,
+  disabled = false,
+  title,
+  onClick,
+}: {
+  prr: string;
+  children: ReactNode;
+  keyHint?: string;
+  variant?: "ok" | "danger" | "ghost" | "soft" | "primary";
+  disabled?: boolean;
+  title?: string;
+  onClick: () => void;
+}) {
+  const dataVariant = variant === "ok" ? "approve" : variant;
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      data-disabled={disabled ? "" : undefined}
+      title={title}
+      className={`btn${variant ? ` ${variant}` : ""}`}
+      data-ui="button"
+      data-variant={dataVariant}
+      onClick={onClick}
+      data-prr={prr}
+    >
+      {children}
+      {keyHint && (
+        <>
+          {" "}
+          <span className="kbd" data-ui="keycap" data-prr={`${prr}.key`}>{keyHint}</span>
+        </>
+      )}
+    </button>
+  );
+}
+
 /** A link that runs an action (the mockups use `<a href="#">`), so the theme's link style applies. */
 export function ActionLink({ prr, onClick, children }: { prr: string; onClick: () => void; children: ReactNode }) {
   return (

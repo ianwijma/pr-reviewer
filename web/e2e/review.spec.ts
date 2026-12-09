@@ -226,6 +226,137 @@ test("diff: no gap above the first row, hunk separators, expand context and full
   await expect(rows().first()).toBeVisible();
 });
 
+test("comments: a line comment from the gutter + goes to the drafts, not to GitHub; it survives a reload and can be deleted", async () => {
+  const writes: string[] = [];
+  const track = (r: import("@playwright/test").Request) => {
+    if (r.method() !== "GET" && r.url().includes("/api/prs/")) writes.push(`${r.method()} ${new URL(r.url()).pathname.split("/").slice(4).join("/")}`);
+  };
+  page.on("request", track);
+  await openPr(1);
+  await tree("lib.rs").click();
+  await expect(rows().first()).toBeVisible();
+  await expect(rows().nth(3)).toBeVisible();
+  await rows().nth(3).hover({ position: { x: 8, y: 8 } });
+  await q("review.composer.gutter").first().click();
+  await expect(q("review.composer")).toBeVisible();
+  await expect(q("review.composer.title.text")).toContainText("Comment on crates/server/src/lib.rs:");
+  await expect(q("review.composer.disclosure")).toContainText("Posted with prr");
+  await q("review.composer.input.field").fill("This could be a const.");
+  await q("review.composer.action.draft").click();
+  await expect(q("review.composer")).toHaveCount(0);
+  await expect(q("review.viewer.draft")).toContainText("This could be a const.");
+  expect(writes.filter((w) => !w.startsWith("POST drafts") && !w.startsWith("PUT viewed"))).toEqual([]);
+
+  await page.reload();
+  await tree("lib.rs").click();
+  await expect(q("review.viewer.draft")).toContainText("This could be a const.");
+  await q("review.viewer.draft.footer.delete").click();
+  await expect(q("review.viewer.draft")).toHaveCount(0);
+  page.off("request", track);
+});
+
+test("comments: Escape closes the box, c opens it again with the keyboard, Mod+Enter adds the draft", async () => {
+  await openPr(1);
+  await tree("lib.rs").click();
+  await expect(rows().first()).toBeVisible();
+  await page.keyboard.press("c");
+  await expect(q("review.composer")).toBeVisible();
+  await expect(q("review.composer.input.field")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(q("review.composer")).toHaveCount(0);
+  await page.keyboard.press("s");
+  await expect(q("review.composer.input.field")).toHaveValue(/^```suggestion\n/);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+C");
+  await expect(q("review.viewer.file-comments").locator('[data-prr="review.composer"]')).toBeVisible();
+  await q("review.composer.input.field").fill("About the whole file");
+  await page.keyboard.press("Control+Enter");
+  await expect(q("review.viewer.draft")).toContainText("About the whole file");
+  await q("review.viewer.draft.footer.delete").click();
+  await expect(q("review.viewer.draft")).toHaveCount(0);
+});
+
+test("comments: reply and resolve on a thread reach GitHub (fake) and show in the audit log; a PR comment posts from the conversation", async () => {
+  await openPr(1);
+  await tree("lib.rs").click();
+  await expect(q("review.viewer.thread")).toHaveCount(1);
+  const reply = page.waitForResponse((r) => r.url().includes("/replies") && r.request().method() === "POST");
+  await q("review.viewer.thread.footer.reply").click();
+  await q("review.composer.input.field").fill("Good point, will do.");
+  await q("review.composer.action.post").click();
+  expect((await reply).status()).toBe(200);
+  await expect(q("review.composer")).toHaveCount(0);
+
+  const resolve = page.waitForResponse((r) => r.url().endsWith("/resolved") && r.request().method() === "PUT");
+  await q("review.viewer.thread.footer.resolve").click();
+  expect((await resolve).status()).toBe(200);
+
+  await openPr(1, "conversation");
+  await page.keyboard.press("g");
+  await page.keyboard.press("c");
+  await expect(q("review.conversation.compose").locator("textarea")).toBeFocused();
+  const post = page.waitForResponse((r) => r.url().endsWith("/comments") && r.request().method() === "POST");
+  await q("review.conversation.compose").locator("textarea").fill("Overall this looks fine.");
+  await page.keyboard.press("Control+Enter");
+  expect((await post).status()).toBe(200);
+  await expect(q("review.conversation.compose").locator("textarea")).toHaveValue("");
+
+  const audit = await page.request.get(`${origin()}/api/audit?limit=50`);
+  const body = (await audit.json()) as { entries: { action: string }[] };
+  const actions = body.entries.map((e) => e.action);
+  expect(actions).toEqual(expect.arrayContaining(["comment.reply", "thread.resolve", "comment.pr"]));
+});
+
+test("submit a review with one draft, then merge from the dialog", async () => {
+  const pk = key(1);
+  const created = await page.request.fetch(`${origin()}/api/prs/${pk}/drafts`, {
+    method: "POST",
+    headers: { Origin: origin() },
+    data: { subject: "line", path: "crates/server/src/lib.rs", side: "right", line: 3, body: "Is this lock needed?" },
+  });
+  expect(created.status()).toBe(200);
+
+  await openPr(1, "overview");
+  await expect(q("review.drafts.title")).toHaveText("Drafts 1");
+  await expect(q("review.drafts.note.text")).toHaveText("Posted with prr · AI-assisted review");
+  await page.keyboard.press("Shift+S");
+  await expect(q("confirm.dialog")).toBeVisible();
+  // Sandbox #1 is the viewer's own PR: only a plain comment review is allowed.
+  await expect(q("confirm.verdict.option").first()).toHaveAttribute("aria-disabled", "true");
+  await q("confirm.summary.input.text").fill("One question, see the draft.");
+  const submit = page.waitForResponse((r) => r.url().endsWith("/review") && r.request().method() === "POST");
+  await page.keyboard.press("Control+Enter");
+  const answer = (await (await submit).json()) as { ok: boolean; items: { ok: boolean }[] };
+  expect(answer.ok).toBe(true);
+  expect(answer.items).toHaveLength(1);
+  await expect(q("confirm-progress.header.state")).toHaveText("Posted");
+  await q("confirm-progress.footer.close").click();
+  await expect(q("confirm-progress.dialog")).toHaveCount(0);
+  await expect(q("review.drafts.title")).toHaveText("Drafts 0");
+
+  await page.keyboard.press("Shift+M");
+  await expect(q("merge.dialog")).toBeVisible();
+  await expect(q("merge.strategy.option.name")).toHaveText(["Create a merge commit", "Squash and merge"]);
+  await expect(q("merge.footer.merge")).toBeEnabled();
+  const merge = page.waitForResponse((r) => r.url().endsWith("/merge") && r.request().method() === "POST");
+  await page.keyboard.press("Control+Enter");
+  expect((await merge).status()).toBe(200);
+  await expect(q("merge.dialog")).toHaveCount(0);
+
+  const audit = (await (await page.request.get(`${origin()}/api/audit?limit=50`)).json()) as { entries: { action: string }[] };
+  expect(audit.entries.map((e) => e.action)).toEqual(expect.arrayContaining(["review.comment", "pr.merge"]));
+});
+
+test("the merge dialog lists what blocks a merge and disables Merge", async () => {
+  await openPr(2, "overview");
+  await page.keyboard.press("Shift+M");
+  await expect(q("merge-blocked.dialog")).toBeVisible();
+  await expect(q("merge-blocked.gates.item").first()).toContainText("Review required");
+  await expect(q("merge-blocked.footer.merge")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(q("merge-blocked.dialog")).toHaveCount(0);
+});
+
 test("no console errors and no foreign requests", () => {
   expect(w.consoleErrors).toEqual([]);
   expect(w.foreignRequests).toEqual([]);

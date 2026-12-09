@@ -11,7 +11,9 @@ import {
   TAB_LABEL,
   type ReviewTab,
 } from "./model";
-import { Avatar, LaterButton, Stat } from "./parts";
+import { MoreMenu } from "./MoreMenu";
+import { ActionButton, Avatar, Stat } from "./parts";
+import { OWN_PR_TIP, viewerIsAuthor } from "./writeModel";
 
 const STATE_CHIP = {
   open: { text: "Open", tone: "low" },
@@ -31,10 +33,16 @@ export interface HeaderProps {
   /** A newer head arrived while the screen was open (B16). */
   updated: boolean;
   onAckUpdated: () => void;
+  /** Open the submit dialog preselected (Approve, Request changes) or the merge dialog. */
+  onApprove: () => void;
+  onRequestChanges: () => void;
+  onMerge: () => void;
 }
 
-export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckUpdated }: HeaderProps) {
+export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckUpdated, onApprove, onRequestChanges, onMerge }: HeaderProps) {
   const s = detail.summary;
+  const open = s.state === "open";
+  const own = viewerIsAuthor(detail);
   const state = STATE_CHIP[s.state];
   const ci = ciHeadline(detail.checks);
   const pct = viewed.total > 0 ? Math.round((viewed.done / viewed.total) * 100) : 0;
@@ -64,10 +72,10 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
         <span className="chip outline" data-ui="chip" data-tone="outline" data-disabled="" title="Risk comes in a later version" data-prr="review.header.risk">Risk —</span>
         <span className="chip outline" data-ui="chip" data-tone="outline" title="No checkout: AI reads diff and fetched files only" data-prr="review.header.mode">API only</span>
         <span className="spacer" data-prr="review.header.spacer" />
-        <LaterButton prr="review.header.action.approve" variant="ok" small={false} keyHint="⇧A">Approve…</LaterButton>
-        <LaterButton prr="review.header.action.request-changes" variant="danger" small={false} keyHint="⇧R">Request changes…</LaterButton>
-        <LaterButton prr="review.header.action.merge" small={false} keyHint="⇧M">Merge…</LaterButton>
-        <LaterButton prr="review.header.action.more" variant="ghost" small={false}>⋯</LaterButton>
+        <ActionButton prr="review.header.action.approve" variant="ok" keyHint="⇧A" disabled={!open || own} title={own ? OWN_PR_TIP : undefined} onClick={onApprove}>Approve…</ActionButton>
+        <ActionButton prr="review.header.action.request-changes" variant="danger" keyHint="⇧R" disabled={!open || own} title={own ? OWN_PR_TIP : undefined} onClick={onRequestChanges}>Request changes…</ActionButton>
+        <ActionButton prr="review.header.action.merge" keyHint="⇧M" disabled={!open} title={open ? undefined : "Only an open pull request can be merged"} onClick={onMerge}>Merge…</ActionButton>
+        <MoreMenu detail={detail} prKey={prKey} />
       </div>
       <div className="l2" data-prr="review.header.meta-row">
         <span data-prr="review.header.branches">

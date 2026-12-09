@@ -621,6 +621,8 @@ pub(crate) async fn mount(server: &MockServer) {
         })
         .await;
 
+    mount_write(server).await;
+
     // REST: compare
     server
         .mock_async(|when, then| {
@@ -646,6 +648,106 @@ pub(crate) async fn mount(server: &MockServer) {
                     ),
                     None => respond(404, &json!({"message": "No commit found for SHA"}), 4899),
                 }
+            });
+        })
+        .await;
+}
+
+/// Success-shaped answers for the write mutations and the merge-options query (M3). The fake keeps no
+/// state for them: a merged or closed PR is still open in the next `PrDetail`. Sandbox #2 answers the
+/// merge options as blocked (approval required), every other known PR as ready.
+async fn mount_write(server: &MockServer) {
+    let url = "https://github.com/ianwijma/prr-sandbox/pull/1#pullrequestreview-1";
+    let mutations: Vec<(&'static str, Value)> = vec![
+        (
+            "mutation AddPendingReview(",
+            json!({"addPullRequestReview": {"pullRequestReview": {"id": "PRR_fake1"}}}),
+        ),
+        (
+            "mutation AddReviewThread(",
+            json!({"addPullRequestReviewThread": {"thread": {"id": "PRT_fake1", "comments": {"nodes": [
+                {"id": "PRRC_fake1", "url": "https://github.com/ianwijma/prr-sandbox/pull/1#discussion_r1"}
+            ]}}}}),
+        ),
+        (
+            "mutation SubmitReview(",
+            json!({"submitPullRequestReview": {"pullRequestReview": {"id": "PRR_fake1", "url": url, "comments": {"nodes": []}}}}),
+        ),
+        (
+            "mutation DeleteReview(",
+            json!({"deletePullRequestReview": {"pullRequestReview": {"id": "PRR_fake1"}}}),
+        ),
+        (
+            "mutation MergePr(",
+            json!({"mergePullRequest": {"pullRequest": {
+                "id": PR1_NODE_ID, "state": "MERGED", "url": "https://github.com/ianwijma/prr-sandbox/pull/1",
+                "isCrossRepository": false, "headRef": {"id": "REF_fake1"}
+            }}}),
+        ),
+        (
+            "mutation DeleteRef(",
+            json!({"deleteRef": {"clientMutationId": null}}),
+        ),
+        (
+            "mutation ClosePr(",
+            json!({"closePullRequest": {"pullRequest": {"id": PR1_NODE_ID, "state": "CLOSED"}}}),
+        ),
+        (
+            "mutation ReopenPr(",
+            json!({"reopenPullRequest": {"pullRequest": {"id": PR1_NODE_ID, "state": "OPEN"}}}),
+        ),
+    ];
+    for (op, data) in mutations {
+        server
+            .mock_async(move |when, then| {
+                when.method(Method::POST).path("/graphql").body_includes(op);
+                then.respond_with(move |_req: &HttpMockRequest| {
+                    respond(200, &json!({"data": data}), 4975)
+                });
+            })
+            .await;
+    }
+
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query MergeOptions(");
+            then.respond_with(|req: &HttpMockRequest| {
+                let vars = body_json(req)["variables"].clone();
+                let number = vars["number"].as_i64().unwrap_or(0);
+                let (head, state, decision) = match number {
+                    1 => (PR1_HEAD, "CLEAN", "APPROVED"),
+                    2 => (PR2_HEAD, "BLOCKED", "REVIEW_REQUIRED"),
+                    _ => {
+                        return respond(
+                            200,
+                            &json!({"data": {"rateLimit": rate_limit(4974), "repository": {"mergeCommitAllowed": true, "pullRequest": null}}}),
+                            4974,
+                        );
+                    }
+                };
+                let pr = json!({
+                    "state": "OPEN", "isDraft": false,
+                    "mergeable": "MERGEABLE", "mergeStateStatus": state, "reviewDecision": decision,
+                    "headRefOid": head, "isCrossRepository": false, "headRef": {"id": "REF_fake1"},
+                    "mergeHeadline": format!("Merge pull request #{number} from ianwijma/sandbox"),
+                    "squashHeadline": format!("Small change: two files (#{number})"),
+                    "rebaseHeadline": "",
+                    "mergeBody": "ianwijma/sandbox",
+                    "squashBody": "* Add the first file\n* Add the second file",
+                    "rebaseBody": "",
+                    "commits": {"nodes": []}
+                });
+                respond(
+                    200,
+                    &json!({"data": {"rateLimit": rate_limit(4974), "repository": {
+                        "mergeCommitAllowed": true, "squashMergeAllowed": true, "rebaseMergeAllowed": false,
+                        "deleteBranchOnMerge": false, "viewerDefaultMergeMethod": "SQUASH",
+                        "pullRequest": pr
+                    }}}),
+                    4974,
+                )
             });
         })
         .await;

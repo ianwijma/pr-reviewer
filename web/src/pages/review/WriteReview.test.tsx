@@ -1,0 +1,517 @@
+import { QueryClient } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LiveStore } from "../../api/events";
+import { App } from "../../App";
+import type { Draft } from "../../generated/Draft";
+import type { MergeOptionsReply } from "../../generated/MergeOptionsReply";
+import type { PrDetail } from "../../generated/PrDetail";
+import type { ReviewDraft } from "../../generated/ReviewDraft";
+import type { SubmitResult } from "../../generated/SubmitResult";
+import { uiStore } from "../../keys/ui";
+import { makeRouter } from "../../router";
+import { baseState, FakeEventSource } from "../../test/harness";
+import { expectAllHooked } from "../../test/hooks";
+import { makePr } from "../inbox/testkit";
+
+const PR = makePr(7, { title: "Add retry to the sync worker" });
+const KEY = PR.prKey;
+const PR_PATH = `/api/prs/${encodeURIComponent(KEY)}`;
+const NOW = new Date().toISOString();
+
+const draft = (id: number, body: string, over: Partial<Draft> = {}): Draft => ({
+  id,
+  prKey: KEY,
+  subject: "line",
+  path: "src/app.ts",
+  side: "right",
+  line: 10 + id,
+  body,
+  origin: "human",
+  headSha: "head111",
+  state: "draft",
+  createdAt: NOW,
+  updatedAt: NOW,
+  ...over,
+});
+
+const detail = (over: Partial<PrDetail> = {}): PrDetail => ({
+  summary: PR,
+  nodeId: "node7",
+  body: "",
+  headRef: "feat/retry",
+  baseRef: "main",
+  headSha: "head111",
+  baseSha: "base000",
+  mergeable: "mergeable",
+  mergeState: "clean",
+  reviewers: [],
+  commits: [
+    { oid: "abc1234", headline: "Add retry", author: "octo", committedAt: NOW },
+    { oid: "def5678", headline: "Tune backoff", author: "octo", committedAt: NOW },
+  ],
+  reviews: [],
+  comments: [],
+  threads: [],
+  checks: [],
+  linkedIssues: [],
+  changedFiles: 0,
+  url: PR.url,
+  viewer: "reviewer",
+  ...over,
+});
+
+const readyOptions = (over: Partial<MergeOptionsReply> = {}): MergeOptionsReply => ({
+  contentsWrite: "unknown",
+  allowed: ["merge", "squash"],
+  defaultMethod: "squash",
+  deleteBranchDefault: true,
+  canDeleteBranch: true,
+  headlines: { merge: "Merge pull request #7", squash: "Add retry (#7)", rebase: "" },
+  bodies: { merge: "feat/retry", squash: "* Add retry\n* Tune backoff", rebase: "" },
+  headSha: "head111",
+  blockers: [],
+  warnings: [],
+  ...over,
+});
+
+interface Opts {
+  detail?: Partial<PrDetail>;
+  drafts?: Draft[];
+  reviewDraft?: Partial<ReviewDraft>;
+  submit?: SubmitResult | ((body: unknown) => SubmitResult);
+  merge?: MergeOptionsReply;
+  mergeAnswer?: { status: number; body: unknown };
+}
+
+type Call = { method: string; path: string; body: unknown };
+
+function renderReview(opts: Opts = {}) {
+  const calls: Call[] = [];
+  let drafts = opts.drafts ?? [];
+  FakeEventSource.instances = [];
+  vi.stubGlobal("EventSource", FakeEventSource);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method, path, body });
+      let data: unknown = {};
+      let status = 200;
+      if (method === "GET" && path === "/api/state") data = { ...baseState, disclosureNote: "_Posted with prr · AI-assisted review_" };
+      else if (method === "GET" && path === "/api/inbox") data = { prs: [], sectionCounts: {}, repoCounts: {}, budget: null, truncated: [] };
+      else if (method === "GET" && path === PR_PATH) data = detail(opts.detail);
+      else if (method === "GET" && path.startsWith(`${PR_PATH}/files`)) data = { files: [], changedFiles: 0, shown: 0, headSha: "head111", range: { kind: "all" } };
+      else if (method === "GET" && path === `${PR_PATH}/drafts`) data = drafts;
+      else if (method === "PATCH" && path.startsWith(`${PR_PATH}/drafts/`)) {
+        const id = Number(path.split("/").pop());
+        drafts = drafts.map((d) => (d.id === id ? { ...d, body: (body as { body: string }).body } : d));
+        data = drafts.find((d) => d.id === id);
+      } else if (method === "DELETE" && path === `${PR_PATH}/drafts`) {
+        drafts = [];
+        status = 204;
+      } else if (method === "DELETE" && path.startsWith(`${PR_PATH}/drafts/`)) {
+        const id = Number(path.split("/").pop());
+        drafts = drafts.filter((d) => d.id !== id);
+        status = 204;
+      } else if (method === "GET" && path === `${PR_PATH}/review-draft`)
+        data = { prKey: KEY, summary: "", updatedAt: NOW, ...opts.reviewDraft };
+      else if (method === "PUT" && path === `${PR_PATH}/review-draft`) data = { prKey: KEY, updatedAt: NOW, ...(body as object) };
+      else if (method === "POST" && path === `${PR_PATH}/review`) {
+        const b = body as { draftIds: number[] };
+        data =
+          typeof opts.submit === "function"
+            ? opts.submit(body)
+            : (opts.submit ?? { ok: true, reviewUrl: "https://github.com/x#review", items: b.draftIds.map((draftId) => ({ draftId, ok: true })) });
+      } else if (method === "GET" && path === `${PR_PATH}/merge-options`) data = opts.merge ?? readyOptions();
+      else if (method === "POST" && path === `${PR_PATH}/merge`) {
+        if (opts.mergeAnswer) ({ status, body: data } = opts.mergeAnswer);
+        else data = { ok: true };
+      } else if (method === "POST" && path === `${PR_PATH}/state`) data = { ok: true };
+      return new Response(status === 204 ? null : JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+    }),
+  );
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = makeRouter(createMemoryHistory({ initialEntries: [`/pr/${encodeURIComponent(KEY)}?tab=overview`] }));
+  render(<App router={router} queryClient={queryClient} live={new LiveStore()} />);
+  return { calls };
+}
+
+const q = (prr: string) => Array.from(document.querySelectorAll<HTMLElement>(`[data-prr="${prr}"]`));
+const one = (prr: string) => {
+  const els = q(prr);
+  if (els.length !== 1) throw new Error(`expected one ${prr}, found ${els.length}`);
+  return els[0]!;
+};
+const click = (prr: string, index = 0) => fireEvent.click(q(prr)[index]!);
+/** Keys go to the open dialog (the focus trap keeps focus inside it), else to the page. */
+const press = (key: string, init: KeyboardEventInit = {}, target: Element | Window = document.querySelector('[role="dialog"]') ?? document.body) =>
+  fireEvent.keyDown(target, { key, code: /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : key, ...init });
+const shift = (key: string) => press(key, { shiftKey: true });
+/** Requests that change something (metrics beacons are not writes to the forge or the drafts). */
+const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET" && !c.path.startsWith("/api/metrics"));
+const loaded = () => screen.findByText("Add retry to the sync worker");
+
+beforeEach(() => {
+  document.documentElement.setAttribute("data-prr-theme", "raycast");
+});
+afterEach(() => {
+  cleanup();
+  while (uiStore.closeTop());
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("hooks", () => {
+  it("every element of the tray, both dialogs and the menu carries a data-prr hook", async () => {
+    renderReview({ drafts: [draft(1, "One"), draft(2, "Two", { origin: "ai", state: "failed", error: "nope" })], reviewDraft: { summary: "x" } });
+    await loaded();
+    await waitFor(() => expect(q("review.drafts.item")).toHaveLength(2));
+    click("review.drafts.toggle");
+    click("review.drafts.row.edit");
+    expectAllHooked(one("review.drafts"));
+    shift("S");
+    await waitFor(() => expect(q("confirm.verdict.option")).toHaveLength(3));
+    expectAllHooked(one("confirm.stage"));
+    click("confirm.footer.submit");
+    await waitFor(() => expect(q("confirm-progress.header.state")).toHaveLength(1));
+    expectAllHooked(one("confirm.stage"));
+    click("confirm-progress.footer.close");
+    await waitFor(() => expect(q("confirm.stage")).toHaveLength(0));
+    shift("M");
+    await waitFor(() => expect(q("merge.footer.merge")).toHaveLength(1));
+    expectAllHooked(one("merge.stage"));
+  });
+});
+
+describe("draft tray", () => {
+  const two = [draft(1, "Why b here?\nsecond line"), draft(2, "Add a test", { origin: "ai", state: "failed", error: "Line 5 is not part of the diff" })];
+
+  it("shows the count, the note, and drafts that expand into rows", async () => {
+    renderReview({ drafts: two });
+    await loaded();
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 2"));
+    expect(one("review.drafts.note.text").textContent).toBe("Posted with prr · AI-assisted review");
+    expect(q("review.drafts.item")).toHaveLength(2);
+    expect(q("review.drafts.row")).toHaveLength(0);
+    click("review.drafts.toggle");
+    expect(q("review.drafts.row")).toHaveLength(2);
+    expect(q("review.drafts.row.location").map((e) => e.textContent)).toEqual(["src/app.ts:11", "src/app.ts:12"]);
+    expect(q("review.drafts.row.failure")[0]!.textContent).toBe("Line 5 is not part of the diff");
+  });
+
+  it("edits a draft with PATCH and deletes one with DELETE", async () => {
+    const { calls } = renderReview({ drafts: two });
+    await loaded();
+    await waitFor(() => expect(q("review.drafts.item")).toHaveLength(2));
+    click("review.drafts.toggle");
+    click("review.drafts.row.edit");
+    fireEvent.change(one("review.drafts.row.input"), { target: { value: "Why b here? Please explain." } });
+    click("review.drafts.row.save");
+    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "PATCH", path: `${PR_PATH}/drafts/1`, body: { body: "Why b here? Please explain." } }));
+    await waitFor(() => expect(q("review.drafts.row.input")).toHaveLength(0));
+    click("review.drafts.row.delete", 1);
+    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "DELETE", path: `${PR_PATH}/drafts/2`, body: undefined }));
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 1"));
+  });
+
+  it("Discard all asks first, then deletes every draft", async () => {
+    const { calls } = renderReview({ drafts: two });
+    await loaded();
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 2"));
+    click("review.drafts.discard");
+    expect(writes(calls)).toHaveLength(0);
+    expect(one("review.drafts.discard.confirm.text").textContent).toBe("Discard 2 drafts?");
+    click("review.drafts.discard.confirm.no");
+    expect(writes(calls)).toHaveLength(0);
+    click("review.drafts.discard");
+    click("review.drafts.discard.confirm.yes");
+    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "DELETE", path: `${PR_PATH}/drafts`, body: undefined }));
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 0"));
+  });
+
+  it("Submit review… and Shift+S open the submit dialog", async () => {
+    renderReview({ drafts: two });
+    await loaded();
+    click("review.drafts.submit");
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(q("confirm.dialog")).toHaveLength(1);
+    press("Escape");
+    await waitFor(() => expect(q("confirm.dialog")).toHaveLength(0));
+    shift("S");
+    await waitFor(() => expect(q("confirm.dialog")).toHaveLength(1));
+  });
+});
+
+describe("submit dialog", () => {
+  const two = [draft(1, "First"), draft(2, "Second")];
+  const dialog = async () => {
+    await waitFor(() => expect(q("confirm.verdict.option")).toHaveLength(3));
+  };
+  const selected = () => q("confirm.verdict.option").find((o) => o.getAttribute("aria-checked") === "true")?.querySelector('[data-prr="confirm.verdict.option.label"]')?.textContent;
+
+  it("keys a, r and m choose the verdict, and Mod+Enter posts one review with the chosen drafts", async () => {
+    const { calls } = renderReview({ drafts: two });
+    await loaded();
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 2"));
+    shift("S");
+    await dialog();
+    expect(selected()).toBe("Comment only");
+    press("r");
+    expect(selected()).toBe("Request changes");
+    press("a");
+    expect(selected()).toBe("Approve");
+    press("m");
+    expect(selected()).toBe("Comment only");
+    press("r");
+    expect(one("confirm.footer.submit").textContent).toContain("Request changes and post 2 comments");
+    fireEvent.change(one("confirm.summary.input.text"), { target: { value: "Needs work" } });
+    // Letters typed in the summary do not change the verdict.
+    press("a", {}, one("confirm.summary.input.text"));
+    expect(selected()).toBe("Request changes");
+    click("confirm.drafts.item", 1);
+    expect(one("confirm.footer.submit").textContent).toContain("Request changes and post 1 comment");
+    press("Enter", { ctrlKey: true });
+    await waitFor(() =>
+      expect(writes(calls).find((c) => c.path === `${PR_PATH}/review`)?.body).toEqual({ verdict: "requestChanges", summary: "Needs work", draftIds: [1] }),
+    );
+    await waitFor(() => expect(one("confirm-progress.header.state").textContent).toBe("Posted"));
+    expect(q("confirm-progress.list.item.state").map((e) => e.textContent)).toEqual(["Posted", "Posted"]);
+    // The summary was saved before the review went out, so a failed post would not lose it.
+    expect(writes(calls).findIndex((c) => c.method === "PUT")).toBeLessThan(writes(calls).findIndex((c) => c.path === `${PR_PATH}/review`));
+    click("confirm-progress.footer.close");
+    await waitFor(() => expect(q("confirm-progress.footer.close")).toHaveLength(0));
+  });
+
+  it("opens preselected from the header and the keys, and starts from the saved draft", async () => {
+    renderReview({ reviewDraft: { verdict: "requestChanges", summary: "Saved text" } });
+    await loaded();
+    shift("S");
+    await dialog();
+    expect(selected()).toBe("Request changes");
+    expect((one("confirm.summary.input.text") as HTMLTextAreaElement).value).toBe("Saved text");
+    press("Escape");
+    await waitFor(() => expect(q("confirm.dialog")).toHaveLength(0));
+    click("review.header.action.approve");
+    await dialog();
+    expect(selected()).toBe("Approve");
+    expect(one("confirm.footer.submit").textContent).toContain("Approve");
+  });
+
+  it("saves the summary with a debounce", async () => {
+    const { calls } = renderReview();
+    await loaded();
+    shift("S");
+    await dialog();
+    fireEvent.change(one("confirm.summary.input.text"), { target: { value: "Draft text" } });
+    expect(writes(calls)).toHaveLength(0);
+    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "PUT", path: `${PR_PATH}/review-draft`, body: { verdict: "comment", summary: "Draft text" } }));
+  });
+
+  it("the PR author cannot approve or request changes", async () => {
+    renderReview({ detail: { viewer: "octo" }, reviewDraft: { verdict: "approve" } });
+    await loaded();
+    expect((one("review.header.action.approve") as HTMLButtonElement).disabled).toBe(true);
+    expect(one("review.header.action.approve").title).toMatch(/own pull request/);
+    shift("A");
+    expect(q("confirm.dialog")).toHaveLength(0);
+    shift("S");
+    await dialog();
+    expect(selected()).toBe("Comment only");
+    const [approve, request] = q("confirm.verdict.option");
+    expect(approve!.getAttribute("aria-disabled")).toBe("true");
+    expect(approve!.title).toMatch(/own pull request/);
+    expect(request!.getAttribute("aria-disabled")).toBe("true");
+    press("a");
+    press("r");
+    fireEvent.click(approve!);
+    expect(selected()).toBe("Comment only");
+  });
+
+  it("Comment only with nothing to post is disabled", async () => {
+    renderReview();
+    await loaded();
+    shift("S");
+    await dialog();
+    expect((one("confirm.footer.submit") as HTMLButtonElement).disabled).toBe(true);
+    press("a");
+    expect((one("confirm.footer.submit") as HTMLButtonElement).disabled).toBe(false);
+    expect(one("confirm.footer.submit").textContent).toContain("Approve");
+  });
+
+  it("Draft with AI is disabled", async () => {
+    renderReview();
+    await loaded();
+    shift("S");
+    await dialog();
+    expect((one("confirm.summary.draft-ai") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("ok:false shows each draft's error and Retry sends the review again", async () => {
+    const failing: SubmitResult = {
+      ok: false,
+      error: "Line 12 is not part of the diff",
+      items: [
+        { draftId: 1, ok: false },
+        { draftId: 2, ok: false, error: "Line 12 is not part of the diff" },
+      ],
+    };
+    let attempt = 0;
+    const { calls } = renderReview({
+      drafts: two,
+      submit: (b) => (++attempt === 1 ? failing : { ok: true, items: (b as { draftIds: number[] }).draftIds.map((draftId) => ({ draftId, ok: true })) }),
+    });
+    await loaded();
+    await waitFor(() => expect(one("review.drafts.title").textContent).toBe("Drafts 2"));
+    shift("S");
+    await dialog();
+    press("a");
+    click("confirm.footer.submit");
+    await waitFor(() => expect(one("confirm-progress.header.state").textContent).toBe("Failed"));
+    expect(one("confirm-progress.error.message").textContent).toBe("Line 12 is not part of the diff");
+    const rows = q("confirm-progress.list.item");
+    expect(rows.map((r) => r.querySelector('[data-prr="confirm-progress.list.item.state"]')?.textContent)).toEqual(["Not posted", "Failed", "Not posted"]);
+    expect(rows[1]!.querySelector('[data-prr="confirm-progress.list.item.detail"]')?.textContent).toBe("Line 12 is not part of the diff");
+    expect(q("confirm-progress.list.item.retry")).toHaveLength(1);
+    // Esc closes only when not posting; here it is allowed, but Retry first.
+    click("confirm-progress.list.item.retry");
+    await waitFor(() => expect(one("confirm-progress.header.state").textContent).toBe("Posted"));
+    expect(writes(calls).filter((c) => c.path === `${PR_PATH}/review`)).toHaveLength(2);
+  });
+});
+
+describe("merge dialog", () => {
+  const open = async () => {
+    await loaded();
+    shift("M");
+    await waitFor(() => expect(q("merge.footer.merge").length + q("merge-blocked.footer.merge").length).toBe(1));
+  };
+  const mergeButton = () => (q("merge.footer.merge")[0] ?? q("merge-blocked.footer.merge")[0]) as HTMLButtonElement;
+
+  it("offers only the allowed strategies and prefills the message per strategy", async () => {
+    const { calls } = renderReview();
+    await open();
+    expect(q("merge.strategy.option.name").map((e) => e.textContent)).toEqual(["Create a merge commit", "Squash and merge"]);
+    expect((one("merge.message.title") as HTMLInputElement).value).toBe("Add retry (#7)");
+    expect((one("merge.message.body") as HTMLTextAreaElement).value).toBe("* Add retry\n* Tune backoff");
+    expect(one("merge.options.option.code").textContent).toBe("feat/retry");
+    fireEvent.click(q("merge.strategy.option")[0]!);
+    expect((one("merge.message.title") as HTMLInputElement).value).toBe("Merge pull request #7");
+    expect(mergeButton().textContent).toContain("Create merge commit");
+    fireEvent.click(q("merge.strategy.option")[1]!);
+    fireEvent.change(one("merge.message.title"), { target: { value: "Retry the sync (#7)" } });
+    expect(mergeButton().disabled).toBe(false);
+    click("merge.options.option.toggle"); // delete branch off
+    press("Enter", { metaKey: true });
+    await waitFor(() =>
+      expect(writes(calls).find((c) => c.path === `${PR_PATH}/merge`)?.body).toEqual({
+        method: "squash",
+        commitHeadline: "Retry the sync (#7)",
+        commitBody: "* Add retry\n* Tune backoff",
+        deleteBranch: false,
+        expectedHeadSha: "head111",
+      }),
+    );
+    await waitFor(() => expect(q("merge.dialog")).toHaveLength(0));
+  });
+
+  it("hides the delete-branch switch for a fork and keeps the merge queue switch disabled", async () => {
+    const { calls } = renderReview({ merge: readyOptions({ canDeleteBranch: false, deleteBranchDefault: true }) });
+    await open();
+    const switches = q("merge.options.option.toggle");
+    expect(switches).toHaveLength(1);
+    expect((switches[0] as HTMLButtonElement).disabled).toBe(true);
+    click("merge.footer.merge");
+    await waitFor(() => expect(writes(calls).find((c) => c.path === `${PR_PATH}/merge`)).toBeTruthy());
+    expect((writes(calls).find((c) => c.path === `${PR_PATH}/merge`)!.body as { deleteBranch: boolean }).deleteBranch).toBe(false);
+  });
+
+  it("blockers show as red rows and disable Merge", async () => {
+    const { calls } = renderReview({
+      merge: readyOptions({
+        blockers: [
+          { kind: "checks", label: "Required check failing: e2e / chromium" },
+          { kind: "approvals", label: "Approvals: 0 of 1 required", detail: "waiting for a reviewer" },
+        ],
+        warnings: ["Some non-required checks are failing"],
+      }),
+    });
+    await open();
+    expect(q("merge-blocked.gates.item").filter((e) => e.getAttribute("data-tone") === "bad")).toHaveLength(2);
+    expect(one("merge-blocked.gates.label").textContent).toBe("Blocking this merge (2)");
+    expect(q("merge-blocked.gates.item").some((e) => e.textContent?.includes("non-required"))).toBe(true);
+    expect(mergeButton().disabled).toBe(true);
+    press("Enter", { ctrlKey: true });
+    click("merge-blocked.footer.merge");
+    expect(writes(calls)).toHaveLength(0);
+  });
+
+  it("a token without Contents: write disables Merge with the reason", async () => {
+    const { calls } = renderReview({ merge: readyOptions({ contentsWrite: "no" }) });
+    await open();
+    expect(mergeButton().disabled).toBe(true);
+    expect(one("merge-blocked.gates.list").textContent).toContain("Your token lacks Contents: write (for merging).");
+    expect(one("merge-blocked.gates.list").textContent).toContain("replace the token in Settings > Accounts.");
+    press("Enter", { ctrlKey: true });
+    expect(writes(calls)).toHaveLength(0);
+  });
+
+  it("shows the answer when the merge is refused and stays open", async () => {
+    renderReview({ mergeAnswer: { status: 409, body: { error: "Head branch was modified" } } });
+    await open();
+    click("merge.footer.merge");
+    await waitFor(() => expect(one("merge.error.message").textContent).toBe("Head branch was modified"));
+    expect(q("merge.dialog")).toHaveLength(1);
+  });
+
+  it("the header Merge button is disabled on a closed PR", async () => {
+    renderReview({ detail: { summary: { ...PR, state: "closed" } } });
+    await loaded();
+    expect((one("review.header.action.merge") as HTMLButtonElement).disabled).toBe(true);
+    shift("M");
+    expect(q("merge.dialog")).toHaveLength(0);
+  });
+});
+
+describe("close and reopen", () => {
+  const openMenu = async () => {
+    fireEvent.pointerDown(one("review.header.action.more"), { button: 0, ctrlKey: false });
+    fireEvent.click(one("review.header.action.more"));
+    await waitFor(() => expect(q("review.header.more.menu")).toHaveLength(1));
+  };
+
+  it("Close pull request asks first, then posts the state change", async () => {
+    const { calls } = renderReview();
+    await loaded();
+    await openMenu();
+    expect(one("review.header.more.menu.state").textContent).toBe("Close pull request");
+    expect(one("review.header.more.menu.github").getAttribute("href")).toBe(PR.url);
+    click("review.header.more.menu.state");
+    expect(writes(calls)).toHaveLength(0);
+    click("review.header.more.menu.confirm.no");
+    expect(writes(calls)).toHaveLength(0);
+    click("review.header.more.menu.state");
+    click("review.header.more.menu.confirm.yes");
+    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "POST", path: `${PR_PATH}/state`, body: { action: "close" } }));
+  });
+
+  it("a closed PR offers Reopen", async () => {
+    const { calls } = renderReview({ detail: { summary: { ...PR, state: "closed" } } });
+    await loaded();
+    await openMenu();
+    expect(one("review.header.more.menu.state").textContent).toBe("Reopen pull request");
+    click("review.header.more.menu.state");
+    click("review.header.more.menu.confirm.yes");
+    await waitFor(() => expect(writes(calls)).toContainEqual({ method: "POST", path: `${PR_PATH}/state`, body: { action: "reopen" } }));
+  });
+
+  it("a merged PR offers neither", async () => {
+    renderReview({ detail: { summary: { ...PR, state: "merged" } } });
+    await loaded();
+    await openMenu();
+    expect(q("review.header.more.menu.state")).toHaveLength(0);
+    expect(q("review.header.more.menu.github")).toHaveLength(1);
+  });
+});

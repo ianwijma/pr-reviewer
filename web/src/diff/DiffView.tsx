@@ -50,8 +50,24 @@ export interface DiffViewProps {
   annotations?: DiffAnnotationInput[];
   /** Continuous mode: the file at the top of the viewport changed. */
   onVisibleFileChange?: (path: string) => void;
+  /** The gutter "+" was clicked: comment on this line (or on the selected range it sits in). */
+  onComment?: (range: DiffLineRange) => void;
+  /** The line selection changed (click or drag on the line numbers); `null` = cleared. */
+  onSelectionChange?: (range: DiffLineRange | null) => void;
   ref?: Ref<DiffViewHandle>;
 }
+
+/** A line or a range of lines of one file; `left` = old side, `right` = new side. */
+export interface DiffLineRange {
+  path: string;
+  side: "left" | "right";
+  start: number;
+  end: number;
+  endSide: "left" | "right";
+}
+
+type LibSide = "additions" | "deletions" | undefined;
+const sideOf = (s: LibSide): "left" | "right" => (s === "deletions" ? "left" : "right");
 
 type Meta = ReactNode;
 type Parsed = NonNullable<ReturnType<typeof parsePatchFiles>[number]["files"][number]>;
@@ -110,6 +126,9 @@ export function buildDiffOptions(o: { layout: "unified" | "split"; continuous: b
     themeType: "system" as const,
     diffIndicators: "classic" as const,
     hunkSeparators: "line-info" as const,
+    // "+" in the gutter and drag-select on the line numbers: both start a comment (M3).
+    enableGutterUtility: true,
+    enableLineSelection: true,
     expansionLineCount: 20,
     layout: { paddingTop: 0, paddingBottom: 8, gap: 8 },
     itemMetrics: { paddingTop: 0 },
@@ -120,8 +139,25 @@ export function buildDiffOptions(o: { layout: "unified" | "split"; continuous: b
   };
 }
 
-export function DiffView({ files, layout, loadFiles, fullFile, continuous, currentPath, annotations, onVisibleFileChange, ref }: DiffViewProps) {
+export function DiffView({
+  files,
+  layout,
+  loadFiles,
+  fullFile,
+  continuous,
+  currentPath,
+  annotations,
+  onVisibleFileChange,
+  onComment,
+  onSelectionChange,
+  ref,
+}: DiffViewProps) {
   const handle = useRef<CodeViewHandle<Meta, undefined> | null>(null);
+  const commentRef = useRef(onComment);
+  commentRef.current = onComment;
+  const selectionRef = useRef<DiffLineRange | null>(null);
+  const selectionCbRef = useRef(onSelectionChange);
+  selectionCbRef.current = onSelectionChange;
   const css = useDiffThemeCss();
   const lastReported = useRef<string | undefined>(undefined);
   const version = useRef(0);
@@ -237,6 +273,40 @@ export function DiffView({ files, layout, loadFiles, fullFile, continuous, curre
         items={items}
         options={options}
         onScroll={onScroll}
+        onSelectedLinesChange={(sel) => {
+          const next: DiffLineRange | null = sel
+            ? { path: sel.id, side: sideOf(sel.range.side), start: sel.range.start, end: sel.range.end, endSide: sideOf(sel.range.endSide ?? sel.range.side) }
+            : null;
+          selectionRef.current = next;
+          selectionCbRef.current?.(next);
+        }}
+        renderGutterUtility={(getHoveredLine, item) => (
+          <button
+            type="button"
+            aria-label="Add a comment on this line"
+            title="Add a comment"
+            style={{ position: "relative", zIndex: 4, display: "flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, padding: 0, border: 0, borderRadius: 4, background: "var(--accent)", color: "var(--on-accent, #fff)", font: "700 13px/18px var(--font, sans-serif)", cursor: "pointer" }}
+            onClick={() => {
+              const hovered = getHoveredLine() as { lineNumber: number; side?: LibSide } | undefined;
+              if (!hovered) return;
+              const side = sideOf(hovered.side);
+              const sel = selectionRef.current;
+              // A click inside the selected range comments on the whole range.
+              if (sel && sel.path === item.id && sel.start !== sel.end) {
+                const lo = Math.min(sel.start, sel.end);
+                const hi = Math.max(sel.start, sel.end);
+                if (hovered.lineNumber >= lo && hovered.lineNumber <= hi) {
+                  commentRef.current?.(sel);
+                  return;
+                }
+              }
+              commentRef.current?.({ path: item.id, side, start: hovered.lineNumber, end: hovered.lineNumber, endSide: side });
+            }}
+            data-prr="review.composer.gutter"
+          >
+            +
+          </button>
+        )}
         style={{ height: "100%", overflow: "auto" }}
         renderAnnotation={(...args) => args[0].metadata as ReactNode}
         renderHeaderMetadata={(item) => {

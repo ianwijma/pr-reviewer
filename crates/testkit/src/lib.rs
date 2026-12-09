@@ -7,6 +7,7 @@ use httpmock::{Method, MockServer};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 
+mod comments;
 pub mod review;
 
 pub const VIEWER_LOGIN: &str = "ianwijma";
@@ -262,5 +263,6 @@ impl FakeGitHub {
 
         // Review read side (PrDetail, files, compare, viewed).
         review::mount(server).await;
+        comments::mount(server).await;
     }
 }

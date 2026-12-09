@@ -47,7 +47,7 @@ function messageFrom(body: unknown, fallback: string): string {
   return typeof body === "string" && body ? body : fallback;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
