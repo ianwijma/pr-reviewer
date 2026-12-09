@@ -29,6 +29,7 @@ fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(include_str!("../migrations/V1__init.sql")),
         M::up(include_str!("../migrations/V2__review.sql")),
+        M::up(include_str!("../migrations/V3__write.sql")),
     ])
 }
 
@@ -236,7 +237,7 @@ impl Db {
         })
     }
 
-    async fn write<R, F>(&self, f: F) -> DbResult<R>
+    pub(crate) async fn write<R, F>(&self, f: F) -> DbResult<R>
     where
         F: FnOnce(&mut Connection) -> rusqlite::Result<R> + Send + 'static,
         R: Send + 'static,
@@ -244,7 +245,7 @@ impl Db {
         Ok(self.writer.call(f).await?)
     }
 
-    async fn read<R, F>(&self, f: F) -> DbResult<R>
+    pub(crate) async fn read<R, F>(&self, f: F) -> DbResult<R>
     where
         F: FnOnce(&mut Connection) -> rusqlite::Result<R> + Send + 'static,
         R: Send + 'static,
@@ -691,13 +692,16 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         assert_eq!(mode, "wal");
         assert_eq!(fk, 1);
         assert_eq!(
             tables,
             [
                 "account",
+                "action_log",
+                "draft_comment",
+                "draft_review",
                 "metric_event",
                 "pr_cache",
                 "pr_local",
@@ -813,7 +817,7 @@ mod tests {
         );
         db.replace_pr_cache(a, vec![]).await.unwrap();
         assert!(db.list_pr_cache(a).await.unwrap().is_empty());
-        assert_eq!(db.schema_version().await.unwrap(), 2);
+        assert_eq!(db.schema_version().await.unwrap(), 3);
     }
 
     #[tokio::test]
