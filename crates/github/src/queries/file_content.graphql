@@ -1,0 +1,8 @@
+query FileContent($owner: String!, $name: String!, $expr: String!) {
+  rateLimit { cost remaining limit resetAt }
+  repository(owner: $owner, name: $name) {
+    object(expression: $expr) {
+      ... on Blob { text isBinary isTruncated byteSize }
+    }
+  }
+}

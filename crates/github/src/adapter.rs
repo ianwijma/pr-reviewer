@@ -5,10 +5,14 @@ use std::sync::{Arc, Mutex};
 
 use jiff::{SignedDuration, Timestamp};
 use prr_core::model::{
-    FileDiff, Forge, PrDetail, PrRef, RateBudget, RepoGroup, RepoOption, Section, TokenKind,
-    TokenTestResult, ViewedState,
+    CommentKind, FileDiff, Forge, PrDetail, PrRef, RateBudget, RepoGroup, RepoOption, Section,
+    TokenKind, TokenTestResult, ViewedState,
 };
-use prr_forge::{Caps, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, Viewer};
+use prr_forge::{
+    Caps, FileContent, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, MergeOptions,
+    MergeOutcome, MergeRequest, NewComment, PostedComment, SubmitOutcome, SubmitReviewInput,
+    Viewer,
+};
 use serde_json::{Value, json};
 
 use crate::client::GitHubClient;
@@ -17,7 +21,7 @@ use crate::mapping::{
     SEARCH_AUTHORED, SEARCH_REVIEW_REQUESTED, SEARCH_REVIEWED_BY, SEARCH_WATCHED_PREFIX, map_inbox,
     search_name,
 };
-use crate::review;
+use crate::{review, write};
 
 const HOST: &str = "github.com";
 const MAX_REPO_PAGES: usize = 50;
@@ -113,13 +117,13 @@ impl ForgeAdapter for GitHubAdapter {
             pending_review: true,
             suggestions: true,
             labels: true,
-            reactions: true,
-            tasks: true,
+            reactions: false,
+            tasks: false,
             reopen: true,
             file_comments: true,
             cross_repo_search: true,
-            auto_merge: true,
-            update_branch: true,
+            auto_merge: false,
+            update_branch: false,
         }
     }
 
@@ -346,5 +350,61 @@ impl ForgeAdapter for GitHubAdapter {
 
     fn budget(&self) -> Option<RateBudget> {
         self.client.budget()
+    }
+
+    async fn post_comment(
+        &self,
+        _pr: &PrRef,
+        pr_node_id: &str,
+        head_sha: &str,
+        comment: NewComment,
+    ) -> ForgeResult<PostedComment> {
+        write::post_comment(&self.client, pr_node_id, head_sha, comment).await
+    }
+
+    async fn reply(&self, _pr: &PrRef, thread_id: &str, body: &str) -> ForgeResult<PostedComment> {
+        write::reply(&self.client, thread_id, body).await
+    }
+
+    async fn set_thread_resolved(&self, thread_id: &str, resolved: bool) -> ForgeResult<()> {
+        write::set_thread_resolved(&self.client, thread_id, resolved).await
+    }
+
+    async fn edit_comment(&self, id: &str, kind: CommentKind, body: &str) -> ForgeResult<()> {
+        write::edit_comment(&self.client, id, kind, body).await
+    }
+
+    async fn delete_comment(&self, id: &str, kind: CommentKind) -> ForgeResult<()> {
+        write::delete_comment(&self.client, id, kind).await
+    }
+
+    async fn submit_review(
+        &self,
+        _pr: &PrRef,
+        pr_node_id: &str,
+        input: SubmitReviewInput,
+    ) -> ForgeResult<SubmitOutcome> {
+        write::submit_review(&self.client, pr_node_id, input).await
+    }
+
+    async fn merge_options(&self, pr: &PrRef) -> ForgeResult<MergeOptions> {
+        write::merge_options(&self.client.no_wait(), pr).await
+    }
+
+    async fn merge(
+        &self,
+        _pr: &PrRef,
+        pr_node_id: &str,
+        req: MergeRequest,
+    ) -> ForgeResult<MergeOutcome> {
+        write::merge(&self.client, pr_node_id, req).await
+    }
+
+    async fn set_pr_state(&self, pr_node_id: &str, close: bool) -> ForgeResult<()> {
+        write::set_pr_state(&self.client, pr_node_id, close).await
+    }
+
+    async fn get_file(&self, pr: &PrRef, sha: &str, path: &str) -> ForgeResult<FileContent> {
+        write::get_file(&self.client.no_wait(), pr, sha, path).await
     }
 }

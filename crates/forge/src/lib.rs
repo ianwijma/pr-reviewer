@@ -4,9 +4,10 @@
 use std::time::Duration;
 
 use jiff::Timestamp;
+pub use prr_core::model::CommentKind;
 use prr_core::model::{
-    FileDiff, Forge, PrDetail, PrRef, PrSummary, RateBudget, RepoGroup, Section, TokenTestResult,
-    ViewedState,
+    DiffSide, FileDiff, Forge, PrDetail, PrRef, PrSummary, RateBudget, RepoGroup, Section,
+    TokenTestResult, ViewedState,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -47,6 +48,30 @@ pub enum ForgeError {
     Http { status: u16, message: String },
     #[error("decode error: {0}")]
     Decode(String),
+    /// The token is valid but lacks a permission, e.g. GitHub's "Resource not
+    /// accessible by personal access token" on merge.
+    #[error("token lacks permission: {message}")]
+    TokenPermission { message: String },
+    /// The viewer already has a pending review on the PR.
+    #[error("You have a pending review on GitHub for this PR. Submit or discard it there first.")]
+    PendingReview,
+    /// A review was not published. `thread_index` names the draft thread that
+    /// failed; nothing was posted.
+    #[error("{}", review_failed_message(*thread_index, message))]
+    ReviewFailed {
+        thread_index: Option<usize>,
+        message: String,
+    },
+    /// The adapter does not implement this write.
+    #[error("not supported by this forge")]
+    Unsupported,
+}
+
+fn review_failed_message(index: Option<usize>, message: &str) -> String {
+    match index {
+        Some(i) => format!("Comment {} could not be posted: {message}", i + 1),
+        None => format!("Review could not be posted: {message}"),
+    }
 }
 
 fn secondary_message(retry_after: Option<Duration>) -> String {
@@ -91,7 +116,203 @@ pub struct InboxPage {
     pub failed_watched: Vec<(String, String)>,
 }
 
+// ---- write types (M3) ----
+
+/// Where a new comment attaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CommentSubject {
+    Line,
+    File,
+    Pr,
+}
+
+/// A comment to post now. `path`, `side` and `line` are required for `Line`,
+/// `path` for `File`; `Pr` needs none of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NewComment {
+    pub subject: CommentSubject,
+    #[serde(default)]
+    #[ts(optional)]
+    pub path: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub side: Option<DiffSide>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub line: Option<u32>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub start_line: Option<u32>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub start_side: Option<DiffSide>,
+    pub body: String,
+}
+
+/// A comment that now exists on the forge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PostedComment {
+    pub id: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ReviewVerdict {
+    Comment,
+    Approve,
+    RequestChanges,
+}
+
+/// One thread inside a submitted review. `subject` is `Line` or `File`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReviewThreadInput {
+    pub path: String,
+    pub subject: CommentSubject,
+    #[serde(default)]
+    #[ts(optional)]
+    pub side: Option<DiffSide>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub line: Option<u32>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub start_line: Option<u32>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub start_side: Option<DiffSide>,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SubmitReviewInput {
+    pub commit_sha: String,
+    pub verdict: ReviewVerdict,
+    pub body: String,
+    pub threads: Vec<ReviewThreadInput>,
+}
+
+/// Result of a submitted review. Submission is atomic: a failed thread fails
+/// the whole call with `ForgeError::ReviewFailed`, so there is no partial result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SubmitOutcome {
+    #[ts(optional)]
+    pub review_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MergeMethod {
+    Merge,
+    Squash,
+    Rebase,
+}
+
+/// One text per merge method.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MergeTexts {
+    pub merge: String,
+    pub squash: String,
+    pub rebase: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MergeBlockerKind {
+    Checks,
+    Approvals,
+    Conflicts,
+    Draft,
+    Behind,
+    Unknown,
+    Closed,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MergeBlocker {
+    pub kind: MergeBlockerKind,
+    pub label: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MergeOptions {
+    pub allowed: Vec<MergeMethod>,
+    pub default_method: MergeMethod,
+    pub delete_branch_default: bool,
+    /// False when the head branch lives in a fork.
+    pub can_delete_branch: bool,
+    pub headlines: MergeTexts,
+    pub bodies: MergeTexts,
+    pub head_sha: String,
+    pub blockers: Vec<MergeBlocker>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MergeRequest {
+    pub method: MergeMethod,
+    pub commit_headline: String,
+    pub commit_body: String,
+    pub delete_branch: bool,
+    /// The head the user looked at; the forge refuses the merge if it moved.
+    pub expected_head_sha: String,
+}
+
+/// A merge that went through. `warning` is set when a follow-up step failed,
+/// e.g. the source branch could not be deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MergeOutcome {
+    #[ts(optional)]
+    pub warning: Option<String>,
+}
+
+/// Content of one file at one commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FileContent {
+    pub path: String,
+    pub sha: String,
+    /// `None` when the file is missing, binary or too large.
+    #[ts(optional)]
+    pub text: Option<String>,
+    pub binary: bool,
+    pub too_large: bool,
+}
+
 /// One interface per forge. Usable as `Arc<dyn ForgeAdapter>`.
+///
+/// The write methods have a default body that answers `Unsupported`, so a
+/// forge (or test double) without writes still compiles.
 #[async_trait::async_trait]
 pub trait ForgeAdapter: Send + Sync {
     fn forge(&self) -> Forge;
@@ -121,6 +342,62 @@ pub trait ForgeAdapter: Send + Sync {
     ) -> ForgeResult<ViewedState>;
     /// Last known budget, if any request has run.
     fn budget(&self) -> Option<RateBudget>;
+
+    /// Posts one comment now (line, file or PR level).
+    async fn post_comment(
+        &self,
+        _pr: &PrRef,
+        _pr_node_id: &str,
+        _head_sha: &str,
+        _comment: NewComment,
+    ) -> ForgeResult<PostedComment> {
+        Err(ForgeError::Unsupported)
+    }
+    /// Replies in an existing review thread.
+    async fn reply(
+        &self,
+        _pr: &PrRef,
+        _thread_id: &str,
+        _body: &str,
+    ) -> ForgeResult<PostedComment> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn set_thread_resolved(&self, _thread_id: &str, _resolved: bool) -> ForgeResult<()> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn edit_comment(&self, _id: &str, _kind: CommentKind, _body: &str) -> ForgeResult<()> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn delete_comment(&self, _id: &str, _kind: CommentKind) -> ForgeResult<()> {
+        Err(ForgeError::Unsupported)
+    }
+    /// One review with all its threads, or nothing (`ReviewFailed`).
+    async fn submit_review(
+        &self,
+        _pr: &PrRef,
+        _pr_node_id: &str,
+        _input: SubmitReviewInput,
+    ) -> ForgeResult<SubmitOutcome> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn merge_options(&self, _pr: &PrRef) -> ForgeResult<MergeOptions> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn merge(
+        &self,
+        _pr: &PrRef,
+        _pr_node_id: &str,
+        _req: MergeRequest,
+    ) -> ForgeResult<MergeOutcome> {
+        Err(ForgeError::Unsupported)
+    }
+    /// Closes or reopens the PR.
+    async fn set_pr_state(&self, _pr_node_id: &str, _close: bool) -> ForgeResult<()> {
+        Err(ForgeError::Unsupported)
+    }
+    async fn get_file(&self, _pr: &PrRef, _sha: &str, _path: &str) -> ForgeResult<FileContent> {
+        Err(ForgeError::Unsupported)
+    }
 }
 
 #[cfg(test)]

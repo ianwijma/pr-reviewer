@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use jiff::Timestamp;
 use prr_core::model::{
-    Author, Check, CheckKind, CheckState, Comment, CommitInfo, DiffSide, FileDiff, FileStatus,
-    LinkedIssue, Mergeable, PrDetail, PrRef, ReviewInfo, Reviewer, ReviewerState, Thread,
-    ViewedState,
+    Author, Check, CheckKind, CheckState, Comment, CommentKind, CommitInfo, DiffSide, FileDiff,
+    FileStatus, LinkedIssue, Mergeable, PrDetail, PrRef, ReviewInfo, Reviewer, ReviewerState,
+    Thread, ViewedState,
 };
 use prr_core::noise;
 use prr_forge::{ForgeError, ForgeResult};
@@ -39,7 +39,7 @@ const MAX_THREAD_PAGES: usize = 20;
 const DISCLOSURE: &str = "Posted with prr";
 
 /// `owner`, `repo` and shas go into URL paths: only plain names pass.
-fn plain(s: &str) -> bool {
+pub(crate) fn plain(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 100
         && s.bytes()
@@ -47,7 +47,7 @@ fn plain(s: &str) -> bool {
         && s != ".."
 }
 
-fn check_ref(pr: &PrRef) -> ForgeResult<()> {
+pub(crate) fn check_ref(pr: &PrRef) -> ForgeResult<()> {
     if plain(&pr.owner) && plain(&pr.repo) {
         Ok(())
     } else {
@@ -314,11 +314,12 @@ fn author(a: Option<&ActorNode>) -> Author {
     }
 }
 
-fn map_comment(c: &CommentNode, viewer: &str) -> Comment {
+fn map_comment(c: &CommentNode, viewer: &str, kind: CommentKind) -> Comment {
     let a = author(c.author.as_ref());
     let body = c.body.clone().unwrap_or_default();
     Comment {
         id: c.id.clone(),
+        kind,
         is_mine: a.login.eq_ignore_ascii_case(viewer),
         has_disclosure: body.contains(DISCLOSURE),
         author: a,
@@ -330,7 +331,9 @@ fn map_comment(c: &CommentNode, viewer: &str) -> Comment {
 }
 
 fn map_thread(t: &ThreadNode, viewer: &str) -> Option<Thread> {
-    let comments: Vec<Comment> = items(&t.comments).map(|c| map_comment(c, viewer)).collect();
+    let comments: Vec<Comment> = items(&t.comments)
+        .map(|c| map_comment(c, viewer, CommentKind::Review))
+        .collect();
     if comments.is_empty() {
         return None;
     }
@@ -414,6 +417,14 @@ fn map_check(c: &ContextNode) -> Option<Check> {
         }),
         _ => None,
     }
+}
+
+/// Checks of a `contexts` connection value (`{nodes: [...]}`), as the detail
+/// query reads them. Unknown node types are skipped.
+pub(crate) fn map_contexts(v: &Value) -> Vec<Check> {
+    serde_json::from_value::<Nodes<ContextNode>>(v.clone())
+        .map(|n| n.nodes.iter().flatten().filter_map(map_check).collect())
+        .unwrap_or_default()
 }
 
 /// Requested reviewers without a review are `requested`; everyone else shows
@@ -562,7 +573,9 @@ fn map_detail(
             })
             .collect(),
         reviews,
-        comments: items(&d.comments).map(|c| map_comment(c, viewer)).collect(),
+        comments: items(&d.comments)
+            .map(|c| map_comment(c, viewer, CommentKind::Issue))
+            .collect(),
         threads,
         checks,
         linked_issues: items(&d.closing_issues_references)

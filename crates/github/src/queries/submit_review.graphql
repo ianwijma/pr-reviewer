@@ -1,0 +1,5 @@
+mutation SubmitReview($review: ID!, $event: PullRequestReviewEvent!, $body: String) {
+  submitPullRequestReview(input: { pullRequestReviewId: $review, event: $event, body: $body }) {
+    pullRequestReview { id url comments(first: 1) { nodes { id url } } }
+  }
+}

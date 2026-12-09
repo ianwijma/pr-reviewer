@@ -1,0 +1,5 @@
+mutation AddLineComment($pr: ID!, $oid: GitObjectID!, $threads: [DraftPullRequestReviewThread]) {
+  addPullRequestReview(input: { pullRequestId: $pr, commitOID: $oid, event: COMMENT, threads: $threads }) {
+    pullRequestReview { id url comments(first: 1) { nodes { id url } } }
+  }
+}

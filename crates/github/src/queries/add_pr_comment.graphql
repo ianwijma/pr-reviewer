@@ -1,0 +1,5 @@
+mutation AddPrComment($pr: ID!, $body: String!) {
+  addComment(input: { subjectId: $pr, body: $body }) {
+    commentEdge { node { id url } }
+  }
+}

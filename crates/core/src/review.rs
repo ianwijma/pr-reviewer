@@ -70,11 +70,24 @@ pub enum DiffSide {
     Right,
 }
 
+/// Which kind of comment an id names. Edit and delete use different forge
+/// mutations for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CommentKind {
+    /// Inline or file comment inside a review thread.
+    Review,
+    /// Comment on the conversation tab.
+    Issue,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Comment {
     pub id: String,
+    pub kind: CommentKind,
     pub author: Author,
     pub body: String,
     pub created_at: Timestamp,
@@ -351,6 +364,7 @@ mod tests {
             resolved: false,
             comments: vec![Comment {
                 id: "C1".into(),
+                kind: CommentKind::Review,
                 author: author(),
                 body: "hi".into(),
                 created_at: "2026-01-02T03:04:05Z".parse().unwrap(),

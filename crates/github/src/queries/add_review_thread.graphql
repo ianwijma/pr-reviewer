@@ -1,0 +1,5 @@
+mutation AddReviewThread($review: ID!, $path: String!, $body: String!, $subject: PullRequestReviewThreadSubjectType, $line: Int, $side: DiffSide, $startLine: Int, $startSide: DiffSide) {
+  addPullRequestReviewThread(input: { pullRequestReviewId: $review, path: $path, body: $body, subjectType: $subject, line: $line, side: $side, startLine: $startLine, startSide: $startSide }) {
+    thread { id comments(first: 1) { nodes { id url } } }
+  }
+}
