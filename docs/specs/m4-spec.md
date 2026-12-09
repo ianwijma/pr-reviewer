@@ -191,7 +191,7 @@ Bitbucket merge has no expected-head parameter. Right before POST `/merge` the s
 ## 8. Local tags (both forges)
 Table `pr_tag (pr_key, tag, created_at, PRIMARY KEY (pr_key, tag))`. Tag text: 1-32 chars, trimmed, case kept, compared case-insensitively. API: `GET /api/tags` (all tags with counts), `PUT /api/prs/:key/tags` `{tags: []}`. `PrSummary.localTags` filled from the table on every inbox read. Inbox filter "tag" (multi-select): server accepts `tag` (repeatable) on the inbox query.
 
-Manage (decision 106): `PATCH /api/tags/:tag` `{name}` renames the tag on every PR (match case-insensitive; a case-only change of the same tag is allowed; 409 `tag_exists` when the new name is another existing tag; 400 on an invalid name; 404 unknown). `DELETE /api/tags/:tag` removes it from every PR (204; 404 unknown). One transaction each; the reply carries the number of PRs touched.
+Manage (decision 106): `PATCH /api/tags/:tag` `{name}` renames the tag on every PR (match case-insensitive; a case-only change of the same tag is allowed; 409 `tag_exists` when the new name is another existing tag; 400 on an invalid name; 404 unknown). `DELETE /api/tags/:tag` removes it from every PR (200; 404 unknown). One transaction each; the reply carries the number of PRs touched.
 
 UI, built as `docs/designs/tags.html` (decision 101) with existing components and tokens:
 - Inbox rows: local tag chips after the native labels, overflow chip as the legend shows.
