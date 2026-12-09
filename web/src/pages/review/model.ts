@@ -7,9 +7,11 @@ import type { FileStatus } from "../../generated/FileStatus";
 import type { PrDetail } from "../../generated/PrDetail";
 import type { Reviewer } from "../../generated/Reviewer";
 import type { ReviewerState } from "../../generated/ReviewerState";
+import type { Task } from "../../generated/Task";
 import type { Thread } from "../../generated/Thread";
+import { stripDisclosure } from "./compose";
 
-export const REVIEW_TABS = ["overview", "files", "conversation", "checks"] as const;
+export const REVIEW_TABS = ["overview", "files", "conversation", "checks", "tasks"] as const;
 export type ReviewTab = (typeof REVIEW_TABS)[number];
 /** Files is the default tab (B3: the plan's "main work area"). */
 export const DEFAULT_TAB: ReviewTab = "files";
@@ -19,7 +21,43 @@ export const TAB_LABEL: Record<ReviewTab, string> = {
   files: "Files",
   conversation: "Conversation",
   checks: "Checks",
+  tasks: "Tasks",
 };
+
+/** The tabs this PR shows: Tasks only where the forge has tasks (`caps.tasks`, decision 102). */
+export const reviewTabs = (caps: Pick<PrDetail["caps"], "tasks">): ReviewTab[] =>
+  REVIEW_TABS.filter((t) => t !== "tasks" || caps.tasks);
+
+// ---- tasks (M4, spec 9) -------------------------------------------------------------------
+
+export const openTasks = (tasks: Task[]): Task[] => tasks.filter((t) => t.state === "open");
+export const resolvedTasks = (tasks: Task[]): Task[] => tasks.filter((t) => t.state !== "open");
+
+/** The comment a task hangs on, with where it sits. */
+export interface TaskComment {
+  comment: Comment;
+  /** `path:line` of a file thread; absent for a PR-level comment. */
+  where?: string;
+  /** The thread the comment belongs to, when it is in one. */
+  threadId?: string;
+}
+
+export function taskComment(d: Pick<PrDetail, "comments" | "threads">, commentId: string | undefined): TaskComment | undefined {
+  if (!commentId) return undefined;
+  const pr = d.comments.find((c) => c.id === commentId);
+  if (pr) return { comment: pr };
+  for (const t of d.threads) {
+    const comment = t.comments.find((c) => c.id === commentId);
+    if (comment) {
+      const line = t.line ?? t.originalLine;
+      return { comment, where: line != null ? `${t.path}:${line}` : t.path, threadId: t.id };
+    }
+  }
+  return undefined;
+}
+
+/** One line of a comment for a quote: whitespace collapsed, the prr footer left out. */
+export const quoteText = (c: Comment): string => `“${(c.hasDisclosure ? stripDisclosure(c.body) : c.body).replace(/\s+/g, " ").trim()}”`;
 
 // ---- files --------------------------------------------------------------------------------
 
@@ -293,7 +331,8 @@ export type TimelineItem =
   | { kind: "commits"; at: string; author: string; commits: PrDetail["commits"] }
   | { kind: "review"; at: string; author: string; state: ReviewerState; body: string }
   | { kind: "comment"; at: string; comment: Comment; replies: Comment[] }
-  | { kind: "thread"; at: string; thread: Thread };
+  | { kind: "thread"; at: string; thread: Thread }
+  | { kind: "task"; at: string; author: string; task: Task; action: "created" | "resolved" };
 
 /** PR-level comments as roots with their replies (`parentId`, Bitbucket). A reply whose parent is gone stays a root. */
 export function commentTree(comments: Comment[]): { comment: Comment; replies: Comment[] }[] {
@@ -320,6 +359,19 @@ export function commentTree(comments: Comment[]): { comment: Comment; replies: C
   }));
 }
 
+/** "Created" for every task, "resolved" for the resolved ones (a task not yet saved has no event). */
+function taskEvents(tasks: Task[]): TimelineItem[] {
+  const out: TimelineItem[] = [];
+  for (const task of tasks) {
+    if (task.id.startsWith("tmp-")) continue;
+    out.push({ kind: "task", at: task.createdAt, author: task.author.login, task, action: "created" });
+    if (task.state !== "open" && task.resolvedAt) {
+      out.push({ kind: "task", at: task.resolvedAt, author: task.resolvedBy?.login ?? task.author.login, task, action: "resolved" });
+    }
+  }
+  return out;
+}
+
 export function timeline(d: PrDetail): TimelineItem[] {
   const raw: TimelineItem[] = [
     { kind: "opened", at: d.summary.createdAt, author: d.summary.author.login, body: d.body },
@@ -331,6 +383,7 @@ export function timeline(d: PrDetail): TimelineItem[] {
     ...d.threads
       .filter((t) => t.comments.length > 0)
       .map<TimelineItem>((t) => ({ kind: "thread", at: t.comments[0]?.createdAt ?? "", thread: t })),
+    ...taskEvents(d.tasks ?? []),
   ];
   raw.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const out: TimelineItem[] = [];

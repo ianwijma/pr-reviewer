@@ -15,12 +15,17 @@ import {
   folderGroups,
   mergeLine,
   nextUnviewed,
+  openTasks,
   outdatedThreads,
   inlineThreads,
   prepareFiles,
+  quoteText,
+  reviewTabs,
   sortChecks,
   stepFile,
+  taskComment,
   testEvidence,
+  timeline,
   visibleFiles,
 } from "./model";
 
@@ -191,5 +196,54 @@ describe("commentTree", () => {
 
   it("keeps a reply whose parent is missing as a root", () => {
     expect(commentTree([c("2", "gone")]).map((n) => n.comment.id)).toEqual(["2"]);
+  });
+});
+
+describe("tasks", () => {
+  const who = (login: string) => ({ login, isBot: false, avatarUrl: null });
+  const t = (id: string, over: Record<string, unknown> = {}) =>
+    ({ id, body: `task ${id}`, state: "open", author: who("ann"), createdAt: "2026-01-02T00:00:00Z", ...over }) as never;
+  const detail = (tasks: unknown[]) =>
+    ({
+      summary: { createdAt: "2026-01-01T00:00:00Z", author: who("ann") },
+      body: "",
+      commits: [],
+      reviews: [],
+      comments: [],
+      threads: [],
+      tasks,
+    }) as never;
+
+  it("shows the Tasks tab only where the forge has tasks", () => {
+    expect(reviewTabs({ tasks: true })).toEqual(["overview", "files", "conversation", "checks", "tasks"]);
+    expect(reviewTabs({ tasks: false })).toEqual(["overview", "files", "conversation", "checks"]);
+  });
+
+  it("puts a created event for every task and a resolved event for resolved ones into the timeline", () => {
+    const items = timeline(
+      detail([
+        t("1"),
+        t("2", { state: "resolved", resolvedBy: who("bob"), resolvedAt: "2026-01-03T00:00:00Z", createdAt: "2026-01-01T12:00:00Z" }),
+      ]),
+    ).flatMap((i) => (i.kind === "task" ? [`${i.action}:${i.task.id}:${i.author}`] : []));
+    expect(items).toEqual(["created:2:ann", "created:1:ann", "resolved:2:bob"]);
+  });
+
+  it("leaves a task that is not saved yet out of the timeline", () => {
+    expect(timeline(detail([t("tmp-1")])).some((i) => i.kind === "task")).toBe(false);
+  });
+
+  it("counts open tasks and finds the comment a task hangs on", () => {
+    expect(openTasks([t("1"), t("2", { state: "resolved" })]).map((x) => x.id)).toEqual(["1"]);
+    const c = { id: "c1", body: "Round per day,\n  not per month", hasDisclosure: false } as never;
+    const d = {
+      comments: [{ id: "p1" }],
+      threads: [{ id: "th", path: "a/b.ts", line: 8, comments: [c] }],
+    } as never;
+    expect(taskComment(d, "c1")).toMatchObject({ where: "a/b.ts:8", threadId: "th" });
+    expect(taskComment(d, "p1")).toMatchObject({ comment: { id: "p1" } });
+    expect(taskComment(d, "p1")?.where).toBeUndefined();
+    expect(taskComment(d, "gone")).toBeUndefined();
+    expect(quoteText(c)).toBe("“Round per day, not per month”");
   });
 });

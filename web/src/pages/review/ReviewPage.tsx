@@ -13,7 +13,7 @@ import { useMetrics } from "../../metrics/useMetrics";
 import { useNow } from "../../shell/time";
 import { ChecksTab } from "./ChecksTab";
 import { ConversationTab } from "./ConversationTab";
-import { ReviewWriteContext, runFocusOp } from "./context";
+import { ReviewWriteContext, currentTarget, runFocusOp } from "./context";
 import { FilesTab, type FilesActions } from "./FilesTab";
 import { Header } from "./Header";
 import {
@@ -26,12 +26,14 @@ import {
   isViewed,
   nextUnviewed,
   prepareFiles,
+  reviewTabs,
   stepFile,
   treeOrder,
   visibleFiles,
   type ReviewTab,
 } from "./model";
 import { useLazyPatches } from "./lazyPatches";
+import { TasksTab, type TaskRequest, type TasksActions } from "./TasksTab";
 import { OverviewTab } from "./OverviewTab";
 import { DraftTray } from "./DraftTray";
 import { StaleDrafts } from "./StaleDrafts";
@@ -101,7 +103,7 @@ export function ReviewPage({ prKey }: { prKey: string }) {
 function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { tab?: unknown };
-  const tab: ReviewTab = REVIEW_TABS.find((t) => t === search.tab) ?? DEFAULT_TAB;
+  const tab: ReviewTab = reviewTabs(detail.caps).find((t) => t === search.tab) ?? DEFAULT_TAB;
   const now = useNow(60_000);
   const metrics = useMetrics(prKey);
   const diffRef = useRef<DiffViewHandle>(null);
@@ -209,7 +211,21 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   // ---- comments (M3) ------------------------------------------------------------------------
   const writes = useCommentWrites(prKey);
   const disclosureNote = appState.data?.disclosureNote ?? DEFAULT_DISCLOSURE;
-  const writeCtx = useMemo(() => ({ prKey, writes, disclosureNote }), [prKey, writes, disclosureNote]);
+  // Tasks (M4, Bitbucket only): a request opens the new-task form on the Tasks tab (g t, New task, a comment's Create task).
+  const hasTasks = detail.caps.tasks;
+  const [taskRequest, setTaskRequest] = useState<TaskRequest | null>(null);
+  const tasksActions = useRef<TasksActions>(null);
+  const requestRef = useRef<(commentId?: string) => void>(() => undefined);
+  requestRef.current = (commentId) => {
+    setTaskRequest((r) => ({ token: (r?.token ?? 0) + 1, commentId }));
+    setTab("tasks");
+  };
+  const requestTask = useMemo(() => (commentId?: string) => requestRef.current(commentId), []);
+  const clearTaskRequest = useMemo(() => () => setTaskRequest(null), []);
+  const writeCtx = useMemo(
+    () => ({ prKey, writes, disclosureNote, createTask: hasTasks ? (id: string) => requestTask(id) : undefined }),
+    [prKey, writes, disclosureNote, hasTasks, requestTask],
+  );
   const filesActions = useRef<FilesActions>(null);
   const [prCommentToken, setPrCommentToken] = useState(0);
   const commentOnPr = () => {
@@ -219,7 +235,9 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
 
   // ---- keys (B19) ---------------------------------------------------------------------------
   const inFiles = tab === "files";
+  const inTasks = tab === "tasks";
   const moveHunk = (delta: 1 | -1) => {
+    if (inTasks) return tasksActions.current?.move(delta);
     if (!inFiles || hunkCount === 0) return;
     const next = Math.max(0, Math.min(hunkCount - 1, hunkIndex + delta));
     setHunkIndex(next);
@@ -255,7 +273,9 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     "review.hunk-prev": () => moveHunk(-1),
     "review.file-next": () => moveFile(1),
     "review.file-prev": () => moveFile(-1),
-    ...Object.fromEntries(REVIEW_TABS.map((t, i) => [`review.tab.${i + 1}`, () => setTab(t)])),
+    ...Object.fromEntries(REVIEW_TABS.map((t, i) => [`review.tab.${i + 1}`, () => (t !== "tasks" || hasTasks) && setTab(t)])),
+    // `g t`: a task on the focused comment, else on the PR (Bitbucket only, decision 105).
+    "review.task-new": () => hasTasks && (currentTarget("task")?.task ?? requestTask)(),
     "review.viewed": () => inFiles && viewedNext(),
     "review.interdiff": toggleRange,
     "review.layout": () => inFiles && update({ diffLayout: layout === "unified" ? "split" : "unified" }),
@@ -273,8 +293,8 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     "review.comment-pr": commentOnPr,
     "review.suggest": () => inFiles && filesActions.current?.suggest(),
     "review.reply": () => runFocusOp("reply"),
-    "review.resolve": () => runFocusOp("resolve"),
-    "review.edit": () => runFocusOp("edit"),
+    "review.resolve": () => (inTasks ? tasksActions.current?.toggle() : runFocusOp("resolve")),
+    "review.edit": () => (inTasks ? tasksActions.current?.edit() : runFocusOp("edit")),
   });
 
   const filesState = active.isError && !resp ? "error" : !resp ? "loading" : "ready";
@@ -297,6 +317,9 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
       />
       {tab === "overview" && <OverviewTab detail={detail} now={now} />}
       {tab === "conversation" && <ConversationTab detail={detail} now={now} onTab={setTab} focusToken={prCommentToken} />}
+      {tab === "tasks" && (
+        <TasksTab detail={detail} prKey={prKey} now={now} onTab={setTab} request={taskRequest} onRequestHandled={clearTaskRequest} actionsRef={tasksActions} />
+      )}
       {tab === "checks" && (
         <ChecksTab
           detail={detail}

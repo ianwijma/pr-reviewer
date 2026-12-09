@@ -15,6 +15,7 @@ const hint = (id: string) => displayKeys(shortcutById(id)?.keys ?? "");
 export function HintBar() {
   const review = useRouterState({ select: (s) => s.location.pathname.startsWith("/pr/") });
   const audit = useRouterState({ select: (s) => s.location.pathname.startsWith("/audit") });
+  const tasks = useRouterState({ select: (s) => (s.location.search as { tab?: unknown }).tab === "tasks" });
   return (
     <footer className="hintbar" data-prr="app.hintbar">
       {audit ? (
@@ -22,6 +23,13 @@ export function HintBar() {
           <Item keys={`${hint("audit.next")} ${hint("audit.prev")}`} label="move" />
           <Item keys="⏎" label="open PR" />
           <Item keys="/" label="filter" />
+        </>
+      ) : review && tasks ? (
+        <>
+          <Item keys={`${hint("review.hunk-next")} ${hint("review.hunk-prev")}`} label="move" />
+          <Item keys={hint("review.resolve")} label="resolve or reopen" />
+          <Item keys={hint("review.edit")} label="edit" />
+          <Item keys={hint("review.task-new")} label="new task" />
         </>
       ) : review ? (
         <>

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useReviewWrite } from "./context";
 import { initials } from "./model";
 
 export function Avatar({ login, mine = false, bot = false, prr }: { login: string; mine?: boolean; bot?: boolean; prr: string }) {
@@ -109,6 +110,18 @@ export function ActionLink({ prr, onClick, children }: { prr: string; onClick: (
     >
       {children}
     </a>
+  );
+}
+
+/** "Create task" in a comment's actions (Bitbucket only): opens the new-task form on the Tasks tab, linked to the comment. */
+export function CreateTaskButton({ commentId, prr }: { commentId: string; prr: string }) {
+  const rw = useReviewWrite();
+  if (!rw?.createTask) return null;
+  const create = rw.createTask;
+  return (
+    <button type="button" className="btn sm ghost" data-ui="button" data-variant="ghost" data-size="sm" onClick={() => create(commentId)} data-prr={prr}>
+      Create task <span className="kbd" data-ui="keycap" data-prr={`${prr}.key`}>g t</span>
+    </button>
   );
 }
 

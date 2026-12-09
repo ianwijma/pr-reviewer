@@ -912,6 +912,98 @@ describe("Bitbucket (M4 step 12)", () => {
   });
 });
 
+describe("Tasks (M4 step 16)", () => {
+  const bbCaps = {
+    viewedFiles: false, pendingReview: false, suggestions: false, labels: false, reactions: false, tasks: true,
+    reopen: false, fileComments: false, crossRepoSearch: false, autoMerge: false, updateBranch: false,
+    prCommentReplies: true, mergeQueue: false, atomicReview: false,
+  };
+  const person = (login: string) => ({ login, isBot: false, avatarUrl: null });
+  const tasks = [
+    { id: "1", body: "Round annual plans per day", state: "open" as const, author: person("octo"), createdAt: iso(3_000_000), commentId: "c1" },
+    { id: "2", body: "Add a renewal-day test", state: "open" as const, author: person("octo"), createdAt: iso(2_000_000) },
+    { id: "3", body: "Rebase on main", state: "resolved" as const, author: person("octo"), createdAt: iso(9_000_000), resolvedBy: person("octo"), resolvedAt: iso(1_000_000) },
+  ];
+  const bb = (over: Partial<PrDetail> = {}): Partial<PrDetail> => ({
+    summary: { ...PR, ref: { ...PR.ref, forge: "bitbucket" } },
+    caps: bbCaps,
+    threads: [],
+    tasks,
+    taskCount: 2,
+    ...over,
+  });
+  const tasksPath = `/pr/${encodeURIComponent(KEY)}?tab=tasks`;
+
+  it("adds a fifth Tasks tab with the open count as badge", async () => {
+    renderReview({ detail: bb(), files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.tabs.tab").map((t) => t.getAttribute("data-tab"))).toEqual(["overview", "files", "conversation", "checks", "tasks"]);
+    const badge = tabEl("Tasks").querySelector('[data-prr="review.tabs.tab.count"]')!;
+    expect(badge.textContent).toBe("2");
+    expect(badge.getAttribute("data-tone")).toBe("warn");
+    expect(tabEl("Tasks").querySelector('[data-prr="review.tabs.tab.key"]')?.textContent).toBe("5");
+  });
+
+  it("has no badge at zero open tasks", async () => {
+    renderReview({ detail: bb({ tasks: [], taskCount: 0 }), files: [file("src/a.ts")] });
+    await loaded();
+    expect(tabEl("Tasks").querySelector('[data-prr="review.tabs.tab.count"]')).toBeNull();
+  });
+
+  it("5 opens the tab and lists the tasks", async () => {
+    renderReview({ detail: bb(), files: [file("src/a.ts")] });
+    await loaded();
+    press("5");
+    await waitFor(() => expect(currentTab()).toBe("tasks"));
+    expect(q("review.tasks.item")).toHaveLength(3);
+    expect(q("review.tasks.header.open")[0]?.textContent).toBe("2 open");
+  });
+
+  it("g t opens the new-task form on the Tasks tab, on the PR when no comment is focused", async () => {
+    renderReview({ detail: bb(), files: [file("src/a.ts")] });
+    await loaded();
+    press("g");
+    press("t");
+    await waitFor(() => expect(currentTab()).toBe("tasks"));
+    await waitFor(() => expect(q("review.tasks.composer")).toHaveLength(1));
+    expect(q("review.tasks.composer.header.kind")[0]?.textContent).toBe("On the PR");
+  });
+
+  it("Create task on a PR comment opens the form linked to that comment", async () => {
+    renderReview({ detail: bb({ comments: [comment("c1", "Looks good overall", 3_000_000)] }), path: `/pr/${encodeURIComponent(KEY)}?tab=conversation`, files: [file("src/a.ts")] });
+    await loaded();
+    fireEvent.click(q("review.conversation.comment.actions.task")[0]!);
+    await waitFor(() => expect(currentTab()).toBe("tasks"));
+    await waitFor(() => expect(q("review.tasks.composer.header.kind")[0]?.textContent).toBe("On comment"));
+    expect(q("review.tasks.composer.context.text")[0]?.textContent).toContain("“Looks good overall”");
+  });
+
+  it("the Conversation timeline shows task events (created, resolved)", async () => {
+    renderReview({ detail: bb(), path: `/pr/${encodeURIComponent(KEY)}?tab=conversation`, files: [file("src/a.ts")] });
+    await loaded();
+    const events = q("review.conversation.event.text").map((e) => e.textContent);
+    expect(events.filter((t) => t === "created task")).toHaveLength(3);
+    expect(events.filter((t) => t === "resolved task")).toHaveLength(1);
+    expect(q("review.conversation.event.task").map((e) => e.textContent)).toContain("“Rebase on main”");
+    expect(q("review.conversation.event.kind").map((e) => e.textContent).sort()).toEqual(["On comment", "On the PR", "On the PR"]);
+  });
+
+  it("on GitHub there is no Tasks tab, no key, no Create task and the URL falls back to Files", async () => {
+    renderReview({ path: tasksPath, files: [file("src/a.ts")] });
+    await loaded();
+    expect(q("review.tabs.tab").map((t) => t.getAttribute("data-tab"))).toEqual(["overview", "files", "conversation", "checks"]);
+    expect(currentTab()).toBe("files");
+    press("5");
+    press("g");
+    press("t");
+    expect(currentTab()).toBe("files");
+    expect(q("review.tasks")).toHaveLength(0);
+    press("3");
+    await waitFor(() => expect(currentTab()).toBe("conversation"));
+    expect(q("review.conversation.comment.actions.task")).toHaveLength(0);
+  });
+});
+
 describe("hooks", () => {
   it.each(["files", "overview", "conversation", "checks"])("every element of the %s tab carries a data-prr hook", async (tab) => {
     const { utils } = renderReview({ path: `/pr/${encodeURIComponent(KEY)}?tab=${tab}`, detail: { myLastReviewSha: "old2222" } });

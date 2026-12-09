@@ -35,6 +35,8 @@ export interface ReviewWrite {
   writes: CommentWrites;
   /** Footer the server appends to everything prr posts. */
   disclosureNote: string;
+  /** Open the new-task form on the Tasks tab, linked to this comment. Absent where there are no tasks (`caps.tasks`). */
+  createTask?: (commentId: string) => void;
 }
 
 export const ReviewWriteContext = createContext<ReviewWrite | null>(null);
@@ -45,6 +47,8 @@ export interface FocusOps {
   reply?: () => void;
   resolve?: () => void;
   edit?: () => void;
+  /** `g t`: a task on this comment. */
+  task?: () => void;
 }
 
 interface Entry {

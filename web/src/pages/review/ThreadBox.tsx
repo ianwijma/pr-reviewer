@@ -8,7 +8,7 @@ import { Composer } from "./Composer";
 import { useFocusTarget, useReviewWrite } from "./context";
 import { Markdown } from "./Markdown";
 import { originalLine } from "./model";
-import { Avatar } from "./parts";
+import { Avatar, CreateTaskButton } from "./parts";
 
 function CommentBody({ c, prr, now }: { c: Comment; prr: string; now: number }) {
   const ops = useCommentOps(c, prr);
@@ -88,7 +88,11 @@ export function ThreadBox({
     setOpen(true);
     setReplying(true);
   };
-  const focus = useFocusTarget(`thread:${thread.id}`, rw ? { reply: startReply, resolve: () => void toggleResolved() } : {});
+  const createTask = rw?.createTask;
+  const focus = useFocusTarget(
+    `thread:${thread.id}`,
+    rw ? { reply: startReply, resolve: () => void toggleResolved(), ...(createTask && first ? { task: () => createTask(first.id) } : {}) } : {},
+  );
 
   return (
     <div
@@ -159,6 +163,7 @@ export function ThreadBox({
               <button type="button" className="btn sm" data-ui="button" data-size="sm" disabled={resolving} onClick={() => void toggleResolved()} data-prr={`${prr}.footer.resolve`}>
                 {thread.resolved ? "Unresolve" : "Resolve"} <span className="kbd" data-ui="keycap" data-prr={`${prr}.footer.resolve.key`}>⇧X</span>
               </button>
+              {first && <CreateTaskButton commentId={first.id} prr={`${prr}.footer.task`} />}
               <span className="spacer flex-1" data-prr={`${prr}.footer.spacer`} />
             </div>
           )}

@@ -9,7 +9,7 @@ import { Composer } from "./Composer";
 import { useFocusTarget, useReviewWrite } from "./context";
 import { Markdown } from "./Markdown";
 import { conversationCount, shortSha, timeline, type ReviewTab, type TimelineItem } from "./model";
-import { ActionLink, Avatar } from "./parts";
+import { ActionLink, Avatar, CreateTaskButton } from "./parts";
 import { ThreadBox } from "./ThreadBox";
 
 const REVIEW_CHIP: Record<ReviewerState, { text: string; tone: string }> = {
@@ -80,6 +80,7 @@ function CommitList({ commits, headSha }: { commits: PrDetail["commits"]; headSh
 /** One reply under a PR-level comment (Bitbucket, decision 96). */
 function PrReply({ c, now }: { c: Comment; now: number }) {
   const ops = useCommentOps(c, "review.conversation.reply.actions");
+  const rw = useReviewWrite();
   return (
     <div className="box" data-ui="inline-comment" data-reply="" data-comment-id={c.id} data-prr="review.conversation.reply">
       <div className="flex items-center gap-1.5" data-prr="review.conversation.reply.head">
@@ -98,7 +99,12 @@ function PrReply({ c, now }: { c: Comment; now: number }) {
         </>
       )}
       {ops.error}
-      {ops.actions && !ops.editing && <div className="acts" data-prr="review.conversation.reply.actions">{ops.actions}</div>}
+      {!ops.editing && (ops.actions || rw?.createTask) && (
+        <div className="acts" data-prr="review.conversation.reply.actions">
+          {ops.actions}
+          <CreateTaskButton commentId={c.id} prr="review.conversation.reply.actions.task" />
+        </div>
+      )}
     </div>
   );
 }
@@ -124,7 +130,11 @@ function PrComment({
   const rw = useReviewWrite();
   const [replying, setReplying] = useState(false);
   const native = nativeReplies && !!rw;
-  const focus = useFocusTarget(`comment:${c.id}`, native ? { reply: () => setReplying(true) } : {});
+  const createTask = rw?.createTask;
+  const focus = useFocusTarget(`comment:${c.id}`, {
+    ...(native ? { reply: () => setReplying(true) } : {}),
+    ...(createTask ? { task: () => createTask(c.id) } : {}),
+  });
   return (
     <Event
       lane={<Avatar login={c.author.login} mine={c.isMine} bot={c.author.isBot} prr="review.conversation.event.avatar" />}
@@ -189,6 +199,7 @@ function PrComment({
               </button>
             )}
             {ops.actions}
+            <CreateTaskButton commentId={c.id} prr="review.conversation.comment.actions.task" />
           </div>
         )}
       </div>
@@ -304,6 +315,23 @@ function Item({
     }
     case "comment":
       return <PrComment item={item} now={now} nativeReplies={detail.caps.prCommentReplies} onReply={onReplyPr} />;
+    case "task":
+      return (
+        <Event
+          lane={<span className="ic" data-ui="tick" data-prr="review.conversation.event.icon">{item.action === "created" ? "+" : "✓"}</span>}
+          head={
+            <>
+              <b data-prr="review.conversation.event.author">{item.author === detail.viewer ? "you" : item.author}</b>
+              <span data-text="secondary" data-prr="review.conversation.event.text">{item.action === "created" ? "created task" : "resolved task"}</span>
+              <span data-prr="review.conversation.event.task">“{item.task.body}”</span>
+              {item.action === "created" && (
+                <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="review.conversation.event.kind">{item.task.commentId ? "On comment" : "On the PR"}</span>
+              )}
+              <Time at={item.at} now={now} />
+            </>
+          }
+        />
+      );
     case "thread": {
       const t = item.thread;
       const first = t.comments[0];

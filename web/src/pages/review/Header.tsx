@@ -5,9 +5,10 @@ import {
   ciHeadline,
   conversationCount,
   mergeLine,
+  openTasks,
   REVIEWER_LABEL,
   reviewerName,
-  REVIEW_TABS,
+  reviewTabs,
   TAB_LABEL,
   type ReviewTab,
 } from "./model";
@@ -21,7 +22,7 @@ const STATE_CHIP = {
   closed: { text: "Closed", tone: "high" },
 } as const;
 
-const TAB_KEY: Record<ReviewTab, string> = { overview: "1", files: "2", conversation: "3", checks: "4" };
+const TAB_KEY: Record<ReviewTab, string> = { overview: "1", files: "2", conversation: "3", checks: "4", tasks: "5" };
 
 export interface HeaderProps {
   detail: PrDetail;
@@ -105,7 +106,7 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
         <span className="chip ai" data-ui="chip" data-tone="ai" data-disabled="" title="AI review comes in a later version" data-prr="review.header.ai-status">AI review · not started</span>
       </div>
       <nav className="tabs" aria-label="PR tabs" data-prr="review.tabs">
-        {REVIEW_TABS.map((t) => (
+        {reviewTabs(detail.caps).map((t) => (
           <a
             key={t}
             href={tabHref(t)}
@@ -122,6 +123,9 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
             <span data-prr="review.tabs.tab.label">{TAB_LABEL[t]}</span>
             {t === "files" && <span className="chip" data-ui="chip" data-prr="review.tabs.tab.count">{detail.changedFiles}</span>}
             {t === "conversation" && <span className="chip" data-ui="chip" data-prr="review.tabs.tab.count">{conversationCount(detail)}</span>}
+            {t === "tasks" && openTasks(detail.tasks).length > 0 && (
+              <span className="chip warn" data-ui="chip" data-tone="warn" title={`${openTasks(detail.tasks).length} open tasks`} data-prr="review.tabs.tab.count">{openTasks(detail.tasks).length}</span>
+            )}
             <span className="kbd" data-ui="keycap" data-prr="review.tabs.tab.key">{TAB_KEY[t]}</span>
           </a>
         ))}
