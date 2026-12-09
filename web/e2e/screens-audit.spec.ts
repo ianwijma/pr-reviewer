@@ -3,9 +3,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { FAKE_TOKEN, openApp, origin } from "./support";
 
-// Audit log screen. The fake GitHub run has no writes, so the real server answers with an empty log;
-// the screenshot test routes /api/audit in the browser (nothing is written anywhere).
+// Audit log screen. It runs after review.spec.ts, whose writes (against the fake GitHub) are logged,
+// so the real log has rows; the empty state is checked with /api/audit routed in the browser.
+// The file name sorts after flow.spec.ts on purpose: the flow spec needs a server with no account yet.
 test.describe.configure({ mode: "serial" });
+
+test("audit log lists the writes of the review run", async ({ browser }) => {
+  const { context, page, w } = await openApp(browser);
+  await page.goto("/audit");
+  await expect(page.locator('[data-prr="audit.header.title"]')).toHaveText("Audit log");
+  const rows = page.locator('[data-prr="audit.table.row"]');
+  await expect(rows.first()).toBeVisible();
+  await expect(page.locator('[data-prr="audit.header.count"]')).toHaveText(`${await rows.count()} entries`);
+  expect(w.consoleErrors).toEqual([]);
+  await context.close();
+});
 
 const api = (page: Page, method: "POST" | "PUT", url: string, data: unknown) =>
   page.request.fetch(`${origin()}${url}`, { method, data, headers: { Origin: origin() } });
@@ -20,6 +32,7 @@ const connect = async (page: Page) => {
 test("audit log shows the empty state", async ({ browser }) => {
   const { context, page, w } = await openApp(browser);
   await connect(page);
+  await page.route("**/api/audit*", (route) => route.fulfill({ json: { entries: [], total: 0 } }));
   await page.goto("/audit");
   await expect(page.locator('[data-prr="audit.header.title"]')).toHaveText("Audit log");
   await expect(page.locator('[data-prr="audit.header.count"]')).toHaveText("0 entries");
