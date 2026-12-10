@@ -31,7 +31,9 @@ export const baseSettings: Settings = {
   diffContinuous: false,
   hideNoise: true,
   hideWhitespace: false,
+  fileOrder: "concern",
   ai: baseAi,
+  risk: { repos: {} },
 };
 
 export const baseState: AppState = {

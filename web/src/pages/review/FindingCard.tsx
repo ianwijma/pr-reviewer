@@ -51,6 +51,28 @@ export function VerifiedMark({ verified, prr }: { verified?: Verdict; prr: strin
   return null;
 }
 
+/** The verify pass's evidence under the mark (decision 143): secondary text, 2 lines, full text in the title. */
+export function VerifyNote({ note, prr }: { note?: string; prr: string }) {
+  if (!note) return null;
+  return (
+    <div
+      data-text="secondary"
+      title={note}
+      style={{
+        fontSize: 11.5,
+        display: "-webkit-box",
+        WebkitLineClamp: 2,
+        WebkitBoxOrient: "vertical",
+        overflow: "hidden",
+        overflowWrap: "anywhere",
+      }}
+      data-prr={prr}
+    >
+      {note}
+    </div>
+  );
+}
+
 /** The outdated warning before an accept (decision 118): the accept waits for "Accept anyway". */
 function OutdatedConfirm({ f, a, prr }: { f: FindingItem; a: FindingActions; prr: string }) {
   return (
@@ -167,6 +189,7 @@ export function FindingCard({ f, actions, current, alt, onSelect, onAsk }: Findi
         <span className="spacer" style={{ flex: 1 }} data-prr={`${prr}.spacer`} />
         <VerifiedMark verified={f.verified} prr={`${prr}.verified`} />
       </div>
+      <VerifyNote note={f.verifyNote} prr={`${prr}.verify-note`} />
       <div className="t" data-prr={`${prr}.title`}>{f.title}</div>
       <div className="mono" data-text="secondary" style={{ fontSize: 11.5, overflowWrap: "anywhere" }} data-prr={`${prr}.location`}>{findingLocation(f)}</div>
       <div className="why" data-text="secondary" data-prr={`${prr}.body`}>{shortBody(f.body)}</div>

@@ -206,9 +206,10 @@ export function riskTitle(risk: PrSummary["risk"]): string {
   return risk.pathsKnown ? text : `${text}. Files not loaded yet`;
 }
 
-/** The PR `Space` opens: first in the list not reviewed at its current head and not a draft. */
+/** The PR `Space` opens: first in the list not reviewed at its current head, not a draft, not mine (decision 146). */
 export function nextReviewable(prs: ReadonlyArray<PrSummary>): PrSummary | undefined {
-  return prs.find((p) => p.myState !== "reviewed" && !p.draft);
+  // "Mine" section membership is how the server marks PRs I authored.
+  return prs.find((p) => p.myState !== "reviewed" && !p.draft && !p.sections.includes("mine"));
 }
 
 export function sectionCounts(prs: ReadonlyArray<PrSummary>): Record<Section, number> {

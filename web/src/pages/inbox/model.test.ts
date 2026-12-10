@@ -29,10 +29,15 @@ describe("risk sort, filter and next reviewable", () => {
   it("score desc, then older first, unknown last", () => expect(keys(sortPrs(prs, "risk"))).toEqual([3, 2, 1, 4]));
   it("risk filter keeps one tier and drops unscored PRs", () =>
     expect(keys(filterPrs(prs, { ...NO_FILTERS, risk: "high" }, NOW))).toEqual([2, 3]));
-  it("next reviewable skips reviewed PRs and drafts", () => {
-    const list = [makePr(1, { myState: "reviewed" }), makePr(2, { draft: true }), makePr(3, { myState: "changedSinceReview" })];
+  it("next reviewable skips reviewed PRs, drafts and my own PRs", () => {
+    const list = [
+      makePr(1, { myState: "reviewed" }),
+      makePr(2, { draft: true }),
+      makePr(5, { section: "mine" }),
+      makePr(3, { myState: "changedSinceReview" }),
+    ];
     expect(nextReviewable(list)?.ref.number).toBe(3);
-    expect(nextReviewable([list[0]!, list[1]!])).toBeUndefined();
+    expect(nextReviewable(list.slice(0, 3))).toBeUndefined();
   });
 });
 

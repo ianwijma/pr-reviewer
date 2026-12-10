@@ -99,5 +99,16 @@ test("@shots m6 light: inbox, overview, files with findings, submit dialog, sett
   await expect(q(p, "settings.ai.engine.item").first()).toBeVisible();
   await shot(p, "settings-ai");
 
+  // 6. Settings > Repos (watched repo row; path rules live there after M6)
+  await p.goto("/settings/repos");
+  await expect(q(p, "settings.content")).toHaveAttribute("data-tab", "repos");
+  await expect(q(p, "settings.repos.watched.item").first()).toBeVisible({ timeout: 15_000 });
+  await shot(p, "settings-repos");
+
+  // 7. Settings > Review
+  await p.goto("/settings/review");
+  await expect(q(p, "settings.content")).toHaveAttribute("data-tab", "review");
+  await shot(p, "settings-review");
+
   await ctx.context.close();
 });
