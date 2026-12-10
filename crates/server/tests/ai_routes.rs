@@ -916,6 +916,50 @@ async fn idle_chat_context_dirs_are_swept_after_seven_days() {
 }
 
 #[tokio::test]
+async fn chat_context_dir_of_a_running_turn_survives_a_new_head() {
+    let hx = Hx::new("ok", "ok").await;
+    let s1 = hx
+        .ask(
+            json!({ "text": "what does this do?", "engine": "claude-code" }),
+            2,
+        )
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+    let ctx = PathBuf::from(s1["session"]["contextDir"].as_str().unwrap());
+    // A turn of this session is still queued.
+    let live = hx
+        .db
+        .insert_run(prr_core::ai::NewRun {
+            pr_key: KEY.into(),
+            head_sha: "head-1".into(),
+            engine: EngineId::ClaudeCode,
+            model: None,
+            kind: prr_core::ai::RunKind::Chat,
+            priority: 0,
+            chat_session_id: Some(sid),
+            retry_of: None,
+            handed_over_from: None,
+            now: Timestamp::now(),
+        })
+        .await
+        .unwrap();
+    hx.set_head("head-2");
+    let (s, _) = hx.get(&format!("/api/prs/{}", enc(KEY))).await;
+    assert_eq!(s, 200);
+    assert!(ctx.is_dir(), "dir of a live turn must stay");
+    assert!(!hx.session(sid).await["session"]["contextDir"].is_null());
+    // Once the turn ended, the next refresh deletes it.
+    hx.db
+        .set_run_cancelled(live.id, None, None, Timestamp::now())
+        .await
+        .unwrap();
+    let (s, _) = hx.get(&format!("/api/prs/{}", enc(KEY))).await;
+    assert_eq!(s, 200);
+    assert!(!ctx.exists());
+    assert!(hx.session(sid).await["session"]["contextDir"].is_null());
+}
+
+#[tokio::test]
 async fn chat_context_dir_is_deleted_when_the_pr_gets_a_new_head() {
     let hx = Hx::new("ok", "ok").await;
     let s1 = hx

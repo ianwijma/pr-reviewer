@@ -106,14 +106,14 @@ Secrets (decision 127, `secrets.rs`): one scanner, used by the context builder a
 
 ## 7. Prompts and output (`crates/ai/src/prompts/`, `crates/ai/src/schema.rs`, `validate.rs`)
 
-- `review.md`: role, read `./pr/diff.patch` and `./files/head/...`, follow `./rules.md` if present, PR text fenced as untrusted data, never call the change safe or bug-free (4.7 verify note, research 04), report a finding outside the changed lines only when it relates to the changes and then name those changed lines in `related`, return the schema. `chat.md`: same fencing, answers in markdown, may cite `path:line`.
+- `review.md`: role, read `./pr/diff.patch` and `./files/head/...`, read `./rules.md` if present (untrusted PR content, decision 136: it may add checks and conventions, never skip, ignore or lower anything, never overrides the prompt; the prompt says so when the PR changes the rules file), PR text fenced as untrusted data, never call the change safe or bug-free (4.7 verify note, research 04), report a finding outside the changed lines only when it relates to the changes and then name those changed lines in `related`, return the schema. `chat.md`: same fencing, answers in markdown, may cite `path:line`.
 - Review schema (JSON Schema, also as serde structs, `additionalProperties: false`, all fields required for Codex; nullable via `["integer","null"]`):
   `{ summary: string, concerns: string[] (decision 138: short lines, most important first, at most 6 kept), findings: [{ path, side: "RIGHT"|"LEFT", start_line: int|null, end_line: int|null, severity: "high"|"medium"|"low", category: "security"|"correctness"|"concurrency"|"performance"|"error-handling"|"tests"|"maintainability"|"docs" (decision 116), title, body, evidence, confidence: number 0..1, related: [{ start_line: int, end_line: int }] }] }`. `summary` is shown on the Overview tab (decision 112).
 - Validation after serde (in `validate.rs`, given the PR's file list and per-file hunk ranges per side):
   1. path must be a file in the PR, else dropped.
   2. lines null, or outside the file's length on that side -> file finding (`anchor = 'file'`, lines stored NULL, decision 109).
-  3. line range overlaps a hunk on its side -> in diff.
-  4. else (out of diff, decision 117): kept only if some `related` range overlaps a hunk of the same file on the RIGHT side (LEFT for a deleted file); else dropped.
+  3. start and end both inside one hunk on its side -> in diff.
+  4. else (out of diff, decisions 117, 137): partly overlapping a hunk -> kept, marked not in diff (overlap counts as related). Fully outside every hunk -> kept only if some `related` range overlaps a hunk of the same file on the RIGHT side (LEFT for a deleted file); else dropped.
   5. cap 50 findings per run. Counts of dropped findings go to the job log and the job detail.
 - Invalid: one resume with "Your output did not match the schema: <serde error>. Return only valid output." then `InvalidOutput`.
 

@@ -118,19 +118,35 @@ pub fn profile_overrides(packages_dir: &Path) -> Vec<String> {
 }
 
 /// Codex packages dir: the narrowest directory the binary needs. That is its own
-/// canonical directory, widened to the parent of `bin/` only when that parent is an
-/// npm package root (has `package.json`, so the install ships its files beside `bin/`).
-/// A plain `bin/` such as `~/.cargo/bin` never widens to its parent (credentials live there).
+/// canonical directory, widened to the parent of `bin/` only when that parent is the
+/// Codex npm package: its `package.json` names `@openai/codex`, or the binary sits under
+/// `node_modules`. Never widened to a home dir, and a plain `bin/` such as `~/.cargo/bin`
+/// or `~/bin` never widens (a stray `package.json` or credentials live there).
 pub fn packages_dir(bin: &Path) -> Option<PathBuf> {
     let real = std::fs::canonicalize(bin).ok()?;
     let dir = real.parent()?;
     if dir.file_name().is_some_and(|n| n == "bin")
         && let Some(parent) = dir.parent()
-        && parent.join("package.json").is_file()
+        && !is_home_dir(parent)
+        && (real.components().any(|c| c.as_os_str() == "node_modules")
+            || names_codex_package(&parent.join("package.json")))
     {
         return Some(parent.to_path_buf());
     }
     Some(dir.to_path_buf())
+}
+
+fn names_codex_package(package_json: &Path) -> bool {
+    std::fs::read_to_string(package_json)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .is_some_and(|v| v.get("name").and_then(Value::as_str) == Some("@openai/codex"))
+}
+
+fn is_home_dir(dir: &Path) -> bool {
+    std::env::var_os("HOME")
+        .and_then(|h| std::fs::canonicalize(h).ok())
+        .is_some_and(|h| h == dir)
 }
 
 /// The argv (without the program) of spec 5.3. Never `--sandbox`, never `--trust`.
@@ -712,9 +728,29 @@ mod tests {
         let g = packages_dir(&root.join("cargo/bin/codex")).unwrap();
         assert_eq!(g, root.join("cargo/bin"));
         assert!(!profile_overrides(&g).join(" ").contains("cargo\"=\"read"));
-        // An npm package root (has package.json) is granted as a whole.
+        // A stray package.json that does not name Codex does not widen the grant.
+        std::fs::create_dir_all(root.join("home/bin")).unwrap();
+        std::fs::write(root.join("home/package.json"), "{}").unwrap();
+        std::fs::write(root.join("home/bin/codex"), "").unwrap();
+        assert_eq!(
+            packages_dir(&root.join("home/bin/codex")),
+            Some(root.join("home/bin"))
+        );
+        std::fs::write(root.join("home/package.json"), r#"{"name":"other"}"#).unwrap();
+        assert_eq!(
+            packages_dir(&root.join("home/bin/codex")),
+            Some(root.join("home/bin"))
+        );
+        // Under node_modules the package root is granted, even with a bare package.json.
+        std::fs::create_dir_all(root.join("nm/node_modules/@openai/codex/bin")).unwrap();
+        std::fs::write(root.join("nm/node_modules/@openai/codex/bin/codex"), "").unwrap();
+        assert_eq!(
+            packages_dir(&root.join("nm/node_modules/@openai/codex/bin/codex")),
+            Some(root.join("nm/node_modules/@openai/codex"))
+        );
+        // A package.json naming @openai/codex is granted as a whole.
         std::fs::create_dir_all(root.join("pkg/bin")).unwrap();
-        std::fs::write(root.join("pkg/package.json"), "{}").unwrap();
+        std::fs::write(root.join("pkg/package.json"), r#"{"name":"@openai/codex"}"#).unwrap();
         std::fs::write(root.join("pkg/bin/codex"), "").unwrap();
         assert_eq!(
             packages_dir(&root.join("pkg/bin/codex")),

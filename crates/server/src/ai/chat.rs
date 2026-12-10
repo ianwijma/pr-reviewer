@@ -93,7 +93,9 @@ pub async fn sweep_before(db: &Db, runs_root: &FsPath, cutoff: Timestamp) -> usi
 
 /// Deletes the context dir of every chat session of `pr_key` that was built from another
 /// head than `head` (decision 122: deleted when the PR gets a new head). The session and
-/// its messages stay; the next turn builds a new context. Returns how many were deleted.
+/// its messages stay; the next turn builds a new context. A session with a queued or
+/// running chat turn keeps its dir (the turn reads it); a later call deletes it once the
+/// turn ended. Returns how many were deleted.
 pub async fn drop_outdated_contexts(
     db: &Db,
     runs_root: &FsPath,
@@ -101,10 +103,33 @@ pub async fn drop_outdated_contexts(
     head: &str,
 ) -> usize {
     let sessions = db.list_chat_sessions(pr_key).await.unwrap_or_default();
+    let busy: std::collections::HashSet<i64> = if sessions
+        .iter()
+        .any(|s| s.context_dir.is_some() && s.head_sha != head)
+    {
+        db.list_runs(
+            RunFilter {
+                state: None,
+                pr_key: Some(pr_key.to_owned()),
+            },
+            500,
+            0,
+        )
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| {
+            r.kind == RunKind::Chat && matches!(r.state, RunState::Queued | RunState::Running)
+        })
+        .filter_map(|r| r.chat_session_id)
+        .collect()
+    } else {
+        std::collections::HashSet::new()
+    };
     let mut n = 0;
     for s in sessions {
         let Some(dir) = &s.context_dir else { continue };
-        if s.head_sha == head {
+        if s.head_sha == head || busy.contains(&s.id) {
             continue;
         }
         remove_context(runs_root, dir);
@@ -389,7 +414,12 @@ async fn send(
         body: f.body.clone(),
     });
     let mut prompt = if first_turn || prompt_selection.is_some() || prompt_finding.is_some() {
-        chat_prompt(&text, prompt_selection.as_ref(), prompt_finding.as_ref())
+        chat_prompt(
+            &text,
+            prompt_selection.as_ref(),
+            prompt_finding.as_ref(),
+            context::rules_changed_in(&ctx_dir),
+        )
     } else {
         text.clone()
     };

@@ -78,7 +78,7 @@ pub struct Validated {
     /// Trimmed, non-empty, at most [`MAX_CONCERNS`].
     pub concerns: Vec<String>,
     pub findings: Vec<ValidFinding>,
-    /// Out of diff and no related range overlapping a hunk (rule 4).
+    /// Fully outside every hunk and no related range overlapping a hunk (rule 4).
     pub dropped_unrelated: usize,
     /// Path not in the PR (rule 1).
     pub dropped_unknown_path: usize,
@@ -144,9 +144,10 @@ pub fn validate(output: ReviewOutput, files: &PrFiles) -> Validated {
         };
         // 3. start AND end inside one same hunk on its side -> in diff
         //    (touching a hunk, or spanning two, is out of diff; decisions 117, 137)
-        // 4. else kept only when a related range overlaps a hunk
+        // 4. else: partly overlapping a hunk -> kept, not in diff (overlap counts as related);
+        //    fully outside every hunk -> kept only when a related range overlaps a hunk
         let in_diff = inside_one_hunk(file.hunks(f.side), s, e);
-        if !in_diff && !related_hits(file, &f.related) {
+        if !in_diff && !overlaps(file.hunks(f.side), s, e) && !related_hits(file, &f.related) {
             v.dropped_unrelated += 1;
             continue;
         }
@@ -290,14 +291,16 @@ mod tests {
         assert_eq!(v.findings[0].anchor, Anchor::Line);
         assert!(v.findings[0].in_diff);
         assert_eq!(v.findings[0].start_line, Some(10));
-        // partly overlapping a hunk, no related range: out of diff, dropped
+        // partly overlapping a hunk, no related range: kept, not in diff (overlap counts as related)
         for (s, e) in [(5, 10), (18, 25)] {
             let v = validate(
                 out(vec![finding("a.rs", RawSide::Right, Some(s), Some(e))]),
                 &files(),
             );
-            assert!(v.findings.is_empty());
-            assert_eq!(v.dropped_unrelated, 1);
+            assert_eq!(v.findings.len(), 1);
+            assert!(!v.findings[0].in_diff);
+            assert_eq!(v.findings[0].anchor, Anchor::Line);
+            assert_eq!(v.dropped_unrelated, 0);
         }
         // partly overlapping with a related hunk: kept, but not in diff
         let mut f = finding("a.rs", RawSide::Right, Some(5), Some(10));
@@ -308,13 +311,14 @@ mod tests {
         let v = validate(out(vec![f]), &files());
         assert_eq!(v.findings.len(), 1);
         assert!(!v.findings[0].in_diff);
-        // spanning two hunks (10-20 and 50-55): not inside one hunk
+        // spanning two hunks (10-20 and 50-55): not inside one hunk, overlaps, kept not in diff
         let v = validate(
             out(vec![finding("a.rs", RawSide::Right, Some(15), Some(52))]),
             &files(),
         );
-        assert!(v.findings.is_empty());
-        assert_eq!(v.dropped_unrelated, 1);
+        assert_eq!(v.findings.len(), 1);
+        assert!(!v.findings[0].in_diff);
+        assert_eq!(v.dropped_unrelated, 0);
         // LEFT uses left hunks
         let v = validate(
             out(vec![finding("a.rs", RawSide::Left, Some(12), Some(12))]),

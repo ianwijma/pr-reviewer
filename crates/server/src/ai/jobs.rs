@@ -1642,6 +1642,7 @@ impl AiCtx {
             head_branch: pr.head_ref.clone(),
             description,
             labels: pr.labels.clone(),
+            rules_changed: report.rules_changed,
         });
         let job = EngineJob {
             kind: JobKind::Review,

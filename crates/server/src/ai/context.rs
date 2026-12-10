@@ -107,6 +107,18 @@ pub struct ContextReport {
     /// Adapter calls made (file list, patches, file contents).
     pub forge_calls: u32,
     pub pr_files: ContextPrFiles,
+    /// The PR itself changes the rules file (the rules switch is on and its path is a changed file).
+    pub rules_changed: bool,
+}
+
+/// Marker in `private` that the PR changed the rules file, so later chat turns can tell the engine.
+const RULES_CHANGED_MARKER: &str = "rules-changed";
+
+/// True when the context in `ctx_dir` was built for a PR that changes the rules file.
+pub fn rules_changed_in(ctx_dir: &Path) -> bool {
+    ctx_dir
+        .parent()
+        .is_some_and(|run| run.join("private").join(RULES_CHANGED_MARKER).is_file())
 }
 
 /// Removes a run directory (`ctx` and `private`). A missing directory is fine.
@@ -163,8 +175,16 @@ pub async fn build(
 
     let mut diff = String::new();
     let mut pr_files = ContextPrFiles::default();
+    let rules_path = rules.path.trim();
+    let mut rules_changed = false;
 
     for mut fd in listed {
+        if rules.enabled
+            && !rules_path.is_empty()
+            && (fd.path == rules_path || fd.old_path.as_deref() == Some(rules_path))
+        {
+            rules_changed = true;
+        }
         let skip = b.skip_reason(&fd);
         if skip.is_none() && fd.lazy && fd.patch.is_none() && !fd.too_large {
             b.calls += 1;
@@ -232,8 +252,16 @@ pub async fn build(
     b.write("pr/meta.json", "meta", &meta.0, &meta.1)?;
 
     b.rules(adapter, pr, rules).await?;
+    if rules_changed {
+        b.notes.push(format!(
+            "this pull request changes the rules file {rules_path}; the engine is told"
+        ));
+        fs::write(private_dir.join(RULES_CHANGED_MARKER), b"")
+            .context("writing the rules-changed marker")?;
+    }
 
     Ok(ContextReport {
+        rules_changed,
         ctx_dir,
         private_dir,
         files: b.files,
@@ -964,6 +992,35 @@ mod tests {
                 .iter()
                 .any(|c| c.starts_with("get_file"))
         );
+    }
+
+    #[tokio::test]
+    async fn rules_changed_by_the_pr_is_flagged() {
+        let on = AiRepoRules {
+            enabled: true,
+            path: ".prr/rules.md".into(),
+        };
+        let touched = Fake {
+            files: vec![fd(
+                ".prr/rules.md",
+                FileStatus::Modified,
+                Some("@@ -1,1 +1,1 @@\n-a\n+b\n"),
+            )],
+            ..Default::default()
+        }
+        .put("aaaa", ".prr/rules.md", "b\n")
+        .put("bbbb", ".prr/rules.md", "a\n");
+        let (_t, r) = run(&touched, &on).await;
+        assert!(r.rules_changed);
+        assert!(rules_changed_in(&r.ctx_dir));
+        assert!(r.notes.iter().any(|n| n.contains("changes the rules file")));
+
+        let untouched = Fake::default().put("aaaa", ".prr/rules.md", "b\n");
+        let (_t, r) = run(&untouched, &on).await;
+        assert!(!r.rules_changed && !rules_changed_in(&r.ctx_dir));
+        // Switched off: never flagged.
+        let (_t, r) = run(&touched, &AiRepoRules::default()).await;
+        assert!(!r.rules_changed);
     }
 
     #[tokio::test]
