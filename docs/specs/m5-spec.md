@@ -266,7 +266,8 @@ CREATE INDEX ai_finding_run ON ai_finding(run_id);
 CREATE INDEX ai_finding_draft ON ai_finding(draft_id);
 
 -- A deleted draft sets its finding back to open (decision 109).
-CREATE TRIGGER ai_finding_draft_deleted AFTER DELETE ON draft_comment
+-- BEFORE, not AFTER: the ON DELETE SET NULL on draft_id clears the link first.
+CREATE TRIGGER ai_finding_draft_deleted BEFORE DELETE ON draft_comment
 BEGIN
     UPDATE ai_finding SET status = 'open', draft_id = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
     WHERE draft_id = OLD.id AND status = 'accepted';
