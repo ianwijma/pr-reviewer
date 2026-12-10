@@ -1,6 +1,7 @@
 //! prr server: axum app, security guard, health and shutdown routes, static UI.
 
 pub mod accounts;
+pub mod ai;
 pub mod api;
 pub mod assets;
 pub mod audit;
