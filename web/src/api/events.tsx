@@ -4,6 +4,7 @@ import type { BannerKind } from "../generated/BannerKind";
 import type { Forge } from "../generated/Forge";
 import type { RateBudget } from "../generated/RateBudget";
 import type { ServerEvent } from "../generated/ServerEvent";
+import { aiKeys } from "./ai";
 import { queryKeys } from "./hooks";
 
 export interface BannerState {
@@ -83,12 +84,32 @@ export class LiveStore {
       case "bannerCleared":
         this.set({ banner: null });
         break;
+      case "aiJobLog":
+      case "aiChatDelta":
+        this.streamListeners.forEach((l) => l(ev));
+        break;
       case "inboxChanged":
       case "prChanged":
+      case "aiJob":
+      case "aiFindings":
+      case "aiEngines":
         break;
     }
   }
+
+  private streamListeners = new Set<(ev: AiStreamEvent) => void>();
+
+  /** Live AI streams (job log lines, chat deltas). They are not state: a late subscriber sees only what comes next. */
+  subscribeStream = (fn: (ev: AiStreamEvent) => void): (() => void) => {
+    this.streamListeners.add(fn);
+    return () => {
+      this.streamListeners.delete(fn);
+    };
+  };
 }
+
+/** The two streamed AI events (decision 125: the log is in memory only). */
+export type AiStreamEvent = Extract<ServerEvent, { type: "aiJobLog" | "aiChatDelta" }>;
 
 const LiveContext = createContext<LiveStore | null>(null);
 
@@ -107,6 +128,17 @@ export function useLive(): LiveState {
   return useSyncExternalStore(store.subscribe, store.getState, store.getState);
 }
 
+/**
+ * Subscribe to the streamed AI events (`aiJobLog`, `aiChatDelta`) while mounted, for the jobs drawer
+ * and the chat. The handler may change every render; the subscription does not.
+ */
+export function useAiStream(handler: (ev: AiStreamEvent) => void) {
+  const store = useLiveStore();
+  const ref = useRef(handler);
+  ref.current = handler;
+  useEffect(() => store.subscribeStream((ev) => ref.current(ev)), [store]);
+}
+
 const EVENT_TYPES: ReadonlyArray<ServerEvent["type"]> = [
   "syncStarted",
   "syncDone",
@@ -116,6 +148,11 @@ const EVENT_TYPES: ReadonlyArray<ServerEvent["type"]> = [
   "banner",
   "bannerCleared",
   "prChanged",
+  "aiJob",
+  "aiJobLog",
+  "aiFindings",
+  "aiChatDelta",
+  "aiEngines",
 ];
 
 function parse(raw: MessageEvent, fallbackType: string): ServerEvent | null {
@@ -150,6 +187,23 @@ export function useServerEvents(path = "/api/events") {
         void qcRef.current.invalidateQueries({ queryKey: queryKeys.pr(ev.key) });
         void qcRef.current.invalidateQueries({ queryKey: ["drafts", ev.key] });
         void qcRef.current.invalidateQueries({ queryKey: ["audit"] });
+      }
+      if (ev.type === "aiJob") {
+        void qcRef.current.invalidateQueries({ queryKey: aiKeys.jobs });
+        void qcRef.current.invalidateQueries({ queryKey: aiKeys.engines });
+        // A finished review changes the summary and the inbox AI column.
+        if (ev.job.state === "done") {
+          void qcRef.current.invalidateQueries({ queryKey: aiKeys.summary(ev.job.prKey) });
+          void qcRef.current.invalidateQueries({ queryKey: aiKeys.chat(ev.job.prKey) });
+        }
+      }
+      if (ev.type === "aiFindings") {
+        void qcRef.current.invalidateQueries({ queryKey: aiKeys.findings(ev.prKey) });
+        void qcRef.current.invalidateQueries({ queryKey: aiKeys.summary(ev.prKey) });
+        void qcRef.current.invalidateQueries({ queryKey: ["drafts", ev.prKey] });
+      }
+      if (ev.type === "aiEngines") {
+        void qcRef.current.invalidateQueries({ queryKey: aiKeys.engines });
       }
     };
     const onMessage = (m: Event) => {

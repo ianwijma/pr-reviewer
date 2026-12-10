@@ -1,6 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useAiSettings } from "../../api/aiChoice";
 import type { WatchedReposBody } from "../../api/client";
 import { useAppState, useInbox, useSetWatchedRepos, useWatchedRepos } from "../../api/hooks";
+import { Switch } from "../../components/AiEngineParts";
 import type { Forge } from "../../generated/Forge";
 import { ForgeLogo, forgeName } from "../inbox/ForgeLogo";
 import { LaterTab } from "./LaterTab";
@@ -94,8 +96,76 @@ export function ReposTab() {
             onSave={(repos) => save.mutate({ repos }, { onSuccess: () => setPicking(false) })}
           />
         )}
+        <AiRulesCard repos={watched} />
         <LaterTab slug="repos.rules" title="Path rules" />
       </div>
     </>
+  );
+}
+
+/** Key of a repo in `settings.ai.rules`: `<forge>:<owner>/<repo>`, as the server builds it. */
+export const rulesKey = (r: { forge: Forge; owner: string; name: string }) => `${r.forge}:${r.owner}/${r.name}`;
+
+function RulesRow({ repo, alt }: { repo: { forge: Forge; owner: string; name: string }; alt: boolean }) {
+  const { ai, update } = useAiSettings();
+  const key = rulesKey(repo);
+  const rule = ai?.rules?.[key] ?? { enabled: false, path: "" };
+  const [path, setPath] = useState(rule.path);
+  useEffect(() => setPath(rule.path), [rule.path]);
+  const set = (next: { enabled: boolean; path: string }) => update((a) => ({ ...a, rules: { ...a.rules, [key]: next } }));
+  const commitPath = () => {
+    const p = path.trim();
+    if (p !== rule.path) set({ enabled: rule.enabled, path: p });
+    else setPath(rule.path);
+  };
+  const full = `${repo.owner}/${repo.name}`;
+  return (
+    <div className="ph" data-alt={alt ? "" : undefined} data-forge={repo.forge === "github" ? "gh" : "bb"} data-prr="settings.repos.ai-rules.item">
+      <ForgeLogo forge={repo.forge} prr="settings.repos.ai-rules.item.forge" />
+      <span className="mono" data-prr="settings.repos.ai-rules.item.name">{full}</span>
+      <span className="spacer" style={{ flex: 1 }} data-prr="settings.repos.ai-rules.item.spacer" />
+      <input
+        className="inp"
+        data-ui="input"
+        aria-label={`Rules file path for ${full}`}
+        placeholder="path in the repo, e.g. .prr/rules.md"
+        value={path}
+        disabled={!rule.enabled}
+        onChange={(e) => setPath(e.target.value)}
+        onBlur={commitPath}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commitPath();
+          }
+        }}
+        style={{ width: 260 }}
+        data-prr="settings.repos.ai-rules.item.path"
+      />
+      <Switch on={rule.enabled} onChange={(v) => set({ enabled: v, path: path.trim() })} label={`Send a rules file for ${full}`} prr="settings.repos.ai-rules.item.toggle" />
+    </div>
+  );
+}
+
+/** Per repo: send a rules file from the repo to the AI as `rules.md` (decision 126). Off by default. */
+function AiRulesCard({ repos }: { repos: ReadonlyArray<{ forge: Forge; owner: string; name: string }> }) {
+  return (
+    <div className="card" data-ui="card" data-prr="settings.repos.ai-rules">
+      <div className="ch" data-ui="card-header" data-prr="settings.repos.ai-rules.header">
+        <h2 data-prr="settings.repos.ai-rules.header.title">AI rules file</h2>
+        <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="settings.repos.ai-rules.header.badge">optional</span>
+      </div>
+      <div className="cb" style={{ gap: 0, padding: 0 }} data-prr="settings.repos.ai-rules.body">
+        <div className="ph" data-text="secondary" style={{ fontSize: 12.5 }} data-prr="settings.repos.ai-rules.help">
+          When on, a file from the repo (read at the PR base, so a PR cannot change its own rules) is sent to the AI as rules.md.
+        </div>
+        {repos.map((r, i) => (
+          <RulesRow key={rulesKey(r)} repo={r} alt={i % 2 === 1} />
+        ))}
+        {repos.length === 0 && (
+          <div className="ph" data-text="secondary" data-prr="settings.repos.ai-rules.empty">No repos watched yet.</div>
+        )}
+      </div>
+    </div>
   );
 }

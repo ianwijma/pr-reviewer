@@ -249,13 +249,14 @@ describe("connect step 2 and 3", () => {
     expectAllHooked(panel());
   });
 
-  it("step 3 is an empty box, Finish saves watched repos, syncs and opens the inbox", async () => {
+  it("step 3 shows the AI engines, Finish saves watched repos, syncs and opens the inbox", async () => {
     const user = userEvent.setup();
     const { calls, router } = setup();
     await toStep2(user);
     await user.click(await screen.findByRole("checkbox", { name: "acme/web" }));
     await user.click(screen.getByRole("button", { name: /Next: check AI engines/ }));
-    expect(await screen.findByText("Comes in a later version", { selector: "[data-prr='connect-ai.engines.empty.title']" })).toBeInTheDocument();
+    expect(await screen.findByText("Engines found on this machine")).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-prr='connect-ai.engines.item']")).toHaveLength(2);
     expect(document.querySelector("[data-prr='connect-ai.steps.step']")).toHaveAttribute("data-state", "done");
     expectAllHooked(panel());
     await user.click(screen.getByRole("button", { name: /Finish and open inbox/ }));

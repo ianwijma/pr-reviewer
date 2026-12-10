@@ -11,6 +11,17 @@ import type { ServerEvent } from "../generated/ServerEvent";
 import type { Settings } from "../generated/Settings";
 import { makeRouter } from "../router";
 
+/** The server defaults of `settings.ai`. */
+export const baseAi: Settings["ai"] = {
+  engine: "claude-code",
+  models: {},
+  maxConcurrent: 2,
+  handOver: false,
+  claudeStrictMcp: true,
+  limits: { reviewTurns: 60, reviewMinutes: 20, chatTurns: 30, chatMinutes: 10 },
+  rules: {},
+};
+
 export const baseSettings: Settings = {
   theme: "raycast",
   modes: { raycast: "light", aqua: "dark" },
@@ -19,6 +30,7 @@ export const baseSettings: Settings = {
   diffContinuous: false,
   hideNoise: true,
   hideWhitespace: false,
+  ai: baseAi,
 };
 
 export const baseState: AppState = {

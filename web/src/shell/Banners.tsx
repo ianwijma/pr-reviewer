@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useLive, type BannerState } from "../api/events";
-import { useSync } from "../api/hooks";
+import { useEngines, useRefreshEngines } from "../api/ai";
+import { useSettings, useSync } from "../api/hooks";
 import { clockTime, relativeIn, useNow } from "./time";
 
 type Tone = "bad" | "warn" | "muted";
@@ -17,9 +18,31 @@ const FORGE_COPY = {
   bitbucket: { name: "Bitbucket", host: "bitbucket.org", tokenTitle: "Bitbucket token stopped working" },
 } as const;
 
-function view(b: BannerState, resetAt: string | undefined, now: number): View {
+/** What the AI banners need beyond the event: when the limit pause ends, and whether hand-over is on. */
+interface AiInfo {
+  pausedUntil: string | null | undefined;
+  handOver: boolean;
+}
+
+function view(b: BannerState, resetAt: string | undefined, now: number, ai: AiInfo): View {
   const f = FORGE_COPY[b.forge];
   switch (b.kind) {
+    case "aiEngineMissing":
+      return {
+        tone: "warn",
+        role: "status",
+        title: b.message,
+        body: "AI reviews and chat cannot start with this engine. Fix it, then check again.",
+      };
+    case "aiLimit": {
+      const at = ai.pausedUntil ? Date.parse(ai.pausedUntil) : NaN;
+      // The server's text names the engine and the time; with a parsed reset time the clock and the countdown show.
+      const title = Number.isNaN(at) ? b.message : `${b.message.replace(/, paused.*$/, "")}. Queue paused until ${clockTime(at)} (${relativeIn(at, now)}).`;
+      const note = ai.handOver
+        ? "Hand-over is on: new reviews move to the other engine when it is ready. Chats stop."
+        : "Queued jobs wait until then. Running chats stopped. Hand-over to the other engine is off.";
+      return { tone: "warn", role: "status", title, body: note };
+    }
     case "tokenInvalid":
       return { tone: "bad", role: "alert", title: f.tokenTitle, body: b.message };
     case "rateLimited": {
@@ -41,8 +64,16 @@ export function Banners() {
   const { banner, budgets } = useLive();
   const sync = useSync();
   const now = useNow(30_000);
+  const isAi = banner?.kind === "aiLimit" || banner?.kind === "aiEngineMissing";
+  const engines = useEngines(isAi);
+  const settings = useSettings();
+  const recheck = useRefreshEngines();
   if (!banner) return <div data-prr="app.banners" />;
-  const v = view(banner, budgets[banner.forge]?.resetAt, now);
+  const limited = (engines.data?.engines ?? []).find((e) => e.pauseReason === "limit" && e.pausedUntil);
+  const v = view(banner, budgets[banner.forge]?.resetAt, now, {
+    pausedUntil: limited?.pausedUntil,
+    handOver: settings.data?.ai?.handOver ?? false,
+  });
   const btn = "btn sm primary";
   return (
     <div data-prr="app.banners">
@@ -61,6 +92,21 @@ export function Banners() {
             <button type="button" className={btn} data-ui="button" data-variant="primary" data-size="sm" onClick={() => sync.mutate()} data-prr="app.banners.item.actions.main">
               Retry now
             </button>
+          )}
+          {banner.kind === "aiEngineMissing" && (
+            <>
+              <Link to="/settings/$tab" params={{ tab: "ai" }} className="btn sm" data-ui="button" data-size="sm" data-prr="app.banners.item.actions.settings">
+                AI engines
+              </Link>
+              <button type="button" className={btn} data-ui="button" data-variant="primary" data-size="sm" disabled={recheck.isPending} onClick={() => recheck.mutate()} data-prr="app.banners.item.actions.main">
+                Re-check
+              </button>
+            </>
+          )}
+          {banner.kind === "aiLimit" && (
+            <Link to="/jobs" className={btn} data-ui="button" data-variant="primary" data-size="sm" data-prr="app.banners.item.actions.main">
+              Open AI jobs
+            </Link>
           )}
           {banner.kind === "ssoRequired" && banner.url && (
             <a href={banner.url} target="_blank" rel="noreferrer" className={btn} data-ui="button" data-variant="primary" data-size="sm" data-prr="app.banners.item.actions.main">
