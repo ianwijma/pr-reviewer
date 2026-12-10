@@ -679,36 +679,59 @@ fn json_text<T: Serialize>(v: &T) -> rusqlite::Result<String> {
     serde_json::to_string(v).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
 }
 
+fn insert_run_row(c: &rusqlite::Connection, n: &NewRun) -> rusqlite::Result<AiRun> {
+    c.execute(
+        "INSERT INTO ai_run (pr_key, head_sha, engine, model, kind, priority, state, \
+         chat_session_id, retry_of, handed_over_from, queued_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'queued', ?7, ?8, ?9, ?10)",
+        params![
+            n.pr_key,
+            n.head_sha,
+            enum_text(&n.engine),
+            n.model,
+            enum_text(&n.kind),
+            n.priority,
+            n.chat_session_id,
+            n.retry_of,
+            n.handed_over_from.as_ref().map(enum_text),
+            n.now.to_string(),
+        ],
+    )?;
+    let id = c.last_insert_rowid();
+    c.query_row(
+        &format!("SELECT {RUN_COLS} FROM ai_run WHERE id = ?1"),
+        [id],
+        run_row,
+    )
+}
+
 impl Db {
     // runs
 
     /// Insert a `queued` run. A second queued or running review for the same PR
     /// head fails on the unique index (decision 109).
     pub async fn insert_run(&self, n: NewRun) -> DbResult<AiRun> {
+        self.write(move |c| insert_run_row(c, &n)).await
+    }
+
+    /// Like `insert_run`, but the "a run of this kind is queued or running at this head"
+    /// check and the insert are one write: of two concurrent callers only one inserts.
+    /// `None` when an active run already exists.
+    pub async fn insert_run_unless_active(&self, n: NewRun) -> DbResult<Option<AiRun>> {
         self.write(move |c| {
-            c.execute(
-                "INSERT INTO ai_run (pr_key, head_sha, engine, model, kind, priority, state, \
-                 chat_session_id, retry_of, handed_over_from, queued_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'queued', ?7, ?8, ?9, ?10)",
-                params![
-                    n.pr_key,
-                    n.head_sha,
-                    enum_text(&n.engine),
-                    n.model,
-                    enum_text(&n.kind),
-                    n.priority,
-                    n.chat_session_id,
-                    n.retry_of,
-                    n.handed_over_from.as_ref().map(enum_text),
-                    n.now.to_string(),
-                ],
+            let tx = c.unchecked_transaction()?;
+            let active: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM ai_run WHERE pr_key = ?1 AND head_sha = ?2 \
+                 AND kind = ?3 AND state IN ('queued', 'running'))",
+                params![n.pr_key, n.head_sha, enum_text(&n.kind)],
+                |r| r.get(0),
             )?;
-            let id = c.last_insert_rowid();
-            c.query_row(
-                &format!("SELECT {RUN_COLS} FROM ai_run WHERE id = ?1"),
-                [id],
-                run_row,
-            )
+            if active {
+                return Ok(None);
+            }
+            let run = insert_run_row(&tx, &n)?;
+            tx.commit()?;
+            Ok(Some(run))
         })
         .await
     }

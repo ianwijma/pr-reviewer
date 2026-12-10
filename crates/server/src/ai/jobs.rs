@@ -361,7 +361,8 @@ struct State {
     chats: HashMap<i64, ChatEntry>,
     /// Verdict a queued or running draft-text run writes for (not stored in the row).
     draft_verdicts: HashMap<i64, String>,
-    /// Review run a verify run checks (not stored in the row). Kept for retries.
+    /// Review run a queued or running verify run checks (not stored in the row).
+    /// Removed when the run reaches a final state.
     verify_sources: HashMap<i64, i64>,
     logs: HashMap<i64, RunLog>,
     log_order: VecDeque<i64>,
@@ -685,6 +686,11 @@ impl AiCtx {
             .collect()
     }
 
+    /// How many verify runs still hold a remembered source review (for tests).
+    pub fn verify_source_count(&self) -> usize {
+        self.st().verify_sources.len()
+    }
+
     fn st(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -942,6 +948,7 @@ impl AiCtx {
                     let mut s = self.st();
                     s.queue.remove(id);
                     s.draft_verdicts.remove(&id);
+                    s.verify_sources.remove(&id);
                     s.chats.remove(&id)
                 };
                 self.db
@@ -1011,17 +1018,6 @@ impl AiCtx {
             Ok(l) => l.detail.head_sha,
             Err(_) => old.head_sha.clone(),
         };
-        if old.kind == RunKind::Verify
-            && self
-                .db
-                .active_run_exists(&old.pr_key, &head, RunKind::Verify)
-                .await
-                .map_err(internal)?
-        {
-            return Err(AiError::Invalid(
-                "a verify run of this pull request is already queued or running".into(),
-            ));
-        }
         let new = NewRun {
             pr_key: old.pr_key.clone(),
             head_sha: head.clone(),
@@ -1034,7 +1030,21 @@ impl AiCtx {
             handed_over_from: None,
             now: Timestamp::now(),
         };
-        match self.db.insert_run(new).await {
+        let inserted = if old.kind == RunKind::Verify {
+            // Check and insert in one write: two concurrent retries create one run.
+            match self.db.insert_run_unless_active(new).await {
+                Ok(Some(run)) => Ok(run),
+                Ok(None) => {
+                    return Err(AiError::Invalid(
+                        "a verify run of this pull request is already queued or running".into(),
+                    ));
+                }
+                Err(e) => Err(e),
+            }
+        } else {
+            self.db.insert_run(new).await
+        };
+        match inserted {
             Ok(run) => {
                 if old.kind == RunKind::Verify && head == old.head_sha {
                     let mut s = self.st();
@@ -1227,20 +1237,10 @@ impl AiCtx {
         verdict: &str,
     ) -> Result<AiRun, AiError> {
         let head = self.loader.load(pr_key).await?.detail.head_sha;
-        if self
-            .db
-            .active_run_exists(pr_key, &head, RunKind::DraftText)
-            .await
-            .map_err(internal)?
-        {
-            return Err(AiError::Invalid(
-                "a summary draft of this pull request is already queued or running".into(),
-            ));
-        }
         let settings = self.settings().await;
         let run = self
             .db
-            .insert_run(NewRun {
+            .insert_run_unless_active(NewRun {
                 pr_key: pr_key.to_owned(),
                 head_sha: head,
                 engine: settings.engine,
@@ -1253,7 +1253,12 @@ impl AiCtx {
                 now: Timestamp::now(),
             })
             .await
-            .map_err(internal)?;
+            .map_err(internal)?
+            .ok_or_else(|| {
+                AiError::Invalid(
+                    "a summary draft of this pull request is already queued or running".into(),
+                )
+            })?;
         self.st().draft_verdicts.insert(run.id, verdict.to_owned());
         self.admit(&run);
         self.emit(ServerEvent::AiEngines);
@@ -1415,6 +1420,8 @@ impl AiCtx {
             s.tokens.remove(&id);
             if handed_to.is_none() {
                 s.draft_verdicts.remove(&id);
+                // Final state (done, failed, cancelled): the source is not needed any more.
+                s.verify_sources.remove(&id);
             }
             if let Some(other) = handed_to {
                 s.queue.finish(id);
@@ -2122,6 +2129,14 @@ impl AiCtx {
         match self.db.insert_run(new).await {
             Ok(run) => {
                 self.st().verify_sources.insert(run.id, review.id);
+                // A cancel that landed between the insert and the line above found no
+                // entry to drop: do not keep one for a run that is already over.
+                if !matches!(
+                    self.db.get_run(run.id).await,
+                    Ok(Some(r)) if matches!(r.state, RunState::Queued | RunState::Running)
+                ) {
+                    self.st().verify_sources.remove(&run.id);
+                }
                 self.log(review.id, format!("verify queued as job {}", run.id));
                 self.admit(&run);
             }
