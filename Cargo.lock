@@ -1826,6 +1826,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "prr-ai"
+version = "0.0.1"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "jiff",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "ts-rs",
+]
+
+[[package]]
 name = "prr-bitbucket"
 version = "0.0.1"
 dependencies = [
