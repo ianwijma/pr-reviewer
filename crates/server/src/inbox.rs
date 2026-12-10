@@ -123,7 +123,7 @@ pub fn build_with_paths(
             let mut pr = apply_local(pr, local, now);
             let stored = pr.paths.take();
             let first_time_author = pr.first_time_author.take();
-            pr.head_committed_at = None;
+            pr.reviewed_head = None;
             // Lockfile lines do not count toward the size (decisions 145 and 147).
             let lockfile = u64::from(pr.lockfile_lines.take().unwrap_or(0));
             let additions = u64::from(pr.additions);
@@ -232,7 +232,7 @@ mod tests {
             paths: None,
             first_time_author: None,
             lockfile_lines: None,
-            head_committed_at: None,
+            reviewed_head: None,
         }
     }
 
@@ -439,7 +439,7 @@ mod tests {
         );
         p.pr_ref.forge = Forge::Bitbucket;
         p.my_state = MyState::ChangedSinceReview;
-        p.head_committed_at = Some(ts("2026-12-08T00:00:00Z"));
+        p.reviewed_head = Some("0123456789ab".into());
         let out = build_with_paths(
             &[row(&p)],
             &[],
@@ -450,7 +450,7 @@ mod tests {
         );
         assert_eq!(out.prs[0].my_state, MyState::ChangedSinceReview);
         assert_eq!(out.prs[0].sections, vec![Section::ChangesSinceReview]);
-        assert!(out.prs[0].head_committed_at.is_none());
+        assert!(out.prs[0].reviewed_head.is_none());
     }
 
     #[test]

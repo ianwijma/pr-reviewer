@@ -118,9 +118,10 @@ pub struct InboxQuery {
     /// `pr_key` to head sha of the PRs whose cached row already holds the changed paths.
     /// The adapter skips extra path calls for them when the head is the same (decision 141).
     pub known_heads: std::collections::HashMap<String, String>,
-    /// `pr_key` to the cached head commit date, for the rows in `known_heads` that have one
-    /// (Bitbucket, decision 149). Bitbucket fetches the date for the other new heads.
-    pub known_head_dates: std::collections::HashMap<String, jiff::Timestamp>,
+    /// `pr_key` to the cached reviewed head (the head the viewer's verdict applied to;
+    /// Bitbucket, decision 151). Bitbucket reads the activity feed again for a PR whose entry
+    /// is missing or differs from the current head.
+    pub known_reviewed_heads: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -224,11 +224,12 @@ pub struct PrSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub lockfile_lines: Option<u32>,
-    /// Commit date of the head (Bitbucket only; decision 149), stored like `paths`. A verdict
-    /// older than it no longer counts as reviewed. `None` = not known. Cleared from the inbox.
+    /// Head commit the viewer's verdict applied to (Bitbucket only; decision 151), read from the
+    /// PR activity feed and stored like `paths`. A verdict on another head than the current one
+    /// no longer counts as reviewed. `None` = not known. Cleared from the inbox.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub head_committed_at: Option<Timestamp>,
+    pub reviewed_head: Option<String>,
 }
 
 // ---- Accounts, tokens, repos ----
@@ -677,7 +678,7 @@ mod tests {
             paths: None,
             first_time_author: None,
             lockfile_lines: None,
-            head_committed_at: None,
+            reviewed_head: None,
         }
     }
 

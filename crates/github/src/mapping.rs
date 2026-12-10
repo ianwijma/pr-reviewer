@@ -211,7 +211,7 @@ fn map_node(
                 .map(|n| n.additions.saturating_add(n.deletions))
                 .fold(0, u32::saturating_add)
         }),
-        head_committed_at: None,
+        reviewed_head: None,
     })
 }
 

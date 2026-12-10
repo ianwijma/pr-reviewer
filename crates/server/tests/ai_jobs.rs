@@ -190,7 +190,7 @@ impl PrLoader for FakeLoader {
             paths: None,
             first_time_author: None,
             lockfile_lines: None,
-            head_committed_at: None,
+            reviewed_head: None,
         };
         let detail = PrDetail {
             node_id: n.to_string(),
@@ -1411,8 +1411,135 @@ async fn duplicate_verify_retry_and_draft_text_are_refused() {
         hx.ai.start_draft_text(&key(1), "approve").await,
         Err(AiError::Invalid(_))
     ));
+    // Still paused: the queued runs are cancelled before they can start and fail.
+    hx.cancel_all().await;
+}
+
+#[tokio::test]
+async fn concurrent_duplicate_starts_create_one_run() {
+    let hx = Hx::new("findings", "findings").await;
+    hx.ai.pause(None);
+    let k = key(1);
+    let (a, b) = tokio::join!(
+        hx.ai.start_draft_text(&k, "approve"),
+        hx.ai.start_draft_text(&k, "approve")
+    );
+    assert_eq!(a.is_ok() as u8 + b.is_ok() as u8, 1);
+    assert!(matches!(
+        a.as_ref().err().or(b.as_ref().err()),
+        Some(AiError::Invalid(_))
+    ));
+    let drafts = hx
+        .db
+        .list_runs(Default::default(), 50, 0)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.kind == RunKind::DraftText)
+        .count();
+    assert_eq!(drafts, 1);
+
+    // Two concurrent retries of the same verify run: one new run, one refusal.
+    let old = hx
+        .db
+        .insert_run(prr_core::ai::NewRun {
+            pr_key: key(2),
+            head_sha: head(2),
+            engine: EngineId::ClaudeCode,
+            model: None,
+            kind: RunKind::Verify,
+            priority: 1,
+            chat_session_id: None,
+            retry_of: None,
+            handed_over_from: None,
+            now: Timestamp::now(),
+        })
+        .await
+        .unwrap()
+        .id;
+    hx.db
+        .set_run_cancelled(old, Some(ErrorKind::Cancelled), None, Timestamp::now())
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(hx.ai.retry(old), hx.ai.retry(old));
+    assert_eq!(a.is_ok() as u8 + b.is_ok() as u8, 1);
+    assert!(matches!(
+        a.as_ref().err().or(b.as_ref().err()),
+        Some(AiError::Invalid(_))
+    ));
+    hx.cancel_all().await;
+}
+
+#[tokio::test]
+async fn verify_sources_are_dropped_at_a_final_state() {
+    // done
+    let hx = Hx::with("findings", "findings", verify_on()).await;
+    let review = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(review, RunState::Done).await;
+    let vid = hx.wait_verify_run().await;
+    hx.wait_state(vid, RunState::Done).await;
+    assert_eq!(hx.ai.verify_source_count(), 0);
+}
+
+#[tokio::test]
+async fn verify_source_is_dropped_when_the_run_is_cancelled() {
+    let hx = Hx::with("findings", "findings", verify_on()).await;
+    hx.settings(|a| a.max_concurrent = 1).await;
+    let review = hx.start(1, EngineId::ClaudeCode, Origin::List).await;
+    hx.wait_running(EngineId::ClaudeCode, 1).await;
+    // The review finishes, but its chained verify run stays queued.
+    hx.ai.pause(None);
+    hx.wait_state(review, RunState::Done).await;
+    let vid = hx.wait_verify_run().await;
+    // The row is visible a moment before its source is remembered.
+    for _ in 0..100 {
+        if hx.ai.verify_source_count() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(hx.ai.verify_source_count(), 1);
+    // Queued (paused) or already started on a fast machine: either way it ends
+    // cancelled or done, and the source must be gone.
+    let _ = hx.ai.cancel(vid).await;
+    for _ in 0..100 {
+        if !matches!(hx.state(vid).await, RunState::Queued | RunState::Running) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     hx.ai.resume(None);
     hx.cancel_all().await;
+    for _ in 0..100 {
+        if hx.ai.verify_source_count() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(hx.ai.verify_source_count(), 0);
+}
+
+#[tokio::test]
+async fn verify_source_is_dropped_when_the_run_fails() {
+    // The verify output never matches the schema, so the verify run fails.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("verify.json");
+    std::fs::write(&file, json!({ "nope": 1 }).to_string()).unwrap();
+    let hx = Hx::with(
+        "findings",
+        "findings",
+        Opts {
+            verify_file: Some(file),
+            verify: true,
+            ..Opts::default()
+        },
+    )
+    .await;
+    let review = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(review, RunState::Done).await;
+    let vid = hx.wait_verify_run().await;
+    hx.wait_state(vid, RunState::Failed).await;
+    assert_eq!(hx.ai.verify_source_count(), 0);
 }
 
 // ---- draft text (M6) ----

@@ -238,83 +238,95 @@ fn known_of(p: &PrSummary) -> InboxQuery {
         ..InboxQuery::default()
     };
     q.known_heads.insert(p.pr_key.clone(), p.head_sha.clone());
-    if let Some(d) = p.head_committed_at {
-        q.known_head_dates.insert(p.pr_key.clone(), d);
+    if let Some(h) = &p.reviewed_head {
+        q.known_reviewed_heads.insert(p.pr_key.clone(), h.clone());
     }
     q
+}
+
+async fn first_sync(a: &prr_bitbucket::BitbucketAdapter) -> PrSummary {
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched(),
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    by_key(&page.prs, API1).clone()
 }
 
 #[tokio::test]
 async fn verdict_given_outside_prr_is_reviewable_again_after_a_push() {
     let (f, a) = setup().await;
-    // Approved in the Bitbucket UI (participated_on is the fake's "now"), commit is older.
+    // Approved in the Bitbucket UI at the first head.
     assert!(f.approve_as_viewer("api", 1));
-    let page = a
-        .list_inbox(InboxQuery {
-            watched: watched(),
-            ..InboxQuery::default()
-        })
-        .await
-        .unwrap();
-    let before = by_key(&page.prs, API1).clone();
+    let before = first_sync(&a).await;
     assert_eq!(before.my_state, MyState::Reviewed);
-    assert!(before.head_committed_at.is_some());
+    assert!(same_sha(
+        before.reviewed_head.as_deref().expect("reviewed head"),
+        &before.head_sha
+    ));
     assert!(!before.sections.contains(&Section::ChangesSinceReview));
 
-    // Someone pushes after the approval: the head moves, its commit is newer than the verdict.
+    // Someone pushes after the approval: the head moves away from the reviewed one.
     assert!(f.push_commit("api", 1, "aabbccddeeff"));
-    f.set_commit_date("2026-12-10T08:00:00+00:00");
     let page = a.list_inbox(known_of(&before)).await.unwrap();
-    let after = by_key(&page.prs, API1);
+    let after = by_key(&page.prs, API1).clone();
     assert_eq!(after.my_state, MyState::ChangedSinceReview);
     assert!(after.sections.contains(&Section::ChangesSinceReview));
-    assert_eq!(
-        after.head_committed_at,
-        Some("2026-12-10T08:00:00Z".parse().unwrap())
-    );
+    assert_eq!(after.reviewed_head, before.reviewed_head);
 
-    // Same head next cycle: the stored date is reused, the state stays.
-    let again = a.list_inbox(known_of(after)).await.unwrap();
-    let again = by_key(&again.prs, API1);
-    assert_eq!(again.my_state, MyState::ChangedSinceReview);
-    assert_eq!(again.head_committed_at, after.head_committed_at);
-
-    // Approving the new head afterwards counts as reviewed again.
-    f.set_commit_date("2026-12-01T09:00:00+00:00");
+    // Approving the new head afterwards counts as reviewed again (a new verdict on the same
+    // head: the feed is read again because the cached reviewed head is not the current one).
     assert!(f.approve_as_viewer("api", 1));
-    f.push_commit("api", 1, "112233445566");
-    let page = a.list_inbox(known_of(again)).await.unwrap();
-    assert_eq!(by_key(&page.prs, API1).my_state, MyState::Reviewed);
-}
-
-#[tokio::test]
-async fn row_without_a_commit_date_keeps_todays_behaviour() {
-    let (f, a) = setup().await;
-    assert!(f.approve_as_viewer("api", 1));
-    f.set_commit_date("2026-12-10T08:00:00+00:00");
-    let page = a
-        .list_inbox(InboxQuery {
-            watched: watched(),
-            ..InboxQuery::default()
-        })
-        .await
-        .unwrap();
-    let mut old = by_key(&page.prs, API1).clone();
-    // An old cached row: head known, no date stored.
-    old.head_committed_at = None;
-    let page = a.list_inbox(known_of(&old)).await.unwrap();
+    let page = a.list_inbox(known_of(&after)).await.unwrap();
     let row = by_key(&page.prs, API1);
     assert_eq!(row.my_state, MyState::Reviewed);
-    assert!(row.head_committed_at.is_none());
-    assert!(!row.sections.contains(&Section::ChangesSinceReview));
+    assert!(same_sha(
+        row.reviewed_head.as_deref().unwrap(),
+        "aabbccddeeff"
+    ));
 }
 
 #[tokio::test]
-async fn failed_commit_call_leaves_the_date_unknown_and_the_sync_ok() {
+async fn same_head_stays_reviewed_and_the_feed_is_read_once() {
     let (f, a) = setup().await;
     assert!(f.approve_as_viewer("api", 1));
-    f.set_commit_date("2026-12-10T08:00:00+00:00");
-    f.fail_commit_calls(true);
+    let first = first_sync(&a).await;
+    assert_eq!(first.my_state, MyState::Reviewed);
+    assert!(f.activity_calls() >= 1);
+
+    // Same head and a cached reviewed head: no feed call for that PR (a failing feed would
+    // warn about it), still reviewed.
+    f.fail_activity_calls(true);
+    let page = a.list_inbox(known_of(&first)).await.unwrap();
+    let row = by_key(&page.prs, API1);
+    assert_eq!(row.my_state, MyState::Reviewed);
+    assert_eq!(row.reviewed_head, first.reviewed_head);
+    assert!(!row.sections.contains(&Section::ChangesSinceReview));
+    assert!(!page.warnings.iter().any(|w| w.contains("api#1")));
+}
+
+#[tokio::test]
+async fn feed_is_paged_until_both_entries_are_found() {
+    let (f, a) = setup().await;
+    f.set_activity_pagelen(1);
+    assert!(f.approve_as_viewer("api", 1));
+    // Newest first: update (push), approval, update (opening). Three one-entry pages.
+    assert!(f.push_commit("api", 1, "aabbccddeeff"));
+    let row = first_sync(&a).await;
+    assert_eq!(row.my_state, MyState::ChangedSinceReview);
+    assert!(!same_sha(
+        row.reviewed_head.as_deref().expect("reviewed head"),
+        "aabbccddeeff"
+    ));
+}
+
+#[tokio::test]
+async fn failed_activity_call_keeps_the_sync_ok_and_is_retried() {
+    let (f, a) = setup().await;
+    assert!(f.approve_as_viewer("api", 1));
+    f.fail_activity_calls(true);
     let page = a
         .list_inbox(InboxQuery {
             watched: watched(),
@@ -322,11 +334,22 @@ async fn failed_commit_call_leaves_the_date_unknown_and_the_sync_ok() {
         })
         .await
         .unwrap();
-    let row = by_key(&page.prs, API1);
-    assert!(row.head_committed_at.is_none());
+    let row = by_key(&page.prs, API1).clone();
+    assert!(row.reviewed_head.is_none());
     assert_eq!(row.my_state, MyState::Reviewed);
     assert!(row.paths.is_some());
-    assert!(page.warnings.iter().any(|w| w.contains("head commit date")));
+    assert!(page.warnings.iter().any(|w| w.contains("reviewed head")));
+    let failed_calls = f.activity_calls();
+    assert!(failed_calls >= 1);
+
+    // Next sync with the row as cached (head known, no reviewed head): the feed is read again.
+    f.fail_activity_calls(false);
+    assert!(f.push_commit("api", 1, "aabbccddeeff"));
+    let page = a.list_inbox(known_of(&row)).await.unwrap();
+    assert!(f.activity_calls() > failed_calls);
+    let row = by_key(&page.prs, API1);
+    assert!(row.reviewed_head.is_some());
+    assert_eq!(row.my_state, MyState::ChangedSinceReview);
 }
 
 #[tokio::test]

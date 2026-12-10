@@ -144,6 +144,13 @@ impl FakeBitbucket {
         match self.st().prs.get_mut(&(repo.to_owned(), id)) {
             Some(d) => {
                 d.pr["source"]["commit"]["hash"] = serde_json::json!(short_hash);
+                d.record_activity(
+                    "update",
+                    serde_json::json!({
+                        "state": "OPEN",
+                        "source": { "commit": { "type": "commit", "hash": short_hash } },
+                    }),
+                );
                 d.diffstat.push(state::entry(
                     "added",
                     1,
@@ -156,14 +163,19 @@ impl FakeBitbucket {
         }
     }
 
-    /// The `date` every commit answers with (an RFC 3339 string).
-    pub fn set_commit_date(&self, date: &str) {
-        date.clone_into(&mut self.st().commit_date);
+    /// Answer `GET .../activity` with `500` (or normally again).
+    pub fn fail_activity_calls(&self, on: bool) {
+        self.st().activity_fails = on;
     }
 
-    /// Answer `GET .../commit/{hash}` with `500` (or normally again).
-    pub fn fail_commit_calls(&self, on: bool) {
-        self.st().commit_fails = on;
+    /// Requests to `GET .../activity` so far (failed ones count).
+    pub fn activity_calls(&self) -> u32 {
+        self.st().activity_calls
+    }
+
+    /// Page size of the activity feed (default 10; a request `pagelen` wins).
+    pub fn set_activity_pagelen(&self, n: usize) {
+        self.st().activity_pagelen = n;
     }
 
     /// Give the viewer an approval on a PR from outside prr, as if done in the Bitbucket UI:

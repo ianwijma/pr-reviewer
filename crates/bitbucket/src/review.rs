@@ -16,7 +16,9 @@ use crate::mapping::{
     patch_hunks, review_decision, same_sha,
 };
 use crate::tasks::{map_tasks, open_count};
-use crate::wire::{WireComment, WireCommit, WireDiffstat, WirePr, WireStatus, WireTask};
+use crate::wire::{
+    Page, WireActivity, WireComment, WireCommit, WireDiffstat, WirePr, WireStatus, WireTask,
+};
 
 const MAX_FILE_BYTES: usize = 1_048_576;
 const FULL_HASH_LEN: usize = 40;
@@ -163,18 +165,53 @@ pub async fn changed_paths(
     Ok(paths)
 }
 
-/// Commit date of `hash` (`GET .../commit/{hash}`, field `date`); `None` when the answer has
-/// no usable date.
-pub async fn commit_date(
+/// Pages of the activity feed read at most for one PR.
+const MAX_ACTIVITY_PAGES: usize = 20;
+
+/// The head commit the viewer's verdict applied to (decision 151): the viewer's latest
+/// `approval` / `changes_requested` entry of `GET .../pullrequests/{id}/activity`, then the
+/// latest `update` entry not newer than it; its `source.commit.hash`. The feed is newest first
+/// and paged via `next`; paging stops once both are found. `None` when the feed holds no such
+/// pair.
+pub async fn reviewed_head(
     client: &BitbucketClient,
     pr: &PrRef,
-    hash: &str,
-) -> ForgeResult<Option<jiff::Timestamp>> {
-    let v = client
-        .get_json(&format!("{}/commit/{hash}", repo_path(pr)?))
-        .await?;
-    let c: WireCommit = decode(v)?;
-    Ok(c.date.and_then(|d| d.parse().ok()))
+    viewer_id: &str,
+) -> ForgeResult<Option<String>> {
+    let mut url = format!("{}/activity?pagelen={}", pr_path(pr)?, pagelen::ACTIVITY);
+    let mut verdict_seen = false;
+    for _ in 0..MAX_ACTIVITY_PAGES {
+        let page: Page<WireActivity> = client.get_page(&url).await?;
+        for entry in page.values {
+            if !verdict_seen {
+                verdict_seen = [&entry.approval, &entry.changes_requested]
+                    .into_iter()
+                    .flatten()
+                    .any(|v| {
+                        v.user
+                            .as_ref()
+                            .and_then(|u| u.account_id.as_deref())
+                            .is_some_and(|a| a == viewer_id)
+                    });
+                continue;
+            }
+            let hash = entry
+                .update
+                .and_then(|u| u.source)
+                .and_then(|s| s.commit)
+                .and_then(|c| c.hash)
+                .filter(|h| !h.is_empty());
+            if hash.is_some() {
+                return Ok(hash);
+            }
+        }
+        match page.next {
+            Some(next) if client.is_own_url(&next) => url = next,
+            Some(_) => return Err(ForgeError::Decode("next link leaves the API host".into())),
+            None => break,
+        }
+    }
+    Ok(None)
 }
 
 /// Files of the PR (diffstat, paged). Patches are not fetched: `lazy`.

@@ -6,8 +6,8 @@ use httpmock::{HttpMockRequest, HttpMockResponse};
 use serde_json::{Value, json};
 
 use super::state::{
-    MergeTask, NOW, PrData, State, WriteRecord, expand_hash, patch_fixture, repo_known, repos,
-    since_view_diffstat, synthetic_patch, viewer, viewer_ref, workspaces,
+    DEFAULT_COMMIT_DATE, MergeTask, NOW, PrData, State, WriteRecord, expand_hash, patch_fixture,
+    repo_known, repos, since_view_diffstat, synthetic_patch, viewer, viewer_ref, workspaces,
 };
 use super::{HUGE_FILE, READ_ONLY_TOKEN, VALID_TOKEN, VIEWER_ACCOUNT_ID, WORKSPACE, auth_header};
 
@@ -263,11 +263,10 @@ fn repo_route(st: &mut State, c: &Ctx, m: &str, repo: &str, rest: &[&str], body:
         ("GET", ["pullrequests"]) => list_prs(st, c, Some(repo), None),
         ("GET", ["diffstat", spec]) => spec_diffstat(st, c, repo, spec),
         ("GET", ["diff", spec]) => spec_diff(st, c, repo, spec),
-        ("GET", ["commit", _]) if st.commit_fails => err(c, 500, "Internal Server Error"),
         ("GET", ["commit", hash]) => json_out(
             c,
             200,
-            &json!({ "type": "commit", "hash": expand_hash(hash), "date": st.commit_date }),
+            &json!({ "type": "commit", "hash": expand_hash(hash), "date": DEFAULT_COMMIT_DATE }),
         ),
         ("GET", ["src", commit, file @ ..]) => {
             text_out(c, 200, &format!("// {} at {commit}\n", file.join("/")))
@@ -445,6 +444,15 @@ fn pr_route(
         }
         ("GET", ["statuses"]) => paged(c, st.prs[&key].statuses.clone(), 10, 100),
         ("GET", ["commits"]) => paged(c, st.prs[&key].commits.clone(), 10, 100),
+        ("GET", ["activity"]) => {
+            st.activity_calls += 1;
+            if st.activity_fails {
+                return err(c, 500, "Internal Server Error");
+            }
+            // Newest first, like Bitbucket.
+            let feed: Vec<Value> = st.prs[&key].activity.iter().rev().cloned().collect();
+            paged(c, feed, st.activity_pagelen, 100)
+        }
         ("POST", ["approve"]) => {
             let p = set_my_state(
                 st.prs.get_mut(&key).expect("checked"),
@@ -590,7 +598,13 @@ pub(crate) fn set_my_state(d: &mut PrData, approved: bool, state: Option<&str>) 
     p["approved"] = json!(approved);
     p["state"] = state.map_or(Value::Null, |s| json!(s));
     p["participated_on"] = json!(NOW);
-    p.clone()
+    let p = p.clone();
+    match state {
+        Some("approved") => d.record_activity("approval", json!({ "user": viewer_ref() })),
+        Some(other) => d.record_activity(other, json!({ "user": viewer_ref() })),
+        None => {}
+    }
+    p
 }
 
 fn post_comment(d: &mut PrData, c: &Ctx, pr_id: u64, body: &Value, file_comments: bool) -> Resp {

@@ -8,10 +8,8 @@ use prr_core::model::{MyState, PrSummary, Section};
 use prr_forge::{ForgeError, ForgeResult};
 
 use crate::client::{BitbucketClient, pagelen};
-use crate::mapping::{
-    Extras, is_author, is_reviewer, map_summary, my_verdict, my_verdict_at, same_sha, ts,
-};
-use crate::review::{commit_date, list_files, pct};
+use crate::mapping::{Extras, is_author, is_reviewer, map_summary, my_verdict, same_sha, ts};
+use crate::review::{list_files, pct, reviewed_head};
 use crate::wire::WirePr;
 
 /// Hard maximum of repos polled per cycle.
@@ -118,14 +116,14 @@ pub fn apply_last_reviewed(pr: &mut PrSummary, last_reviewed_head_sha: Option<&s
     pr.sections.sort_by_key(|s| section_rank(*s));
 }
 
-/// A verdict given before the head commit was made no longer counts (decisions 146, 149):
-/// the PR is `ChangedSinceReview` again. Without a verdict time or a commit date nothing
+/// A verdict that applied to another head than the current one no longer counts (decisions
+/// 146, 151): the PR is `ChangedSinceReview` again. Without a known reviewed head nothing
 /// changes.
-pub fn apply_head_commit(pr: &mut PrSummary, verdict_at: Option<Timestamp>) {
-    let (Some(verdict), Some(committed)) = (verdict_at, pr.head_committed_at) else {
+pub fn apply_reviewed_head(pr: &mut PrSummary) {
+    let Some(reviewed) = pr.reviewed_head.as_deref() else {
         return;
     };
-    if pr.my_state != MyState::Reviewed || verdict >= committed {
+    if pr.my_state != MyState::Reviewed || same_sha(reviewed, &pr.head_sha) {
         return;
     }
     pr.my_state = MyState::ChangedSinceReview;
@@ -219,11 +217,9 @@ pub async fn fetch(
     workspaces: &[String],
     polled: &[RepoKey],
     known_heads: &HashMap<String, String>,
-    known_head_dates: &HashMap<String, Timestamp>,
+    known_reviewed_heads: &HashMap<String, String>,
 ) -> ForgeResult<Fetched> {
     let mut out = Fetched::default();
-    // When the viewer gave their verdict, by `pr_key` (dropped with the wire rows).
-    let mut verdict_at: HashMap<String, Timestamp> = HashMap::new();
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut rows: Vec<PrSummary> = Vec::new();
     let vid = Some(viewer_id);
@@ -239,9 +235,6 @@ pub async fn fetch(
                     if let Some(row) =
                         map_summary(w, Some((ws, repo)), vid, sections, Extras::default())
                     {
-                        if let Some(t) = my_verdict_at(w, vid) {
-                            verdict_at.insert(row.pr_key.clone(), t);
-                        }
                         merge_row(&mut rows, &mut index, row);
                     }
                 }
@@ -264,9 +257,6 @@ pub async fn fetch(
                     // The endpoint lists PRs the user authored.
                     let sections = row_sections(w, viewer_id, false, true);
                     if let Some(row) = map_summary(w, None, vid, sections, Extras::default()) {
-                        if let Some(t) = my_verdict_at(w, vid) {
-                            verdict_at.insert(row.pr_key.clone(), t);
-                        }
                         merge_row(&mut rows, &mut index, row);
                     }
                 }
@@ -294,25 +284,12 @@ pub async fn fetch(
             .get(&r.pr_key)
             .is_some_and(|h| same_sha(h, &r.head_sha))
         {
-            // Same head as the cached row: its commit date stays (decision 149).
-            r.head_committed_at = known_head_dates.get(&r.pr_key).copied();
-            apply_head_commit(r, verdict_at.get(&r.pr_key).copied());
             continue;
         }
         if left == 0 {
             break;
         }
         left -= 1;
-        // The head commit date rides on the same budget slot as the diffstat call. A failed
-        // call leaves it unknown and never fails the sync.
-        match commit_date(client, &r.pr_ref, &r.head_sha).await {
-            Ok(d) => r.head_committed_at = d,
-            Err(e) if fatal(&e) => return Err(e),
-            Err(e) => out
-                .warnings
-                .push(format!("{}: head commit date: {e}", r.pr_key)),
-        }
-        apply_head_commit(r, verdict_at.get(&r.pr_key).copied());
         match list_files(client, &r.pr_ref).await {
             Ok(files) => {
                 let lockfile: u32 = files
@@ -328,6 +305,36 @@ pub async fn fetch(
                 .warnings
                 .push(format!("{}: changed files: {e}", r.pr_key)),
         }
+    }
+
+    // Reviewed head (decision 151): one activity read per PR with a verdict whose cached
+    // reviewed head is missing or not the current head (a new head or a new verdict). Each
+    // read takes a budget slot. A failed read never fails the sync: the cached value (if any)
+    // stays, the row is not settled, and the next sync reads the feed again.
+    for r in &mut rows {
+        if r.my_state != MyState::Reviewed {
+            continue;
+        }
+        let cached = known_reviewed_heads.get(&r.pr_key);
+        if let Some(h) = cached.filter(|h| same_sha(h, &r.head_sha)) {
+            r.reviewed_head = Some(h.clone());
+            continue;
+        }
+        if repo_cap(client.budget().remaining) == 0 {
+            r.reviewed_head = cached.cloned();
+            apply_reviewed_head(r);
+            continue;
+        }
+        match reviewed_head(client, &r.pr_ref, viewer_id).await {
+            Ok(h) => r.reviewed_head = h,
+            Err(e) if fatal(&e) => return Err(e),
+            Err(e) => {
+                out.warnings
+                    .push(format!("{}: reviewed head: {e}", r.pr_key));
+                r.reviewed_head = cached.cloned();
+            }
+        }
+        apply_reviewed_head(r);
     }
     out.prs = rows;
     Ok(out)

@@ -45,7 +45,8 @@ firstTimeAuthor?: boolean,
  */
 lockfileLines?: number, 
 /**
- * Commit date of the head (Bitbucket only; decision 149), stored like `paths`. A verdict
- * older than it no longer counts as reviewed. `None` = not known. Cleared from the inbox.
+ * Head commit the viewer's verdict applied to (Bitbucket only; decision 151), read from the
+ * PR activity feed and stored like `paths`. A verdict on another head than the current one
+ * no longer counts as reviewed. `None` = not known. Cleared from the inbox.
  */
-headCommittedAt?: string, };
+reviewedHead?: string, };

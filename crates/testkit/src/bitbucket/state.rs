@@ -140,18 +140,40 @@ pub(crate) struct PrData {
     pub statuses: Vec<Value>,
     pub commits: Vec<Value>,
     pub diffstat: Vec<Value>,
+    /// Activity feed entries, oldest first (the route serves them newest first).
+    pub activity: Vec<Value>,
 }
 
 impl PrData {
     fn new(pr: &str) -> Self {
-        Self {
-            pr: parse(pr),
+        let pr = parse(pr);
+        let mut d = Self {
+            pr,
             comments: Vec::new(),
             tasks: Vec::new(),
             statuses: Vec::new(),
             commits: Vec::new(),
             diffstat: Vec::new(),
-        }
+            activity: Vec::new(),
+        };
+        // Opening the PR is its first `update` entry.
+        let hash = d.pr["source"]["commit"]["hash"].clone();
+        d.activity.push(json!({
+            "update": {
+                "state": "OPEN",
+                "source": { "commit": { "type": "commit", "hash": hash } },
+                "date": d.pr["created_on"].clone(),
+            }
+        }));
+        d
+    }
+
+    /// Append an activity entry dated one second after the one before it (strictly increasing,
+    /// within the fake's fixed "now" minute).
+    pub fn record_activity(&mut self, kind: &str, mut entry: Value) {
+        let n = self.activity.len();
+        entry["date"] = json!(format!("2026-12-09T12:00:{:02}.000000+00:00", n % 60));
+        self.activity.push(json!({ kind: entry }));
     }
 
     /// The PR with live counts.
@@ -221,10 +243,12 @@ pub(crate) struct State {
     pub merge_poll_status: Option<u16>,
     pub merge_tasks: HashMap<String, MergeTask>,
     pub next_merge_task: u64,
-    /// `date` every commit answers with.
-    pub commit_date: String,
-    /// Answer `GET .../commit/{hash}` with `500`.
-    pub commit_fails: bool,
+    /// Answer `GET .../activity` with `500`.
+    pub activity_fails: bool,
+    /// Requests to `GET .../activity` so far (failed ones count).
+    pub activity_calls: u32,
+    /// Page size of the activity feed when the request names none (default 10).
+    pub activity_pagelen: usize,
 }
 
 impl State {
@@ -258,8 +282,9 @@ impl State {
             merge_poll_status: None,
             merge_tasks: HashMap::new(),
             next_merge_task: 1,
-            commit_date: DEFAULT_COMMIT_DATE.to_owned(),
-            commit_fails: false,
+            activity_fails: false,
+            activity_calls: 0,
+            activity_pagelen: 10,
         }
     }
 }

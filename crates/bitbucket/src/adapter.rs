@@ -287,7 +287,7 @@ impl ForgeAdapter for BitbucketAdapter {
             &workspaces,
             &plan.polled,
             &q.known_heads,
-            &q.known_head_dates,
+            &q.known_reviewed_heads,
         )
         .await?;
         self.activity

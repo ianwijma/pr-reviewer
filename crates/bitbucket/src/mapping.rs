@@ -137,14 +137,6 @@ pub fn my_verdict(pr: &WirePr, viewer_id: Option<&str>) -> Option<ReviewerState>
         .find_map(participant_state)
 }
 
-/// When the viewer gave the verdict (`participated_on` of the participant that holds it).
-pub fn my_verdict_at(pr: &WirePr, viewer_id: Option<&str>) -> Option<Timestamp> {
-    pr.participants
-        .iter()
-        .filter(|p| is_me(p.user.as_ref(), viewer_id) && participant_state(p).is_some())
-        .find_map(|p| p.participated_on.as_deref()?.parse().ok())
-}
-
 /// Whether the viewer is on the reviewer list.
 pub fn is_reviewer(pr: &WirePr, viewer_id: Option<&str>) -> bool {
     pr.reviewers.iter().any(|u| is_me(Some(u), viewer_id))
@@ -282,7 +274,7 @@ pub fn map_summary(
         paths: None,
         first_time_author: None,
         lockfile_lines: None,
-        head_committed_at: None,
+        reviewed_head: None,
         pr_ref,
     })
 }
