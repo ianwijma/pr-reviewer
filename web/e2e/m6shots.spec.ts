@@ -55,6 +55,15 @@ test("@shots m6 light: inbox, overview, files with findings, submit dialog, sett
   await expect(q(p, "inbox.list.row").filter({ hasText: T1 })).toHaveCount(1, { timeout: 20_000 });
   await shot(p, "inbox");
 
+  // 1b. Open the first row: the list becomes the queue ("N of M in queue" in the top bar). M6 only.
+  if (prefix !== "before") {
+    await q(p, "inbox.list.row").nth(1).click();
+    await p.keyboard.press("Enter");
+    await expect(q(p, "app.topbar.status.queue")).toContainText("in queue", { timeout: 15_000 });
+    await expect(q(p, "review.header.title")).toBeVisible();
+    await shot(p, "review-queue");
+  }
+
   // 2. Review header + Overview
   await p.goto(`/pr/${enc(PR1)}?tab=overview`);
   await expect(q(p, "review.header.title")).toBeVisible();

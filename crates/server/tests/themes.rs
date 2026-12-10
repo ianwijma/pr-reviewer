@@ -76,12 +76,12 @@ async fn settings_round_trip() {
         "engine": "claude-code", "models": {"claudeCode": null, "codex": null},
         "maxConcurrent": 2, "handOver": false, "claudeStrictMcp": true,
         "limits": {"reviewTurns": 60, "reviewMinutes": 20, "chatTurns": 30, "chatMinutes": 10},
-        "rules": {}
+        "rules": {}, "verify": true
     });
     assert_eq!(
         v,
         json!({
-            "theme": "raycast", "modes": {}, "sort": "newestActivity",
+            "theme": "raycast", "modes": {}, "sort": "risk",
             "diffLayout": "unified", "diffContinuous": false,
             "hideNoise": true, "hideWhitespace": false, "ai": ai
         })

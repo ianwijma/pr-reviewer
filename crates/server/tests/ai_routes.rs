@@ -263,6 +263,14 @@ impl Hx {
             std::env::set_var("PRR_CODEX_BIN", bin.join("codex"));
         }
         let db = Db::open_in_memory().await.unwrap();
+        {
+            // The verify pass defaults on; these tests count runs, so they start with it off.
+            let mut ai = prr_core::settings::Settings::load(&db).await.unwrap().ai;
+            ai.verify = false;
+            prr_core::settings::Settings::set_ai(&db, &ai)
+                .await
+                .unwrap();
+        }
         let store = MemoryStore::new();
         store.set("github-token", "tok").unwrap();
         let account = db
@@ -516,7 +524,7 @@ async fn engines_queue_and_settings() {
     assert_eq!(settings["ai"]["limits"]["reviewTurns"], 60);
     settings["ai"] = json!({
         "engine": "codex", "models": { "claudeCode": null, "codex": "gpt-6.2-mini" }, "maxConcurrent": 3,
-        "handOver": true, "claudeStrictMcp": false,
+        "handOver": true, "claudeStrictMcp": false, "verify": true,
         "limits": { "reviewTurns": 40, "reviewMinutes": 15, "chatTurns": 20, "chatMinutes": 5 },
         "rules": { "github:o/r": { "enabled": true, "path": ".prr/rules.md" } },
     });
