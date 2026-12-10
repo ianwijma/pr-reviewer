@@ -51,9 +51,7 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::{
-        Anchor, Category, NewFinding, NewRun, RunDone, RunKind, RunUsage, Severity,
-    };
+    use crate::ai::{Anchor, Category, NewFinding, NewRun, RunDone, RunKind, RunUsage, Severity};
     use crate::review::DiffSide;
 
     fn ts(s: &str) -> jiff::Timestamp {
@@ -108,19 +106,33 @@ mod tests {
     async fn latest_review_run_per_pr_with_open_findings() {
         let db = Db::open_in_memory().await.unwrap();
         // PR 1: done with two findings, one of them dismissed later.
-        let a = db.insert_run(run("gh:o/r#1", "h1", RunKind::Review)).await.unwrap();
-        db.set_run_running(a.id, ts("2026-12-10T10:01:00Z")).await.unwrap();
+        let a = db
+            .insert_run(run("gh:o/r#1", "h1", RunKind::Review))
+            .await
+            .unwrap();
+        db.set_run_running(a.id, ts("2026-12-10T10:01:00Z"))
+            .await
+            .unwrap();
         db.set_run_done(a.id, done()).await.unwrap();
         db.insert_findings(vec![finding(a.id, "gh:o/r#1"), finding(a.id, "gh:o/r#1")])
             .await
             .unwrap();
         // PR 2: a done run, then a newer queued one: the newer one is the state.
-        let b = db.insert_run(run("gh:o/r#2", "h1", RunKind::Review)).await.unwrap();
-        db.set_run_running(b.id, ts("2026-12-10T10:01:00Z")).await.unwrap();
+        let b = db
+            .insert_run(run("gh:o/r#2", "h1", RunKind::Review))
+            .await
+            .unwrap();
+        db.set_run_running(b.id, ts("2026-12-10T10:01:00Z"))
+            .await
+            .unwrap();
         db.set_run_done(b.id, done()).await.unwrap();
-        db.insert_run(run("gh:o/r#2", "h2", RunKind::Review)).await.unwrap();
+        db.insert_run(run("gh:o/r#2", "h2", RunKind::Review))
+            .await
+            .unwrap();
         // PR 3: only a chat run, no review state.
-        db.insert_run(run("gh:o/r#3", "h1", RunKind::Chat)).await.unwrap();
+        db.insert_run(run("gh:o/r#3", "h1", RunKind::Chat))
+            .await
+            .unwrap();
 
         let got = db.pr_ai_status().await.unwrap();
         assert_eq!(got.len(), 2);
