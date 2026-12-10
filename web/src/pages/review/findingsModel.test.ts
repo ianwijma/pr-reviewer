@@ -51,9 +51,20 @@ describe("filterFindings", () => {
     expect(filterFindings(list, DEFAULT_FILTERS).map((f) => f.id)).toEqual([1, 2]);
   });
   it("filters by severity and status", () => {
-    expect(filterFindings(list, { severity: "high", status: "all" }).map((f) => f.id)).toEqual([1, 3]);
-    expect(filterFindings(list, { severity: "all", status: "dismissed" }).map((f) => f.id)).toEqual([3]);
-    expect(filterFindings(list, { severity: "medium", status: "open" })).toEqual([]);
+    expect(filterFindings(list, { ...DEFAULT_FILTERS, severity: "high", status: "all" }).map((f) => f.id)).toEqual([1, 3]);
+    expect(filterFindings(list, { ...DEFAULT_FILTERS, severity: "all", status: "dismissed" }).map((f) => f.id)).toEqual([3]);
+    expect(filterFindings(list, { ...DEFAULT_FILTERS, severity: "medium", status: "open" })).toEqual([]);
+  });
+  it("hides rejected findings until shown, and verified only keeps valid ones", () => {
+    const v = [
+      finding({ id: 1, verified: "valid" }),
+      finding({ id: 2, verified: "invalid" }),
+      finding({ id: 3, verified: "unsure" }),
+      finding({ id: 4 }),
+    ];
+    expect(filterFindings(v, DEFAULT_FILTERS).map((f) => f.id)).toEqual([1, 3, 4]);
+    expect(filterFindings(v, { ...DEFAULT_FILTERS, showRejected: true }).map((f) => f.id)).toEqual([1, 2, 3, 4]);
+    expect(filterFindings(v, { ...DEFAULT_FILTERS, verifiedOnly: true }).map((f) => f.id)).toEqual([1]);
   });
 });
 

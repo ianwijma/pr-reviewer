@@ -149,9 +149,9 @@ export function AiTab() {
           <div className="opt" data-prr={`${P}.runs.verify`}>
             <div className="d" data-prr={`${P}.runs.verify.text`}>
               Verify pass
-              <small data-text="secondary" data-prr={`${P}.runs.verify.hint`}>A second run re-checks every finding. Comes in M6.</small>
+              <small data-text="secondary" data-prr={`${P}.runs.verify.hint`}>A second run re-checks every finding.</small>
             </div>
-            <Switch on={false} disabled label="Verify pass (M6)" prr={`${P}.runs.verify.toggle`} />
+            <Switch on={ai.verify} onChange={(v) => update((a) => ({ ...a, verify: v }))} label="Verify pass" prr={`${P}.runs.verify.toggle`} />
           </div>
           <div className="opt" data-prr={`${P}.runs.concurrent`}>
             <label className="d" htmlFor={`${P}.runs.concurrent.select`} data-prr={`${P}.runs.concurrent.text`}>Max concurrent runs</label>

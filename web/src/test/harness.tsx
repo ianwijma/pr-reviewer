@@ -17,6 +17,7 @@ export const baseAi: Settings["ai"] = {
   models: {},
   maxConcurrent: 2,
   handOver: false,
+  verify: true,
   claudeStrictMcp: true,
   limits: { reviewTurns: 60, reviewMinutes: 20, chatTurns: 30, chatMinutes: 10 },
   rules: {},

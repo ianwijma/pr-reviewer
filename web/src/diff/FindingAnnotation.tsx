@@ -42,7 +42,7 @@ export function FindingAnnotation({ f, actions, current, onAsk, placement = "lin
         <b data-prr={`${prr}.title`}>{f.title}</b>
         <span className="spacer" style={{ flex: 1 }} data-prr={`${prr}.spacer`} />
         <span data-text="secondary" style={{ fontSize: 11.5 }} data-prr={`${prr}.confidence`}>confidence {f.confidence.toFixed(2)}</span>
-        <VerifiedMark prr={`${prr}.verified`} />
+        <VerifiedMark verified={f.verified} prr={`${prr}.verified`} />
       </div>
       <div className="b" data-prr={`${prr}.body`}>
         {placement === "top" && (

@@ -1,5 +1,6 @@
 import type { Draft } from "../../generated/Draft";
 import type { FindingItem } from "../../generated/FindingItem";
+import type { Verdict } from "../../generated/Verdict";
 import { useFindings } from "../../api/ai";
 import { DismissMenu } from "./DismissMenu";
 import { DISMISS_REASONS, findingLocation, isLineFinding, OUTDATED_WARNING, SEVERITY_LABEL, SEVERITY_TONE, shortBody } from "./findingsModel";
@@ -24,13 +25,30 @@ export function FindingMarks({ f, prr }: { f: FindingItem; prr: string }) {
   );
 }
 
-/** Verified comes with the verify pass (M6): shown, never on. */
-export function VerifiedMark({ prr }: { prr: string }) {
-  return (
-    <span data-text="secondary" style={{ fontSize: 11.5 }} title="Verify pass comes in a later version" aria-disabled="true" data-disabled="" data-prr={prr}>
-      unverified
-    </span>
-  );
+/** Verify pass mark: valid is "✓ verified", unsure is "unverified", not checked (or rejected) shows nothing. */
+export function VerifiedMark({ verified, prr }: { verified?: Verdict; prr: string }) {
+  if (verified === "valid") {
+    return (
+      <span data-text="secondary" style={{ fontSize: 11.5 }} title="The verify pass confirmed this finding" data-verified="valid" data-prr={prr}>
+        ✓ verified
+      </span>
+    );
+  }
+  if (verified === "unsure") {
+    return (
+      <span data-text="secondary" style={{ fontSize: 11.5 }} title="The verify pass could not confirm this finding" data-verified="unsure" data-prr={prr}>
+        unverified
+      </span>
+    );
+  }
+  if (verified === "invalid") {
+    return (
+      <span data-text="secondary" style={{ fontSize: 11.5 }} title="Rejected by the verify pass" data-verified="invalid" data-prr={prr}>
+        rejected
+      </span>
+    );
+  }
+  return null;
 }
 
 /** The outdated warning before an accept (decision 118): the accept waits for "Accept anyway". */
@@ -147,7 +165,7 @@ export function FindingCard({ f, actions, current, alt, onSelect, onAsk }: Findi
         <span className="chip" data-ui="chip" data-prr={`${prr}.category`}>{f.category}</span>
         <FindingMarks f={f} prr={prr} />
         <span className="spacer" style={{ flex: 1 }} data-prr={`${prr}.spacer`} />
-        <VerifiedMark prr={`${prr}.verified`} />
+        <VerifiedMark verified={f.verified} prr={`${prr}.verified`} />
       </div>
       <div className="t" data-prr={`${prr}.title`}>{f.title}</div>
       <div className="mono" data-text="secondary" style={{ fontSize: 11.5, overflowWrap: "anywhere" }} data-prr={`${prr}.location`}>{findingLocation(f)}</div>

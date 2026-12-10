@@ -8,10 +8,17 @@ export type StatusFilter = "open" | "accepted" | "dismissed" | "all";
 export interface FindingFilters {
   severity: SeverityFilter;
   status: StatusFilter;
+  /** "Verified only": just the findings the verify pass found valid. */
+  verifiedOnly: boolean;
+  /** Findings the verify pass rejected (invalid) are hidden unless this is on. */
+  showRejected: boolean;
 }
 
 /** Decision 114 / C6: "Open" is the default status filter. */
-export const DEFAULT_FILTERS: FindingFilters = { severity: "all", status: "open" };
+export const DEFAULT_FILTERS: FindingFilters = { severity: "all", status: "open", verifiedOnly: false, showRejected: false };
+
+/** How many findings the verify pass rejected (they are hidden until "show"). */
+export const countRejected = (list: readonly FindingItem[]): number => list.filter((f) => f.verified === "invalid").length;
 
 export const SEVERITY_FILTERS: ReadonlyArray<{ value: SeverityFilter; label: string }> = [
   { value: "all", label: "All severities" },
@@ -64,7 +71,13 @@ export function sortFindings(list: readonly FindingItem[], fileOrder: readonly s
 }
 
 export function filterFindings(list: readonly FindingItem[], f: FindingFilters): FindingItem[] {
-  return list.filter((x) => (f.severity === "all" || x.severity === f.severity) && (f.status === "all" || x.status === f.status));
+  return list.filter(
+    (x) =>
+      (f.severity === "all" || x.severity === f.severity) &&
+      (f.status === "all" || x.status === f.status) &&
+      (f.showRejected || x.verified !== "invalid") &&
+      (!f.verifiedOnly || x.verified === "valid"),
+  );
 }
 
 /** A finding on a line (range), as opposed to one on the whole file. */

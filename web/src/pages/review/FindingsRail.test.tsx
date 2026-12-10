@@ -159,7 +159,30 @@ describe("FindingsRail", () => {
     expect(await screen.findByRole("button", { name: "Expand AI findings" })).toBeInTheDocument();
   });
 
-  it("shows the marks, the disabled verified filter and hooks on everything", async () => {
+  it("verify marks, hidden rejected findings with a show toggle, and Verified only", async () => {
+    list = [
+      finding({ id: 1, title: "Valid one", verified: "valid" }),
+      finding({ id: 2, title: "Unsure one", verified: "unsure" }),
+      finding({ id: 3, title: "Rejected one", verified: "invalid" }),
+      finding({ id: 4, title: "Unchecked one" }),
+    ];
+    mount();
+    await screen.findByText("Valid one");
+    expect(within(card("Valid one")).getByText("✓ verified")).toBeInTheDocument();
+    expect(within(card("Unsure one")).getByText("unverified")).toBeInTheDocument();
+    expect(within(card("Unchecked one")).queryByText(/verified/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Rejected one")).not.toBeInTheDocument();
+    expect(screen.getByText(/1 finding rejected by verify pass/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "show" }));
+    expect(await screen.findByText("Rejected one")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "hide" }));
+    expect(screen.queryByText("Rejected one")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Verified only" }));
+    expect(screen.queryByText("Unsure one")).not.toBeInTheDocument();
+    expect(screen.getByText("Valid one")).toBeInTheDocument();
+  });
+
+  it("shows the marks and hooks on everything", async () => {
     list = [
       finding({ id: 1, title: "Outside", inDiff: false, outdated: true }),
       finding({ id: 2, title: "Whole file", anchor: "file", startLine: undefined, endLine: undefined, severity: "low" }),
@@ -173,7 +196,7 @@ describe("FindingsRail", () => {
     const whole = within(card("Whole file"));
     expect(whole.getByText("file")).toBeInTheDocument();
     expect(whole.getByText("a.ts")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Verified only" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Verified only" })).toBeEnabled();
     expectAllHooked(container);
   });
 

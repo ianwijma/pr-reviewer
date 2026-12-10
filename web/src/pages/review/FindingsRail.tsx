@@ -3,6 +3,7 @@ import type { FindingItem } from "../../generated/FindingItem";
 import { useChatOpen } from "./chatContext";
 import { FindingCard } from "./FindingCard";
 import {
+  countRejected,
   loadRailOpen,
   saveRailOpen,
   SEVERITY_FILTERS,
@@ -55,6 +56,7 @@ export function useRailOpen(): [boolean, () => void] {
 /** The findings rail of the files tab (C6): open by default, collapse remembered (decision 114). */
 export function FindingsRail({ all, shown, filters, onFilters, currentId, onSelect, actions, onAsk, startSlot, state = "ready", open, onToggle: toggle }: FindingsRailProps) {
   const openCount = all.filter((f) => f.status === "open").length;
+  const rejected = countRejected(all);
   const curRef = useRef<HTMLDivElement>(null);
   // Keep the current card in view when `]` / `[` move it.
   useEffect(() => {
@@ -119,12 +121,12 @@ export function FindingsRail({ all, shown, filters, onFilters, currentId, onSele
             <button
               type="button"
               className="chip filter"
-              disabled
-              aria-disabled="true"
+              aria-pressed={filters.verifiedOnly}
               data-ui="chip"
               data-tone="filter"
-              data-disabled=""
-              title="Verified only comes with the verify pass in a later version"
+              data-selected={filters.verifiedOnly ? "" : undefined}
+              title="Only findings the verify pass confirmed"
+              onClick={() => onFilters({ ...filters, verifiedOnly: !filters.verifiedOnly })}
               data-prr="review.findings.filters.verified"
             >
               Verified only
@@ -159,6 +161,20 @@ export function FindingsRail({ all, shown, filters, onFilters, currentId, onSele
                 <FindingCard f={f} actions={actions} current={f.id === currentId} alt={i % 2 === 1} onSelect={onSelect} onAsk={onAsk} />
               </div>
             ))}
+            {rejected > 0 && (
+              <div data-text="secondary" style={{ fontSize: 12, padding: "4px 8px" }} data-prr="review.findings.rejected">
+                {rejected} {rejected === 1 ? "finding" : "findings"} rejected by verify pass ·{" "}
+                <button
+                  type="button"
+                  className="link"
+                  aria-pressed={filters.showRejected}
+                  onClick={() => onFilters({ ...filters, showRejected: !filters.showRejected })}
+                  data-prr="review.findings.rejected.action"
+                >
+                  {filters.showRejected ? "hide" : "show"}
+                </button>
+              </div>
+            )}
             {actions.error && (
               <div role="alert" data-ui="notice" data-tone="bad" style={{ fontSize: 12, padding: "4px 8px" }} data-prr="review.findings.action-error">{actions.error}</div>
             )}
