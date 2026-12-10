@@ -520,7 +520,8 @@ One process, one small binary (decision 56). The server, the CLI and the embedde
 | Cargo workspace (root) | Several crates, one build |
 | `core` crate | Unified PR model, risk, clusters, review service, SQLite |
 | forge crates | GitHub and Bitbucket clients behind the adapter trait |
-| `server` crate | axum routes, SSE, sync scheduler, AI engine layer |
+| `ai` crate (`prr-ai`) | AI engines (Claude Code, Codex), prompts, output schema; no axum, no DB (decision 110) |
+| `server` crate | axum routes, SSE, sync scheduler, AI job queue and context builder |
 | `cli` crate | The `prr` binary: commands, self-update, embeds `web/dist` |
 | `web/` | React + TypeScript UI (Vite, pnpm). Builds into `crates/cli/ui-dist`, then embedded with `rust-embed` |
 
@@ -660,13 +661,15 @@ Rule: **local** = things the forge lacks or that are personal; **cache** = copie
 | `draft_review` | local | pr key, verdict, summary, state |
 | `ai_run` | local | pr key, head_sha, engine, model, kind, mode (checkout / api), state, timings, tokens, cost, session_id, error |
 | `ai_finding` | local | run, path, line range, severity, category, title, body, evidence, confidence, verified, status (open / accepted / dismissed), dismiss_reason |
-| `chat_message` | local | pr key, session, role, content, run |
+| `chat_session` | local | pr key, engine, model, engine session id, head_sha, context dir, cost baseline (M5, decision 109) |
+| `chat_message` | local | session, role, content, selection, finding, run |
 | `cluster` / `cluster_member` | local | signature, kind, representative; member equivalence, reason, sampled, sample_viewed |
 | `action_log` | local | time, pr key, action, bulk_id, request summary (no secrets), result |
 | `metric_event` | local | pr key, type (open, focus, file_view, comment, verdict, merge), visible_ms, at |
 | `setting` | local | key / value |
 
-- Prune: cache rows older than 7 days, AI runs for closed PRs after 30 days (keep counts for metrics), worktrees per setting.
+- Prune: cache rows older than 7 days, AI runs for closed PRs after 30 days (keep counts for metrics; built with metrics in M9, decision 128), worktrees per setting.
+- Exact M5 AI tables: `docs/specs/m5-spec.md` section 13 (decision 109).
 - Migrations versioned in code and run at start-up.
 
 ### 4.7 AI engine layer
@@ -693,16 +696,16 @@ type EngineEvent =
   | { type: 'error'; message: string; retryable: boolean; limitHit?: boolean };
 ```
 
-**Headless invocation** (flags checked in M0 with Claude Code 2.1.337 and codex-cli 0.174.0; M0: answered, see [spikes/ai-cli](spikes/ai-cli.md)). Codex cells are not yet verified with `codex exec`: re-test after 2026-12-10, before M5.
+**Headless invocation** (flags checked in M0 with Claude Code 2.1.337 and codex-cli 0.174.0; M0: answered, see [spikes/ai-cli](spikes/ai-cli.md)). Codex cells are not verified with `codex exec`; M5 enables Codex without that re-test (decision 132), the test stays open.
 | | Claude Code | Codex |
 | --- | --- | --- |
 | Command | `claude -p` (prompt on stdin) | `codex exec -` (prompt on stdin) (not yet verified with `codex exec`; re-test after 2026-12-10) |
 | Streaming | `--output-format stream-json --verbose` (JSON lines) | `--json` (JSON lines events) (not yet verified with `codex exec`; re-test after 2026-12-10) |
-| Read-only tools | `--tools "Read,Grep,Glob" --allowedTools "Read(./**)" "Grep(./**)" "Glob(./**)" --setting-sources "" --settings <readonly.settings.json>` (settings: `defaultMode dontAsk`, deny Bash/Edit/Write/Web*). A plain `--allowedTools "Read"` allows reads outside the dir. Never `--bare` (API key only) | `-c approval_policy=never --ignore-user-config` and a permission profile via `-c default_permissions=...` (`:root` deny, `:minimal` + `:workspace_roots` read). No `--sandbox` with the profile. Seen only through `codex sandbox` (not yet verified with `codex exec`; re-test after 2026-12-10) |
+| Read-only tools | `--tools "Read,Grep,Glob" --allowedTools "Read(./**)" "Grep(./**)" "Glob(./**)" --setting-sources "" --settings <readonly.settings.json>` (settings: `defaultMode dontAsk`, deny Bash/Edit/Write/Web*), plus `--strict-mcp-config` so the user's MCP servers stay out (spike A7.3; a saved setting, on by default, decision 130). A plain `--allowedTools "Read"` allows reads outside the dir. Never `--bare` (API key only) | `-c approval_policy=never --ignore-user-config` and a permission profile via `-c default_permissions=...` (`:root` deny, `:minimal` + `:workspace_roots` read). No `--sandbox` with the profile. Seen only through `codex sandbox` (not yet verified with `codex exec`; re-test after 2026-12-10) |
 | Working dir | spawn with `cwd = workdir` | `-C workdir --skip-git-repo-check` (not yet verified with `codex exec`; re-test after 2026-12-10) |
 | Structured output | `--json-schema '<json>'`, read `structured_output` on the final `result` event; check it is present | `--output-schema <file>` (+ `-o`) (not yet verified with `codex exec`; re-test after 2026-12-10) |
 | Chat resume | `--resume <session_id>` | `codex exec resume <thread_id> -c ...` (no `-C` or `--sandbox`: repeat the profile with `-c`) (not yet verified with `codex exec`; re-test after 2026-12-10) |
-| Limits | `--max-turns` (works but not in `--help`; cap not proven), `--max-budget-usd`, our timeout | our timeout |
+| Limits | `--max-turns` (works but not in `--help`; cap not proven) and our timeout; no budget cap. Review 60 turns / 20 min, chat turn 30 turns / 10 min, configurable in settings (decision 131) | our timeout (same values) |
 | Usage | `result` event: `usage`, `total_cost_usd` (whole-conversation total on resume: subtract the previous value) | `turn.completed.usage` (docs only, not observed) |
 | Limit detect | `rate_limit_event`, `system/api_retry`, error text (error shape not yet seen) | `error` / `turn.failed` message text `usage limit` (seen once) |
 
@@ -720,15 +723,16 @@ type EngineEvent =
 - Queue priority: chat > open PR > preview/next > list-started AI review.
 - No daily cap and no automatic runs: every run is started by the user (decision 14).
 - Usage-limit errors from a CLI pause that engine's queue and show the banner. Hand-over to the other engine happens only if the switch in Settings > AI is on (off by default, decision 55).
-- Re-run only when `head_sha` changes; findings of old runs are kept and marked "outdated".
-- Large PRs: split into file groups (by concern) under a token budget; merge findings; summary run sees all groups' outputs.
+- A new head gets a new run; a finished review can be run again at the same head after a confirm, for example with another engine or model (decision 129). At most one queued or running review per PR head. Findings of old runs are kept and marked "outdated"; they can still be accepted, with a warning (decision 118).
+- Large PRs: M5 sends everything, no size limits and no split (decision 113). A split into file groups (by concern) under a token budget is for later.
 
 **Context: without a checkout (default, always works)**
-- Build a temp context dir per run (deleted after):
+- Build a temp context dir per run (deleted after a review run; a chat keeps its dir while the chat lives and deletes it on a new PR head, when the chat is cleared, or after 7 days, decision 122):
   - `pr/meta.json` (title, author, branches, linked issue text): marked untrusted.
-  - `pr/diff.patch` (budgeted).
-  - `files/head/<path>` for changed files (head version), `files/base/<path>` for small files.
-  - `rules.md` from the repo rules file if fetched.
+  - `pr/diff.patch` (whole diff, decision 113).
+  - `files/head/<path>` for changed files (head version), `files/base/<path>` for their base version.
+  - `rules.md` from the repo rules file, only when the per-repo switch is on (off by default, decision 126).
+  - Obvious secrets (AWS, GitHub, Slack keys, private key blocks) masked in every file; the PR shows a warning that it seems to contain committed credentials (decision 127).
 - Fetched via the API at P4 priority. Bitbucket raw-file limit (5,000/h) counted.
 - Engine can Read / Grep only inside this dir, **but only with the read-only flags and settings in the table above**. With the first-planned flags both CLIs could read files outside the dir (M0). For Codex this holds only once verified with `codex exec` (re-test after 2026-12-10). Not tested yet: symlinks in the dir, MCP servers and hooks (M5).
 
@@ -863,7 +867,7 @@ The thread that builds a milestone does 2 and 3 itself, right after the merge, b
 **Still to verify (from M0, [spikes/README.md](spikes/README.md))**
 | What | When |
 | --- | --- |
-| Codex `codex exec` live run (`--json`, `--output-schema`, `resume`, permission profile) and the config-override test (`sandbox_mode` in user config, `--ignore-user-config`) | After 2026-12-10, before M5 |
+| Codex `codex exec` live run (`--json`, `--output-schema`, `resume`, permission profile) and the config-override test (`sandbox_mode` in user config, `--ignore-user-config`) | Open; does not block M5 (decision 132). Whoever uses Codex runs it |
 | Bitbucket real-token checks: scopes, authenticated 429 shape, file-level comments, drafts, diffstat `pagelen` (scopes and test data in [spikes/bitbucket-api](spikes/bitbucket-api.md#re-check-with-a-real-token)) | After all milestones (decision 107) |
 | macOS: keyring, signing and notarization, a real self-update run | M10 |
 | Fine-grained GitHub PAT checks; SSO and PAT-approval org behaviour | M1 |
@@ -892,7 +896,7 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 | 8 | GitHub search limits and GraphQL point cost | Throttling | Measured: inbox 5 pts, detail 1 pt, 1,000-result cap, GraphQL search separate from the REST search bucket. Cache; budget-aware polling. M0: answered, see [spikes/github-api](spikes/github-api.md). |
 | 9 | Fine-grained PAT endpoint gaps (docs only; not tested with a real token) | Some actions fail | Merge needs Contents W, offered as an optional extra (decision 67). Six items to test with a real fine-grained PAT (M1; Ian provides the token, decision 83); classic PAT fallback. M0: see [spikes/github-api](spikes/github-api.md). |
 | 10 | Claude Code / Codex CLI flags change between versions | Engine breaks | Version detect, adapter per CLI, contract tests in CI against fake Claude and Codex CLIs (decision 49), real CLIs run by hand before each milestone closes, clear error |
-| 11 | Read-only enforcement in CLIs not as strict as hoped (confirmed real: both CLIs read outside the dir with the first-planned flags) | AI could read files outside the context dir | Claude: settings file and flags in 4.7, verified by running (relative, absolute and `~` paths blocked). Codex: permission profile plus `--ignore-user-config`, seen only through `codex sandbox`, not yet verified with `codex exec` (re-test after 2026-12-10, before M5). Symlinks, MCP and hooks untested. Context dir with no secrets; clean env; worktree hooks off. M0: answered, see [spikes/ai-cli](spikes/ai-cli.md). |
+| 11 | Read-only enforcement in CLIs not as strict as hoped (confirmed real: both CLIs read outside the dir with the first-planned flags) | AI could read files outside the context dir | Claude: settings file and flags in 4.7, verified by running (relative, absolute and `~` paths blocked). Codex: permission profile plus `--ignore-user-config`, seen only through `codex sandbox`, not verified with `codex exec`; M5 enables Codex anyway and accepts this risk for Codex until someone runs the re-test (decision 132). Claude: symlinks, hooks and `CLAUDE.md` checked (spike A7.2-A7.4); MCP kept out with `--strict-mcp-config` (decision 130). Context dir with no secrets; clean env; worktree hooks off. M0: answered, see [spikes/ai-cli](spikes/ai-cli.md). |
 | 12 | Subscription usage limits; terms for scripted CLI use on a personal subscription are unclear for both vendors (both steer automation to API keys) | Runs fail; a vendor may object to bulk use | Decision 65: go ahead. AI runs only when the user starts them, on their own CLI and login; prr runs the unmodified CLI and never touches tokens. The risk is accepted and recorded here and in the README. Respect limits, pause queue, conservative defaults. M0: see [spikes/ai-cli](spikes/ai-cli.md#a5-terms). |
 | 13 | Prompt injection in PR content | Misleading findings | Untrusted fencing, read-only tools, no action from output, human posts |
 | 14 | AI false positives | Reviewers ignore AI | Verify pass, severity ranking, dismiss reasons, precision metric; alarm if dismissal > 70% |
