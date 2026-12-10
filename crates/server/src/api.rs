@@ -466,7 +466,15 @@ async fn get_inbox(
     if !status.truncated.is_empty() {
         tracing::warn!(queries = ?status.truncated, "inbox search results were truncated at 1000");
     }
-    let mut out = inbox::build(&rows, &locals, &status, Timestamp::now());
+    let risk_settings = prr_core::settings::Settings::load(&st.db).await?.risk;
+    let mut out = inbox::build_with_paths(
+        &rows,
+        &locals,
+        &status,
+        Timestamp::now(),
+        &|key, head| st.review.known_paths(key, head),
+        &risk_settings,
+    );
     tags::fill(&mut out, &tags_by_pr);
     Ok(Json(out))
 }

@@ -1,8 +1,15 @@
-import { folderGroups, noiseNotice, splitPath, STATUS_CLASS, STATUS_LETTER, type PreparedFile } from "./model";
+import type { FileOrder } from "../../generated/FileOrder";
+import { noiseNotice, splitPath, STATUS_CLASS, STATUS_LETTER, type TreeGroup } from "./model";
 
 export interface FileTreeProps {
-  /** Files to list (already noise- and text-filtered). */
-  files: PreparedFile[];
+  /** Groups to list (files already noise- and text-filtered): folders, or concerns in guided order. */
+  groups: TreeGroup[];
+  /** The chosen order (the `fileOrder` pref) and whether the AI gave concern files for this head. */
+  order: FileOrder;
+  concernAvailable: boolean;
+  onOrder: (o: FileOrder) => void;
+  /** Number of files listed. */
+  fileCount: number;
   currentPath: string | undefined;
   threadCounts: Record<string, number>;
   /** Noise group: how many files it holds, whether it is hidden, and the total file count. */
@@ -19,19 +26,44 @@ export interface FileTreeProps {
 }
 
 export function FileTree(p: FileTreeProps) {
-  const groups = folderGroups(p.files);
+  const byConcern = p.order === "concern" && p.concernAvailable;
+  const seg = (o: FileOrder, label: string) => {
+    const on = o === "concern" ? byConcern : !byConcern;
+    return (
+      <span
+        className={on ? "on" : undefined}
+        role="button"
+        tabIndex={0}
+        aria-pressed={on}
+        data-selected={on ? "" : undefined}
+        data-ui="segment"
+        title={o === "concern" && !p.concernAvailable ? "Needs an AI review of this version. Files are listed by folder." : undefined}
+        onClick={() => p.onOrder(o)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            p.onOrder(o);
+          }
+        }}
+        data-prr="review.files.mode.option"
+      >
+        {label}
+      </span>
+    );
+  };
   return (
-    <nav className="tree" aria-label="Files by folder" data-ui="scroll" data-surface="panel" data-prr="review.files">
+    <nav className="tree" aria-label={byConcern ? "Files by concern" : "Files by folder"} data-ui="scroll" data-surface="panel" data-prr="review.files">
       <div className="grp" data-prr="review.files.mode">
         <div className="seg" role="group" aria-label="Group files by" data-ui="segmented" data-prr="review.files.mode.switch">
-          <span className="on" data-selected="" data-ui="segment" data-prr="review.files.mode.option">Folder</span>
-          <span data-ui="segment" data-disabled="" aria-disabled="true" title="Comes in a later version" data-prr="review.files.mode.option">Concern</span>
+          {seg("folder", "Folder")}
+          {seg("concern", "Concern")}
         </div>
       </div>
-      {groups.map((g) => (
-        <div key={g.dir} data-prr="review.files.folder">
+      {p.groups.map((g) => (
+        <div key={g.key} data-prr="review.files.folder">
           <div className="grp" data-prr="review.files.group">
-            <span className="mono truncate" title={g.dir || "(root)"} data-prr="review.files.group.title">{g.dir || "(root)"}</span>
+            {g.concern != null && <span className="step" style={{ minWidth: 18, textAlign: "center", fontSize: 11 }} data-prr="review.files.group.step">{g.concern}</span>}
+            <span className={g.concern != null ? "truncate" : "mono truncate"} title={g.title} data-prr="review.files.group.title">{g.title}</span>
             <span className="spacer" data-prr="review.files.group.spacer" />
             <span data-text="tertiary" style={{ fontSize: 11 }} data-prr="review.files.group.count">{g.files.length}</span>
           </div>
@@ -91,7 +123,7 @@ export function FileTree(p: FileTreeProps) {
           })}
         </div>
       ))}
-      {p.files.length === 0 && (
+      {p.fileCount === 0 && (
         <div className="noise" data-text="secondary" data-prr="review.files.empty">
           <span data-prr="review.files.empty.text">{p.filter ? "No file matches the filter" : "No files to show"}</span>
         </div>

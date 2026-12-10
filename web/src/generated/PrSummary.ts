@@ -6,6 +6,7 @@ import type { MyState } from "./MyState";
 import type { PrRef } from "./PrRef";
 import type { PrState } from "./PrState";
 import type { ReviewDecision } from "./ReviewDecision";
+import type { Risk } from "./Risk";
 import type { Section } from "./Section";
 
 export type PrSummary = { 
@@ -24,4 +25,34 @@ repo: string, title: string, author: Author, state: PrState, draft: boolean, cre
 /**
  * Local tags (both forges), filled from `pr_tag` on every inbox read.
  */
-localTags: Array<string>, doneUntilSha?: string, snoozedUntil?: string, snoozeUntilUpdateAt?: string, };
+localTags: Array<string>, doneUntilSha?: string, snoozedUntil?: string, snoozeUntilUpdateAt?: string, 
+/**
+ * Risk of the PR, filled at read time by the server; never stored in the cache.
+ */
+risk?: Risk, 
+/**
+ * Changed file paths, stored in the cache by sync for the risk score (decision 141).
+ * `None` = not known yet. The server clears it before the inbox response.
+ */
+paths?: Array<string>, 
+/**
+ * The author is a first-time contributor (GitHub only); stored like `paths`.
+ */
+firstTimeAuthor?: boolean, 
+/**
+ * Added plus removed lines in lockfiles, stored like `paths` (decision 147). The inbox
+ * leaves them out of the risk size. `None` = not known.
+ */
+lockfileLines?: number, 
+/**
+ * Head commit the viewer's verdict applied to (Bitbucket only; decision 151), read from the
+ * PR activity feed and stored like `paths`. A verdict on another head than the current one
+ * no longer counts as reviewed. `None` = not known. Cleared from the inbox.
+ */
+reviewedHead?: string, 
+/**
+ * What the last activity read for `reviewed_head` was made for: the head sha and the
+ * viewer's `participated_on` (Bitbucket only). Sync reads the feed again only when either
+ * changed. Stored like `reviewed_head`; cleared from the inbox.
+ */
+reviewedReadFor?: string, };

@@ -82,6 +82,24 @@ fn viewer_review_oid<'a>(node: &'a PrNode, viewer: &str) -> Option<Option<&'a st
         .map(|r| r.commit.as_ref().map(|c| c.oid.as_str()))
 }
 
+/// `pr_key` of a node, as `PrRef::pr_key` makes it (empty when the repo name is malformed).
+pub(crate) fn node_pr_key(node: &PrNode, host: &str) -> String {
+    node.repository
+        .name_with_owner
+        .split_once('/')
+        .map(|(owner, repo)| {
+            PrRef {
+                forge: Forge::Github,
+                host: host.to_owned(),
+                owner: owner.to_owned(),
+                repo: repo.to_owned(),
+                number: node.number,
+            }
+            .pr_key()
+        })
+        .unwrap_or_default()
+}
+
 /// Pure mapping of one node. `sections` must not yet hold `ChangesSinceReview`.
 fn map_node(
     node: &PrNode,
@@ -176,6 +194,25 @@ fn map_node(
         done_until_sha: None,
         snoozed_until: None,
         snooze_until_update_at: None,
+        risk: None,
+        paths: node
+            .files
+            .as_ref()
+            .map(|f| f.nodes.iter().flatten().map(|n| n.path.clone()).collect()),
+        first_time_author: node
+            .author_association
+            .as_deref()
+            .map(|a| matches!(a, "FIRST_TIME_CONTRIBUTOR" | "FIRST_TIMER")),
+        lockfile_lines: node.files.as_ref().map(|f| {
+            f.nodes
+                .iter()
+                .flatten()
+                .filter(|n| prr_core::noise::is_lockfile(&n.path))
+                .map(|n| n.additions.saturating_add(n.deletions))
+                .fold(0, u32::saturating_add)
+        }),
+        reviewed_head: None,
+        reviewed_read_for: None,
     })
 }
 
@@ -262,6 +299,41 @@ mod tests {
             nodes,
             failed: false,
         }
+    }
+
+    #[test]
+    fn paths_and_first_time_author_are_mapped() {
+        let n = node(
+            "1",
+            1,
+            "h",
+            json!({
+                "authorAssociation": "FIRST_TIMER",
+                "files": {"totalCount": 2, "pageInfo": {"hasNextPage": false, "endCursor": null},
+                          "nodes": [{"path": "a.rs", "additions": 5, "deletions": 1},
+                                    {"path": "web/pnpm-lock.yaml", "additions": 300, "deletions": 20}]}
+            }),
+        );
+        let out = map_inbox("me", "github.com", &[search(SEARCH_AUTHORED, vec![n])]).unwrap();
+        assert_eq!(out[0].lockfile_lines, Some(320));
+        assert_eq!(
+            out[0].paths.as_deref(),
+            Some(&["a.rs".to_owned(), "web/pnpm-lock.yaml".to_owned()][..])
+        );
+        assert_eq!(out[0].first_time_author, Some(true));
+        // Other associations are not first-time; a node without the fields is unknown.
+        let n = node("2", 2, "h", json!({"authorAssociation": "MEMBER"}));
+        let out = map_inbox("me", "github.com", &[search(SEARCH_AUTHORED, vec![n])]).unwrap();
+        assert_eq!(out[0].first_time_author, Some(false));
+        assert!(out[0].paths.is_none());
+        let n = node(
+            "3",
+            3,
+            "h",
+            json!({"authorAssociation": "FIRST_TIME_CONTRIBUTOR"}),
+        );
+        let out = map_inbox("me", "github.com", &[search(SEARCH_AUTHORED, vec![n])]).unwrap();
+        assert_eq!(out[0].first_time_author, Some(true));
     }
 
     fn review(login: &str, oid: &str) -> serde_json::Value {

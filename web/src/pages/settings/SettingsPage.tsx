@@ -8,6 +8,7 @@ import { AppearanceTab } from "./AppearanceTab";
 import { KeyboardTab } from "./KeyboardTab";
 import { LaterTab } from "./LaterTab";
 import { ReposTab } from "./ReposTab";
+import { ReviewTab } from "./ReviewTab";
 import { SETTINGS_TABS } from "./tabs";
 import "./settings-pages.css";
 
@@ -19,6 +20,8 @@ function Tab({ slug }: { slug: string }) {
       return <AiTab />;
     case "repos":
       return <ReposTab />;
+    case "review":
+      return <ReviewTab />;
     case "appearance":
       return <AppearanceTab />;
     case "keyboard":

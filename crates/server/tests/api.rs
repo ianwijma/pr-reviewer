@@ -439,17 +439,26 @@ async fn connect_watch_inbox() {
         })
         .await;
 
-    // Newest activity first.
-    let times: Vec<&str> = inbox["prs"]
+    // Risk order: score high first, then the PR waiting longest; every row carries its risk.
+    let order: Vec<(u64, &str)> = inbox["prs"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| p["updatedAt"].as_str().unwrap())
+        .map(|p| {
+            (
+                p["risk"]["score"].as_u64().unwrap(),
+                p["createdAt"].as_str().unwrap(),
+            )
+        })
         .collect();
-    let mut sorted = times.clone();
-    sorted.sort_unstable_by(|a, b| b.cmp(a));
-    assert_eq!(times, sorted);
-    assert_eq!(inbox["prs"][0]["repo"], "acme/widgets");
+    let mut sorted = order.clone();
+    sorted.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    assert_eq!(order, sorted);
+    // Sync stored the changed paths of every row (decision 141); the response omits them.
+    for p in inbox["prs"].as_array().unwrap() {
+        assert_eq!(p["risk"]["pathsKnown"], true, "{}", p["prKey"]);
+        assert!(p.get("paths").is_none() && p.get("firstTimeAuthor").is_none());
+    }
 
     // Sections.
     assert_eq!(sections(&inbox, SANDBOX2)[0], "reviewRequested");

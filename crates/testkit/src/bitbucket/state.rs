@@ -48,6 +48,8 @@ const PATCHES: [(&str, &str); 5] = [
 
 /// Fixed clock of every write.
 pub(crate) const NOW: &str = "2026-12-09T12:00:00.000000+00:00";
+/// Commit date of every commit unless a test sets another one: before every fixture verdict.
+pub(crate) const DEFAULT_COMMIT_DATE: &str = "2026-12-01T09:00:00+00:00";
 
 fn parse(s: &str) -> Value {
     serde_json::from_str(s).expect("fixture is valid JSON")
@@ -138,18 +140,40 @@ pub(crate) struct PrData {
     pub statuses: Vec<Value>,
     pub commits: Vec<Value>,
     pub diffstat: Vec<Value>,
+    /// Activity feed entries, oldest first (the route serves them newest first).
+    pub activity: Vec<Value>,
 }
 
 impl PrData {
     fn new(pr: &str) -> Self {
-        Self {
-            pr: parse(pr),
+        let pr = parse(pr);
+        let mut d = Self {
+            pr,
             comments: Vec::new(),
             tasks: Vec::new(),
             statuses: Vec::new(),
             commits: Vec::new(),
             diffstat: Vec::new(),
-        }
+            activity: Vec::new(),
+        };
+        // Opening the PR is its first `update` entry.
+        let hash = d.pr["source"]["commit"]["hash"].clone();
+        d.activity.push(json!({
+            "update": {
+                "state": "OPEN",
+                "source": { "commit": { "type": "commit", "hash": hash } },
+                "date": d.pr["created_on"].clone(),
+            }
+        }));
+        d
+    }
+
+    /// Append an activity entry dated one second after the one before it (strictly increasing,
+    /// within the fake's fixed "now" minute).
+    pub fn record_activity(&mut self, kind: &str, mut entry: Value) {
+        let n = self.activity.len();
+        entry["date"] = json!(format!("2026-12-09T12:00:{:02}.000000+00:00", n % 60));
+        self.activity.push(json!({ kind: entry }));
     }
 
     /// The PR with live counts.
@@ -219,6 +243,14 @@ pub(crate) struct State {
     pub merge_poll_status: Option<u16>,
     pub merge_tasks: HashMap<String, MergeTask>,
     pub next_merge_task: u64,
+    /// Answer `GET .../activity` with `500`.
+    pub activity_fails: bool,
+    /// Requests to `GET .../activity` so far (failed ones count).
+    pub activity_calls: u32,
+    /// Page size of the activity feed when the request names none (default 10).
+    pub activity_pagelen: usize,
+    /// Serve the activity feed oldest first (a wrong order, for tests).
+    pub activity_oldest_first: bool,
 }
 
 impl State {
@@ -252,6 +284,10 @@ impl State {
             merge_poll_status: None,
             merge_tasks: HashMap::new(),
             next_merge_task: 1,
+            activity_fails: false,
+            activity_calls: 0,
+            activity_pagelen: 10,
+            activity_oldest_first: false,
         }
     }
 }

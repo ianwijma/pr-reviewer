@@ -7,7 +7,7 @@ import type { ReviewDecision } from "../../generated/ReviewDecision";
 import { RowTags } from "../../tags/TagChips";
 import { aiRunText } from "../ai/jobFormat";
 import { ForgeLogo } from "./ForgeLogo";
-import { shortAge } from "./model";
+import { RISK_CHIP, riskTitle, shortAge } from "./model";
 
 const CI: Record<CiState, { cls: string; glyph: string; title: string }> = {
   success: { cls: "pass", glyph: "✓", title: "CI passing" },
@@ -73,6 +73,7 @@ export function Row({
   const mine = MINE[pr.myState];
   const bot = pr.author.isBot;
   const aiText = aiRunText(ai);
+  const risk = pr.risk ? RISK_CHIP[pr.risk.tier] : null;
   return (
     <div
       className={`row${focused ? " cur" : ""}`}
@@ -86,7 +87,7 @@ export function Row({
       data-alt={index % 2 === 1 ? "" : undefined}
       data-unread={pr.myState === "new" ? "" : undefined}
       data-forge={pr.ref.forge === "bitbucket" ? "bb" : "gh"}
-      data-risk="none"
+      data-risk={risk?.cls ?? "none"}
       data-ci={ci.cls}
       data-ai="unreviewed"
       data-author-kind={bot ? "bot" : "human"}
@@ -129,7 +130,11 @@ export function Row({
         <span className="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+{pr.additions}</span>{" "}
         <span className="del" data-ui="stat-del" data-prr="inbox.list.row.size.removed">−{pr.deletions}</span>
       </div>
-      <span data-text="secondary" data-prr="inbox.list.row.risk">—</span>
+      {risk ? (
+        <span className={`chip ${risk.cls}`} data-ui="chip" data-tone={risk.cls} title={riskTitle(pr.risk)} data-prr="inbox.list.row.risk">{risk.short}</span>
+      ) : (
+        <span data-text="secondary" title={riskTitle(pr.risk)} data-prr="inbox.list.row.risk">—</span>
+      )}
       <span className={`ci ${ci.cls}`} data-ui="ci" data-ci={ci.cls} title={ci.title} data-prr="inbox.list.row.ci">{ci.glyph}</span>
       <div data-prr="inbox.list.row.ai">
         {aiText ? (

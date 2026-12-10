@@ -71,6 +71,9 @@ test("inbox lists PRs newest first with the right section counts", async () => {
   await expect(count("Done")).toHaveText("0");
   await expect(count("Snoozed")).toHaveText("0");
   await sidebar("Watched").click();
+  // The default sort is now "Risk + age"; pick "Updated" for the newest-first order.
+  await page.locator('[data-prr="inbox.toolbar.sort-value"]').click();
+  await page.getByRole("menuitemradio", { name: /^Updated/ }).click();
   await expect.poll(titles).toEqual(NEWEST_FIRST);
 });
 

@@ -16,7 +16,9 @@ use crate::mapping::{
     patch_hunks, review_decision, same_sha,
 };
 use crate::tasks::{map_tasks, open_count};
-use crate::wire::{WireComment, WireCommit, WireDiffstat, WirePr, WireStatus, WireTask};
+use crate::wire::{
+    Page, WireActivity, WireComment, WireCommit, WireDiffstat, WirePr, WireStatus, WireTask,
+};
 
 const MAX_FILE_BYTES: usize = 1_048_576;
 const FULL_HASH_LEN: usize = 40;
@@ -161,6 +163,73 @@ pub async fn changed_paths(
         .collect();
     caches.paths.lock().unwrap().insert(key, paths.clone());
     Ok(paths)
+}
+
+/// Pages of the activity feed read at most for one PR.
+const MAX_ACTIVITY_PAGES: usize = 20;
+
+/// The head commit the viewer's verdict applied to (decision 151): the viewer's latest
+/// `approval` / `changes_requested` entry of `GET .../pullrequests/{id}/activity`, then the
+/// latest `update` entry dated at or before it (`update.date <= verdict.date`); its
+/// `source.commit.hash`. The feed is expected newest first and paged via `next`; paging stops
+/// once both are found. `None` when the feed holds no such pair (a feed in another order
+/// finds no qualifying update).
+pub async fn reviewed_head(
+    client: &BitbucketClient,
+    pr: &PrRef,
+    viewer_id: &str,
+) -> ForgeResult<Option<String>> {
+    let mut url = format!("{}/activity?pagelen={}", pr_path(pr)?, pagelen::ACTIVITY);
+    // Date of the viewer's latest verdict entry, once seen.
+    let mut verdict_date: Option<Option<jiff::Timestamp>> = None;
+    for _ in 0..MAX_ACTIVITY_PAGES {
+        let page: Page<WireActivity> = client.get_page(&url).await?;
+        for entry in page.values {
+            let Some(verdict_at) = verdict_date else {
+                verdict_date = [&entry.approval, &entry.changes_requested]
+                    .into_iter()
+                    .flatten()
+                    .find(|v| {
+                        v.user
+                            .as_ref()
+                            .and_then(|u| u.account_id.as_deref())
+                            .is_some_and(|a| a == viewer_id)
+                    })
+                    .map(|v| v.date.as_deref().and_then(|d| d.parse().ok()));
+                continue;
+            };
+            let Some(update) = entry.update else {
+                continue;
+            };
+            // An update newer than the verdict (or without a usable date) cannot be the head
+            // the verdict applied to: a feed in the wrong order must not give a head.
+            let update_at = update
+                .date
+                .as_deref()
+                .and_then(|d| d.parse::<jiff::Timestamp>().ok());
+            let older = match (update_at, verdict_at) {
+                (Some(u), Some(v)) => u <= v,
+                _ => false,
+            };
+            if !older {
+                continue;
+            }
+            let hash = update
+                .source
+                .and_then(|s| s.commit)
+                .and_then(|c| c.hash)
+                .filter(|h| !h.is_empty());
+            if hash.is_some() {
+                return Ok(hash);
+            }
+        }
+        match page.next {
+            Some(next) if client.is_own_url(&next) => url = next,
+            Some(_) => return Err(ForgeError::Decode("next link leaves the API host".into())),
+            None => break,
+        }
+    }
+    Ok(None)
 }
 
 /// Files of the PR (diffstat, paged). Patches are not fetched: `lazy`.
@@ -390,6 +459,7 @@ pub async fn get_pr(
         task_count: open_count(&tasks),
         tasks,
         local_tags: Vec::new(),
+        risk: prr_core::risk::assess_summary(&summary),
         summary,
     })
 }

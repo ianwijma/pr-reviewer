@@ -144,12 +144,51 @@ impl FakeBitbucket {
         match self.st().prs.get_mut(&(repo.to_owned(), id)) {
             Some(d) => {
                 d.pr["source"]["commit"]["hash"] = serde_json::json!(short_hash);
+                d.record_activity(
+                    "update",
+                    serde_json::json!({
+                        "state": "OPEN",
+                        "source": { "commit": { "type": "commit", "hash": short_hash } },
+                    }),
+                );
                 d.diffstat.push(state::entry(
                     "added",
                     1,
                     0,
                     &format!("pushed/{short_hash}.txt"),
                 ));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Answer `GET .../activity` with `500` (or normally again).
+    pub fn fail_activity_calls(&self, on: bool) {
+        self.st().activity_fails = on;
+    }
+
+    /// Requests to `GET .../activity` so far (failed ones count).
+    pub fn activity_calls(&self) -> u32 {
+        self.st().activity_calls
+    }
+
+    /// Serve the activity feed oldest first instead of newest first.
+    pub fn set_activity_oldest_first(&self, on: bool) {
+        self.st().activity_oldest_first = on;
+    }
+
+    /// Page size of the activity feed (default 10; a request `pagelen` wins).
+    pub fn set_activity_pagelen(&self, n: usize) {
+        self.st().activity_pagelen = n;
+    }
+
+    /// Give the viewer an approval on a PR from outside prr, as if done in the Bitbucket UI:
+    /// `participated_on` is the fake's current time. Returns false for an unknown PR.
+    pub fn approve_as_viewer(&self, repo: &str, id: u64) -> bool {
+        match self.st().prs.get_mut(&(repo.to_owned(), id)) {
+            Some(d) => {
+                routes::set_my_state(d, true, Some("approved"));
                 true
             }
             None => false,

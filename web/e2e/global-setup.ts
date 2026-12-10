@@ -62,6 +62,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     findingsFile,
     JSON.stringify({
       summary: "The row change is small and mostly fine: one missing guard, one caller that drops the error, and no module docs.",
+      concerns: ["Row markup and the repo label", "Inbox page wiring"],
+      concern_files: [[rowPath], ["web/src/pages/inbox/InboxPage.tsx"]],
+      intent: { verdict: "matches", note: "The diff does what the title says." },
       findings: [
         {
           path: rowPath,

@@ -1,19 +1,81 @@
 import { useReviewSummary } from "../../api/ai";
 import { ENGINE_LABEL } from "../../api/aiChoice";
+import type { IntentVerdict } from "../../generated/IntentVerdict";
 import type { PrDetail } from "../../generated/PrDetail";
+import type { Risk } from "../../generated/Risk";
+import type { RiskReasonKind } from "../../generated/RiskReasonKind";
+import { RISK_CHIP } from "../inbox/model";
 import { relativeAgo } from "../../shell/time";
 import { Markdown } from "./Markdown";
 
-/** Rule 85: a card that arrives with M5 / M6 is an empty box now. */
-function LaterCard({ prr, title, ai }: { prr: string; title: string; ai?: boolean }) {
+const INTENT_LABEL: Record<IntentVerdict, { text: string; tone: "low" | "med" | "outline" }> = {
+  matches: { text: "Matches description", tone: "low" },
+  more: { text: "Does more than described", tone: "med" },
+  unclear: { text: "Unclear", tone: "outline" },
+};
+
+/** The AI intent check (decision 144): does the diff match the PR text? Hidden while there is no intent. */
+export function IntentCard({ prKey }: { prKey: string }) {
+  const prr = "review.overview.intent";
+  const intent = useReviewSummary(prKey).data?.intent;
+  if (!intent) return null;
+  const v = INTENT_LABEL[intent.verdict];
   return (
     <div className="card" data-ui="card" data-surface="panel" data-prr={prr}>
       <div className="ch" data-ui="card-header" data-prr={`${prr}.header`}>
-        {ai && <span className="chip ai" data-ui="chip" data-tone="ai" data-prr={`${prr}.header.badge`}>AI</span>}
-        <h2 data-prr={`${prr}.header.title`}>{title}</h2>
+        <span className="chip ai" data-ui="chip" data-tone="ai" data-prr={`${prr}.header.badge`}>AI</span>
+        <h2 data-prr={`${prr}.header.title`}>Intent check</h2>
       </div>
-      <div className="cb" data-author={ai ? "ai" : undefined} data-prr={`${prr}.body`}>
-        <span data-text="secondary" data-prr={`${prr}.body.empty`}>Comes in a later version</span>
+      <div className="cb" data-author="ai" data-prr={`${prr}.body`}>
+        <div className="intent" style={{ display: "grid", gap: 6, fontSize: 13, lineHeight: 1.5 }} data-prr={`${prr}.result`}>
+          <div className="row" style={{ display: "flex", alignItems: "center", gap: 8 }} data-prr={`${prr}.result.row`}>
+            <span className={`chip ${v.tone}`} data-ui="chip" data-tone={v.tone} data-prr={`${prr}.result.verdict`}>{v.text}</span>
+          </div>
+          {intent.note.trim() && <span data-prr={`${prr}.result.text`}>{intent.note}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Chip heading and tone per reason kind; Files rows sit under Size (spec 4). */
+const RISK_ROW: Record<RiskReasonKind, { chip: string; tone: "med" | "high" }> = {
+  size: { chip: "Size", tone: "med" },
+  files: { chip: "Size", tone: "med" },
+  sensitive: { chip: "Sensitive path", tone: "high" },
+  tests: { chip: "Tests", tone: "med" },
+  ci: { chip: "CI", tone: "high" },
+  author: { chip: "Author", tone: "med" },
+};
+const RISK_ORDER: RiskReasonKind[] = ["size", "files", "sensitive", "tests", "ci", "author"];
+
+/** "Why it is high risk": one row per scored factor (A3). */
+export function RiskCard({ risk }: { risk: Risk }) {
+  const prr = "review.overview.risk";
+  const tier = RISK_CHIP[risk.tier];
+  const reasons = [...risk.reasons].sort((a, b) => RISK_ORDER.indexOf(a.kind) - RISK_ORDER.indexOf(b.kind));
+  return (
+    <div className="card" data-ui="card" data-surface="panel" data-prr={prr}>
+      <div className="ch" data-ui="card-header" data-prr={`${prr}.header`}>
+        <h2 data-prr={`${prr}.header.title`}>Why it is {tier.long.toLowerCase()} risk</h2>
+        <span className={`chip ${tier.cls}`} data-ui="chip" data-tone={tier.cls} data-prr={`${prr}.header.chip`}>{tier.short}</span>
+      </div>
+      <div className="cb" style={{ gap: 0 }} data-prr={`${prr}.body`}>
+        {reasons.length === 0 ? (
+          <span data-text="secondary" data-prr={`${prr}.body.empty`}>No risk factors found.</span>
+        ) : (
+          <div className="rk" style={{ display: "grid", gap: 8 }} data-prr={`${prr}.list`}>
+            {reasons.map((r, i) => (
+              <div className="r" key={i} style={{ display: "flex", gap: 10, alignItems: "baseline" }} data-kind={r.kind} data-prr={`${prr}.item`}>
+                <span className={`chip ${RISK_ROW[r.kind].tone}`} data-ui="chip" data-tone={RISK_ROW[r.kind].tone} data-prr={`${prr}.item.chip`}>{RISK_ROW[r.kind].chip}</span>
+                <span className="t" data-prr={`${prr}.item.text`}>{r.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {!risk.pathsKnown && (
+          <small data-text="secondary" data-prr={`${prr}.body.note`}>Files not loaded yet, so path factors are not counted.</small>
+        )}
       </div>
     </div>
   );
@@ -94,8 +156,8 @@ export function OverviewTab({ detail, now, prKey }: { detail: PrDetail; now: num
         <SummaryCard prKey={prKey} now={now} />
       </div>
       <div className="stack" data-prr="review.overview.column">
-        <LaterCard prr="review.overview.intent" title="Intent check" ai />
-        <LaterCard prr="review.overview.risk" title="Risk reasons" />
+        <IntentCard prKey={prKey} />
+        <RiskCard risk={detail.risk} />
         <div className="card" data-ui="card" data-surface="panel" data-prr="review.overview.issue">
           <div className="ch" data-ui="card-header" data-prr="review.overview.issue.header">
             <h2 data-prr="review.overview.issue.header.title">Linked issue{detail.linkedIssues.length > 1 ? "s" : ""}</h2>

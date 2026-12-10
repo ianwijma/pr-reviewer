@@ -9,6 +9,7 @@ import type { PrSummary } from "./PrSummary";
 import type { ReviewDecision } from "./ReviewDecision";
 import type { ReviewInfo } from "./ReviewInfo";
 import type { Reviewer } from "./Reviewer";
+import type { Risk } from "./Risk";
 import type { Task } from "./Task";
 import type { Thread } from "./Thread";
 
@@ -45,4 +46,8 @@ tasks: Array<Task>, taskCount: number,
 /**
  * Local tags (table `pr_tag`), filled by the server.
  */
-localTags: Array<string>, };
+localTags: Array<string>, 
+/**
+ * Risk with the full file list when the server knows it; adapters fill it without paths.
+ */
+risk: Risk, };

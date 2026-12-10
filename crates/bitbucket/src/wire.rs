@@ -232,6 +232,32 @@ pub struct WireCommit {
     pub author: Option<WireCommitAuthor>,
 }
 
+/// One entry of `GET .../pullrequests/{id}/activity`: exactly one of the keys is set
+/// (`comment` and others are ignored).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct WireActivity {
+    pub update: Option<WireActivityUpdate>,
+    pub approval: Option<WireActivityVerdict>,
+    pub changes_requested: Option<WireActivityVerdict>,
+}
+
+/// `update` entry: the PR as it was after the update (`source.commit.hash` is the head).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct WireActivityUpdate {
+    pub source: Option<WireEndpoint>,
+    pub date: Option<String>,
+}
+
+/// `approval` or `changes_requested` entry.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct WireActivityVerdict {
+    pub user: Option<WireUser>,
+    pub date: Option<String>,
+}
+
 /// Error body: `{"type":"error","error":{"message":"..."}}`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]

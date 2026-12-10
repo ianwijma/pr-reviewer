@@ -321,7 +321,7 @@ describe("chat keys", () => {
   function renderPage() {
     const live = new LiveStore();
     const detail = {
-      summary: PR, nodeId: "n", body: "", headRef: "f", baseRef: "main", headSha: "head111", baseSha: "base000", mergeable: "mergeable", mergeState: "clean",
+      summary: PR, risk: { score: 0, tier: "low", reasons: [], pathsKnown: true }, nodeId: "n", body: "", headRef: "f", baseRef: "main", headSha: "head111", baseSha: "base000", mergeable: "mergeable", mergeState: "clean",
       reviewers: [], commits: [], reviews: [], comments: [], threads: [], checks: [], linkedIssues: [], changedFiles: 0, url: PR.url, viewer: "reviewer", canDismiss: false,
       caps: { viewedFiles: true, pendingReview: true, suggestions: true, labels: true, reactions: false, tasks: false, reopen: true, fileComments: true, crossRepoSearch: true, autoMerge: false, updateBranch: false, prCommentReplies: false, mergeQueue: true, atomicReview: true },
       tasks: [], taskCount: 0, localTags: [],

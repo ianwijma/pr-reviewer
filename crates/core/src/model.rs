@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 pub use crate::review::*;
+pub use crate::risk::{Risk, RiskReason, RiskReasonKind, RiskTier};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +56,11 @@ impl PrRef {
             "{}:{}/{}/{}#{}",
             self.forge, self.host, self.owner, self.repo, self.number
         )
+    }
+
+    /// Key of per-repo settings: `<forge>:<owner>/<repo>` (the `ai.rules` and `risk` keys).
+    pub fn repo_key(&self) -> String {
+        format!("{}:{}/{}", self.forge, self.owner, self.repo)
     }
 }
 
@@ -200,6 +206,36 @@ pub struct PrSummary {
     pub snoozed_until: Option<Timestamp>,
     #[ts(optional)]
     pub snooze_until_update_at: Option<Timestamp>,
+    /// Risk of the PR, filled at read time by the server; never stored in the cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub risk: Option<Risk>,
+    /// Changed file paths, stored in the cache by sync for the risk score (decision 141).
+    /// `None` = not known yet. The server clears it before the inbox response.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub paths: Option<Vec<String>>,
+    /// The author is a first-time contributor (GitHub only); stored like `paths`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub first_time_author: Option<bool>,
+    /// Added plus removed lines in lockfiles, stored like `paths` (decision 147). The inbox
+    /// leaves them out of the risk size. `None` = not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub lockfile_lines: Option<u32>,
+    /// Head commit the viewer's verdict applied to (Bitbucket only; decision 151), read from the
+    /// PR activity feed and stored like `paths`. A verdict on another head than the current one
+    /// no longer counts as reviewed. `None` = not known. Cleared from the inbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reviewed_head: Option<String>,
+    /// What the last activity read for `reviewed_head` was made for: the head sha and the
+    /// viewer's `participated_on` (Bitbucket only). Sync reads the feed again only when either
+    /// changed. Stored like `reviewed_head`; cleared from the inbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reviewed_read_for: Option<String>,
 }
 
 // ---- Accounts, tokens, repos ----
@@ -429,6 +465,7 @@ pub enum ThemeMode {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum InboxSort {
+    Risk,
     NewestActivity,
     Oldest,
     Size,
@@ -442,6 +479,16 @@ pub enum DiffLayout {
     #[default]
     Unified,
     Split,
+}
+
+/// How the file tree orders changed files (M6 spec 10.5): by AI concern or by folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum FileOrder {
+    #[default]
+    Concern,
+    Folder,
 }
 
 fn default_true() -> bool {
@@ -464,10 +511,19 @@ pub struct Settings {
     pub hide_noise: bool,
     #[serde(default)]
     pub hide_whitespace: bool,
+    #[serde(default)]
+    pub file_order: FileOrder,
     /// AI settings (M5). A PUT without it leaves the stored AI settings alone.
     #[serde(default)]
     #[ts(as = "crate::settings::AiSettings")]
     pub ai: Option<crate::settings::AiSettings>,
+    /// Sensitive path edits per repo (M6 spec 10.2). A PUT without it leaves them alone.
+    #[serde(default)]
+    #[ts(as = "crate::settings::RiskSettings")]
+    pub risk: Option<crate::settings::RiskSettings>,
+    /// Default sensitive path globs, read-only: set by the server on GET, ignored on PUT (decision 142).
+    #[serde(default)]
+    pub risk_defaults: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -624,6 +680,12 @@ mod tests {
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,
+            risk: None,
+            paths: None,
+            first_time_author: None,
+            lockfile_lines: None,
+            reviewed_head: None,
+            reviewed_read_for: None,
         }
     }
 

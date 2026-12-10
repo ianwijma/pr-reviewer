@@ -50,6 +50,32 @@ pub struct PrNode {
     pub my_reviews: Option<Nodes<ReviewNode>>,
     #[serde(default)]
     pub commits: Option<Nodes<CommitNode>>,
+    #[serde(default)]
+    pub author_association: Option<String>,
+    /// Changed files: the first 100 paths of the inbox query (decision 141).
+    #[serde(default)]
+    pub files: Option<FilesConnection>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilesConnection {
+    #[serde(default)]
+    pub total_count: u32,
+    #[serde(default)]
+    pub page_info: PageInfo,
+    #[serde(default)]
+    pub nodes: Vec<Option<PathNode>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PathNode {
+    pub path: String,
+    /// Added and removed lines of the file (lockfile lines, decision 147).
+    #[serde(default)]
+    pub additions: u32,
+    #[serde(default)]
+    pub deletions: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -117,13 +143,75 @@ pub struct RollupNode {
     pub state: String,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PageInfo {
+pub struct PageInfo {
     #[serde(default)]
-    has_next_page: bool,
+    pub has_next_page: bool,
     #[serde(default)]
-    end_cursor: Option<String>,
+    pub end_cursor: Option<String>,
+}
+
+/// Most paths stored per PR (decision 141): the first page plus two more.
+pub const MAX_PATHS: usize = 300;
+const MORE_PATHS_QUERY: &str = "query MorePaths($id: ID!, $after: String) {\n  rateLimit { cost remaining limit resetAt }\n  node(id: $id) { ... on PullRequest { files(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { path additions deletions } } } }\n}";
+
+/// Page the changed files of PRs with more than 100 of them, up to [`MAX_PATHS`] paths.
+/// Only PRs not in `skip` (their head is unchanged and the cached row has paths) are paged.
+/// A failing page never fails the sync (F2): the pages read so far stay, the path list then
+/// stays shorter than `changedFiles` and the risk skips the "No test changes" factor.
+pub async fn page_more_paths(
+    client: &GitHubClient,
+    searches: &mut [SearchOutcome],
+    skip: &(dyn Fn(&PrNode) -> bool + Sync),
+) -> ForgeResult<()> {
+    let mut more: std::collections::HashMap<String, Vec<PathNode>> = Default::default();
+    for node in searches.iter().flat_map(|s| s.nodes.iter()) {
+        let Some(files) = &node.files else { continue };
+        if !files.page_info.has_next_page
+            || files.total_count as usize <= files.nodes.len()
+            || more.contains_key(&node.id)
+            || skip(node)
+        {
+            continue;
+        }
+        let mut paths: Vec<PathNode> = Vec::new();
+        let mut after = files.page_info.end_cursor.clone();
+        let first = files.nodes.len();
+        while first + paths.len() < MAX_PATHS {
+            let Some(cursor) = after.take() else { break };
+            let Ok(resp) = client
+                .graphql(MORE_PATHS_QUERY, json!({ "id": node.id, "after": cursor }))
+                .await
+            else {
+                break;
+            };
+            let Some(page) = resp
+                .data
+                .as_ref()
+                .and_then(|d| d.pointer("/node/files"))
+                .filter(|v| !v.is_null())
+            else {
+                break;
+            };
+            let Ok(page) = serde_json::from_value::<FilesConnection>(page.clone()) else {
+                break;
+            };
+            paths.extend(page.nodes.into_iter().flatten());
+            if page.page_info.has_next_page {
+                after = page.page_info.end_cursor;
+            }
+        }
+        more.insert(node.id.clone(), paths);
+    }
+    for node in searches.iter_mut().flat_map(|s| s.nodes.iter_mut()) {
+        if let (Some(extra), Some(files)) = (more.get(&node.id), node.files.as_mut()) {
+            files.nodes.extend(extra.iter().cloned().map(Some));
+            files.nodes.truncate(MAX_PATHS);
+            files.page_info.has_next_page = false;
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]

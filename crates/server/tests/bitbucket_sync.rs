@@ -292,6 +292,12 @@ fn changes_since_review_compares_short_and_full_heads() {
         done_until_sha: None,
         snoozed_until: None,
         snooze_until_update_at: None,
+        risk: None,
+        paths: None,
+        first_time_author: None,
+        lockfile_lines: None,
+        reviewed_head: None,
+        reviewed_read_for: None,
     };
     let local = |sha: &str| PrLocal {
         pr_key: r.pr_key(),

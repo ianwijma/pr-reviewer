@@ -160,6 +160,12 @@ fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
         done_until_sha: None,
         snoozed_until: None,
         snooze_until_update_at: None,
+        risk: None,
+        paths: None,
+        first_time_author: None,
+        lockfile_lines: None,
+        reviewed_head: None,
+        reviewed_read_for: None,
     };
     PrDetail {
         node_id: "1".into(),
@@ -187,6 +193,7 @@ fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
         task_count: 0,
         tasks: vec![],
         local_tags: vec![],
+        risk: prr_core::risk::assess_summary(&summary),
         summary,
     }
 }
@@ -261,6 +268,14 @@ impl Hx {
             std::env::set_var("PRR_CODEX_BIN", bin.join("codex"));
         }
         let db = Db::open_in_memory().await.unwrap();
+        {
+            // The verify pass defaults on; these tests count runs, so they start with it off.
+            let mut ai = prr_core::settings::Settings::load(&db).await.unwrap().ai;
+            ai.verify = false;
+            prr_core::settings::Settings::set_ai(&db, &ai)
+                .await
+                .unwrap();
+        }
         let store = MemoryStore::new();
         store.set("github-token", "tok").unwrap();
         let account = db
@@ -514,7 +529,7 @@ async fn engines_queue_and_settings() {
     assert_eq!(settings["ai"]["limits"]["reviewTurns"], 60);
     settings["ai"] = json!({
         "engine": "codex", "models": { "claudeCode": null, "codex": "gpt-6.2-mini" }, "maxConcurrent": 3,
-        "handOver": true, "claudeStrictMcp": false,
+        "handOver": true, "claudeStrictMcp": false, "verify": true,
         "limits": { "reviewTurns": 40, "reviewMinutes": 15, "chatTurns": 20, "chatMinutes": 5 },
         "rules": { "github:o/r": { "enabled": true, "path": ".prr/rules.md" } },
     });
@@ -570,6 +585,8 @@ async fn findings_accept_dismiss_reopen_summary() {
     let (_, v) = hx.get(&pr("/summary")).await;
     assert!(v["summary"].as_str().unwrap().starts_with("Fake review"));
     assert_eq!(v["concerns"].as_array().unwrap().len(), 2);
+    assert_eq!(v["concernFiles"][0][0], "src/lib.rs");
+    assert_eq!(v["intent"]["verdict"], "matches");
     assert_eq!(v["outdated"], false);
     assert_eq!(v["run"]["id"], run);
 
@@ -1131,4 +1148,42 @@ async fn start_validates_and_skips() {
     assert_eq!(s, 409);
     let (s, _) = hx.post("/api/ai/jobs/1/retry", &json!({})).await;
     assert_eq!(s, 409);
+}
+
+#[tokio::test]
+async fn draft_review_text_route_starts_a_run_with_the_summary() {
+    let hx = Hx::new("findings", "findings").await;
+    let path = pr("/review-draft/ai");
+    // Bad verdict and bad key.
+    let (s, _) = hx.post(&path, &json!({ "verdict": "ship-it" })).await;
+    assert_eq!(s, 400);
+    let (s, _) = hx
+        .post(
+            "/api/prs/nope/review-draft/ai",
+            &json!({ "verdict": "comment" }),
+        )
+        .await;
+    assert_eq!(s, 400);
+    // No session cookie: refused like every write route.
+    let r =
+        hx.c.post(format!("http://{}{path}", hx.addr))
+            .json(&json!({ "verdict": "comment" }))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+
+    let (s, v) = hx.post(&path, &json!({ "verdict": "approve" })).await;
+    assert_eq!(s, 200, "{v}");
+    let id = v["runId"].as_i64().unwrap();
+    hx.wait_done(id).await;
+    let (_, d) = hx.get(&format!("/api/ai/jobs/{id}")).await;
+    assert_eq!(d["run"]["kind"], "draft-text");
+    assert_eq!(
+        d["run"]["summary"],
+        "Fake summary: 0 comment(s), 0 accepted finding(s)."
+    );
+    // The review draft itself is untouched: the UI decides what to do with the text.
+    let (_, rd) = hx.get(&pr("/review-draft")).await;
+    assert_eq!(rd["summary"], "");
 }

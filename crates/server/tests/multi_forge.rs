@@ -131,6 +131,12 @@ impl Fake {
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,
+            risk: None,
+            paths: None,
+            first_time_author: None,
+            lockfile_lines: None,
+            reviewed_head: None,
+            reviewed_read_for: None,
         }
     }
 

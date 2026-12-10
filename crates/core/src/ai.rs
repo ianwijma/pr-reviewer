@@ -31,6 +31,21 @@ pub enum EngineId {
 pub enum RunKind {
     Review,
     Chat,
+    /// Second pass over a review's findings (M6 spec section 6).
+    Verify,
+    /// Review summary text written from the reviewer's drafts (M6 spec section 7).
+    #[serde(rename = "draft-text")]
+    DraftText,
+}
+
+/// Verify pass verdict on one finding. Stored in `ai_finding.verified`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Verdict {
+    Valid,
+    Invalid,
+    Unsure,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -308,13 +323,42 @@ pub struct StoredSummary {
     pub text: String,
     #[serde(default)]
     pub concerns: Vec<String>,
+    /// Files of each concern, index-aligned with `concerns` (decision 144). Empty on old rows.
+    #[serde(default)]
+    pub concern_files: Vec<Vec<String>>,
+    #[serde(default)]
+    pub intent: Option<Intent>,
+}
+
+/// Intent check: does the diff match the PR text? (decision 144).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum IntentVerdict {
+    Matches,
+    More,
+    Unclear,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Intent {
+    pub verdict: IntentVerdict,
+    pub note: String,
 }
 
 impl StoredSummary {
-    pub fn encode(text: &str, concerns: &[String]) -> String {
+    pub fn encode(
+        text: &str,
+        concerns: &[String],
+        concern_files: &[Vec<String>],
+        intent: Option<&Intent>,
+    ) -> String {
         serde_json::to_string(&StoredSummary {
             text: text.to_owned(),
             concerns: concerns.to_vec(),
+            concern_files: concern_files.to_vec(),
+            intent: intent.cloned(),
         })
         .unwrap_or_else(|_| text.to_owned())
     }
@@ -324,7 +368,7 @@ impl StoredSummary {
             Ok(s) => s,
             Err(_) => StoredSummary {
                 text: stored.to_owned(),
-                concerns: Vec::new(),
+                ..Default::default()
             },
         }
     }
@@ -442,6 +486,12 @@ pub struct AiFinding {
     pub evidence: String,
     pub confidence: f64,
     pub in_diff: bool,
+    /// Verify pass verdict; `None` until a verify run answered for it.
+    #[ts(optional)]
+    pub verified: Option<Verdict>,
+    /// The verify pass's evidence for the verdict (decision 143).
+    #[ts(optional)]
+    pub verify_note: Option<String>,
     pub status: FindingStatus,
     #[ts(optional)]
     pub dismiss_reason: Option<DismissReason>,
@@ -460,7 +510,7 @@ pub struct AiFinding {
 const FINDING_SELECT: &str = "SELECT f.id, f.run_id, f.pr_key, f.path, f.side, f.anchor, \
      f.start_line, f.end_line, f.severity, f.category, f.title, f.body, f.evidence, \
      f.confidence, f.in_diff, f.status, f.dismiss_reason, f.dismiss_note, f.draft_id, \
-     f.created_at, f.updated_at, r.engine, r.model, r.head_sha \
+     f.created_at, f.updated_at, r.engine, r.model, r.head_sha, f.verified, f.verify_note \
      FROM ai_finding f JOIN ai_run r ON r.id = f.run_id";
 
 fn finding_row(r: &Row<'_>) -> rusqlite::Result<AiFinding> {
@@ -496,6 +546,8 @@ fn finding_row(r: &Row<'_>) -> rusqlite::Result<AiFinding> {
         run_engine: enum_col(r, 21)?,
         run_model: r.get(22)?,
         run_head_sha: r.get(23)?,
+        verified: enum_opt(r, 24)?,
+        verify_note: r.get(25)?,
     })
 }
 
@@ -627,36 +679,59 @@ fn json_text<T: Serialize>(v: &T) -> rusqlite::Result<String> {
     serde_json::to_string(v).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
 }
 
+fn insert_run_row(c: &rusqlite::Connection, n: &NewRun) -> rusqlite::Result<AiRun> {
+    c.execute(
+        "INSERT INTO ai_run (pr_key, head_sha, engine, model, kind, priority, state, \
+         chat_session_id, retry_of, handed_over_from, queued_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'queued', ?7, ?8, ?9, ?10)",
+        params![
+            n.pr_key,
+            n.head_sha,
+            enum_text(&n.engine),
+            n.model,
+            enum_text(&n.kind),
+            n.priority,
+            n.chat_session_id,
+            n.retry_of,
+            n.handed_over_from.as_ref().map(enum_text),
+            n.now.to_string(),
+        ],
+    )?;
+    let id = c.last_insert_rowid();
+    c.query_row(
+        &format!("SELECT {RUN_COLS} FROM ai_run WHERE id = ?1"),
+        [id],
+        run_row,
+    )
+}
+
 impl Db {
     // runs
 
     /// Insert a `queued` run. A second queued or running review for the same PR
     /// head fails on the unique index (decision 109).
     pub async fn insert_run(&self, n: NewRun) -> DbResult<AiRun> {
+        self.write(move |c| insert_run_row(c, &n)).await
+    }
+
+    /// Like `insert_run`, but the "a run of this kind is queued or running at this head"
+    /// check and the insert are one write: of two concurrent callers only one inserts.
+    /// `None` when an active run already exists.
+    pub async fn insert_run_unless_active(&self, n: NewRun) -> DbResult<Option<AiRun>> {
         self.write(move |c| {
-            c.execute(
-                "INSERT INTO ai_run (pr_key, head_sha, engine, model, kind, priority, state, \
-                 chat_session_id, retry_of, handed_over_from, queued_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'queued', ?7, ?8, ?9, ?10)",
-                params![
-                    n.pr_key,
-                    n.head_sha,
-                    enum_text(&n.engine),
-                    n.model,
-                    enum_text(&n.kind),
-                    n.priority,
-                    n.chat_session_id,
-                    n.retry_of,
-                    n.handed_over_from.as_ref().map(enum_text),
-                    n.now.to_string(),
-                ],
+            let tx = c.unchecked_transaction()?;
+            let active: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM ai_run WHERE pr_key = ?1 AND head_sha = ?2 \
+                 AND kind = ?3 AND state IN ('queued', 'running'))",
+                params![n.pr_key, n.head_sha, enum_text(&n.kind)],
+                |r| r.get(0),
             )?;
-            let id = c.last_insert_rowid();
-            c.query_row(
-                &format!("SELECT {RUN_COLS} FROM ai_run WHERE id = ?1"),
-                [id],
-                run_row,
-            )
+            if active {
+                return Ok(None);
+            }
+            let run = insert_run_row(&tx, &n)?;
+            tx.commit()?;
+            Ok(Some(run))
         })
         .await
     }
@@ -752,6 +827,26 @@ impl Db {
                 "SELECT EXISTS (SELECT 1 FROM ai_run WHERE pr_key = ?1 AND head_sha = ?2 \
                  AND kind = 'review' AND state IN ('queued', 'running'))",
                 params![key, head],
+                |r| r.get(0),
+            )
+        })
+        .await
+    }
+
+    /// Whether a run of `kind` is queued or running at this head.
+    pub async fn active_run_exists(
+        &self,
+        pr_key: &str,
+        head_sha: &str,
+        kind: RunKind,
+    ) -> DbResult<bool> {
+        let (key, head) = (pr_key.to_owned(), head_sha.to_owned());
+        let kind = enum_text(&kind);
+        self.read(move |c| {
+            c.query_row(
+                "SELECT EXISTS (SELECT 1 FROM ai_run WHERE pr_key = ?1 AND head_sha = ?2 \
+                 AND kind = ?3 AND state IN ('queued', 'running'))",
+                params![key, head, kind],
                 |r| r.get(0),
             )
         })
@@ -979,6 +1074,23 @@ impl Db {
                 finding_row,
             )
             .optional()
+        })
+        .await
+    }
+
+    /// Store a verify verdict. Returns whether the finding exists.
+    pub async fn update_verified(
+        &self,
+        finding_id: i64,
+        verdict: Verdict,
+        note: Option<String>,
+    ) -> DbResult<bool> {
+        self.write(move |c| {
+            c.execute(
+                "UPDATE ai_finding SET verified = ?2, verify_note = ?3 WHERE id = ?1",
+                params![finding_id, enum_text(&verdict), note],
+            )
+            .map(|n| n > 0)
         })
         .await
     }
@@ -1244,10 +1356,29 @@ mod tests {
     #[test]
     fn stored_summary_round_trips_and_reads_plain_text() {
         let concerns = vec!["one".to_owned(), "two".to_owned()];
-        let got = StoredSummary::decode(&StoredSummary::encode("text", &concerns));
-        assert_eq!((got.text.as_str(), got.concerns), ("text", concerns));
+        let files = vec![vec!["a.rs".to_owned()], vec![]];
+        let intent = Intent {
+            verdict: IntentVerdict::More,
+            note: "n".into(),
+        };
+        let got = StoredSummary::decode(&StoredSummary::encode(
+            "text",
+            &concerns,
+            &files,
+            Some(&intent),
+        ));
+        assert_eq!(got.text, "text");
+        assert_eq!(got.concerns, concerns);
+        assert_eq!(got.concern_files, files);
+        assert_eq!(got.intent, Some(intent));
         let old = StoredSummary::decode("looks fine");
         assert_eq!((old.text.as_str(), old.concerns.len()), ("looks fine", 0));
+        // a row written before decision 144
+        let m5 = StoredSummary::decode(r#"{"text":"t","concerns":["c"]}"#);
+        assert_eq!(
+            (m5.concerns.len(), m5.concern_files.len(), m5.intent),
+            (1, 0, None)
+        );
     }
 
     fn new_run(pr: &str, head: &str, kind: RunKind) -> NewRun {
@@ -1362,7 +1493,7 @@ mod tests {
             .unwrap();
         }
         let db = Db::open(&path).await.unwrap();
-        assert_eq!(db.schema_version().await.unwrap(), 5);
+        assert_eq!(db.schema_version().await.unwrap(), 6);
         assert_eq!(
             db.get_setting("theme").await.unwrap(),
             Some(serde_json::json!("github"))
@@ -1934,5 +2065,36 @@ mod tests {
             .unwrap();
         assert_eq!(stale.iter().map(|s| s.id).collect::<Vec<_>>(), [old.id]);
         assert!(!stale.iter().any(|s| s.id == cleared.id));
+    }
+
+    #[tokio::test]
+    async fn update_verified_sets_verdict() {
+        let db = Db::open_in_memory().await.unwrap();
+        let run = db
+            .insert_run(new_run("gh:o/r#1", "h1", RunKind::Review))
+            .await
+            .unwrap();
+        let ids = db
+            .insert_findings(vec![new_finding(run.id, "gh:o/r#1")])
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_finding(ids[0]).await.unwrap().unwrap().verified,
+            None
+        );
+        assert!(
+            db.update_verified(ids[0], Verdict::Unsure, Some("see line 4".into()))
+                .await
+                .unwrap()
+        );
+        let f = db.get_finding(ids[0]).await.unwrap().unwrap();
+        assert_eq!(f.verified, Some(Verdict::Unsure));
+        assert_eq!(f.verify_note.as_deref(), Some("see line 4"));
+        assert!(!db.update_verified(999, Verdict::Valid, None).await.unwrap());
+        let v = db
+            .insert_run(new_run("gh:o/r#1", "h1", RunKind::Verify))
+            .await
+            .unwrap();
+        assert_eq!(v.kind, RunKind::Verify);
     }
 }

@@ -1,6 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
+import { useReviewSummary } from "../../api/ai";
 import { useCommentWrites } from "../../api/comments";
 import { usePr, usePrFiles, useSaveSettings, useSetViewed, useSettings, useAppState } from "../../api/hooks";
 import type { DiffViewHandle } from "../../diff/DiffView";
@@ -10,6 +11,7 @@ import type { PrDetail } from "../../generated/PrDetail";
 import type { Settings } from "../../generated/Settings";
 import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
 import { useMetrics } from "../../metrics/useMetrics";
+import { usePrefetchQueue, useQueueNav } from "../../queue/queue";
 import { useNow } from "../../shell/time";
 import { ChecksTab } from "./ChecksTab";
 import { ConversationTab } from "./ConversationTab";
@@ -28,7 +30,8 @@ import {
   prepareFiles,
   reviewTabs,
   stepFile,
-  treeOrder,
+  hasConcernFiles,
+  treeGroups,
   visibleFiles,
   type ReviewTab,
 } from "./model";
@@ -89,7 +92,9 @@ export function ReviewPage({ prKey }: { prKey: string }) {
   const navigate = useNavigate();
   const pr = usePr(prKey);
   const back = () => void navigate({ to: "/inbox", search: { focus: prKey } } as never);
-  useKeyHandlers({ "review.back": back });
+  const queue = useQueueNav(prKey);
+  usePrefetchQueue(prKey);
+  useKeyHandlers({ "review.back": back, "review.queue-next": queue.goNext, "review.queue-prev": queue.goPrev });
 
   let content: React.ReactNode;
   if (pr.data) content = <ReviewLoaded key={prKey} prKey={prKey} detail={pr.data} />;
@@ -124,6 +129,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   const continuous = eff?.diffContinuous ?? false;
   const hideNoise = eff?.hideNoise ?? true;
   const hideWhitespace = eff?.hideWhitespace ?? false;
+  const fileOrder = eff?.fileOrder ?? "concern";
   const update = (patch: Partial<Settings>) => {
     if (eff) save.mutate({ ...eff, ...patch });
   };
@@ -153,7 +159,15 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   // Lazy diffs (Bitbucket): the shown file and the next two fetch their patch; the rest wait until shown.
   const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
   const listed0 = resp?.files;
-  const order0 = useMemo(() => treeOrder(visibleFiles(prepareFiles(listed0 ?? [], false), hideNoise)).map((p) => p.file), [listed0, hideNoise]);
+  // Guided file order (M6 10.5): by concern only while the summary for this head lists files per concern.
+  const summaryData = useReviewSummary(prKey).data;
+  const concernAvailable = !!summaryData && !summaryData.outdated && hasConcernFiles(summaryData.concernFiles ?? []);
+  const concerns = useMemo(() => (concernAvailable ? (summaryData?.concerns ?? []) : []), [concernAvailable, summaryData]);
+  const concernFiles = useMemo(() => (concernAvailable ? (summaryData?.concernFiles ?? []) : []), [concernAvailable, summaryData]);
+  const order0 = useMemo(
+    () => treeGroups(visibleFiles(prepareFiles(listed0 ?? [], false), hideNoise), fileOrder, concerns, concernFiles).flatMap((g) => g.files).map((p) => p.file),
+    [listed0, hideNoise, fileOrder, concerns, concernFiles],
+  );
   // "Since my review" fetches the two-commit diff (`from` = the reviewed head, C10).
   const sinceFrom = useSince ? (resp?.range.fromSha ?? detail.myLastReviewSha) : undefined;
   const shown = currentPath ?? order0[0]?.path;
@@ -172,9 +186,17 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   const allFiles = useMemo(() => applyPatches(allQ.data?.files ?? [], lazyAll.results), [allQ.data, lazyAll.results]);
 
   const prepared = useMemo(() => prepareFiles(files, hideWhitespace), [files, hideWhitespace]);
-  const visible = useMemo(() => treeOrder(visibleFiles(prepared, hideNoise)), [prepared, hideNoise]);
+  const groupsAll = useMemo(
+    () => treeGroups(visibleFiles(prepared, hideNoise), fileOrder, concerns, concernFiles),
+    [prepared, hideNoise, fileOrder, concerns, concernFiles],
+  );
+  const visible = useMemo(() => groupsAll.flatMap((g) => g.files), [groupsAll]);
   const [filter, setFilter] = useState("");
-  const listedFiles = useMemo(() => filterFiles(visible, filter), [visible, filter]);
+  const listedGroups = useMemo(
+    () => groupsAll.map((g) => ({ ...g, files: filterFiles(g.files, filter) })).filter((g) => g.files.length > 0),
+    [groupsAll, filter],
+  );
+  const listedFiles = useMemo(() => listedGroups.flatMap((g) => g.files), [listedGroups]);
   // The PR diff (base..head), whichever range is on screen: only lines inside its hunks take a comment.
   const prRanges = useMemo(() => {
     const m = new Map<string, HunkRanges>();
@@ -185,6 +207,8 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
 
   const current = visible.find((f) => f.file.path === currentPath) ?? visible[0];
   const currentIndex = current ? visible.indexOf(current) : -1;
+  const currentGroup = current ? groupsAll.find((g) => g.files.includes(current)) : undefined;
+  const currentConcern = currentGroup?.concern != null ? { n: currentGroup.concern, title: currentGroup.title } : undefined;
   const [hunkIndex, setHunkIndex] = useState(0);
   const hunkCount = current?.patch ? countHunks(current.patch) : 0;
   const currentKey = current?.file.path;
@@ -370,6 +394,11 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
           prepared={prepared}
           visible={visible}
           listed={listedFiles}
+          groups={listedGroups}
+          order={fileOrder}
+          concernAvailable={concernAvailable}
+          onOrder={(o) => update({ fileOrder: o })}
+          concern={currentConcern}
           noiseCount={noiseCount}
           filesState={filesState}
           onRetry={() => void active.refetch()}

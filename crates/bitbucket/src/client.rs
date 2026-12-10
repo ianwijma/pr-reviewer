@@ -38,6 +38,7 @@ pub mod pagelen {
     pub const TASKS: u32 = 100;
     pub const STATUSES: u32 = 100;
     pub const DIFFSTAT: u32 = 500;
+    pub const ACTIVITY: u32 = 50;
 }
 
 /// Scheduler priority (plan 4.5). Writes are P0; the default for reads is P1.

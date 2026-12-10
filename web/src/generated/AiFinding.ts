@@ -6,8 +6,17 @@ import type { DismissReason } from "./DismissReason";
 import type { EngineId } from "./EngineId";
 import type { FindingStatus } from "./FindingStatus";
 import type { Severity } from "./Severity";
+import type { Verdict } from "./Verdict";
 
 /**
  * A finding with the engine, model and head of the run that made it.
  */
-export type AiFinding = { id: number, runId: number, prKey: string, path: string, side: DiffSide, anchor: Anchor, startLine?: number, endLine?: number, severity: Severity, category: Category, title: string, body: string, evidence: string, confidence: number, inDiff: boolean, status: FindingStatus, dismissReason?: DismissReason, dismissNote?: string, draftId?: number, createdAt: string, updatedAt: string, runEngine: EngineId, runModel?: string, runHeadSha: string, };
+export type AiFinding = { id: number, runId: number, prKey: string, path: string, side: DiffSide, anchor: Anchor, startLine?: number, endLine?: number, severity: Severity, category: Category, title: string, body: string, evidence: string, confidence: number, inDiff: boolean, 
+/**
+ * Verify pass verdict; `None` until a verify run answered for it.
+ */
+verified?: Verdict, 
+/**
+ * The verify pass's evidence for the verdict (decision 143).
+ */
+verifyNote?: string, status: FindingStatus, dismissReason?: DismissReason, dismissNote?: string, draftId?: number, createdAt: string, updatedAt: string, runEngine: EngineId, runModel?: string, runHeadSha: string, };

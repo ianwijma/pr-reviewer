@@ -11,6 +11,14 @@
 //! - `PRR_FAKE_AI_SCENARIO_FILE`: file holding a scenario name, read on every
 //!   run; wins over `PRR_FAKE_AI_SCENARIO` when it exists and is not empty.
 //! - `PRR_FAKE_AI_FINDINGS_FILE`: JSON file replacing the canned findings.
+//! - `PRR_FAKE_AI_VERIFY_FILE`: JSON file replacing the canned verify output. A run whose
+//!   working directory has `findings.json` is a verify run: the findings placeholders
+//!   then render `{ results: [...] }` for the ids in that file (M6).
+//! - `PRR_FAKE_AI_DRAFT_FILE`: JSON file replacing the canned draft-text output. A run whose
+//!   working directory has `drafts.json` is a draft-text run: the findings placeholders
+//!   then render `{ summary }` (M6).
+//! - `PRR_FAKE_AI_VERIFY_GATE`: a verify run waits (before it prints anything) for as long as
+//!   this file exists, so a test can hold a verify run `Running` without racing the clock.
 //! - `PRR_FAKE_AI_RECORD`: append one JSON line per invocation.
 //! - `PRR_FAKE_AI_LOGGED_IN`: `false` makes the status commands fail.
 //! - `PRR_FAKE_AI_CHILD_PID_FILE`: `slow` writes its child's pid here.
@@ -63,8 +71,79 @@ fn env_flag_false(name: &str) -> bool {
     matches!(std::env::var(name).as_deref(), Ok("false" | "0"))
 }
 
+/// The verify output, compact. A verify run is recognised by `findings.json` in the
+/// working directory (only the verify context has one at its root). Canned verdicts:
+/// first finding `valid`, second `invalid`, the others `unsure`.
+/// `PRR_FAKE_AI_VERIFY_FILE` replaces them with its JSON (e.g. to send unknown ids).
+fn verify_json(findings: &str) -> Result<String, String> {
+    let text = match std::env::var("PRR_FAKE_AI_VERIFY_FILE") {
+        Ok(p) if !p.is_empty() => {
+            std::fs::read_to_string(&p).map_err(|e| format!("verify file {p}: {e}"))?
+        }
+        _ => {
+            let list: Value =
+                serde_json::from_str(findings).map_err(|e| format!("findings.json: {e}"))?;
+            let results: Vec<Value> = list
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    let verdict = match i {
+                        0 => "valid",
+                        1 => "invalid",
+                        _ => "unsure",
+                    };
+                    json!({
+                        "id": f["id"],
+                        "verdict": verdict,
+                        "evidence": format!("fake evidence for finding {}", f["id"]),
+                    })
+                })
+                .collect();
+            json!({ "results": results }).to_string()
+        }
+    };
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("verify json: {e}"))?;
+    Ok(v.to_string())
+}
+
+/// The draft-text output, compact. A draft-text run is recognised by `drafts.json` in the
+/// working directory. The canned text names the counts of the comments and findings in
+/// that file; `PRR_FAKE_AI_DRAFT_FILE` replaces the whole output with its JSON.
+fn draft_json(drafts: &str) -> Result<String, String> {
+    let text = match std::env::var("PRR_FAKE_AI_DRAFT_FILE") {
+        Ok(p) if !p.is_empty() => {
+            std::fs::read_to_string(&p).map_err(|e| format!("draft file {p}: {e}"))?
+        }
+        _ => {
+            let v: Value = serde_json::from_str(drafts).map_err(|e| format!("drafts.json: {e}"))?;
+            let count = |k: &str| v[k].as_array().map_or(0, Vec::len);
+            json!({
+                "summary": format!(
+                    "Fake summary: {} comment(s), {} accepted finding(s).",
+                    count("comments"),
+                    count("findings")
+                )
+            })
+            .to_string()
+        }
+    };
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("draft json: {e}"))?;
+    Ok(v.to_string())
+}
+
 /// The findings JSON, compact. `PRR_FAKE_AI_FINDINGS_FILE` replaces the canned one.
+/// In a verify context it is the verify output instead, see [`verify_json`], and in a
+/// draft-text context the `{ summary }` object, see [`draft_json`].
 fn findings_json() -> Result<String, String> {
+    if let Ok(list) = std::fs::read_to_string("findings.json") {
+        return verify_json(&list);
+    }
+    if let Ok(drafts) = std::fs::read_to_string("drafts.json") {
+        return draft_json(&drafts);
+    }
     let text = match std::env::var("PRR_FAKE_AI_FINDINGS_FILE") {
         Ok(p) if !p.is_empty() => {
             std::fs::read_to_string(&p).map_err(|e| format!("findings file {p}: {e}"))?
@@ -208,6 +287,19 @@ fn run_scenario(engine: Engine, args: &[String]) -> i32 {
     };
     let resumed = resume_id.is_some();
     let session = resume_id.unwrap_or_else(|| default_session.to_string());
+
+    // A verify run (it has `findings.json` in its working directory) waits while the gate exists.
+    if let Ok(gate) = std::env::var("PRR_FAKE_AI_VERIFY_GATE")
+        && !gate.is_empty()
+        && std::path::Path::new("findings.json").exists()
+    {
+        for _ in 0..3000 {
+            if !std::path::Path::new(&gate).exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
 
     let file = match scenario.as_str() {
         "ok" | "secrets" => "ok",

@@ -46,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/prs/{key}/findings", get(list_findings))
         .route("/api/prs/{key}/summary", get(summary))
         .route("/api/prs/{key}/secrets", get(pr_secrets))
+        .route("/api/prs/{key}/review-draft/ai", post(draft_review_text))
         .route("/api/findings/{id}/accept", post(accept))
         .route("/api/findings/{id}/dismiss", post(dismiss))
         .route("/api/findings/{id}/reopen", post(reopen))
@@ -137,6 +138,45 @@ async fn start_reviews(
         .await
         .map_err(ai_error)?;
     Ok(Json(out))
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DraftTextRequest {
+    /// `comment`, `approve` or `requestChanges`.
+    pub verdict: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DraftTextStarted {
+    #[ts(type = "number")]
+    pub run_id: i64,
+}
+
+/// Starts the "Draft with AI" run for the review summary (M6 spec section 7).
+async fn draft_review_text(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(req): Json<DraftTextRequest>,
+) -> ApiResult<Json<DraftTextStarted>> {
+    if parse_pr_key(&key).is_none() {
+        return Err(ApiError::bad_request("invalid pull request key"));
+    }
+    if !matches!(
+        req.verdict.as_str(),
+        "comment" | "approve" | "requestChanges"
+    ) {
+        return Err(ApiError::bad_request("unknown verdict"));
+    }
+    let run = st
+        .ai
+        .start_draft_text(&key, &req.verdict)
+        .await
+        .map_err(ai_error)?;
+    Ok(Json(DraftTextStarted { run_id: run.id }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -433,6 +473,11 @@ pub struct SummaryReply {
     pub summary: Option<String>,
     /// The main concerns, shown as a numbered list. Empty for an old plain-text summary.
     pub concerns: Vec<String>,
+    /// Files of each concern, index-aligned with `concerns`. Empty on old summaries.
+    pub concern_files: Vec<Vec<String>>,
+    /// The intent check; `None` on old summaries.
+    #[ts(optional)]
+    pub intent: Option<prr_core::ai::Intent>,
     pub run: Option<AiJobSummary>,
     /// The PR has a newer head than the review.
     pub outdated: bool,
@@ -451,19 +496,21 @@ async fn summary(
                 .summary
                 .as_deref()
                 .map(prr_core::ai::StoredSummary::decode);
+            let stored = stored.unwrap_or_default();
             SummaryReply {
                 outdated: r.head_sha != head,
-                concerns: stored
-                    .as_ref()
-                    .map(|s| s.concerns.clone())
-                    .unwrap_or_default(),
-                summary: stored.map(|s| s.text),
+                concerns: stored.concerns,
+                concern_files: stored.concern_files,
+                intent: stored.intent,
+                summary: r.summary.is_some().then_some(stored.text),
                 run: Some(AiJobSummary::from(&r)),
             }
         }
         None => SummaryReply {
             summary: None,
             concerns: Vec::new(),
+            concern_files: Vec::new(),
+            intent: None,
             run: None,
             outdated: false,
         },

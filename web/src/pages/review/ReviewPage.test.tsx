@@ -131,6 +131,7 @@ const inline: Thread = {
 
 const detail = (over: Partial<PrDetail> = {}): PrDetail => ({
   summary: PR,
+  risk: { score: 0, tier: "low", reasons: [], pathsKnown: true },
   nodeId: "node7",
   body: "Adds **retry** with backoff.\n\n<script>alert(1)</script>",
   headRef: "feat/retry",
@@ -781,7 +782,8 @@ describe("rule 85: later-milestone UI is shown disabled", () => {
   it("the AI chips stay disabled and the write actions are on", async () => {
     renderReview();
     await loaded();
-    expect(q("review.header.risk")[0]?.hasAttribute("data-disabled")).toBe(true);
+    // Risk is live since M6: the chip reads the tier.
+    expect(q("review.header.risk")[0]).toHaveTextContent("Low risk");
     // The AI chip is live since M5 (C4): with no run it says so.
     expect(q("review.header.ai-status")[0]?.hasAttribute("data-disabled")).toBe(false);
     expect(q("review.header.ai-status")[0]).toHaveTextContent("AI review · not started");

@@ -8,6 +8,7 @@ pub mod model;
 pub mod noise;
 pub mod paths;
 pub mod review;
+pub mod risk;
 pub mod secrets;
 pub mod settings;
 pub mod write;

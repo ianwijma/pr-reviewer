@@ -109,6 +109,10 @@ test.describe("flow", () => {
     ({ context, page, w } = await openApp(browser, "light", aiAppUrl()));
     setAiScenario("findings");
     await connect(page);
+    // The verify pass defaults on and would hide the rejected finding; this flow counts the raw ones.
+    const settings = (await (await api(page, "GET", "/api/settings")).json()) as { ai: Record<string, unknown> };
+    settings.ai.verify = false;
+    expect((await api(page, "PUT", "/api/settings", settings)).ok()).toBe(true);
   });
   test.afterAll(async () => {
     await context.close();

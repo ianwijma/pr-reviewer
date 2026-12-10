@@ -115,6 +115,16 @@ pub struct InboxQuery {
     pub watched: Vec<(String, String)>,
     /// Login of the token's user, when the caller knows it. Saves a lookup.
     pub viewer_login: Option<String>,
+    /// `pr_key` to head sha of the PRs whose cached row already holds the changed paths.
+    /// The adapter skips extra path calls for them when the head is the same (decision 141).
+    pub known_heads: std::collections::HashMap<String, String>,
+    /// `pr_key` to the cached reviewed head (the head the viewer's verdict applied to;
+    /// Bitbucket, decision 151). Bitbucket reads the activity feed again for a PR whose entry
+    /// is missing or differs from the current head.
+    pub known_reviewed_heads: std::collections::HashMap<String, String>,
+    /// `pr_key` to what the cached reviewed head was read for (head sha and the viewer's
+    /// `participated_on`). The feed is read again only when that changed.
+    pub known_review_reads: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -6,6 +6,7 @@ import { Switch } from "../../components/AiEngineParts";
 import type { Forge } from "../../generated/Forge";
 import { ForgeLogo, forgeName } from "../inbox/ForgeLogo";
 import { LaterTab } from "./LaterTab";
+import { PathRulesCard } from "./PathRules";
 import { RepoPicker, watchKey } from "./RepoPicker";
 
 const FORGES: ReadonlyArray<Forge> = ["github", "bitbucket"];
@@ -97,7 +98,9 @@ export function ReposTab() {
           />
         )}
         <AiRulesCard repos={watched} />
-        <LaterTab slug="repos.rules" title="Path rules" />
+        {watched.map((w) => (
+          <PathRulesCard key={watchKey(w)} repo={w} />
+        ))}
       </div>
     </>
   );

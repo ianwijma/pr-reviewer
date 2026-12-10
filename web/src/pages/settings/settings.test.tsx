@@ -46,9 +46,18 @@ describe("settings", () => {
     await waitFor(() => expect(document.querySelector('[data-tab="keyboard"]')).not.toBeNull());
   });
 
-  it.each(["review", "disclosure", "data"])("%s tab is an empty box", async (tab) => {
+  it.each(["disclosure", "data"])("%s tab is an empty box", async (tab) => {
     await open(tab);
     expect(await screen.findByText("Comes in a later version")).toBeInTheDocument();
+  });
+
+  it("Review tab saves the file order", async () => {
+    const { calls } = await open("review");
+    expect(await screen.findByText("File order in the tree")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "By concern" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "By folder" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/settings")).toBe(true));
+    expect(calls.filter((c) => c.method === "PUT" && c.path === "/api/settings").at(-1)!.body).toMatchObject({ fileOrder: "folder" });
   });
 
   it("Keyboard tab rows equal the registry entries", async () => {

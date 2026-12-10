@@ -281,7 +281,16 @@ impl ForgeAdapter for BitbucketAdapter {
         let cycle = self.cycle.fetch_add(1, Ordering::Relaxed) + 1;
         let activity = self.activity.lock().unwrap().clone();
         let plan = plan_repos(&q.watched, &activity, self.client.clock().now(), cycle, cap);
-        let fetched = inbox::fetch(&p3, &viewer_id, &workspaces, &plan.polled).await?;
+        let fetched = inbox::fetch(
+            &p3,
+            &viewer_id,
+            &workspaces,
+            &plan.polled,
+            &q.known_heads,
+            &q.known_reviewed_heads,
+            &q.known_review_reads,
+        )
+        .await?;
         self.activity
             .lock()
             .unwrap()

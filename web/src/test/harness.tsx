@@ -17,6 +17,7 @@ export const baseAi: Settings["ai"] = {
   models: {},
   maxConcurrent: 2,
   handOver: false,
+  verify: true,
   claudeStrictMcp: true,
   limits: { reviewTurns: 60, reviewMinutes: 20, chatTurns: 30, chatMinutes: 10 },
   rules: {},
@@ -30,7 +31,10 @@ export const baseSettings: Settings = {
   diffContinuous: false,
   hideNoise: true,
   hideWhitespace: false,
+  fileOrder: "concern",
   ai: baseAi,
+  risk: { repos: {} },
+  riskDefaults: ["word:auth", "infra/**", "**/go.sum"],
 };
 
 export const baseState: AppState = {

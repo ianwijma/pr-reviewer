@@ -16,6 +16,8 @@
   "reviewDecision": "REVIEW_REQUIRED",
   "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
   "author": { "login": "dependabot[bot]", "__typename": "Bot", "avatarUrl": "https://avatars.githubusercontent.com/in/29110?v=4" },
+  "authorAssociation": "NONE",
+  "files": { "totalCount": 2, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [ { "path": "web/package.json" }, { "path": "web/pnpm-lock.yaml" } ] },
   "labels": { "nodes": [ { "name": "dependencies", "color": "0366d6" } ] },
   "latestReviews": { "nodes": [] },
   "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "SUCCESS" } } } ] }

@@ -1,5 +1,5 @@
 import type { FindingItem } from "../generated/FindingItem";
-import { FindingButtons, FindingMarks, OutdatedConfirm, VerifiedMark } from "../pages/review/FindingCard";
+import { FindingButtons, FindingMarks, OutdatedConfirm, VerifiedMark, VerifyNote } from "../pages/review/FindingCard";
 import { findingLocation, SEVERITY_LABEL, SEVERITY_TONE } from "../pages/review/findingsModel";
 import { Markdown } from "../pages/review/Markdown";
 import type { FindingActions } from "../pages/review/useFindingActions";
@@ -42,9 +42,10 @@ export function FindingAnnotation({ f, actions, current, onAsk, placement = "lin
         <b data-prr={`${prr}.title`}>{f.title}</b>
         <span className="spacer" style={{ flex: 1 }} data-prr={`${prr}.spacer`} />
         <span data-text="secondary" style={{ fontSize: 11.5 }} data-prr={`${prr}.confidence`}>confidence {f.confidence.toFixed(2)}</span>
-        <VerifiedMark prr={`${prr}.verified`} />
+        <VerifiedMark verified={f.verified} prr={`${prr}.verified`} />
       </div>
       <div className="b" data-prr={`${prr}.body`}>
+        <VerifyNote note={f.verifyNote} prr={`${prr}.verify-note`} />
         {placement === "top" && (
           <div className="mono" data-text="secondary" style={{ fontSize: 11.5 }} data-prr={`${prr}.location`}>{findingLocation(f)}</div>
         )}

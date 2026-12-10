@@ -137,6 +137,16 @@ pub fn my_verdict(pr: &WirePr, viewer_id: Option<&str>) -> Option<ReviewerState>
         .find_map(participant_state)
 }
 
+/// `participated_on` of the viewer's participant row when it holds a verdict (empty when the
+/// row has no date). It changes when the viewer gives a new verdict.
+pub fn my_verdict_on(pr: &WirePr, viewer_id: Option<&str>) -> Option<String> {
+    pr.participants
+        .iter()
+        .filter(|p| is_me(p.user.as_ref(), viewer_id))
+        .find(|p| participant_state(p).is_some())
+        .map(|p| p.participated_on.clone().unwrap_or_default())
+}
+
 /// Whether the viewer is on the reviewer list.
 pub fn is_reviewer(pr: &WirePr, viewer_id: Option<&str>) -> bool {
     pr.reviewers.iter().any(|u| is_me(Some(u), viewer_id))
@@ -270,6 +280,12 @@ pub fn map_summary(
         done_until_sha: None,
         snoozed_until: None,
         snooze_until_update_at: None,
+        risk: None,
+        paths: None,
+        first_time_author: None,
+        lockfile_lines: None,
+        reviewed_head: None,
+        reviewed_read_for: None,
         pr_ref,
     })
 }

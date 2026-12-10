@@ -7,11 +7,12 @@ use ts_rs::TS;
 
 use crate::ai::EngineId;
 use crate::db::{Db, DbResult};
-use crate::model::DiffLayout;
+use crate::model::{DiffLayout, FileOrder};
 
 pub const DEFAULT_THEME: &str = "raycast";
 
 const KEY_DIFF_LAYOUT: &str = "diff_layout";
+const KEY_FILE_ORDER: &str = "file_order";
 const KEY_DIFF_CONTINUOUS: &str = "diff_continuous";
 const KEY_HIDE_NOISE: &str = "hide_noise";
 const KEY_HIDE_WHITESPACE: &str = "hide_whitespace";
@@ -19,6 +20,7 @@ const KEY_THEME: &str = "theme";
 const KEY_MODES: &str = "theme_modes";
 const KEY_INBOX_SORT: &str = "inbox_sort";
 const KEY_AI: &str = "ai";
+const KEY_RISK: &str = "risk";
 
 /// Light/dark choice per theme (decision 78).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -34,6 +36,7 @@ pub enum ThemeMode {
 #[serde(rename_all = "lowercase")]
 pub enum InboxSort {
     #[default]
+    Risk,
     Newest,
     Oldest,
     Size,
@@ -94,6 +97,8 @@ pub struct AiSettings {
     pub hand_over: bool,
     /// Claude runs with `--strict-mcp-config` (decision 130).
     pub claude_strict_mcp: bool,
+    /// Run a verify pass after a review that found something (M6 spec section 6).
+    pub verify: bool,
     pub limits: AiLimits,
     /// Repo key to rules file switch.
     pub rules: BTreeMap<String, AiRepoRules>,
@@ -107,9 +112,47 @@ impl Default for AiSettings {
             max_concurrent: 2,
             hand_over: false,
             claude_strict_mcp: true,
+            verify: true,
             limits: AiLimits::default(),
             rules: BTreeMap::new(),
         }
+    }
+}
+
+/// Edits of the default sensitive path list of one repo (decision 142).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct RepoRiskRules {
+    /// Globs added to the defaults.
+    pub add: Vec<String>,
+    /// Default globs taken out.
+    pub remove: Vec<String>,
+}
+
+/// Risk settings, stored as one JSON value under the `risk` key. Only user edits are
+/// stored; the default list stays in code so updates apply (decision 142).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct RiskSettings {
+    /// Repo key (`<forge>:<owner>/<repo>`) to its edits.
+    pub repos: BTreeMap<String, RepoRiskRules>,
+}
+
+impl RiskSettings {
+    /// Effective sensitive globs of a repo: defaults minus `remove`, plus `add`.
+    pub fn sensitive_for(&self, repo_key: &str) -> Vec<String> {
+        let mut list = crate::risk::default_sensitive();
+        if let Some(rules) = self.repos.get(repo_key) {
+            list.retain(|g| !rules.remove.contains(g));
+            for g in &rules.add {
+                if !list.contains(g) {
+                    list.push(g.clone());
+                }
+            }
+        }
+        list
     }
 }
 
@@ -123,7 +166,9 @@ pub struct Settings {
     pub diff_continuous: bool,
     pub hide_noise: bool,
     pub hide_whitespace: bool,
+    pub file_order: FileOrder,
     pub ai: AiSettings,
+    pub risk: RiskSettings,
 }
 
 impl Default for Settings {
@@ -136,7 +181,9 @@ impl Default for Settings {
             diff_continuous: false,
             hide_noise: true,
             hide_whitespace: false,
+            file_order: FileOrder::default(),
             ai: AiSettings::default(),
+            risk: RiskSettings::default(),
         }
     }
 }
@@ -157,7 +204,9 @@ impl Settings {
             diff_continuous: get_or(db, KEY_DIFF_CONTINUOUS, d.diff_continuous).await?,
             hide_noise: get_or(db, KEY_HIDE_NOISE, d.hide_noise).await?,
             hide_whitespace: get_or(db, KEY_HIDE_WHITESPACE, d.hide_whitespace).await?,
+            file_order: get_or(db, KEY_FILE_ORDER, d.file_order).await?,
             ai: get_or(db, KEY_AI, d.ai).await?,
+            risk: get_or(db, KEY_RISK, d.risk).await?,
         })
     }
 
@@ -179,6 +228,11 @@ impl Settings {
             .await
     }
 
+    pub async fn set_file_order(db: &Db, order: FileOrder) -> DbResult<()> {
+        db.set_setting(KEY_FILE_ORDER, &serde_json::to_value(order)?)
+            .await
+    }
+
     pub async fn set_theme(db: &Db, theme: &str) -> DbResult<()> {
         db.set_setting(KEY_THEME, &serde_json::json!(theme)).await
     }
@@ -192,6 +246,15 @@ impl Settings {
 
     pub async fn set_ai(db: &Db, ai: &AiSettings) -> DbResult<()> {
         db.set_setting(KEY_AI, &serde_json::to_value(ai)?).await
+    }
+
+    /// Persist the risk settings; empty per-repo edits are dropped (only edits are stored).
+    pub async fn set_risk(db: &Db, risk: &RiskSettings) -> DbResult<()> {
+        let mut risk = risk.clone();
+        risk.repos
+            .retain(|_, r| !r.add.is_empty() || !r.remove.is_empty());
+        db.set_setting(KEY_RISK, &serde_json::to_value(&risk)?)
+            .await
     }
 
     pub async fn set_inbox_sort(db: &Db, sort: InboxSort) -> DbResult<()> {
@@ -219,7 +282,7 @@ mod tests {
         assert_eq!(s.theme, "raycast");
         assert!(s.modes.is_empty());
         assert_eq!(s.mode_for("raycast"), ThemeMode::System);
-        assert_eq!(s.inbox_sort, InboxSort::Newest);
+        assert_eq!(s.inbox_sort, InboxSort::Risk);
     }
 
     #[tokio::test]
@@ -258,6 +321,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn file_order_defaults_and_round_trip() {
+        let db = Db::open_in_memory().await.unwrap();
+        assert_eq!(
+            Settings::load(&db).await.unwrap().file_order,
+            FileOrder::Concern
+        );
+        Settings::set_file_order(&db, FileOrder::Folder)
+            .await
+            .unwrap();
+        assert_eq!(
+            Settings::load(&db).await.unwrap().file_order,
+            FileOrder::Folder
+        );
+    }
+
+    #[tokio::test]
     async fn bad_value_falls_back() {
         let db = Db::open_in_memory().await.unwrap();
         db.set_setting("inbox_sort", &serde_json::json!("bogus"))
@@ -265,7 +344,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             Settings::load(&db).await.unwrap().inbox_sort,
-            InboxSort::Newest
+            InboxSort::Risk
         );
     }
 
@@ -323,12 +402,45 @@ mod tests {
         assert_eq!(ai.limits.review_turns, 10);
         assert_eq!(ai.limits.review_minutes, 20);
         assert!(ai.claude_strict_mcp);
+        // an old saved value without `verify` keeps the default (on)
+        assert!(ai.verify);
         assert_eq!(ai.max_concurrent, 2);
         // an unknown engine falls back to the whole default
         db.set_setting("ai", &serde_json::json!({ "engine": "gpt" }))
             .await
             .unwrap();
         assert_eq!(Settings::load(&db).await.unwrap().ai, AiSettings::default());
+    }
+
+    #[tokio::test]
+    async fn risk_defaults_and_round_trip() {
+        let db = Db::open_in_memory().await.unwrap();
+        assert_eq!(
+            Settings::load(&db).await.unwrap().risk,
+            RiskSettings::default()
+        );
+        let mut r = RiskSettings::default();
+        r.repos.insert(
+            "github:o/r".into(),
+            RepoRiskRules {
+                add: vec!["**/*.sql".into()],
+                remove: vec!["**/go.sum".into()],
+            },
+        );
+        r.repos
+            .insert("github:o/empty".into(), RepoRiskRules::default());
+        Settings::set_risk(&db, &r).await.unwrap();
+        let s = Settings::load(&db).await.unwrap().risk;
+        assert_eq!(s.repos.len(), 1);
+        let list = s.sensitive_for("github:o/r");
+        assert!(list.contains(&"**/*.sql".to_owned()));
+        assert!(!list.contains(&"**/go.sum".to_owned()));
+        assert!(list.contains(&"**/Cargo.lock".to_owned()));
+        // A repo without edits gets the defaults.
+        assert_eq!(
+            s.sensitive_for("github:o/x"),
+            crate::risk::default_sensitive()
+        );
     }
 
     #[test]

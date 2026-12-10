@@ -602,6 +602,7 @@ fn map_detail(
         tasks: vec![],
         task_count: 0,
         local_tags: vec![],
+        risk: prr_core::risk::assess_summary(&summary),
         summary,
     })
 }

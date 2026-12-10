@@ -6,12 +6,14 @@ import type { ChatList } from "../generated/ChatList";
 import type { ChatSelection } from "../generated/ChatSelection";
 import type { ChatSent } from "../generated/ChatSent";
 import type { DismissReason } from "../generated/DismissReason";
+import type { DraftTextStarted } from "../generated/DraftTextStarted";
 import type { EngineId } from "../generated/EngineId";
 import type { EnginesStatus } from "../generated/EnginesStatus";
 import type { FindingItem } from "../generated/FindingItem";
 import type { JobDetail } from "../generated/JobDetail";
 import type { Origin } from "../generated/Origin";
 import type { PrAiStatus } from "../generated/PrAiStatus";
+import type { ReviewVerdict } from "../generated/ReviewVerdict";
 import type { RunState } from "../generated/RunState";
 import type { SecretHit } from "../generated/SecretHit";
 import type { StartResult } from "../generated/StartResult";
@@ -77,6 +79,9 @@ export const aiApi = {
   dismiss: (id: number, reason: DismissReason, note?: string) =>
     request<FindingItem>("POST", `/api/findings/${id}/dismiss`, note ? { reason, note } : { reason }),
   reopen: (id: number) => request<FindingItem>("POST", `/api/findings/${id}/reopen`, {}),
+  /** Starts the draft-text run for the submit dialog's summary (M6). The text arrives in the run's `summary`. */
+  draftReviewText: (prKey: string, verdict: ReviewVerdict) =>
+    request<DraftTextStarted>("POST", `${prPath(prKey)}/review-draft/ai`, { verdict }),
   summary: (prKey: string) => request<SummaryReply>("GET", `${prPath(prKey)}/summary`),
   secrets: (prKey: string) => request<SecretHit[]>("GET", `${prPath(prKey)}/secrets`),
   chat: (prKey: string) => request<ChatList>("GET", `${prPath(prKey)}/chat`),
@@ -133,6 +138,15 @@ function useJobsChanged() {
     void qc.invalidateQueries({ queryKey: aiKeys.jobs });
     void qc.invalidateQueries({ queryKey: aiKeys.engines });
   };
+}
+
+/** "Draft with AI" in the submit dialog: queues the run; follow it with `useJob(runId)`. */
+export function useDraftReviewText(prKey: string) {
+  const changed = useJobsChanged();
+  return useMutation({
+    mutationFn: (verdict: ReviewVerdict) => aiApi.draftReviewText(prKey, verdict),
+    onSuccess: changed,
+  });
 }
 
 export function useCancelJob() {

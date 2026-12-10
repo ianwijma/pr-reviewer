@@ -88,14 +88,23 @@ describe("settings > AI engines", () => {
     await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "false"));
   });
 
-  it("hand-over is off by default; verify is disabled", async () => {
+  it("hand-over is off by default; verify is on and saves ai.verify", async () => {
     const user = userEvent.setup();
     const { calls } = await openTab("ai");
     const hand = await screen.findByRole("switch", { name: /Hand over to the other engine/ });
     expect(hand).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("switch", { name: /Verify pass/ })).toBeDisabled();
+    const verify = screen.getByRole("switch", { name: /Verify pass/ });
+    expect(verify).toBeEnabled();
+    expect(verify).toHaveAttribute("aria-checked", "true");
     await user.click(hand);
     await waitFor(() => expect(puts(calls)[0]?.handOver).toBe(true));
+  });
+
+  it("the verify switch saves ai.verify", async () => {
+    const user = userEvent.setup();
+    const { calls } = await openTab("ai");
+    await user.click(await screen.findByRole("switch", { name: /Verify pass/ }));
+    await waitFor(() => expect(puts(calls)[0]?.verify).toBe(false));
   });
 
   it("max concurrent runs saves the chosen number", async () => {

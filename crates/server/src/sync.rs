@@ -470,10 +470,29 @@ async fn fetch(
     let cap_before = adapter
         .budget()
         .map_or(total, |b| prr_bitbucket::repo_cap(b.remaining));
+    let db_err = |e: prr_core::db::DbError| ForgeError::Decode(format!("database: {e}"));
+    let old = db.list_pr_cache(account.id).await.map_err(db_err)?;
+    let cached = cached_paths(&old);
+    let known_heads: HashMap<String, String> = cached
+        .iter()
+        .filter(|(_, c)| c.paths.is_some())
+        .map(|(k, c)| (k.clone(), c.head_sha.clone()))
+        .collect();
+    let known_reviewed_heads: HashMap<String, String> = cached
+        .iter()
+        .filter_map(|(k, c)| Some((k.clone(), c.reviewed_head.clone()?)))
+        .collect();
+    let known_review_reads: HashMap<String, String> = cached
+        .iter()
+        .filter_map(|(k, c)| Some((k.clone(), c.reviewed_read_for.clone()?)))
+        .collect();
     let page = adapter
         .list_inbox(InboxQuery {
             watched,
             viewer_login: Some(account.login.clone()).filter(|l| !l.is_empty()),
+            known_heads,
+            known_reviewed_heads,
+            known_review_reads,
         })
         .await?;
     for w in &page.warnings {
@@ -481,15 +500,14 @@ async fn fetch(
     }
 
     let fetched_at = Timestamp::now();
-    let db_err = |e: prr_core::db::DbError| ForgeError::Decode(format!("database: {e}"));
     let mut prs = page.prs;
+    carry_forward(&mut prs, &cached);
     // Bitbucket reports repos it left out (cap, quiet) or that failed; their previous rows stay.
     let (kept_repos, failed_watched) = match forge {
         Forge::Bitbucket => (page.failed_watched.clone(), Vec::new()),
         Forge::Github => (Vec::new(), page.failed_watched.clone()),
     };
     if !page.failed_sections.is_empty() || !kept_repos.is_empty() {
-        let old = db.list_pr_cache(account.id).await.map_err(db_err)?;
         if !page.failed_sections.is_empty() {
             merge_failed(&old, &mut prs, &page.failed_sections, &failed_watched);
         }
@@ -545,6 +563,60 @@ async fn fetch(
     }
     ctx.emit(ServerEvent::InboxChanged);
     Ok(())
+}
+
+/// What a cached row stored for the risk score (decision 141).
+struct CachedExtras {
+    head_sha: String,
+    paths: Option<Vec<String>>,
+    first_time_author: Option<bool>,
+    lockfile_lines: Option<u32>,
+    reviewed_head: Option<String>,
+    reviewed_read_for: Option<String>,
+}
+
+fn cached_paths(old: &[PrCacheRow]) -> HashMap<String, CachedExtras> {
+    old.iter()
+        .filter_map(|row| {
+            let s: PrSummary = serde_json::from_str(&row.summary_json).ok()?;
+            Some((
+                s.pr_key,
+                CachedExtras {
+                    head_sha: s.head_sha,
+                    paths: s.paths,
+                    first_time_author: s.first_time_author,
+                    lockfile_lines: s.lockfile_lines,
+                    reviewed_head: s.reviewed_head,
+                    reviewed_read_for: s.reviewed_read_for,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// A row whose head is the cached row's head keeps the stored paths and author flag instead
+/// of fetching them again; a changed head starts from what the fetch brought.
+fn carry_forward(prs: &mut [PrSummary], cached: &HashMap<String, CachedExtras>) {
+    for pr in prs {
+        let Some(c) = cached.get(&pr.pr_key) else {
+            continue;
+        };
+        if !same_sha(&c.head_sha, &pr.head_sha) {
+            continue;
+        }
+        // Only what this sync did not fetch: a fetched value is newer than the cached one.
+        if pr.paths.is_none() {
+            pr.paths.clone_from(&c.paths);
+        }
+        if pr.lockfile_lines.is_none() {
+            pr.lockfile_lines = c.lockfile_lines;
+        }
+        // The reviewed head (Bitbucket) is carried by the adapter itself, from
+        // `InboxQuery::known_reviewed_heads` and `known_review_reads`.
+        if pr.first_time_author.is_none() {
+            pr.first_time_author = c.first_time_author;
+        }
+    }
 }
 
 /// Repos the forge did not poll this cycle: keep their previous Watched and
@@ -656,11 +728,16 @@ fn merge_failed(
 
 fn cache_row(pr: &PrSummary, account_id: i64, fetched_at: Timestamp) -> ForgeResult<PrCacheRow> {
     let json = |e: serde_json::Error| ForgeError::Decode(e.to_string());
+    // Risk is computed at read time and never stored.
+    let stored = PrSummary {
+        risk: None,
+        ..pr.clone()
+    };
     Ok(PrCacheRow {
         pr_key: pr.pr_key.clone(),
         account_id,
         head_sha: pr.head_sha.clone(),
-        summary_json: serde_json::to_string(pr).map_err(json)?,
+        summary_json: serde_json::to_string(&stored).map_err(json)?,
         sections_json: serde_json::to_string(&pr.sections).map_err(json)?,
         fetched_at,
     })
@@ -767,6 +844,12 @@ mod tests {
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,
+            risk: None,
+            paths: None,
+            first_time_author: None,
+            lockfile_lines: None,
+            reviewed_head: None,
+            reviewed_read_for: None,
         }
     }
 
@@ -774,6 +857,84 @@ mod tests {
         prs.iter()
             .map(|p| cache_row(p, 1, ts("2026-12-08T10:00:00Z")).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn paths_carry_forward_while_the_head_is_unchanged() {
+        let mut old = pr("a", 1, "o/r", vec![Section::Mine]);
+        old.paths = Some(vec!["src/a.rs".into()]);
+        old.first_time_author = Some(true);
+        old.lockfile_lines = Some(40);
+        old.reviewed_head = Some("abc123".into());
+        old.reviewed_read_for = Some("h@2026-12-09T12:00:00Z".into());
+        let cached = cached_paths(&rows(&[old]));
+        assert_eq!(cached["a"].paths.as_deref().map(<[String]>::len), Some(1));
+
+        // Same head: the stored paths win, the flag fills in when the fetch has none.
+        let mut same = vec![pr("a", 1, "o/r", vec![Section::Mine])];
+        carry_forward(&mut same, &cached);
+        assert_eq!(same[0].paths.as_deref(), Some(&["src/a.rs".to_owned()][..]));
+        assert_eq!(same[0].first_time_author, Some(true));
+        assert_eq!(same[0].lockfile_lines, Some(40));
+        assert_eq!(cached["a"].reviewed_head.as_deref(), Some("abc123"));
+        assert_eq!(
+            cached["a"].reviewed_read_for.as_deref(),
+            Some("h@2026-12-09T12:00:00Z")
+        );
+
+        // New head: nothing is copied, the fetched values stay.
+        let mut moved = pr("a", 1, "o/r", vec![Section::Mine]);
+        moved.head_sha = "zz".into();
+        moved.first_time_author = Some(false);
+        let mut moved = vec![moved];
+        carry_forward(&mut moved, &cached);
+        assert!(moved[0].paths.is_none());
+        assert!(moved[0].lockfile_lines.is_none());
+        assert_eq!(moved[0].first_time_author, Some(false));
+
+        // The cache row keeps both fields and drops the risk.
+        let mut p = pr("a", 1, "o/r", vec![]);
+        p.paths = Some(vec!["x".into()]);
+        let row = cache_row(&p, 1, ts("2026-12-08T10:00:00Z")).unwrap();
+        assert!(row.summary_json.contains("\"paths\":[\"x\"]"));
+    }
+
+    #[test]
+    fn fetched_values_win_over_the_cached_ones() {
+        // The old row has paths but no lockfile lines (written before they were fetched).
+        let mut old = pr("a", 1, "o/r", vec![Section::Mine]);
+        old.paths = Some(vec!["old.rs".into()]);
+        let cached = cached_paths(&rows(&[old]));
+
+        // This sync brought lockfile lines (GitHub): the old cached `None` must not erase them.
+        let mut fetched = pr("a", 1, "o/r", vec![Section::Mine]);
+        fetched.lockfile_lines = Some(7);
+        fetched.paths = Some(vec!["new.rs".into()]);
+        let mut prs = vec![fetched];
+        carry_forward(&mut prs, &cached);
+        assert_eq!(prs[0].lockfile_lines, Some(7));
+        assert_eq!(prs[0].paths.as_deref(), Some(&["new.rs".to_owned()][..]));
+
+        // Nothing fetched: the cached paths fill in, lockfile lines stay unknown.
+        let mut prs = vec![pr("a", 1, "o/r", vec![Section::Mine])];
+        carry_forward(&mut prs, &cached);
+        assert_eq!(prs[0].paths.as_deref(), Some(&["old.rs".to_owned()][..]));
+        assert_eq!(prs[0].lockfile_lines, None);
+    }
+
+    #[test]
+    fn old_cache_row_with_head_committed_at_still_loads() {
+        let p = pr("a", 1, "o/r", vec![Section::Mine]);
+        let row = cache_row(&p, 1, ts("2026-12-08T10:00:00Z")).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&row.summary_json).unwrap();
+        v["headCommittedAt"] = serde_json::json!("2026-12-08T09:00:00Z");
+        let old = PrCacheRow {
+            summary_json: v.to_string(),
+            ..row
+        };
+        let cached = cached_paths(&[old]);
+        assert!(cached.contains_key("a"));
+        assert_eq!(cached["a"].reviewed_head, None);
     }
 
     #[test]

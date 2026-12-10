@@ -159,6 +159,7 @@ async fn inbox_sections() {
         .list_inbox(InboxQuery {
             watched: watched(),
             viewer_login: None,
+            ..InboxQuery::default()
         })
         .await
         .unwrap();
@@ -197,12 +198,212 @@ async fn inbox_sections() {
 }
 
 #[tokio::test]
+async fn inbox_fetches_paths_only_for_changed_heads() {
+    let (_f, a) = setup().await;
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched(),
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    let key = "bitbucket:bitbucket.org/prr-sandbox/api#1";
+    let api1 = by_key(&page.prs, key);
+    let paths = api1.paths.clone().expect("diffstat paths");
+    assert!(!paths.is_empty());
+    assert_eq!(api1.first_time_author, None);
+    assert!(page.prs.iter().all(|p| p.paths.is_some()));
+
+    // A cached row with the same head (short or full) skips the diffstat call.
+    let mut known = std::collections::HashMap::new();
+    known.insert(key.to_owned(), api1.head_sha.clone());
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched(),
+            known_heads: known,
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    assert!(by_key(&page.prs, key).paths.is_none());
+    let web1 = by_key(&page.prs, "bitbucket:bitbucket.org/prr-sandbox/web#1");
+    assert!(web1.paths.is_some());
+}
+
+const API1: &str = "bitbucket:bitbucket.org/prr-sandbox/api#1";
+
+fn known_of(p: &PrSummary) -> InboxQuery {
+    let mut q = InboxQuery {
+        watched: watched(),
+        ..InboxQuery::default()
+    };
+    q.known_heads.insert(p.pr_key.clone(), p.head_sha.clone());
+    if let Some(h) = &p.reviewed_head {
+        q.known_reviewed_heads.insert(p.pr_key.clone(), h.clone());
+    }
+    if let Some(s) = &p.reviewed_read_for {
+        q.known_review_reads.insert(p.pr_key.clone(), s.clone());
+    }
+    q
+}
+
+async fn first_sync(a: &prr_bitbucket::BitbucketAdapter) -> PrSummary {
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched(),
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    by_key(&page.prs, API1).clone()
+}
+
+#[tokio::test]
+async fn verdict_given_outside_prr_is_reviewable_again_after_a_push() {
+    let (f, a) = setup().await;
+    // Approved in the Bitbucket UI at the first head.
+    assert!(f.approve_as_viewer("api", 1));
+    let before = first_sync(&a).await;
+    assert_eq!(before.my_state, MyState::Reviewed);
+    assert!(same_sha(
+        before.reviewed_head.as_deref().expect("reviewed head"),
+        &before.head_sha
+    ));
+    assert!(!before.sections.contains(&Section::ChangesSinceReview));
+
+    // Someone pushes after the approval: the head moves away from the reviewed one.
+    assert!(f.push_commit("api", 1, "aabbccddeeff"));
+    let page = a.list_inbox(known_of(&before)).await.unwrap();
+    let after = by_key(&page.prs, API1).clone();
+    assert_eq!(after.my_state, MyState::ChangedSinceReview);
+    assert!(after.sections.contains(&Section::ChangesSinceReview));
+    assert_eq!(after.reviewed_head, before.reviewed_head);
+
+    // Approving the new head afterwards counts as reviewed again (a new verdict on the same
+    // head: the feed is read again because the cached reviewed head is not the current one).
+    assert!(f.approve_as_viewer("api", 1));
+    let page = a.list_inbox(known_of(&after)).await.unwrap();
+    let row = by_key(&page.prs, API1);
+    assert_eq!(row.my_state, MyState::Reviewed);
+    assert!(same_sha(
+        row.reviewed_head.as_deref().unwrap(),
+        "aabbccddeeff"
+    ));
+}
+
+#[tokio::test]
+async fn same_head_stays_reviewed_and_the_feed_is_read_once() {
+    let (f, a) = setup().await;
+    assert!(f.approve_as_viewer("api", 1));
+    let first = first_sync(&a).await;
+    assert_eq!(first.my_state, MyState::Reviewed);
+    assert!(f.activity_calls() >= 1);
+
+    // Same head and a cached reviewed head: no feed call for that PR (a failing feed would
+    // warn about it), still reviewed.
+    f.fail_activity_calls(true);
+    let page = a.list_inbox(known_of(&first)).await.unwrap();
+    let row = by_key(&page.prs, API1);
+    assert_eq!(row.my_state, MyState::Reviewed);
+    assert_eq!(row.reviewed_head, first.reviewed_head);
+    assert!(!row.sections.contains(&Section::ChangesSinceReview));
+    assert!(!page.warnings.iter().any(|w| w.contains("api#1")));
+}
+
+#[tokio::test]
+async fn stale_pr_with_unchanged_head_and_verdict_is_not_read_again() {
+    let (f, a) = setup().await;
+    assert!(f.approve_as_viewer("api", 1));
+    assert!(f.push_commit("api", 1, "aabbccddeeff"));
+    let first = first_sync(&a).await;
+    assert_eq!(first.my_state, MyState::ChangedSinceReview);
+    assert!(first.reviewed_read_for.is_some());
+    let calls = f.activity_calls();
+    assert!(calls >= 1);
+
+    // Same head, same verdict, cached reviewed head is not the head: no feed call.
+    f.fail_activity_calls(true);
+    let page = a.list_inbox(known_of(&first)).await.unwrap();
+    assert_eq!(f.activity_calls(), calls);
+    let row = by_key(&page.prs, API1);
+    assert_eq!(row.my_state, MyState::ChangedSinceReview);
+    assert_eq!(row.reviewed_head, first.reviewed_head);
+    assert_eq!(row.reviewed_read_for, first.reviewed_read_for);
+    assert!(page.warnings.is_empty());
+
+    // A push moves the head: the feed is read again.
+    f.fail_activity_calls(false);
+    assert!(f.push_commit("api", 1, "112233445566"));
+    a.list_inbox(known_of(&first)).await.unwrap();
+    assert_eq!(f.activity_calls(), calls + 1);
+}
+
+#[tokio::test]
+async fn oldest_first_feed_never_gives_reviewed() {
+    let (f, a) = setup().await;
+    f.set_activity_oldest_first(true);
+    assert!(f.approve_as_viewer("api", 1));
+    // Feed oldest first: update (opening), approval, update (push): the push is newer than the
+    // approval and must not count as the head it applied to (that would make the stale
+    // approval look like a review of the current head). No qualifying entry: unknown.
+    assert!(f.push_commit("api", 1, "aabbccddeeff"));
+    let row = first_sync(&a).await;
+    assert!(row.reviewed_head.is_none());
+}
+
+#[tokio::test]
+async fn feed_is_paged_until_both_entries_are_found() {
+    let (f, a) = setup().await;
+    f.set_activity_pagelen(1);
+    assert!(f.approve_as_viewer("api", 1));
+    // Newest first: update (push), approval, update (opening). Three one-entry pages.
+    assert!(f.push_commit("api", 1, "aabbccddeeff"));
+    let row = first_sync(&a).await;
+    assert_eq!(row.my_state, MyState::ChangedSinceReview);
+    assert!(!same_sha(
+        row.reviewed_head.as_deref().expect("reviewed head"),
+        "aabbccddeeff"
+    ));
+}
+
+#[tokio::test]
+async fn failed_activity_call_keeps_the_sync_ok_and_is_retried() {
+    let (f, a) = setup().await;
+    assert!(f.approve_as_viewer("api", 1));
+    f.fail_activity_calls(true);
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched(),
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    let row = by_key(&page.prs, API1).clone();
+    assert!(row.reviewed_head.is_none());
+    assert_eq!(row.my_state, MyState::Reviewed);
+    assert!(row.paths.is_some());
+    assert!(page.warnings.iter().any(|w| w.contains("reviewed head")));
+    let failed_calls = f.activity_calls();
+    assert!(failed_calls >= 1);
+
+    // Next sync with the row as cached (head known, no reviewed head): the feed is read again.
+    f.fail_activity_calls(false);
+    assert!(f.push_commit("api", 1, "aabbccddeeff"));
+    let page = a.list_inbox(known_of(&row)).await.unwrap();
+    assert!(f.activity_calls() > failed_calls);
+    let row = by_key(&page.prs, API1);
+    assert!(row.reviewed_head.is_some());
+    assert_eq!(row.my_state, MyState::ChangedSinceReview);
+}
+
+#[tokio::test]
 async fn unwatched_repos_still_give_mine() {
     let (_f, a) = setup().await;
     let page = a
         .list_inbox(InboxQuery {
             watched: vec![],
             viewer_login: None,
+            ..InboxQuery::default()
         })
         .await
         .unwrap();
@@ -219,6 +420,7 @@ async fn failed_repo_is_reported_and_others_stay() {
         .list_inbox(InboxQuery {
             watched: w,
             viewer_login: None,
+            ..InboxQuery::default()
         })
         .await
         .unwrap();
@@ -238,6 +440,7 @@ async fn rate_limit_stops_the_cycle() {
         .list_inbox(InboxQuery {
             watched: watched(),
             viewer_login: None,
+            ..InboxQuery::default()
         })
         .await;
     assert!(matches!(
@@ -256,6 +459,7 @@ async fn changes_since_my_review_uses_the_local_head() {
         .list_inbox(InboxQuery {
             watched: watched(),
             viewer_login: None,
+            ..InboxQuery::default()
         })
         .await
         .unwrap();
