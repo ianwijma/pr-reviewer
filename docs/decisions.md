@@ -152,3 +152,5 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 146 | "Next reviewable" skips drafts, my own PRs, and PRs I reviewed at the current head. A PR with new commits since my review is reviewable again, on Bitbucket too (Ian, 2026-12-10). | `docs/specs/m6-spec.md`, code (M6) |
 | 147 | Adds to decisions 141 and 145: inbox sync also stores `lockfile_lines` in `pr_cache.summary_json`, so the inbox leaves lockfile lines out of the risk size like the review screen does (Ian, 2026-12-10). | `docs/specs/m6-spec.md`, code (M6) |
 | 148 | A first-time contributor adds 1 risk point, with the reason "First-time contributor" (Ian, 2026-12-10). | `docs/specs/m6-spec.md`, code (M6) |
+| 149 | Adds to decision 146: for Bitbucket, sync fetches the head commit date once per new head (with the file list) and stores `head_committed_at` in `pr_cache.summary_json`, so a verdict given outside prr stops counting as reviewed after new commits (Ian, 2026-12-10). | `docs/specs/m6-spec.md`, code (M6) |
+| 150 | The M6 screens are accepted as built (Ian, 2026-12-10). | code (M6) |
