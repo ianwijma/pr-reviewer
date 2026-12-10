@@ -3,7 +3,8 @@
 # Do NOT combine with --sandbox / sandbox_mode: the legacy setting wins over profiles.
 #
 # Placeholder (double braces):
-#   CODEX_PACKAGES_DIR = canonical parent of the resolved codex binary's bin/ directory.
+#   CODEX_PACKAGES_DIR = canonical directory of the resolved codex binary (its parent bin/
+#   directory's parent only when that is an npm package root with package.json).
 #   It is found from the codex executable at run time (per machine and version).
 default_permissions = "prr-ro"
 

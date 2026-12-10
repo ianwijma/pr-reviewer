@@ -117,16 +117,20 @@ pub fn profile_overrides(packages_dir: &Path) -> Vec<String> {
     ]
 }
 
-/// Codex packages dir: the canonical parent of the binary's `bin/` directory.
-/// A binary not inside a `bin/` directory uses its own directory.
+/// Codex packages dir: the narrowest directory the binary needs. That is its own
+/// canonical directory, widened to the parent of `bin/` only when that parent is an
+/// npm package root (has `package.json`, so the install ships its files beside `bin/`).
+/// A plain `bin/` such as `~/.cargo/bin` never widens to its parent (credentials live there).
 pub fn packages_dir(bin: &Path) -> Option<PathBuf> {
     let real = std::fs::canonicalize(bin).ok()?;
     let dir = real.parent()?;
-    if dir.file_name().is_some_and(|n| n == "bin") {
-        dir.parent().map(Path::to_path_buf)
-    } else {
-        Some(dir.to_path_buf())
+    if dir.file_name().is_some_and(|n| n == "bin")
+        && let Some(parent) = dir.parent()
+        && parent.join("package.json").is_file()
+    {
+        return Some(parent.to_path_buf());
     }
+    Some(dir.to_path_buf())
 }
 
 /// The argv (without the program) of spec 5.3. Never `--sandbox`, never `--trust`.
@@ -698,10 +702,19 @@ mod tests {
     }
 
     #[test]
-    fn packages_dir_is_parent_of_bin() {
+    fn packages_dir_is_narrow() {
         let dir = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
+        // A plain bin/ (like ~/.cargo/bin): only the binary's own dir, never the parent.
+        std::fs::create_dir_all(root.join("cargo/bin")).unwrap();
+        std::fs::write(root.join("cargo/credentials.toml"), "").unwrap();
+        std::fs::write(root.join("cargo/bin/codex"), "").unwrap();
+        let g = packages_dir(&root.join("cargo/bin/codex")).unwrap();
+        assert_eq!(g, root.join("cargo/bin"));
+        assert!(!profile_overrides(&g).join(" ").contains("cargo\"=\"read"));
+        // An npm package root (has package.json) is granted as a whole.
         std::fs::create_dir_all(root.join("pkg/bin")).unwrap();
+        std::fs::write(root.join("pkg/package.json"), "{}").unwrap();
         std::fs::write(root.join("pkg/bin/codex"), "").unwrap();
         assert_eq!(
             packages_dir(&root.join("pkg/bin/codex")),
