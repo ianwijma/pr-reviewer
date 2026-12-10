@@ -10,6 +10,7 @@ import type { PrDetail } from "../../generated/PrDetail";
 import type { Settings } from "../../generated/Settings";
 import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
 import { useMetrics } from "../../metrics/useMetrics";
+import { usePrefetchQueue, useQueueNav } from "../../queue/queue";
 import { useNow } from "../../shell/time";
 import { ChecksTab } from "./ChecksTab";
 import { ConversationTab } from "./ConversationTab";
@@ -89,7 +90,9 @@ export function ReviewPage({ prKey }: { prKey: string }) {
   const navigate = useNavigate();
   const pr = usePr(prKey);
   const back = () => void navigate({ to: "/inbox", search: { focus: prKey } } as never);
-  useKeyHandlers({ "review.back": back });
+  const queue = useQueueNav(prKey);
+  usePrefetchQueue(prKey);
+  useKeyHandlers({ "review.back": back, "review.queue-next": queue.goNext, "review.queue-prev": queue.goPrev });
 
   let content: React.ReactNode;
   if (pr.data) content = <ReviewLoaded key={prKey} prKey={prKey} detail={pr.data} />;

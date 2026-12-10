@@ -13,6 +13,7 @@ import type { PrSummary } from "../../generated/PrSummary";
 import type { Section } from "../../generated/Section";
 import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
 import { useUi, useUiStore } from "../../keys/ui";
+import { saveQueue } from "../../queue/queue";
 import { useNow } from "../../shell/time";
 import { TagPopover, type TagTarget } from "../../tags/TagPopover";
 import { StartAiDialog } from "../ai/StartAiDialog";
@@ -22,7 +23,9 @@ import { Sidebar } from "./Sidebar";
 import { Toolbar } from "./Toolbar";
 import {
   NO_FILTERS,
+  RISK_CHIP,
   SECTIONS,
+  nextReviewable,
   applyLocal,
   authorOptions,
   filtersActive,
@@ -103,7 +106,7 @@ export function InboxPage() {
   const sort =
     saveSettings.isPending && saveSettings.variables
       ? saveSettings.variables.sort
-      : (baseSettings?.sort ?? "newestActivity");
+      : (baseSettings?.sort ?? "risk");
 
   const data = inbox.data;
   const allPrs = useMemo(() => data?.prs ?? [], [data]);
@@ -188,8 +191,12 @@ export function InboxPage() {
 
   /** Enter, o and a click on the title open the review screen (B1). */
   const openPr = (pr: PrSummary | undefined) => {
-    if (pr) void navigate({ to: "/pr/$key", params: { key: pr.prKey } });
+    if (!pr) return;
+    // The list as shown now (section, filters, sort) becomes the queue of the review screen.
+    saveQueue({ keys: rows.map((p) => p.prKey), label: SECTIONS.find((s) => s.id === section)?.label ?? "" });
+    void navigate({ to: "/pr/$key", params: { key: pr.prKey } });
   };
+  const nextUp = useMemo(() => nextReviewable(rows), [rows]);
 
   /** Optimistic move, then the server call; a failure refetches the truth. */
   const act = (pr: PrSummary, body: LocalUpdate) => {
@@ -229,6 +236,7 @@ export function InboxPage() {
     },
     "inbox.open": () => openPr(focused),
     "inbox.open-alt": () => openPr(focused),
+    "inbox.next-reviewable": () => openPr(nextUp),
     ...Object.fromEntries(SECTIONS.map((s, i) => [`inbox.section.${i + 1}`, () => setSection(s.id)])),
   });
 
@@ -287,11 +295,18 @@ export function InboxPage() {
             staleSince={staleSince}
             now={now}
           />
-          <div className="nextup" data-disabled="" aria-disabled="true" data-prr="inbox.nextup">
+          <div className="nextup" data-disabled={nextUp ? undefined : ""} aria-disabled={nextUp ? undefined : true} data-prr="inbox.nextup">
             <span className="kbd" data-ui="keycap" data-prr="inbox.nextup.key">Space</span>
             <span data-prr="inbox.nextup.target">
-              <b data-prr="inbox.nextup.target.label">Next reviewable:</b>{" "}
-              <span className="mono" data-prr="inbox.nextup.target.ref">—</span> · comes in a later version
+              {nextUp ? (
+                <>
+                  <b data-prr="inbox.nextup.target.label">Next reviewable:</b>{" "}
+                  <span className="mono" data-prr="inbox.nextup.target.ref">{nextUp.repo} #{nextUp.ref.number}</span>
+                  {nextUp.risk && ` · ${RISK_CHIP[nextUp.risk.tier].long} risk`}
+                </>
+              ) : (
+                <b data-prr="inbox.nextup.target.label">Nothing left to review</b>
+              )}
             </span>
             <span className="spacer flex-1" data-prr="inbox.nextup.spacer" />
             <span className="mini" data-text="secondary" data-prr="inbox.nextup.hint">

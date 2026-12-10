@@ -234,8 +234,8 @@ describe("toolbar", () => {
     });
     await screen.findByText("Small");
     expect(rowTitles()).toEqual(["Small", "Big"]);
-    await waitFor(() => expect(screen.getByRole("button", { name: /Newest activity/ })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /Newest activity/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Updated/ })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Updated/ }));
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Size" }));
     await waitFor(() => expect(rowTitles()).toEqual(["Big", "Small"]));
     const put = calls.find((c) => c.method === "PUT" && c.path === "/api/settings");
@@ -246,9 +246,9 @@ describe("toolbar", () => {
     renderInbox({ prs: three() });
     await screen.findByText("Newest activity");
     const chips = Array.from(document.querySelectorAll('[data-prr="inbox.toolbar.filter"]'));
-    for (const name of ["Risk", "AI review"]) {
-      expect(chips.find((c) => c.textContent?.startsWith(name))).toHaveAttribute("data-disabled");
-    }
+    expect(chips.find((c) => c.textContent?.startsWith("AI review"))).toHaveAttribute("data-disabled");
+    // M6: the Risk filter is live.
+    expect(chips.find((c) => c.textContent?.startsWith("Risk"))).not.toHaveAttribute("data-disabled");
     // M4: the Tag filter is live (decision 101).
     expect(document.querySelector('[data-prr="inbox.toolbar.filter-tag"]')).not.toHaveAttribute("data-disabled");
     for (const g of document.querySelectorAll('[data-prr="inbox.toolbar.group-value"]')) expect(g).toHaveAttribute("data-disabled");
@@ -258,7 +258,8 @@ describe("toolbar", () => {
     document
       .querySelectorAll('[data-prr^="inbox.bulkbar.action."][data-ui="button"]:not([data-prr="inbox.bulkbar.action.ai-review"])')
       .forEach((b) => expect(b).toBeDisabled());
-    expect(document.querySelector('[data-prr="inbox.nextup"]')).toHaveAttribute("data-disabled");
+    // M6: next reviewable is live (the first PR here is new and not a draft).
+    expect(document.querySelector('[data-prr="inbox.nextup"]')).not.toHaveAttribute("data-disabled");
     expect(document.querySelector('[data-prr="inbox.preview"]')).toBeNull();
   });
 
@@ -338,6 +339,17 @@ describe("keyboard", () => {
     press("Enter");
     await waitFor(() => expect(router.state.location.pathname).toBe(`/pr/${encodeURIComponent(realKey(2))}`));
     expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it("Space opens the next reviewable PR and freezes the list as the queue (M6)", async () => {
+    sessionStorage.clear();
+    const prs = withKeys().map((p) => (p.ref.number === 2 ? { ...p, myState: "reviewed" as const } : p));
+    const { router } = renderInbox({ prs });
+    await screen.findByText("Newest activity");
+    expect(document.querySelector('[data-prr="inbox.nextup.target.ref"]')?.textContent).toContain("#3");
+    fireEvent.keyDown(document.body, { key: " ", code: "Space" });
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/pr/${encodeURIComponent(realKey(3))}`));
+    expect(JSON.parse(sessionStorage.getItem("prr.queue") ?? "{}").keys).toEqual([realKey(2), realKey(3), realKey(1)]);
   });
 
   it("o opens the PR of the row that j moved to", async () => {

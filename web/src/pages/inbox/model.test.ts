@@ -4,6 +4,7 @@ import {
   applyLocal,
   filterPrs,
   isStale,
+  nextReviewable,
   repoCounts,
   sectionCounts,
   shortAge,
@@ -15,6 +16,25 @@ import { DAY_MS, HOUR, makePr, NOW } from "./testkit";
 
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 const keys = (prs: Array<{ ref: { number: number } }>) => prs.map((p) => p.ref.number);
+
+const risk = (score: number, tier: "low" | "medium" | "high") => ({ score, tier, reasons: [], pathsKnown: true });
+
+describe("risk sort, filter and next reviewable", () => {
+  const prs = [
+    makePr(1, { risk: risk(1, "low"), createdAt: ago(9 * DAY_MS) }),
+    makePr(2, { risk: risk(5, "high"), createdAt: ago(2 * DAY_MS) }),
+    makePr(3, { risk: risk(5, "high"), createdAt: ago(6 * DAY_MS) }),
+    makePr(4, { createdAt: ago(20 * DAY_MS) }),
+  ];
+  it("score desc, then older first, unknown last", () => expect(keys(sortPrs(prs, "risk"))).toEqual([3, 2, 1, 4]));
+  it("risk filter keeps one tier and drops unscored PRs", () =>
+    expect(keys(filterPrs(prs, { ...NO_FILTERS, risk: "high" }, NOW))).toEqual([2, 3]));
+  it("next reviewable skips reviewed PRs and drafts", () => {
+    const list = [makePr(1, { myState: "reviewed" }), makePr(2, { draft: true }), makePr(3, { myState: "changedSinceReview" })];
+    expect(nextReviewable(list)?.ref.number).toBe(3);
+    expect(nextReviewable([list[0]!, list[1]!])).toBeUndefined();
+  });
+});
 
 describe("sort", () => {
   const prs = [

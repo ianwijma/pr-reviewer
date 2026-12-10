@@ -39,6 +39,7 @@ const draft = (id: number, body: string, over: Partial<Draft> = {}): Draft => ({
 
 const detail = (over: Partial<PrDetail> = {}): PrDetail => ({
   summary: PR,
+  risk: { score: 0, tier: "low", reasons: [], pathsKnown: true },
   nodeId: "node7",
   body: "",
   headRef: "feat/retry",

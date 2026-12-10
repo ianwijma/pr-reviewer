@@ -3,6 +3,7 @@ import type { Forge } from "../../generated/Forge";
 import type { InboxSort } from "../../generated/InboxSort";
 import type { LocalUpdate } from "../../generated/LocalUpdate";
 import type { PrSummary } from "../../generated/PrSummary";
+import type { RiskTier } from "../../generated/RiskTier";
 import type { Section } from "../../generated/Section";
 
 /** Sidebar order; keys `1`-`6` jump to the same index (decision 71). */
@@ -30,8 +31,9 @@ export function truncatedNames(names: ReadonlyArray<string>): string {
 }
 
 export const SORTS: ReadonlyArray<{ id: InboxSort; label: string }> = [
-  { id: "newestActivity", label: "Newest activity" },
-  { id: "oldest", label: "Oldest" },
+  { id: "risk", label: "Risk + age" },
+  { id: "newestActivity", label: "Updated" },
+  { id: "oldest", label: "Oldest waiting" },
   { id: "size", label: "Size" },
   { id: "repo", label: "Repo" },
 ];
@@ -49,6 +51,8 @@ export interface Filters {
   ci: CiState | null;
   draft: Tri;
   age: AgeBucket | null;
+  /** Risk tier of the PR; PRs without a score never match a chosen tier. */
+  risk: RiskTier | null;
   /** Local tags (multi-select, matches any, case-insensitive). */
   tags: string[];
   /** The "No tag" entry of the Tag filter: PRs without any local tag. */
@@ -65,6 +69,7 @@ export const NO_FILTERS: Filters = {
   ci: null,
   draft: "any",
   age: null,
+  risk: null,
   tags: [],
   noTag: false,
   search: "",
@@ -155,6 +160,7 @@ export function filterPrs(prs: ReadonlyArray<PrSummary>, f: Filters, now: number
       (f.ci === null || pr.ciState === f.ci) &&
       triOk(f.draft, pr.draft) &&
       (f.age === null || ageBucket(pr, now) === f.age) &&
+      (f.risk === null || pr.risk?.tier === f.risk) &&
       matchesTags(pr, f) &&
       matchesSearch(pr, f.search),
   );
@@ -168,17 +174,41 @@ const time = (iso: string) => {
   return Number.isNaN(t) ? 0 : t;
 };
 
-/** Newest activity (default): updatedAt desc. Oldest: createdAt asc. Size: lines desc. Repo: name asc, then newest. */
+/**
+ * Risk + age (default): score desc (unknown last), then createdAt asc, then updatedAt desc. Updated: updatedAt desc.
+ * Oldest waiting: createdAt asc. Size: lines desc. Repo: name asc, then newest.
+ */
 export function sortPrs(prs: ReadonlyArray<PrSummary>, sort: InboxSort): PrSummary[] {
   const newest = (a: PrSummary, b: PrSummary) => time(b.updatedAt) - time(a.updatedAt);
+  const oldest = (a: PrSummary, b: PrSummary) => time(a.createdAt) - time(b.createdAt);
   const cmp: Record<InboxSort, (a: PrSummary, b: PrSummary) => number> = {
+    risk: (a, b) => (b.risk?.score ?? -1) - (a.risk?.score ?? -1) || oldest(a, b),
     newestActivity: newest,
-    oldest: (a, b) => time(a.createdAt) - time(b.createdAt),
+    oldest,
     size: (a, b) => linesChanged(b) - linesChanged(a),
     repo: (a, b) => a.repo.localeCompare(b.repo) || newest(a, b),
   };
   const by = cmp[sort] ?? newest;
   return [...prs].sort((a, b) => by(a, b) || newest(a, b) || a.prKey.localeCompare(b.prKey));
+}
+
+/** Risk chip data: tone class and short label (`—` when the PR has no score). */
+export const RISK_CHIP: Record<RiskTier, { cls: "low" | "med" | "high"; short: string; long: string }> = {
+  low: { cls: "low", short: "Low", long: "Low" },
+  medium: { cls: "med", short: "Med", long: "Medium" },
+  high: { cls: "high", short: "High", long: "High" },
+};
+
+/** Tooltip of a risk chip: the reasons joined by ", " (plus a note when the file list was not loaded). */
+export function riskTitle(risk: PrSummary["risk"]): string {
+  if (!risk) return "Risk not known yet";
+  const text = risk.reasons.length > 0 ? risk.reasons.map((r) => r.label).join(", ") : "No risk factors";
+  return risk.pathsKnown ? text : `${text}. Files not loaded yet`;
+}
+
+/** The PR `Space` opens: first in the list not reviewed at its current head and not a draft. */
+export function nextReviewable(prs: ReadonlyArray<PrSummary>): PrSummary | undefined {
+  return prs.find((p) => p.myState !== "reviewed" && !p.draft);
 }
 
 export function sectionCounts(prs: ReadonlyArray<PrSummary>): Record<Section, number> {

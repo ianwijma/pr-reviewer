@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { CiState } from "../../generated/CiState";
 import type { Forge } from "../../generated/Forge";
 import type { InboxSort } from "../../generated/InboxSort";
+import type { RiskTier } from "../../generated/RiskTier";
 import { useScope } from "../../keys/KeysProvider";
 import { TagFilter } from "../../tags/TagFilter";
 import { relativeAgo } from "../../shell/time";
@@ -120,7 +121,13 @@ const FORGE_OPTS: Opt[] = [
   { key: "bitbucket", label: "Bitbucket" },
 ];
 
-const LATER_FILTERS = ["Risk", "AI review"] as const;
+const RISKS: Opt[] = [
+  { key: "low", label: "Low" },
+  { key: "medium", label: "Med" },
+  { key: "high", label: "High" },
+];
+
+const LATER_FILTERS = ["AI review"] as const;
 
 export function Toolbar({
   filters,
@@ -160,6 +167,7 @@ export function Toolbar({
       <Menu title="CI" prr="inbox.toolbar.filter" value={filters.ci ?? ""} options={CIS} onChange={(k) => set("ci", (k || null) as CiState | null)} />
       <Menu title="Draft" prr="inbox.toolbar.filter" value={filters.draft === "any" ? "" : filters.draft} options={DRAFTS} onChange={(k) => set("draft", (k || "any") as Tri)} />
       <Menu title="Age" prr="inbox.toolbar.filter" value={filters.age ?? ""} options={AGES} onChange={(k) => set("age", (k || null) as AgeBucket | null)} />
+      <Menu title="Risk" prr="inbox.toolbar.filter" value={filters.risk ?? ""} options={RISKS} onChange={(k) => set("risk", (k || null) as RiskTier | null)} />
       {LATER_FILTERS.map((name) => (
         <span key={name} className="chip filter" data-ui="chip" data-tone="filter" data-disabled="" aria-disabled="true" data-prr="inbox.toolbar.filter">
           {name} ▾

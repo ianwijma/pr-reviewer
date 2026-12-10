@@ -1,10 +1,13 @@
 import { useReviewSummary } from "../../api/ai";
 import { ENGINE_LABEL } from "../../api/aiChoice";
 import type { PrDetail } from "../../generated/PrDetail";
+import type { Risk } from "../../generated/Risk";
+import type { RiskReasonKind } from "../../generated/RiskReasonKind";
+import { RISK_CHIP } from "../inbox/model";
 import { relativeAgo } from "../../shell/time";
 import { Markdown } from "./Markdown";
 
-/** Rule 85: a card that arrives with M5 / M6 is an empty box now. */
+/** Rule 85: a card that arrives with a later milestone is an empty box now. */
 function LaterCard({ prr, title, ai }: { prr: string; title: string; ai?: boolean }) {
   return (
     <div className="card" data-ui="card" data-surface="panel" data-prr={prr}>
@@ -14,6 +17,48 @@ function LaterCard({ prr, title, ai }: { prr: string; title: string; ai?: boolea
       </div>
       <div className="cb" data-author={ai ? "ai" : undefined} data-prr={`${prr}.body`}>
         <span data-text="secondary" data-prr={`${prr}.body.empty`}>Comes in a later version</span>
+      </div>
+    </div>
+  );
+}
+
+/** Chip heading and tone per reason kind; Files rows sit under Size (spec 4). */
+const RISK_ROW: Record<RiskReasonKind, { chip: string; tone: "med" | "high" }> = {
+  size: { chip: "Size", tone: "med" },
+  files: { chip: "Size", tone: "med" },
+  sensitive: { chip: "Sensitive path", tone: "high" },
+  tests: { chip: "Tests", tone: "med" },
+  ci: { chip: "CI", tone: "high" },
+};
+const RISK_ORDER: RiskReasonKind[] = ["size", "files", "sensitive", "tests", "ci"];
+
+/** "Why it is high risk": one row per scored factor (A3). */
+export function RiskCard({ risk }: { risk: Risk }) {
+  const prr = "review.overview.risk";
+  const tier = RISK_CHIP[risk.tier];
+  const reasons = [...risk.reasons].sort((a, b) => RISK_ORDER.indexOf(a.kind) - RISK_ORDER.indexOf(b.kind));
+  return (
+    <div className="card" data-ui="card" data-surface="panel" data-prr={prr}>
+      <div className="ch" data-ui="card-header" data-prr={`${prr}.header`}>
+        <h2 data-prr={`${prr}.header.title`}>Why it is {tier.long.toLowerCase()} risk</h2>
+        <span className={`chip ${tier.cls}`} data-ui="chip" data-tone={tier.cls} data-prr={`${prr}.header.chip`}>{tier.short}</span>
+      </div>
+      <div className="cb" style={{ gap: 0 }} data-prr={`${prr}.body`}>
+        {reasons.length === 0 ? (
+          <span data-text="secondary" data-prr={`${prr}.body.empty`}>No risk factors found.</span>
+        ) : (
+          <div className="rk" style={{ display: "grid", gap: 8 }} data-prr={`${prr}.list`}>
+            {reasons.map((r, i) => (
+              <div className="r" key={i} style={{ display: "flex", gap: 10, alignItems: "baseline" }} data-kind={r.kind} data-prr={`${prr}.item`}>
+                <span className={`chip ${RISK_ROW[r.kind].tone}`} data-ui="chip" data-tone={RISK_ROW[r.kind].tone} data-prr={`${prr}.item.chip`}>{RISK_ROW[r.kind].chip}</span>
+                <span className="t" data-prr={`${prr}.item.text`}>{r.label}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {!risk.pathsKnown && (
+          <small data-text="secondary" data-prr={`${prr}.body.note`}>Files not loaded yet, so path factors are not counted.</small>
+        )}
       </div>
     </div>
   );
@@ -95,7 +140,7 @@ export function OverviewTab({ detail, now, prKey }: { detail: PrDetail; now: num
       </div>
       <div className="stack" data-prr="review.overview.column">
         <LaterCard prr="review.overview.intent" title="Intent check" ai />
-        <LaterCard prr="review.overview.risk" title="Risk reasons" />
+        <RiskCard risk={detail.risk} />
         <div className="card" data-ui="card" data-surface="panel" data-prr="review.overview.issue">
           <div className="ch" data-ui="card-header" data-prr="review.overview.issue.header">
             <h2 data-prr="review.overview.issue.header.title">Linked issue{detail.linkedIssues.length > 1 ? "s" : ""}</h2>

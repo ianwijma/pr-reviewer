@@ -91,11 +91,13 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   // AI review (M5, C3): `Shift+I` opens the confirm for the selection, or the whole list when nothing is selected.
   { id: "inbox.ai-review", keys: "Shift+I", label: "Start AI review (selection or whole list)", scope: "inbox", group: INBOX_GROUP },
 
+  // Next reviewable (M6, plan 3.2): `Space` opens the first PR in the list that is not reviewed and not a draft.
+  { id: "inbox.next-reviewable", keys: "Space", label: "Open next reviewable PR", scope: "inbox", group: INBOX_GROUP },
+
   // Later keys: listed as "later", never bound.
   ...(
     [
       ["inbox.select", "x", "Select PR"],
-      ["inbox.select-range", "Space", "Select and move down"],
       ["inbox.approve", "Shift+A", "Approve"],
       ["inbox.request-changes", "Shift+R", "Request changes"],
       ["inbox.merge", "Shift+M", "Merge"],
@@ -176,12 +178,9 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   { id: "review.finding-prev", keys: "[", label: "Previous AI finding", scope: "review", group: REVIEW_GROUP },
   { id: "review.accept", keys: "Enter", label: "Accept finding to draft", scope: "review", group: REVIEW_GROUP },
   { id: "review.dismiss", keys: "d", label: "Dismiss finding (choose a reason)", scope: "review", group: REVIEW_GROUP },
-  ...(
-    [
-      ["review.queue-next", "n", "Next PR in queue"],
-      ["review.queue-prev", "Shift+N", "Previous PR in queue"],
-    ] as const
-  ).map<Shortcut>(([id, keys, label]) => ({ id, keys, label, scope: "review", group: REVIEW_GROUP, later: true })),
+  // Queue (M6, A5): the review page supplies the handlers; they do nothing outside a queue.
+  { id: "review.queue-next", keys: "n", label: "Next PR in queue", scope: "review", group: REVIEW_GROUP },
+  { id: "review.queue-prev", keys: "Shift+N", label: "Previous PR in queue", scope: "review", group: REVIEW_GROUP },
 ];
 
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/.test(navigator.platform);

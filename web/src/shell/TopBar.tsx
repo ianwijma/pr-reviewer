@@ -8,6 +8,7 @@ import type { Forge } from "../generated/Forge";
 import type { RateBudget } from "../generated/RateBudget";
 import { reviewPrKey } from "../keys/reviewKey";
 import { useUi, useUiStore } from "../keys/ui";
+import { useQueueNav } from "../queue/queue";
 import { useTheme } from "../theme/switch";
 import { clockTime, relativeAgo, relativeIn, useNow } from "./time";
 
@@ -95,6 +96,7 @@ export function TopBar() {
   const inboxScreen =pathname.startsWith("/inbox");
   const reviewScreen = pathname.startsWith("/pr/");
   const reviewKey = reviewPrKey(pathname);
+  const queue = useQueueNav(reviewKey);
 
   // One chip per connected forge (decision 100): the live budget wins over the one in the inbox answer.
   const budgets = useMemo(() => {
@@ -186,16 +188,18 @@ export function TopBar() {
         <div className="spacer" data-prr="app.topbar.spacer" />
       )}
       <div className="status" data-prr="app.topbar.status">
-        {reviewScreen && (
+        {reviewScreen && queue.pos && (
           <>
-            <span className="chip outline" data-ui="chip" data-tone="outline" data-disabled="" title="Queue comes in a later version" data-prr="app.topbar.status.queue">— in queue</span>
+            <span className="chip outline" data-ui="chip" data-tone="outline" title={queue.pos.label ? `Queue: ${queue.pos.label}` : undefined} data-prr="app.topbar.status.queue">
+              {queue.pos.index} of {queue.pos.total} in queue
+            </span>
             <span data-prr="app.topbar.status.prev">
-              <button type="button" disabled data-disabled="" title="Comes in a later version" className="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.prev.button">
+              <button type="button" disabled={!queue.pos.prev} data-disabled={queue.pos.prev ? undefined : ""} onClick={queue.goPrev} className="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.prev.button">
                 ‹ Prev <span className="kbd" data-ui="keycap" data-prr="app.topbar.status.prev.key">⇧N</span>
               </button>
             </span>
             <span data-prr="app.topbar.status.next">
-              <button type="button" disabled data-disabled="" title="Comes in a later version" className="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.next.button">
+              <button type="button" disabled={!queue.pos.next} data-disabled={queue.pos.next ? undefined : ""} onClick={queue.goNext} className="btn sm" data-ui="button" data-size="sm" data-prr="app.topbar.status.next.button">
                 Next PR › <span className="kbd" data-ui="keycap" data-prr="app.topbar.status.next.key">n</span>
               </button>
             </span>

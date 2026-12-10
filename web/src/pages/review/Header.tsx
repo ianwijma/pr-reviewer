@@ -4,6 +4,7 @@ import type { PrDetail } from "../../generated/PrDetail";
 import { aiRunText } from "../ai/jobFormat";
 import { relativeAgo } from "../../shell/time";
 import { ForgeLogo } from "../inbox/ForgeLogo";
+import { RISK_CHIP, riskTitle } from "../inbox/model";
 import {
   ciHeadline,
   conversationCount,
@@ -76,7 +77,7 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
             Updated
           </button>
         )}
-        <span className="chip outline" data-ui="chip" data-tone="outline" data-disabled="" title="Risk comes in a later version" data-prr="review.header.risk">Risk —</span>
+        <span className={`chip ${RISK_CHIP[detail.risk.tier].cls}`} data-ui="chip" data-tone={RISK_CHIP[detail.risk.tier].cls} title={riskTitle(detail.risk)} data-prr="review.header.risk">{RISK_CHIP[detail.risk.tier].long} risk</span>
         <span className="chip outline" data-ui="chip" data-tone="outline" title="No checkout: AI reads diff and fetched files only" data-prr="review.header.mode">API only</span>
         <span className="spacer" data-prr="review.header.spacer" />
         <ActionButton prr="review.header.action.approve" variant="ok" keyHint="⇧A" disabled={!open || own} title={own ? OWN_PR_TIP : undefined} onClick={onApprove}>Approve…</ActionButton>
