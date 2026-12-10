@@ -30,4 +30,4 @@
 .engsel { display: inline-flex; padding: 2px; gap: 2px; overflow: visible; }
 .engsel span { padding: 5px 14px; font-weight: 600; }
 .engsel span.on { font-weight: 650; }
-.glob { display: flex; flex-wrap: wrap; gap: 5px; }
+.glob { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }

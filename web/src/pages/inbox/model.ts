@@ -1,3 +1,4 @@
+import type { AccountView } from "../../generated/AccountView";
 import type { CiState } from "../../generated/CiState";
 import type { Forge } from "../../generated/Forge";
 import type { InboxSort } from "../../generated/InboxSort";
@@ -207,9 +208,15 @@ export function riskTitle(risk: PrSummary["risk"]): string {
 }
 
 /** The PR `Space` opens: first in the list not reviewed at its current head, not a draft, not mine (decision 146). */
-export function nextReviewable(prs: ReadonlyArray<PrSummary>): PrSummary | undefined {
-  // "Mine" section membership is how the server marks PRs I authored.
-  return prs.find((p) => p.myState !== "reviewed" && !p.draft && !p.sections.includes("mine"));
+export function nextReviewable(
+  prs: ReadonlyArray<PrSummary>,
+  accounts: ReadonlyArray<Pick<AccountView, "forge" | "host" | "login">>,
+): PrSummary | undefined {
+  // Mine = the author is the signed-in login of that PR's forge account. The "mine" section
+  // is not used: a done or snoozed PR leaves it.
+  const mine = (p: PrSummary) =>
+    accounts.some((a) => a.forge === p.ref.forge && a.host === p.ref.host && a.login === p.author.login);
+  return prs.find((p) => p.myState !== "reviewed" && !p.draft && !mine(p));
 }
 
 export function sectionCounts(prs: ReadonlyArray<PrSummary>): Record<Section, number> {

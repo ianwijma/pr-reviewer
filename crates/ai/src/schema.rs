@@ -588,6 +588,19 @@ mod tests {
     }
 
     #[test]
+    fn no_prompt_lets_the_engine_call_a_change_safe() {
+        for p in [
+            REVIEW_PROMPT,
+            CHAT_PROMPT,
+            VERIFY_PROMPT,
+            DRAFT_SUMMARY_PROMPT,
+        ] {
+            assert!(p.contains("safe, correct, or bug-free") || p.contains("safe or bug-free"));
+            assert!(p.contains("Never "));
+        }
+    }
+
+    #[test]
     fn fix_message() {
         assert_eq!(
             fix_json_message("missing field `x`"),

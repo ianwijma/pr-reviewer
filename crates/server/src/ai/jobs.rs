@@ -361,6 +361,8 @@ struct State {
     chats: HashMap<i64, ChatEntry>,
     /// Verdict a queued or running draft-text run writes for (not stored in the row).
     draft_verdicts: HashMap<i64, String>,
+    /// Review run a verify run checks (not stored in the row). Kept for retries.
+    verify_sources: HashMap<i64, i64>,
     logs: HashMap<i64, RunLog>,
     log_order: VecDeque<i64>,
     banners: Vec<AiBanner>,
@@ -1009,6 +1011,17 @@ impl AiCtx {
             Ok(l) => l.detail.head_sha,
             Err(_) => old.head_sha.clone(),
         };
+        if old.kind == RunKind::Verify
+            && self
+                .db
+                .active_run_exists(&old.pr_key, &head, RunKind::Verify)
+                .await
+                .map_err(internal)?
+        {
+            return Err(AiError::Invalid(
+                "a verify run of this pull request is already queued or running".into(),
+            ));
+        }
         let new = NewRun {
             pr_key: old.pr_key.clone(),
             head_sha: head.clone(),
@@ -1023,6 +1036,12 @@ impl AiCtx {
         };
         match self.db.insert_run(new).await {
             Ok(run) => {
+                if old.kind == RunKind::Verify && head == old.head_sha {
+                    let mut s = self.st();
+                    if let Some(src) = s.verify_sources.get(&old.id).copied() {
+                        s.verify_sources.insert(run.id, src);
+                    }
+                }
                 self.admit(&run);
                 self.emit(ServerEvent::AiEngines);
                 self.kick();
@@ -1208,6 +1227,16 @@ impl AiCtx {
         verdict: &str,
     ) -> Result<AiRun, AiError> {
         let head = self.loader.load(pr_key).await?.detail.head_sha;
+        if self
+            .db
+            .active_run_exists(pr_key, &head, RunKind::DraftText)
+            .await
+            .map_err(internal)?
+        {
+            return Err(AiError::Invalid(
+                "a summary draft of this pull request is already queued or running".into(),
+            ));
+        }
         let settings = self.settings().await;
         let run = self
             .db
@@ -1864,13 +1893,19 @@ impl AiCtx {
         let id = run.id;
         let settings = self.settings().await;
         let fail = |m: String| Outcome::Failed(Failure::new(ErrorKind::Process, m));
-        let review = match self.db.latest_done_review(&run.pr_key, &run.head_sha).await {
-            Ok(Some(r)) => r,
-            Ok(None) => return fail("no finished review at this head to verify".into()),
-            Err(e) => return fail(format!("could not read the review: {e}")),
+        // The review that queued this run; only a run lost across a restart falls back to
+        // the newest finished review at the head.
+        let source = self.st().verify_sources.get(&id).copied();
+        let review_id = match source {
+            Some(s) => s,
+            None => match self.db.latest_done_review(&run.pr_key, &run.head_sha).await {
+                Ok(Some(r)) => r.id,
+                Ok(None) => return fail("no finished review at this head to verify".into()),
+                Err(e) => return fail(format!("could not read the review: {e}")),
+            },
         };
         let findings: Vec<AiFinding> = match self.db.list_findings(&run.pr_key).await {
-            Ok(all) => all.into_iter().filter(|f| f.run_id == review.id).collect(),
+            Ok(all) => all.into_iter().filter(|f| f.run_id == review_id).collect(),
             Err(e) => return fail(format!("could not read the findings: {e}")),
         };
         if findings.is_empty() {
@@ -2086,6 +2121,7 @@ impl AiCtx {
         };
         match self.db.insert_run(new).await {
             Ok(run) => {
+                self.st().verify_sources.insert(run.id, review.id);
                 self.log(review.id, format!("verify queued as job {}", run.id));
                 self.admit(&run);
             }

@@ -694,10 +694,19 @@ export function FilesTab(p: FilesTabProps) {
                   Comment on file <span className="kbd" data-ui="keycap" data-prr="review.file.action.comment.key">⇧C</span>
                 </button>
               )}
-              <span data-text="secondary" style={{ fontSize: 12 }} data-prr="review.viewer.file-header.position">
-                File {p.currentIndex + 1} of {p.visible.length}
-                {p.concern ? ` · concern ${p.concern.n}: ${p.concern.title}` : ""}
-              </span>
+              {(() => {
+                const text = `File ${p.currentIndex + 1} of ${p.visible.length}${p.concern ? ` · concern ${p.concern.n}: ${p.concern.title}` : ""}`;
+                return (
+                  <span
+                    data-text="secondary"
+                    title={text}
+                    style={{ fontSize: 12, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    data-prr="review.viewer.file-header.position"
+                  >
+                    {text}
+                  </span>
+                );
+              })()}
             </div>
           )}
 

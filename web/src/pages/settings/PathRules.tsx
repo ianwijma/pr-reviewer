@@ -117,19 +117,18 @@ export function PathRulesCard({ repo }: { repo: { forge: Forge; owner: string; n
                 + add
               </button>
             )}
+            <button
+              type="button"
+              className="btn sm"
+              data-ui="button"
+              data-size="sm"
+              disabled={!edited}
+              onClick={() => edit(key, null)}
+              data-prr="settings.repos.rules.sensitive.reset"
+            >
+              Reset to defaults
+            </button>
           </div>
-          <button
-            type="button"
-            className="btn sm ghost"
-            data-ui="button"
-            data-variant="ghost"
-            data-size="sm"
-            disabled={!edited}
-            onClick={() => edit(key, null)}
-            data-prr="settings.repos.rules.sensitive.reset"
-          >
-            Reset to defaults
-          </button>
         </div>
       </div>
     </div>

@@ -196,7 +196,8 @@ export function InboxPage() {
     saveQueue({ keys: rows.map((p) => p.prKey), label: SECTIONS.find((s) => s.id === section)?.label ?? "" });
     void navigate({ to: "/pr/$key", params: { key: pr.prKey } });
   };
-  const nextUp = useMemo(() => nextReviewable(rows), [rows]);
+  const accounts = appState.data?.accounts;
+  const nextUp = useMemo(() => nextReviewable(rows, accounts ?? []), [rows, accounts]);
 
   /** Optimistic move, then the server call; a failure refetches the truth. */
   const act = (pr: PrSummary, body: LocalUpdate) => {

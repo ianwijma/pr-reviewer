@@ -30,14 +30,23 @@ describe("risk sort, filter and next reviewable", () => {
   it("risk filter keeps one tier and drops unscored PRs", () =>
     expect(keys(filterPrs(prs, { ...NO_FILTERS, risk: "high" }, NOW))).toEqual([2, 3]));
   it("next reviewable skips reviewed PRs, drafts and my own PRs", () => {
+    const me = [{ forge: "github" as const, host: "github.com", login: "me" }];
+    const mine = { author: { login: "me", isBot: false, avatarUrl: null } };
     const list = [
       makePr(1, { myState: "reviewed" }),
       makePr(2, { draft: true }),
-      makePr(5, { section: "mine" }),
+      makePr(5, mine),
       makePr(3, { myState: "changedSinceReview" }),
     ];
-    expect(nextReviewable(list)?.ref.number).toBe(3);
-    expect(nextReviewable(list.slice(0, 3))).toBeUndefined();
+    expect(nextReviewable(list, me)?.ref.number).toBe(3);
+    expect(nextReviewable(list.slice(0, 3), me)).toBeUndefined();
+  });
+  it("my PR is judged by the author login, also in the Done and Snoozed views", () => {
+    const me = [{ forge: "github" as const, host: "github.com", login: "me" }];
+    const mine = { author: { login: "me", isBot: false, avatarUrl: null } };
+    const list = [makePr(1, { ...mine, section: "done" }), makePr(2, { ...mine, section: "snoozed" }), makePr(3, { section: "mine" })];
+    // Not in the "mine" section, still mine; in the "mine" section by another author, not mine.
+    expect(nextReviewable(list, me)?.ref.number).toBe(3);
   });
 });
 

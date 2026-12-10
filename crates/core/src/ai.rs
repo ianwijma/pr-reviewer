@@ -810,6 +810,26 @@ impl Db {
         .await
     }
 
+    /// Whether a run of `kind` is queued or running at this head.
+    pub async fn active_run_exists(
+        &self,
+        pr_key: &str,
+        head_sha: &str,
+        kind: RunKind,
+    ) -> DbResult<bool> {
+        let (key, head) = (pr_key.to_owned(), head_sha.to_owned());
+        let kind = enum_text(&kind);
+        self.read(move |c| {
+            c.query_row(
+                "SELECT EXISTS (SELECT 1 FROM ai_run WHERE pr_key = ?1 AND head_sha = ?2 \
+                 AND kind = ?3 AND state IN ('queued', 'running'))",
+                params![key, head, kind],
+                |r| r.get(0),
+            )
+        })
+        .await
+    }
+
     /// Runs queued at or after `since` (decision 111, local midnight chosen by the caller).
     pub async fn count_runs_since(&self, since: Timestamp) -> DbResult<i64> {
         self.read(move |c| {

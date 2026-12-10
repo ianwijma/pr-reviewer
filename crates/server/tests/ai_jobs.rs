@@ -189,6 +189,7 @@ impl PrLoader for FakeLoader {
             risk: None,
             paths: None,
             first_time_author: None,
+            lockfile_lines: None,
         };
         let detail = PrDetail {
             node_id: n.to_string(),
@@ -1331,6 +1332,86 @@ async fn verify_retry_keeps_its_kind() {
     assert_eq!(again.kind, RunKind::Verify);
     hx.ai.resume(None);
     hx.wait_state(again.id, RunState::Done).await;
+}
+
+#[tokio::test]
+async fn verify_reads_the_review_that_queued_it() {
+    let hx = Hx::with("findings", "findings", verify_on()).await;
+    hx.settings(|a| a.max_concurrent = 1).await;
+    let a = hx.start(1, EngineId::ClaudeCode, Origin::List).await;
+    hx.wait_running(EngineId::ClaudeCode, 1).await;
+    // The running review finishes, but its chained verify run stays queued.
+    hx.ai.pause(None);
+    hx.wait_state(a, RunState::Done).await;
+    let va = hx.wait_verify_run().await;
+    // A second review at the same head, ranked above the verify run.
+    let r = hx
+        .ai
+        .start_reviews(
+            vec![key(1)],
+            EngineId::ClaudeCode,
+            None,
+            Origin::Pr,
+            vec![key(1)],
+        )
+        .await
+        .unwrap();
+    let b = r.queued[0].id;
+    hx.ai.resume(None);
+    hx.wait_state(b, RunState::Done).await;
+    hx.wait_state(va, RunState::Done).await;
+
+    let all = hx.db.list_findings(&key(1)).await.unwrap();
+    let ids = |run: i64| -> Vec<i64> {
+        all.iter()
+            .filter(|f| f.run_id == run)
+            .map(|f| f.id)
+            .collect()
+    };
+    let (of_a, of_b) = (ids(a), ids(b));
+    assert!(!of_a.is_empty() && !of_b.is_empty());
+    let log = hx.ai.job_detail(va).await.unwrap().unwrap().log;
+    for id in of_a {
+        assert!(log.iter().any(|l| l.starts_with(&format!("finding {id}:"))));
+    }
+    for id in of_b {
+        assert!(!log.iter().any(|l| l.starts_with(&format!("finding {id}:"))));
+    }
+}
+
+#[tokio::test]
+async fn duplicate_verify_retry_and_draft_text_are_refused() {
+    let hx = Hx::new("findings", "findings").await;
+    hx.ai.pause(None);
+    let new_verify = || prr_core::ai::NewRun {
+        pr_key: key(1),
+        head_sha: head(1),
+        engine: EngineId::ClaudeCode,
+        model: None,
+        kind: RunKind::Verify,
+        priority: 1,
+        chat_session_id: None,
+        retry_of: None,
+        handed_over_from: None,
+        now: Timestamp::now(),
+    };
+    let old = hx.db.insert_run(new_verify()).await.unwrap().id;
+    hx.db
+        .set_run_cancelled(old, Some(ErrorKind::Cancelled), None, Timestamp::now())
+        .await
+        .unwrap();
+    let again = hx.ai.retry(old).await.unwrap();
+    assert_eq!(again.kind, RunKind::Verify);
+    // The retry is queued: a second retry of the same run is refused.
+    assert!(matches!(hx.ai.retry(old).await, Err(AiError::Invalid(_))));
+
+    hx.ai.start_draft_text(&key(1), "approve").await.unwrap();
+    assert!(matches!(
+        hx.ai.start_draft_text(&key(1), "approve").await,
+        Err(AiError::Invalid(_))
+    ));
+    hx.ai.resume(None);
+    hx.cancel_all().await;
 }
 
 // ---- draft text (M6) ----
