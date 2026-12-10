@@ -548,10 +548,9 @@ fn finish_ok(
 ) -> EngineEvent {
     let output = match files {
         None => None,
-        Some(f) => match read_output(&f.output) {
-            Ok(v) => Some(v),
-            Err(e) => return error_event(ErrorKind::InvalidOutput, e, None),
-        },
+        // A missing or non-JSON file is not an engine error: the result carries the
+        // thread id so the server can resume once and ask for valid JSON.
+        Some(f) => read_output(&f.output).ok(),
     };
     let _ = job;
     EngineEvent::Result {

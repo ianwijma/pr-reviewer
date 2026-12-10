@@ -464,6 +464,10 @@ pub struct Settings {
     pub hide_noise: bool,
     #[serde(default)]
     pub hide_whitespace: bool,
+    /// AI settings (M5). A PUT without it leaves the stored AI settings alone.
+    #[serde(default)]
+    #[ts(as = "crate::settings::AiSettings")]
+    pub ai: Option<crate::settings::AiSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

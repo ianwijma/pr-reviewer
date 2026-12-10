@@ -63,7 +63,32 @@ pub(crate) fn to_wire(s: store::Settings) -> Settings {
         diff_continuous: s.diff_continuous,
         hide_noise: s.hide_noise,
         hide_whitespace: s.hide_whitespace,
+        ai: Some(s.ai),
     }
+}
+
+/// Bounds of the AI settings a client may save (spec 11).
+fn valid_ai(ai: &store::AiSettings) -> bool {
+    let l = &ai.limits;
+    (1..=8).contains(&ai.max_concurrent)
+        && [
+            l.review_turns,
+            l.review_minutes,
+            l.chat_turns,
+            l.chat_minutes,
+        ]
+        .iter()
+        .all(|v| (1..=10_000).contains(v))
+        && ai
+            .models
+            .claude_code
+            .iter()
+            .chain(ai.models.codex.iter())
+            .all(|m| m.len() <= 255)
+        && ai
+            .rules
+            .iter()
+            .all(|(k, r)| k.len() <= 255 && r.path.len() <= 1024)
 }
 
 fn mode_to_wire(m: store::ThemeMode) -> ThemeMode {
@@ -93,6 +118,9 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
     if body.theme.is_empty() || body.theme.len() > 255 || body.modes.keys().any(|k| k.len() > 255) {
         return (StatusCode::BAD_REQUEST, "invalid settings\n").into_response();
     }
+    if body.ai.as_ref().is_some_and(|ai| !valid_ai(ai)) {
+        return (StatusCode::BAD_REQUEST, "invalid AI settings\n").into_response();
+    }
     let sort = match body.sort {
         InboxSort::NewestActivity => store::InboxSort::Newest,
         InboxSort::Oldest => store::InboxSort::Oldest,
@@ -113,6 +141,9 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
             body.hide_whitespace,
         )
         .await?;
+        if let Some(ai) = &body.ai {
+            store::Settings::set_ai(&st.db, ai).await?;
+        }
         store::Settings::load(&st.db).await
     }
     .await;

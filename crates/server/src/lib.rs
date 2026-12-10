@@ -118,6 +118,7 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(tags::routes())
         .merge(audit::routes())
         .merge(metrics::routes())
+        .merge(ai::routes::routes())
         .merge(extra)
         .fallback(themes::fallback)
         .layer(middleware::from_fn_with_state(
@@ -197,6 +198,8 @@ pub async fn serve(
     if let Err(e) = ai.start().await {
         tracing::warn!("ai restart sweep failed: {e}");
     }
+    // Chat context dirs idle for 7 days are deleted, now and hourly (decision 122).
+    let chat_sweeper = ai::chat::spawn_sweeper(cfg.db.clone(), ai.runs_root().to_path_buf());
     let state = AppState {
         port: addr.port(),
         token: cfg.token.into(),
@@ -242,6 +245,7 @@ pub async fn serve(
             }
         };
         scheduler.abort();
+        chat_sweeper.abort();
         res
     });
     tracing::info!(port = addr.port(), "listening on 127.0.0.1");

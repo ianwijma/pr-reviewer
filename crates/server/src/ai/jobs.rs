@@ -37,6 +37,7 @@ use prr_forge::ForgeAdapter;
 use serde::Serialize;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
+use ts_rs::TS;
 
 use super::context::{self, ContextPr, ContextPrFiles};
 use super::queue::{
@@ -148,8 +149,9 @@ pub fn repo_key(pr: &PrRef) -> String {
 // ---- public request and answer types ----
 
 /// Where a review was started; sets the priority (spec 8).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum Origin {
     /// From the open PR screen: priority 1.
     Pr,
@@ -169,8 +171,9 @@ impl Origin {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]
+#[ts(export)]
 pub enum SkipReason {
     /// A review is queued or running at this head.
     Queued,
@@ -180,24 +183,29 @@ pub enum SkipReason {
     LoadFailed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct Skipped {
     pub pr_key: String,
     pub reason: SkipReason,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub message: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct QueuedJob {
     pub pr_key: String,
+    #[ts(type = "number")]
     pub id: i64,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct StartResult {
     pub queued: Vec<QueuedJob>,
     pub skipped: Vec<Skipped>,
@@ -252,8 +260,9 @@ pub struct ChatHandle {
     pub done: oneshot::Receiver<ChatOutcome>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct EngineStatus {
     pub engine: EngineId,
     pub detect: Detect,
@@ -267,23 +276,28 @@ pub struct EngineStatus {
     pub queued: u32,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct EnginesStatus {
     pub engines: Vec<EngineStatus>,
     pub paused_all: bool,
     /// Runs queued since local midnight (decision 111).
+    #[ts(type = "number")]
     pub runs_today: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct JobDetail {
     /// The row, with `contextFiles`.
     pub run: AiRun,
     /// Secrets masked in the context (from the files list, so it survives a restart).
+    #[ts(type = "number")]
     pub masked_secrets: i64,
     /// Findings dropped by validation; `None` after a restart (not stored).
+    #[ts(type = "number | null")]
     pub dropped_findings: Option<i64>,
     /// Live log ring, empty after a restart (decision 125).
     pub log: Vec<String>,

@@ -322,14 +322,8 @@ fn parse_result(v: &Value, state: &mut ParseState) -> Vec<EngineEvent> {
         return error_event(kind, message, resets, state);
     }
     let output = v.get("structured_output").filter(|o| !o.is_null()).cloned();
-    if state.want_schema && output.is_none() {
-        return error_event(
-            ErrorKind::InvalidOutput,
-            "Claude Code returned no structured output".to_string(),
-            None,
-            state,
-        );
-    }
+    // A missing structured output is not an engine error: the result carries the
+    // session id so the server can resume once and ask for valid JSON.
     state.terminal = true;
     vec![EngineEvent::Result {
         output,
@@ -677,16 +671,17 @@ mod tests {
     }
 
     #[test]
-    fn schema_without_structured_output_is_invalid() {
+    fn schema_without_structured_output_is_a_result_without_output() {
         let mut st = ParseState::new(true);
         let ev = parse(RESULT_OK, &mut st);
-        assert!(matches!(
-            &ev[0],
-            EngineEvent::Error {
-                kind: ErrorKind::InvalidOutput,
-                ..
-            }
-        ));
+        let EngineEvent::Result {
+            output, session_id, ..
+        } = &ev[0]
+        else {
+            panic!("{ev:?}")
+        };
+        assert!(output.is_none());
+        assert!(session_id.is_some());
     }
 
     #[test]

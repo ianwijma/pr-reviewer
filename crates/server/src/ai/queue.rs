@@ -121,8 +121,9 @@ impl Queue {
 }
 
 /// Why an engine takes no new jobs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(export)]
 pub enum PauseReason {
     User,
     Limit,

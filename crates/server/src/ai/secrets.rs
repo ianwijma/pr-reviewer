@@ -26,7 +26,8 @@ pub struct Hit {
 }
 
 /// One hit of a PR diff's added lines.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export, rename = "SecretHit")]
 pub struct AddedHit {
     pub path: String,
     /// Line number in the new file.

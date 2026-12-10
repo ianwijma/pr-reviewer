@@ -567,6 +567,14 @@ async fn events(
             url: b.url,
         });
     }
+    // AI banners are kept by the AI service: the sync loop owns the one banner slot above.
+    for (kind, message) in st.ai.banners() {
+        initial.push(ServerEvent::Banner {
+            kind,
+            message,
+            url: None,
+        });
+    }
     for budget in status.budgets {
         initial.push(ServerEvent::Budget { budget });
     }

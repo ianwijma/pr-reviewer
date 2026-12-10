@@ -211,21 +211,15 @@ async fn schema_retry_invalid_then_fixed() {
         // First run: the output does not match the review schema.
         let first = run_all(e.as_ref(), fx.job(true)).await;
         assert_one_terminal(&first);
-        let (serde_error, session) = match id {
-            // Claude returns the (wrong-shaped) structured output; serde rejects it.
-            EngineId::ClaudeCode => {
-                let (output, session) = final_result(&first);
-                let err = serde_json::from_value::<ReviewOutput>(output.expect("output"))
-                    .expect_err("invalid output must not parse");
-                (err.to_string(), session.expect("session"))
-            }
-            // Codex wrote a file that is not JSON; the engine reports it itself.
-            // The error carries no session id, so use the fake's fixed one.
-            EngineId::Codex => {
-                let (kind, _) = last_error(&first);
-                assert_eq!(kind, ErrorKind::InvalidOutput);
-                ("not valid JSON".to_string(), CODEX_SESSION.to_string())
-            }
+        // Both engines end with a result that carries the session id; the output is
+        // wrong-shaped (Claude) or missing (Codex wrote a file that is not JSON).
+        let (output, session) = final_result(&first);
+        let session = session.expect("session");
+        let serde_error = match output {
+            Some(v) => serde_json::from_value::<ReviewOutput>(v)
+                .expect_err("invalid output must not parse")
+                .to_string(),
+            None => "no structured output".to_string(),
         };
 
         // Second run: resume the session with the fix message.

@@ -1965,6 +1965,7 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "ts-rs",
 ]
 
 [[package]]

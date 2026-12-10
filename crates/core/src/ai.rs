@@ -697,6 +697,24 @@ impl Db {
         .await
     }
 
+    /// The newest `done` review run of a PR at any head (the Overview summary).
+    pub async fn latest_done_review_any(&self, pr_key: &str) -> DbResult<Option<AiRun>> {
+        let key = pr_key.to_owned();
+        self.read(move |c| {
+            c.query_row(
+                &format!(
+                    "SELECT {RUN_COLS} FROM ai_run WHERE pr_key = ?1 \
+                     AND kind = 'review' AND state = 'done' \
+                     ORDER BY finished_at DESC, id DESC LIMIT 1"
+                ),
+                params![key],
+                run_row,
+            )
+            .optional()
+        })
+        .await
+    }
+
     /// Whether a review run is queued or running at this head.
     pub async fn active_review_exists(&self, pr_key: &str, head_sha: &str) -> DbResult<bool> {
         let (key, head) = (pr_key.to_owned(), head_sha.to_owned());
@@ -1115,6 +1133,18 @@ impl Db {
             )?;
             tx.commit()?;
             Ok(row)
+        })
+        .await
+    }
+
+    pub async fn get_chat_message(&self, id: i64) -> DbResult<Option<ChatMessage>> {
+        self.read(move |c| {
+            c.query_row(
+                &format!("SELECT {MESSAGE_COLS} FROM chat_message WHERE id = ?1"),
+                [id],
+                message_row,
+            )
+            .optional()
         })
         .await
     }
