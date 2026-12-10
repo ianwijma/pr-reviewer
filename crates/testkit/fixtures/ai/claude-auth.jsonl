@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","cwd":".","permissionMode":"dontAsk","tools":[],"session_id":"{{SESSION}}"}
+{"type":"result","subtype":"success","is_error":true,"num_turns":0,"result":"Not logged in · Please run /login","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"permission_denials":[],"terminal_reason":"completed","session_id":"{{SESSION}}"}

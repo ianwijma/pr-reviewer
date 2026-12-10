@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","cwd":".","permissionMode":"dontAsk","tools":["Glob","Grep","Read"],"session_id":"{{SESSION}}"}
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"seven_day","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.27,"status":"allowed"}}}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"./pr/diff.patch"}}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Fake answer from fake-claude."}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"Fake answer from fake-claude.","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":20},"permission_denials":[],"terminal_reason":"completed","session_id":"{{SESSION}}"}

@@ -7,6 +7,7 @@ use httpmock::{Method, MockServer};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 
+pub mod ai;
 pub mod bitbucket;
 mod comments;
 pub mod review;
