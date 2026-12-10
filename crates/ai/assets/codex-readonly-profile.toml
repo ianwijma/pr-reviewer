@@ -1,0 +1,19 @@
+# TEMPLATE. Never commit or ship a literal home path. prr resolves the placeholder at run time.
+# It is passed to codex as `-c` overrides (crates/ai/src/codex.rs), one per key.
+# Do NOT combine with --sandbox / sandbox_mode: the legacy setting wins over profiles.
+#
+# Placeholder (double braces):
+#   CODEX_PACKAGES_DIR = canonical directory of the resolved codex binary (its parent bin/
+#   directory's parent only when that is an npm package root with package.json).
+#   It is found from the codex executable at run time (per machine and version).
+default_permissions = "prr-ro"
+
+[permissions.prr-ro]
+extends = ":read-only"
+
+[permissions.prr-ro.filesystem]
+":root" = "deny"
+":minimal" = "read"
+":workspace_roots" = "read"
+# The codex binary itself must stay readable inside the sandbox.
+"{{CODEX_PACKAGES_DIR}}" = "read"

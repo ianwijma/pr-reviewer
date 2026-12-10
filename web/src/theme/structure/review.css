@@ -59,6 +59,23 @@
 [data-screen="review"] .rail { width: 330px; flex: none; display: flex; flex-direction: column; }
 [data-screen="review"] .rail[data-collapsed] { width: auto; align-self: flex-start; }
 [data-screen="review"] .rail .list { padding: 8px; overflow: auto; flex: 1; }
+/* AI findings (M5): rail cards, inline findings in the diff, dismiss menu */
+[data-screen="review"] .inl.ai { border-left-width: 4px; }
+[data-screen="review"] .fc { border-style: solid; border-width: 1px 1px 1px 4px; border-color: transparent; padding: 7px 9px; margin-bottom: 8px; }
+[data-screen="review"] .fc.cur { outline-width: 2px; outline-style: solid; outline-offset: 0; }
+[data-screen="review"] .fc .t { font-weight: 600; margin: 3px 0 1px; }
+[data-screen="review"] .fc .r { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+[data-screen="review"] .fc .fh { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+[data-screen="review"] .fc .why { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+[data-screen="review"] .fc .warn-line { font-size: 12px; margin-top: 4px; }
+[data-screen="review"] .fmenu { position: relative; display: inline-block; }
+/* the menu is portalled into the screen root and fixed to the viewport (placed by DismissMenu), so no scroll box clips it */
+[data-screen="review"] .fpop { position: fixed; z-index: 40; min-width: 210px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; padding: 4px; display: grid; gap: 2px; }
+[data-screen="review"] .fpop button { text-align: left; }
+[data-screen="review"] .fpop textarea { width: 100%; min-height: 52px; resize: vertical; }
+[data-screen="review"] .ftop { display: grid; gap: 4px; }
+[data-screen="review"] .secrets { margin: 0 0 6px; }
+[data-screen="review"] .secrets ul { margin: 2px 0 0; padding-left: 18px; font-family: var(--mono); font-size: 12px; }
 
 /* overview tab */
 [data-screen="review"] .stack { display: grid; gap: var(--pane-gap, 14px); align-content: start; min-width: 0; }

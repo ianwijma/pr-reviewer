@@ -1,6 +1,7 @@
 //! prr server: axum app, security guard, health and shutdown routes, static UI.
 
 pub mod accounts;
+pub mod ai;
 pub mod api;
 pub mod assets;
 pub mod audit;
@@ -65,6 +66,18 @@ pub struct ServerConfig {
     pub adapters: Option<factory::AdapterFactory>,
     /// Inbox poll interval.
     pub poll_interval: Duration,
+    /// User cache dir for AI run contexts (`<cache>/prr/ai/runs`). `None` uses
+    /// `$XDG_CACHE_HOME`, else `$HOME/.cache`, else `<config dir>/cache`.
+    pub cache_dir: Option<std::path::PathBuf>,
+}
+
+/// The cache dir when the config names none.
+fn default_cache_dir(paths: &prr_core::paths::Paths) -> std::path::PathBuf {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+    env("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| env("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(|| paths.dir().join("cache"))
 }
 
 impl ServerConfig {
@@ -88,6 +101,7 @@ impl ServerConfig {
             bitbucket_api_url: None,
             adapters: None,
             poll_interval: sync::DEFAULT_POLL_INTERVAL,
+            cache_dir: None,
         }
     }
 }
@@ -104,6 +118,8 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(tags::routes())
         .merge(audit::routes())
         .merge(metrics::routes())
+        .merge(ai::routes::routes())
+        .merge(ai::status::routes())
         .merge(extra)
         .fallback(themes::fallback)
         .layer(middleware::from_fn_with_state(
@@ -162,6 +178,29 @@ pub async fn serve(
         secrets.clone(),
         adapters.clone(),
     );
+    let cache_dir = cfg
+        .cache_dir
+        .clone()
+        .unwrap_or_else(|| default_cache_dir(&cfg.paths));
+    let ai = ai::AiCtx::new(
+        cfg.db.clone(),
+        &cache_dir,
+        Arc::new(ai::ForgeLoader::new(
+            cfg.db.clone(),
+            secrets.clone(),
+            adapters.clone(),
+        )),
+        {
+            let sync = sync_ctx.clone();
+            Arc::new(move |ev| sync.emit(ev))
+        },
+    );
+    // Queued and running AI jobs of the last run become cancelled (decision 124).
+    if let Err(e) = ai.start().await {
+        tracing::warn!("ai restart sweep failed: {e}");
+    }
+    // Chat context dirs idle for 7 days are deleted, now and hourly (decision 122).
+    let chat_sweeper = ai::chat::spawn_sweeper(cfg.db.clone(), ai.runs_root().to_path_buf());
     let state = AppState {
         port: addr.port(),
         token: cfg.token.into(),
@@ -176,6 +215,7 @@ pub async fn serve(
         adapters,
         sync: sync_ctx,
         review: Arc::default(),
+        ai,
     };
     if let Some(init) = cfg.init {
         init(&state);
@@ -206,6 +246,7 @@ pub async fn serve(
             }
         };
         scheduler.abort();
+        chat_sweeper.abort();
         res
     });
     tracing::info!(port = addr.port(), "listening on 127.0.0.1");

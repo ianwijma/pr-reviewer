@@ -450,6 +450,8 @@ async fn remove_draft(
 ) -> ApiResult<StatusCode> {
     context(&st, &key).await?;
     if st.db.delete_draft(&key, id).await? {
+        // A finding accepted into this draft is open again (decision 109).
+        st.ai.emit(ServerEvent::AiFindings { pr_key: key });
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(draft_refusal(&st, &key, id).await?)
@@ -646,6 +648,7 @@ async fn clear_drafts(
 ) -> ApiResult<StatusCode> {
     context(&st, &key).await?;
     st.db.delete_drafts(&key).await?;
+    st.ai.emit(ServerEvent::AiFindings { pr_key: key });
     Ok(StatusCode::NO_CONTENT)
 }
 

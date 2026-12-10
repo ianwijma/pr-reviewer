@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use anyhow::Result;
+use prr_ai::{Detect, EngineId};
 use prr_bitbucket::BitbucketClient;
 use prr_core::model::{BudgetLevel, Forge, RateBudget, TokenTestResult};
 use prr_core::secrets::{SecretStore, StoreKind};
@@ -149,8 +150,68 @@ pub async fn run() -> Result<bool> {
         )),
     }
 
+    checks.extend(ai_checks().await);
+    if std::env::var(live::LIVE_AI_ENV).is_ok_and(|v| v.trim() == "1") {
+        checks.extend(live::run_ai().await);
+    }
+
     print!("{}", render(&checks));
     Ok(!checks.iter().any(|c| c.level == Level::Fail))
+}
+
+/// AI engine rows from detect only (no model call). Never shows an email or account.
+async fn ai_checks() -> Vec<Check> {
+    let (claude, codex) = tokio::join!(
+        prr_ai::detect::detect_engine(EngineId::ClaudeCode),
+        prr_ai::detect::detect_engine(EngineId::Codex)
+    );
+    ai_rows(&claude, &codex)
+}
+
+/// Decision 121: WARN per missing or logged-out engine, FAIL only when none is usable.
+fn ai_rows(claude: &Detect, codex: &Detect) -> Vec<Check> {
+    let mut rows = vec![
+        engine_row(
+            "ai: Claude Code",
+            claude,
+            "install it from https://docs.claude.com/en/docs/claude-code/setup",
+            "run `claude auth login`",
+        ),
+        engine_row(
+            "ai: Codex",
+            codex,
+            "install it from https://github.com/openai/codex",
+            "run `codex login`",
+        ),
+    ];
+    let usable = |d: &Detect| d.installed && d.logged_in;
+    if !usable(claude) && !usable(codex) {
+        rows.push(Check::new(
+            "ai engines",
+            Level::Fail,
+            "no usable engine: install and log in to Claude Code or Codex",
+        ));
+    }
+    rows
+}
+
+fn engine_row(name: &str, d: &Detect, install_hint: &str, login_hint: &str) -> Check {
+    if !d.installed {
+        return Check::new(name, Level::Warn, format!("not installed; {install_hint}"));
+    }
+    let version = d
+        .version
+        .as_deref()
+        .map_or_else(|| "version unknown".to_owned(), |v| format!("version {v}"));
+    if d.logged_in {
+        Check::new(name, Level::Ok, format!("installed, logged in, {version}"))
+    } else {
+        Check::new(
+            name,
+            Level::Warn,
+            format!("installed ({version}) but logged out; {login_hint}"),
+        )
+    }
 }
 
 fn config_dir_check(paths: &prr_core::paths::Paths) -> Check {
@@ -556,6 +617,48 @@ mod tests {
         bitbucket_checks(&db, &prr_core::secrets::MemoryStore::default(), &mut rows).await;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].level, Level::Fail);
+    }
+
+    fn det(installed: bool, logged_in: bool) -> Detect {
+        Detect {
+            installed,
+            version: installed.then(|| "2.1.0".to_owned()),
+            logged_in,
+        }
+    }
+
+    #[test]
+    fn ai_rows_ok_when_both_usable() {
+        let rows = ai_rows(&det(true, true), &det(true, true));
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.level == Level::Ok));
+        assert!(rows[0].detail.contains("2.1.0"));
+    }
+
+    #[test]
+    fn ai_one_engine_missing_or_logged_out_is_only_warn() {
+        let rows = ai_rows(&det(true, true), &det(false, false));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].level, Level::Warn);
+        assert!(rows[1].detail.contains("github.com/openai/codex"));
+
+        let rows = ai_rows(&det(true, false), &det(true, true));
+        assert_eq!(rows[0].level, Level::Warn);
+        assert!(rows[0].detail.contains("claude auth login"));
+        assert!(!rows.iter().any(|r| r.level == Level::Fail));
+    }
+
+    #[test]
+    fn ai_fail_only_when_no_engine_is_usable() {
+        let rows = ai_rows(&det(true, false), &det(false, false));
+        assert_eq!(rows[0].level, Level::Warn);
+        assert_eq!(rows[1].level, Level::Warn);
+        let last = rows.last().unwrap();
+        assert_eq!(
+            (last.name.as_str(), last.level),
+            ("ai engines", Level::Fail)
+        );
+        assert!(rows[0].detail.contains("claude auth login"));
     }
 
     #[test]

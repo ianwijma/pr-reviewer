@@ -16,6 +16,7 @@ export function ThemeBridge({ children }: { children?: ReactNode }) {
 
   const save = useCallback(
     (t: ThemeSettings) => {
+      // `ai` comes with the loaded settings; without it the server keeps the stored AI settings.
       mutate({
         sort: "newestActivity",
         diffLayout: "unified",
@@ -25,7 +26,7 @@ export function ThemeBridge({ children }: { children?: ReactNode }) {
         ...current.current,
         theme: t.theme,
         modes: t.modes,
-      });
+      } as Settings);
     },
     [mutate],
   );

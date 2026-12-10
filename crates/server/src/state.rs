@@ -7,6 +7,7 @@ use std::sync::{Arc, RwLock};
 use prr_core::secrets::SecretStore;
 use tokio::sync::Notify;
 
+use crate::ai::AiCtx;
 use crate::assets::AssetSource;
 use crate::factory::Adapters;
 use crate::review::ReviewCache;
@@ -57,4 +58,6 @@ pub struct AppState {
     pub sync: Arc<SyncCtx>,
     /// Review screen caches: file lists, last known heads, the adapter.
     pub review: Arc<ReviewCache>,
+    /// AI job service: queue, engines, run pipeline (M5).
+    pub ai: Arc<AiCtx>,
 }

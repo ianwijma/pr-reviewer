@@ -72,21 +72,29 @@ async fn settings_round_trip() {
         .json()
         .await
         .unwrap();
+    let ai = json!({
+        "engine": "claude-code", "models": {"claudeCode": null, "codex": null},
+        "maxConcurrent": 2, "handOver": false, "claudeStrictMcp": true,
+        "limits": {"reviewTurns": 60, "reviewMinutes": 20, "chatTurns": 30, "chatMinutes": 10},
+        "rules": {}
+    });
     assert_eq!(
         v,
         json!({
             "theme": "raycast", "modes": {}, "sort": "newestActivity",
             "diffLayout": "unified", "diffContinuous": false,
-            "hideNoise": true, "hideWhitespace": false
+            "hideNoise": true, "hideWhitespace": false, "ai": ai
         })
     );
 
-    let body = json!({
+    // A PUT without `ai` keeps the stored AI settings, which the answer shows.
+    let mut body = json!({
         "theme": "linear", "modes": {"linear": "dark", "raycast": "light"}, "sort": "size",
         "diffLayout": "split", "diffContinuous": true, "hideNoise": false, "hideWhitespace": true
     });
     let r = e.put_settings(&body).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::OK);
+    body["ai"] = ai;
     assert_eq!(r.json::<Value>().await.unwrap(), body);
 
     let v: Value = e

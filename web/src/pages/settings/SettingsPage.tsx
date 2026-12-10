@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { isTypingTarget } from "../../keys/scopes";
 import { useUiStore } from "../../keys/ui";
 import { AccountsTab } from "./AccountsTab";
+import { AiTab } from "./AiTab";
 import { AppearanceTab } from "./AppearanceTab";
 import { KeyboardTab } from "./KeyboardTab";
 import { LaterTab } from "./LaterTab";
@@ -14,6 +15,8 @@ function Tab({ slug }: { slug: string }) {
   switch (slug) {
     case "accounts":
       return <AccountsTab />;
+    case "ai":
+      return <AiTab />;
     case "repos":
       return <ReposTab />;
     case "appearance":

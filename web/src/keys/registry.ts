@@ -1,6 +1,6 @@
 import type { UiStore } from "./ui";
 
-export type ShortcutScope = "global" | "inbox" | "review" | "audit" | "palette" | "overlay";
+export type ShortcutScope = "global" | "inbox" | "review" | "audit" | "jobs" | "palette" | "overlay";
 
 /** What a global shortcut can do. Pages add their own handlers through useKeyHandlers. */
 export interface KeyContext {
@@ -42,6 +42,8 @@ export const INBOX_GROUP = "Inbox";
 export const REVIEW_GROUP = "PR review";
 export const AUDIT_GROUP = "Audit log";
 export const TAGS_GROUP = "Tag popover";
+export const JOBS_GROUP = "AI jobs";
+export const AI_CONFIRM_GROUP = "Start AI review";
 
 const sections = [
   "Review requested",
@@ -86,13 +88,14 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   // Enter and o open the review screen (M2, B1; the inbox page supplies the handlers).
   { id: "inbox.open", keys: "Enter", label: "Open PR", scope: "inbox", group: INBOX_GROUP },
   { id: "inbox.open-alt", keys: "o", label: "Open PR", scope: "inbox", group: INBOX_GROUP },
+  // AI review (M5, C3): `Shift+I` opens the confirm for the selection, or the whole list when nothing is selected.
+  { id: "inbox.ai-review", keys: "Shift+I", label: "Start AI review (selection or whole list)", scope: "inbox", group: INBOX_GROUP },
 
   // Later keys: listed as "later", never bound.
   ...(
     [
       ["inbox.select", "x", "Select PR"],
       ["inbox.select-range", "Space", "Select and move down"],
-      ["inbox.ai-review", "Shift+I", "Start AI review"],
       ["inbox.approve", "Shift+A", "Approve"],
       ["inbox.request-changes", "Shift+R", "Request changes"],
       ["inbox.merge", "Shift+M", "Merge"],
@@ -110,6 +113,17 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   { id: "audit.next", keys: "j", label: "Next entry", scope: "audit", group: AUDIT_GROUP },
   { id: "audit.prev", keys: "k", label: "Previous entry", scope: "audit", group: AUDIT_GROUP },
   { id: "audit.open", keys: "Enter", label: "Open PR", scope: "audit", group: AUDIT_GROUP },
+
+  // AI jobs panel (M5, C12): the page supplies the handlers.
+  { id: "jobs.next", keys: "j", label: "Next job", scope: "jobs", group: JOBS_GROUP },
+  { id: "jobs.prev", keys: "k", label: "Previous job", scope: "jobs", group: JOBS_GROUP },
+  { id: "jobs.open", keys: "Enter", label: "Open job details", scope: "jobs", group: JOBS_GROUP },
+  { id: "jobs.cancel", keys: "Shift+Backspace", label: "Cancel job", scope: "jobs", group: JOBS_GROUP },
+  { id: "jobs.pause", keys: "Shift+P", label: "Pause / resume queue", scope: "jobs", group: JOBS_GROUP },
+
+  // AI confirm (M5, C3): the dialog handles its own keys, these are listed for the overview.
+  { id: "ai-confirm.engine", keys: "Alt+E", label: "Switch AI engine", scope: "overlay", group: AI_CONFIRM_GROUP },
+  { id: "ai-confirm.start", keys: "$mod+Enter", label: "Start the AI review", scope: "overlay", group: AI_CONFIRM_GROUP },
 
   // PR review (M2, B19): definitions only; the review page supplies the handlers (useKeyHandlers).
   { id: "review.hunk-next", keys: "j", label: "Next hunk", scope: "review", group: REVIEW_GROUP },
@@ -141,7 +155,7 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   { id: "review.comment", keys: "c", label: "Comment on current line", scope: "review", group: REVIEW_GROUP },
   { id: "review.comment-file", keys: "Shift+C", label: "Comment on whole file", scope: "review", group: REVIEW_GROUP },
   { id: "review.suggest", keys: "s", label: "Suggested change on selection", scope: "review", group: REVIEW_GROUP },
-  { id: "review.edit", keys: "e", label: "Edit draft (or task, on the Tasks tab)", scope: "review", group: REVIEW_GROUP },
+  { id: "review.edit", keys: "e", label: "Edit draft, AI finding or task (on the Tasks tab)", scope: "review", group: REVIEW_GROUP },
   { id: "review.reply", keys: "r", label: "Reply on focused thread", scope: "review", group: REVIEW_GROUP },
   { id: "review.resolve", keys: "Shift+X", label: "Resolve / unresolve thread (or task, on the Tasks tab)", scope: "review", group: REVIEW_GROUP },
   { id: "review.send", keys: "$mod+Enter", label: "Send / save in any text box", scope: "review", group: REVIEW_GROUP },
@@ -150,17 +164,22 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   { id: "review.approve", keys: "Shift+A", label: "Approve", scope: "review", group: REVIEW_GROUP },
   { id: "review.request-changes", keys: "Shift+R", label: "Request changes", scope: "review", group: REVIEW_GROUP },
   { id: "review.merge", keys: "Shift+M", label: "Merge", scope: "review", group: REVIEW_GROUP },
+  // AI review (M5, C3): opens the confirm for this PR.
+  { id: "review.ai-review", keys: "Shift+I", label: "Start AI review", scope: "review", group: REVIEW_GROUP },
+  // AI chat (M5, C11). The chat provider supplies the handlers; `Shift+.` is bound by key code (KeysProvider).
+  { id: "review.chat", keys: ".", label: "Open / close chat drawer", scope: "review", group: REVIEW_GROUP },
+  { id: "review.ask", keys: "Shift+.", label: "Ask about selection (or the current finding)", scope: "review", group: REVIEW_GROUP },
+  // The chat drawer handles its own keys (Esc closes, Ctrl+Enter sends); Alt+E is listed here for the overview.
+  { id: "chat.engine", keys: "Alt+E", label: "Switch engine in the chat drawer", scope: "overlay", group: REVIEW_GROUP },
+  // AI findings (M5, C6): the review page supplies the handlers; `e` (edit) also edits the current finding.
+  { id: "review.finding-next", keys: "]", label: "Next AI finding", scope: "review", group: REVIEW_GROUP },
+  { id: "review.finding-prev", keys: "[", label: "Previous AI finding", scope: "review", group: REVIEW_GROUP },
+  { id: "review.accept", keys: "Enter", label: "Accept finding to draft", scope: "review", group: REVIEW_GROUP },
+  { id: "review.dismiss", keys: "d", label: "Dismiss finding (choose a reason)", scope: "review", group: REVIEW_GROUP },
   ...(
     [
-      ["review.finding-next", "]", "Next AI finding"],
-      ["review.finding-prev", "[", "Previous AI finding"],
       ["review.queue-next", "n", "Next PR in queue"],
       ["review.queue-prev", "Shift+N", "Previous PR in queue"],
-      ["review.accept", "Enter", "Accept finding to draft"],
-      ["review.dismiss", "d", "Dismiss finding"],
-      ["review.chat", ".", "Open chat drawer"],
-      ["review.ask", "Shift+.", "Ask about selection"],
-      ["review.ai-review", "Shift+I", "Start AI review"],
     ] as const
   ).map<Shortcut>(([id, keys, label]) => ({ id, keys, label, scope: "review", group: REVIEW_GROUP, later: true })),
 ];

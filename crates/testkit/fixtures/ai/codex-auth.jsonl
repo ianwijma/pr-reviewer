@@ -1,0 +1,2 @@
+{"type":"error","message":"Not logged in. Run `codex login` first."}
+{"type":"turn.failed","error":{"message":"Not logged in. Run `codex login` first."}}

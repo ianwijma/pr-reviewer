@@ -1,0 +1,48 @@
+{
+  "summary": "Fake review: three findings, one in the diff, one outside it that relates to the change, one on the whole file.",
+  "concerns": [
+    "Unchecked index in src/lib.rs",
+    "No tests cover the new path"
+  ],
+  "findings": [
+    {
+      "path": "src/lib.rs",
+      "side": "RIGHT",
+      "start_line": 10,
+      "end_line": 12,
+      "severity": "high",
+      "category": "correctness",
+      "title": "Unchecked index",
+      "body": "The index is used before the length is checked.",
+      "evidence": "let x = items[idx];",
+      "confidence": 0.9,
+      "related": []
+    },
+    {
+      "path": "src/lib.rs",
+      "side": "RIGHT",
+      "start_line": 200,
+      "end_line": 201,
+      "severity": "medium",
+      "category": "error-handling",
+      "title": "Caller ignores the new error",
+      "body": "This caller outside the diff drops the error the changed function now returns.",
+      "evidence": "let _ = load();",
+      "confidence": 0.7,
+      "related": [{ "start_line": 10, "end_line": 12 }]
+    },
+    {
+      "path": "src/lib.rs",
+      "side": "RIGHT",
+      "start_line": null,
+      "end_line": null,
+      "severity": "low",
+      "category": "docs",
+      "title": "Module lacks documentation",
+      "body": "The file has no module level documentation.",
+      "evidence": "file start",
+      "confidence": 0.5,
+      "related": []
+    }
+  ]
+}

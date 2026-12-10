@@ -1826,6 +1826,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "prr-ai"
+version = "0.0.1"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "jiff",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "ts-rs",
+]
+
+[[package]]
 name = "prr-bitbucket"
 version = "0.0.1"
 dependencies = [
@@ -1849,9 +1865,11 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "clap",
+ "futures-util",
  "jiff",
  "libc",
  "open",
+ "prr-ai",
  "prr-bitbucket",
  "prr-core",
  "prr-forge",
@@ -1866,6 +1884,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
 ]
@@ -1927,8 +1946,10 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "futures-util",
  "httpmock",
  "jiff",
+ "prr-ai",
  "prr-bitbucket",
  "prr-core",
  "prr-forge",
@@ -1940,9 +1961,11 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-stream",
+ "tokio-util",
  "tower",
  "tracing",
  "tracing-subscriber",
+ "ts-rs",
 ]
 
 [[package]]

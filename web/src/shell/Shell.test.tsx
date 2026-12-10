@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uiStore } from "../keys/ui";
-import { baseState, FakeEventSource, renderApp } from "../test/harness";
+import { baseAi, baseState, FakeEventSource, renderApp } from "../test/harness";
 import { expectAllHooked } from "../test/hooks";
 
 const press = (key: string, extra: KeyboardEventInit = {}, target: Element = document.body) => {
@@ -240,6 +240,7 @@ describe("keys", () => {
       diffContinuous: false,
       hideNoise: true,
       hideWhitespace: false,
+      ai: baseAi,
     });
     press("T", { shiftKey: true, code: "KeyT" });
     await waitFor(() => expect(document.documentElement.hasAttribute("data-theme")).toBe(false));

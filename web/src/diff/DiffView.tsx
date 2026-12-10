@@ -25,6 +25,8 @@ export interface DiffAnnotationInput {
 export interface DiffViewHandle {
   scrollToHunk(index: number): void;
   scrollToFile(path: string): void;
+  /** Bring a line of a file into view (the `]` / `[` finding keys). */
+  scrollToLine(path: string, side: "left" | "right", line: number): void;
   hunkCount(path: string): number;
 }
 
@@ -273,6 +275,9 @@ export function DiffView({
       },
       scrollToFile(path) {
         handle.current?.scrollTo({ type: "item", id: path, align: "start" });
+      },
+      scrollToLine(path, side, line) {
+        handle.current?.scrollTo({ type: "line", id: path, lineNumber: line, side: side === "left" ? "deletions" : "additions", align: "start" });
       },
       hunkCount(path) {
         const f = files.find((x) => x.path === path);

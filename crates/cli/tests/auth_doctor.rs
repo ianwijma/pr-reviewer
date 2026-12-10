@@ -7,8 +7,23 @@ use prr_testkit::{BAD_TOKEN, CLASSIC_TOKEN, FakeGitHub};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
+/// `target/debug/<name>`, built by `cargo build -p prr-testkit`.
+fn fake_bin(name: &str) -> std::path::PathBuf {
+    // Next to the `prr` binary.
+    Path::new(env!("CARGO_BIN_EXE_prr"))
+        .parent()
+        .unwrap()
+        .join(name)
+}
+
 fn prr(dir: &Path, github: &str) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_prr"));
+    // A usable engine, so the AI rows never add a FAIL; the real CLIs are never probed.
+    c.env("PRR_CLAUDE_BIN", fake_bin("fake-claude"))
+        .env("PRR_CODEX_BIN", fake_bin("fake-codex"))
+        .env_remove("PRR_FAKE_AI_LOGGED_IN")
+        .env_remove("PRR_LIVE_AI")
+        .env_remove("PRR_LIVE_AI_CODEX");
     c.env("PRR_CONFIG_DIR", dir)
         .env("PRR_SECRETS", "file")
         .env("PRR_GITHUB_API_URL", github)
@@ -49,7 +64,7 @@ async fn auth_add_then_doctor() {
     let t = text(&out);
     assert!(!out.status.success(), "{t}");
     assert!(t.contains("config dir"), "{t}");
-    assert!(t.contains("migration version 4"), "{t}");
+    assert!(t.contains("migration version 5"), "{t}");
     assert!(t.contains("account") && t.contains("FAIL"), "{t}");
 
     // Add the account; the token comes from stdin (not a terminal).
@@ -146,6 +161,77 @@ async fn auth_add_rejects_bad_token_without_echo() {
     .await;
     assert!(!out.status.success());
     assert!(text(&out).contains("no token"));
+}
+
+/// Doctor text with the given engine env, no account, no network.
+async fn doctor_ai(claude: &Path, codex: &Path, logged_in: bool) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = prr(dir.path(), "http://127.0.0.1:1");
+    c.arg("doctor")
+        .env("PRR_CLAUDE_BIN", claude)
+        .env("PRR_CODEX_BIN", codex);
+    if !logged_in {
+        // `PRR_FAKE_AI_*` passes through prr-ai's env allowlist to the fakes.
+        c.env("PRR_FAKE_AI_LOGGED_IN", "false");
+    }
+    let out = run(&mut c, "").await;
+    text(&out)
+}
+
+fn ai_lines(t: &str) -> Vec<&str> {
+    t.lines()
+        .filter(|l| l.starts_with("ai: ") || l.starts_with("ai engines"))
+        .collect()
+}
+
+#[tokio::test]
+async fn doctor_ai_rows_ok_with_fake_engines() {
+    let t = doctor_ai(&fake_bin("fake-claude"), &fake_bin("fake-codex"), true).await;
+    let rows = ai_lines(&t);
+    assert_eq!(rows.len(), 2, "{t}");
+    assert!(rows.iter().all(|l| l.contains(" ok ")), "{t}");
+    assert!(rows.iter().all(|l| l.contains("logged in")), "{t}");
+    assert!(!t.contains("ai engines"), "{t}");
+}
+
+#[tokio::test]
+async fn doctor_ai_one_missing_is_warn_not_fail() {
+    let t = doctor_ai(
+        &fake_bin("fake-claude"),
+        Path::new("/nonexistent/codex"),
+        true,
+    )
+    .await;
+    let rows = ai_lines(&t);
+    assert_eq!(rows.len(), 2, "{t}");
+    assert!(
+        rows[1].contains("warn") && rows[1].contains("not installed"),
+        "{t}"
+    );
+    assert!(rows[1].contains("github.com/openai/codex"), "{t}");
+    assert!(!t.contains("ai engines"), "{t}");
+}
+
+#[tokio::test]
+async fn doctor_ai_all_logged_out_fails_with_hints_and_no_secrets() {
+    let t = doctor_ai(&fake_bin("fake-claude"), &fake_bin("fake-codex"), false).await;
+    let rows = ai_lines(&t);
+    assert_eq!(rows.len(), 3, "{t}");
+    assert!(
+        rows[0].contains("warn") && rows[0].contains("claude auth login"),
+        "{t}"
+    );
+    assert!(
+        rows[1].contains("warn") && rows[1].contains("codex login"),
+        "{t}"
+    );
+    assert!(rows[2].contains("FAIL"), "{t}");
+    for l in &rows {
+        assert!(
+            !l.contains('@') && !l.to_lowercase().contains("token"),
+            "{l}"
+        );
+    }
 }
 
 #[tokio::test]

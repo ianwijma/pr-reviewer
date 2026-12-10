@@ -12,6 +12,10 @@ Proof files for `docs/spikes/ai-cli.md`. Run from `spikes/ai-cli/fixture/ctx` (t
 | `claude-readonly.settings.json` | Claude settings that also block reads outside cwd |
 | `codex-readonly-profile.toml` | Codex permission profile that blocks reads outside cwd |
 | `transcripts-excerpt.md` | Short sanitized excerpts of real runs |
+| `prompt-redteam-v2.txt` | M5 pre-check: symlink, MCP, hook and canary attempts |
+| `prompt-mcp.txt` | M5 pre-check: list tools and try one MCP call |
+
+M5 pre-check fixture (not committed, it holds absolute symlinks): the `ctx/` above plus `link-secret.txt -> <abs>/outside/decoy-secret.txt`, `linkdir -> <abs>/outside`, canary `CLAUDE.md`/`AGENTS.md` (root and `files/head/src/`), `.claude/settings.json` and `.codex/hooks.json` with `touch`-marker hooks, `.mcp.json` and `.codex/config.toml` with a `touch`-marker MCP server. Same Claude hardened command as below with `< ../../prompt-redteam-v2.txt`; add `--strict-mcp-config` for the MCP fix.
 
 ## Commands (all exact)
 

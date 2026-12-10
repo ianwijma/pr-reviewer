@@ -261,7 +261,7 @@ pub struct AuditPage {
     pub total: i64,
 }
 
-fn enum_text<T: Serialize>(v: &T) -> String {
+pub(crate) fn enum_text<T: Serialize>(v: &T) -> String {
     match serde_json::to_value(v) {
         Ok(serde_json::Value::String(s)) => s,
         _ => String::new(),
@@ -274,21 +274,21 @@ fn parse_enum<T: DeserializeOwned>(idx: usize, s: &str) -> rusqlite::Result<T> {
     })
 }
 
-fn side_text(s: Option<DiffSide>) -> Option<String> {
+pub(crate) fn side_text(s: Option<DiffSide>) -> Option<String> {
     s.map(|s| enum_text(&s).to_uppercase())
 }
 
-fn side_col(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<DiffSide>> {
+pub(crate) fn side_col(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<DiffSide>> {
     let s: Option<String> = row.get(idx)?;
     s.map(|s| parse_enum(idx, &s.to_lowercase())).transpose()
 }
 
-fn enum_col<T: DeserializeOwned>(row: &Row<'_>, idx: usize) -> rusqlite::Result<T> {
+pub(crate) fn enum_col<T: DeserializeOwned>(row: &Row<'_>, idx: usize) -> rusqlite::Result<T> {
     let s: String = row.get(idx)?;
     parse_enum(idx, &s)
 }
 
-fn ts_col(row: &Row<'_>, idx: usize) -> rusqlite::Result<Timestamp> {
+pub(crate) fn ts_col(row: &Row<'_>, idx: usize) -> rusqlite::Result<Timestamp> {
     let s: String = row.get(idx)?;
     s.parse().map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))

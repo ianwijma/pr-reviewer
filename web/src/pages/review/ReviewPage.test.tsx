@@ -33,6 +33,7 @@ vi.mock("../../diff/DiffView", () => ({
     useImperativeHandle(props.ref, () => ({
       scrollToHunk: (i: number) => void scrolled.push(`hunk:${i}`),
       scrollToFile: (p: string) => void scrolled.push(`file:${p}`),
+      scrollToLine: (p: string, _side: "left" | "right", line: number) => void scrolled.push(`line:${p}:${line}`),
       hunkCount: () => 2,
     }));
     return (
@@ -780,9 +781,10 @@ describe("rule 85: later-milestone UI is shown disabled", () => {
   it("the AI chips stay disabled and the write actions are on", async () => {
     renderReview();
     await loaded();
-    for (const prr of ["review.header.risk", "review.header.ai-status"]) {
-      expect(q(prr)[0]?.hasAttribute("data-disabled"), prr).toBe(true);
-    }
+    expect(q("review.header.risk")[0]?.hasAttribute("data-disabled")).toBe(true);
+    // The AI chip is live since M5 (C4): with no run it says so.
+    expect(q("review.header.ai-status")[0]?.hasAttribute("data-disabled")).toBe(false);
+    expect(q("review.header.ai-status")[0]).toHaveTextContent("AI review · not started");
     // The fixture's viewer wrote the PR, so only approve and request changes are off, with the reason.
     for (const prr of ["review.header.action.approve", "review.header.action.request-changes"]) {
       expect(q(prr)[0], prr).toBeDisabled();

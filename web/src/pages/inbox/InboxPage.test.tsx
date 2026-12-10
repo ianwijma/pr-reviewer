@@ -124,7 +124,9 @@ describe("inbox rows and list", () => {
     expect(q("ci")?.textContent).toBe("✓");
     expect(q("ai.unreviewed")?.textContent).toBe("not reviewed by AI yet");
     expect(q("comments")?.textContent).toBe("💬 3");
-    expect(q("checkbox")).toHaveAttribute("data-disabled");
+    // M5: the checkbox ticks the PR for a bulk AI review.
+    expect(q("checkbox")).toHaveAttribute("role", "checkbox");
+    expect(q("checkbox")).toHaveAttribute("aria-checked", "false");
   });
 
   it("marks bots with the bot avatar", async () => {
@@ -250,9 +252,12 @@ describe("toolbar", () => {
     // M4: the Tag filter is live (decision 101).
     expect(document.querySelector('[data-prr="inbox.toolbar.filter-tag"]')).not.toHaveAttribute("data-disabled");
     for (const g of document.querySelectorAll('[data-prr="inbox.toolbar.group-value"]')) expect(g).toHaveAttribute("data-disabled");
+    // M5: Start AI review is live; the other bulk actions stay disabled.
     const ai = document.querySelector('[data-prr="inbox.bulkbar.action.ai-review"]');
-    expect(ai).toBeDisabled();
-    document.querySelectorAll('[data-prr^="inbox.bulkbar.action."][data-ui="button"]').forEach((b) => expect(b).toBeDisabled());
+    expect(ai).not.toBeDisabled();
+    document
+      .querySelectorAll('[data-prr^="inbox.bulkbar.action."][data-ui="button"]:not([data-prr="inbox.bulkbar.action.ai-review"])')
+      .forEach((b) => expect(b).toBeDisabled());
     expect(document.querySelector('[data-prr="inbox.nextup"]')).toHaveAttribute("data-disabled");
     expect(document.querySelector('[data-prr="inbox.preview"]')).toBeNull();
   });

@@ -1,0 +1,283 @@
+//! Shared logic of the `fake-claude` and `fake-codex` binaries.
+//!
+//! Scenarios are JSONL files in `fixtures/ai/` (`<engine>-<name>.jsonl`), one
+//! event per line. Placeholders: `{{SESSION}}` (plain text), `"{{FINDINGS}}"`
+//! (the findings JSON object) and `"{{FINDINGS_STR}}"` (the same, as a JSON
+//! string literal).
+//!
+//! Environment:
+//! - `PRR_FAKE_AI_SCENARIO`: `ok` (default), `findings`, `invalid-then-fixed`,
+//!   `invalid-twice`, `limit`, `auth`, `slow`, `crash`, `secrets`.
+//! - `PRR_FAKE_AI_SCENARIO_FILE`: file holding a scenario name, read on every
+//!   run; wins over `PRR_FAKE_AI_SCENARIO` when it exists and is not empty.
+//! - `PRR_FAKE_AI_FINDINGS_FILE`: JSON file replacing the canned findings.
+//! - `PRR_FAKE_AI_RECORD`: append one JSON line per invocation.
+//! - `PRR_FAKE_AI_LOGGED_IN`: `false` makes the status commands fail.
+//! - `PRR_FAKE_AI_CHILD_PID_FILE`: `slow` writes its child's pid here.
+
+use std::io::{Read, Write};
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+const FINDINGS: &str = include_str!("../fixtures/ai/findings.json");
+
+/// Fixed session ids, so tests can assert on them.
+pub const CLAUDE_SESSION: &str = "11111111-1111-4111-8111-111111111111";
+pub const CODEX_SESSION: &str = "22222222-2222-4222-8222-222222222222";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    Claude,
+    Codex,
+}
+
+impl Engine {
+    fn name(self) -> &'static str {
+        match self {
+            Engine::Claude => "claude",
+            Engine::Codex => "codex",
+        }
+    }
+}
+
+fn fixture(engine: Engine, name: &str) -> Option<&'static str> {
+    Some(match (engine, name) {
+        (Engine::Claude, "ok") => include_str!("../fixtures/ai/claude-ok.jsonl"),
+        (Engine::Claude, "findings") => include_str!("../fixtures/ai/claude-findings.jsonl"),
+        (Engine::Claude, "invalid") => include_str!("../fixtures/ai/claude-invalid.jsonl"),
+        (Engine::Claude, "limit") => include_str!("../fixtures/ai/claude-limit.jsonl"),
+        (Engine::Claude, "auth") => include_str!("../fixtures/ai/claude-auth.jsonl"),
+        (Engine::Claude, "slow") => include_str!("../fixtures/ai/claude-slow.jsonl"),
+        (Engine::Codex, "ok") => include_str!("../fixtures/ai/codex-ok.jsonl"),
+        (Engine::Codex, "findings") => include_str!("../fixtures/ai/codex-findings.jsonl"),
+        (Engine::Codex, "invalid") => include_str!("../fixtures/ai/codex-invalid.jsonl"),
+        (Engine::Codex, "limit") => include_str!("../fixtures/ai/codex-limit.jsonl"),
+        (Engine::Codex, "auth") => include_str!("../fixtures/ai/codex-auth.jsonl"),
+        (Engine::Codex, "slow") => include_str!("../fixtures/ai/codex-slow.jsonl"),
+        _ => return None,
+    })
+}
+
+fn env_flag_false(name: &str) -> bool {
+    matches!(std::env::var(name).as_deref(), Ok("false" | "0"))
+}
+
+/// The findings JSON, compact. `PRR_FAKE_AI_FINDINGS_FILE` replaces the canned one.
+fn findings_json() -> Result<String, String> {
+    let text = match std::env::var("PRR_FAKE_AI_FINDINGS_FILE") {
+        Ok(p) if !p.is_empty() => {
+            std::fs::read_to_string(&p).map_err(|e| format!("findings file {p}: {e}"))?
+        }
+        _ => FINDINGS.to_string(),
+    };
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("findings json: {e}"))?;
+    Ok(v.to_string())
+}
+
+fn render(template: &str, session: &str) -> Result<String, String> {
+    let mut out = template.replace("{{SESSION}}", session);
+    if out.contains("{{FINDINGS") {
+        let f = findings_json()?;
+        out = out.replace(
+            "\"{{FINDINGS_STR}}\"",
+            &Value::String(f.clone()).to_string(),
+        );
+        out = out.replace("\"{{FINDINGS}}\"", &f);
+    }
+    Ok(out)
+}
+
+fn record(args: &[String], stdin: &str) {
+    let Ok(path) = std::env::var("PRR_FAKE_AI_RECORD") else {
+        return;
+    };
+    if path.is_empty() {
+        return;
+    }
+    let mut env_names: Vec<String> = std::env::vars().map(|(k, _)| k).collect();
+    env_names.sort();
+    let line = json!({
+        "argv": args,
+        "stdin": stdin,
+        "cwd": std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default(),
+        "env_names": env_names,
+    });
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+fn read_stdin() -> String {
+    let mut s = String::new();
+    let _ = std::io::stdin().read_to_string(&mut s);
+    s
+}
+
+fn flag_value<'a>(args: &'a [String], names: &[&str]) -> Option<&'a str> {
+    args.iter()
+        .position(|a| names.contains(&a.as_str()))
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
+}
+
+/// Entry point of both binaries; returns the exit code.
+pub fn run(engine: Engine, args: Vec<String>) -> i32 {
+    let first = args.first().map(String::as_str);
+    let second = args.get(1).map(String::as_str);
+    let is_run = match engine {
+        Engine::Claude => args.iter().any(|a| a == "-p" || a == "--print"),
+        Engine::Codex => first == Some("exec"),
+    };
+    let stdin = if is_run { read_stdin() } else { String::new() };
+    record(&args, &stdin);
+
+    if args.iter().any(|a| a == "--version" || a == "-V") && !is_run {
+        println!(
+            "{}",
+            match engine {
+                Engine::Claude => "2.1.339 (Claude Code)",
+                Engine::Codex => "codex-cli 0.174.0",
+            }
+        );
+        return 0;
+    }
+    let logged_in = !env_flag_false("PRR_FAKE_AI_LOGGED_IN");
+    match (engine, first, second) {
+        (Engine::Claude, Some("auth"), Some("status")) => {
+            let v = if logged_in {
+                json!({"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty"})
+            } else {
+                json!({"loggedIn": false})
+            };
+            println!("{v}");
+            return if logged_in { 0 } else { 1 };
+        }
+        (Engine::Codex, Some("login"), Some("status")) => {
+            if logged_in {
+                println!("Logged in using ChatGPT");
+                return 0;
+            }
+            eprintln!("Not logged in");
+            return 1;
+        }
+        (Engine::Codex, Some("debug"), Some("models")) => {
+            let v = json!({"models": [
+                {"slug": "gpt-6.2-sol", "display_name": "GPT-6.2-Sol", "description": "Fake default model", "visibility": "list"},
+                {"slug": "gpt-6.2-mini", "display_name": "GPT-6.2-Mini", "description": "Fake small model", "visibility": "list"},
+                {"slug": "gpt-5-hidden", "display_name": "GPT-5-Hidden", "description": "Not listed", "visibility": "hide"},
+            ]});
+            println!("{v}");
+            return 0;
+        }
+        _ => {}
+    }
+    if !is_run {
+        eprintln!("fake-{}: unsupported invocation: {args:?}", engine.name());
+        return 2;
+    }
+    run_scenario(engine, &args)
+}
+
+fn run_scenario(engine: Engine, args: &[String]) -> i32 {
+    // The scenario file is read on every run, so one test can switch scenarios without a restart.
+    let from_file = std::env::var("PRR_FAKE_AI_SCENARIO_FILE")
+        .ok()
+        .filter(|p| !p.is_empty())
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let scenario = from_file
+        .or_else(|| std::env::var("PRR_FAKE_AI_SCENARIO").ok())
+        .unwrap_or_else(|| "ok".into());
+    let (resume_id, default_session) = match engine {
+        Engine::Claude => (
+            flag_value(args, &["--resume", "-r"]).map(str::to_owned),
+            CLAUDE_SESSION,
+        ),
+        Engine::Codex => (
+            (args.get(1).map(String::as_str) == Some("resume"))
+                .then(|| args.get(2).cloned())
+                .flatten(),
+            CODEX_SESSION,
+        ),
+    };
+    let resumed = resume_id.is_some();
+    let session = resume_id.unwrap_or_else(|| default_session.to_string());
+
+    let file = match scenario.as_str() {
+        "ok" | "secrets" => "ok",
+        "findings" => "findings",
+        "invalid-then-fixed" if resumed => "findings",
+        "invalid-then-fixed" | "invalid-twice" => "invalid",
+        "limit" => "limit",
+        "auth" => "auth",
+        "slow" => "slow",
+        "crash" => {
+            eprintln!("fake-{}: crashed on purpose", engine.name());
+            return 3;
+        }
+        other => {
+            eprintln!("fake-{}: unknown scenario {other:?}", engine.name());
+            return 2;
+        }
+    };
+    let Some(template) = fixture(engine, file) else {
+        eprintln!("fake-{}: no fixture {file}", engine.name());
+        return 2;
+    };
+    let text = match render(template, &session) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("fake-{}: {e}", engine.name());
+            return 2;
+        }
+    };
+
+    let mut last_message: Option<String> = None;
+    let mut out = std::io::stdout().lock();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        if let Ok(v) = serde_json::from_str::<Value>(line)
+            && v["item"]["type"] == "agent_message"
+            && let Some(t) = v["item"]["text"].as_str()
+        {
+            last_message = Some(t.to_string());
+        }
+        let _ = writeln!(out, "{line}");
+        let _ = out.flush();
+    }
+    drop(out);
+
+    if engine == Engine::Codex
+        && scenario != "slow"
+        && let Some(path) = flag_value(args, &["-o", "--output-last-message"])
+        && let Some(msg) = last_message
+        && let Err(e) = std::fs::write(PathBuf::from(path), msg)
+    {
+        eprintln!("fake-codex: cannot write {path}: {e}");
+        return 1;
+    }
+
+    match scenario.as_str() {
+        "slow" => slow(),
+        "limit" | "auth" => 1,
+        _ => 0,
+    }
+}
+
+/// Sleep until killed. A child `sleep` in the same process group lets tests
+/// check that a group kill leaves no orphan.
+fn slow() -> ! {
+    if let Ok(child) = std::process::Command::new("sleep").arg("600").spawn()
+        && let Ok(path) = std::env::var("PRR_FAKE_AI_CHILD_PID_FILE")
+    {
+        let _ = std::fs::write(path, child.id().to_string());
+    }
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}

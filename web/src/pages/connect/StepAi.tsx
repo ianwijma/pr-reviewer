@@ -1,8 +1,28 @@
+import { useEffect } from "react";
+import { useRefreshEngines } from "../../api/ai";
+import { ENGINE_LABEL, ENGINES, useAiEngineChoice } from "../../api/aiChoice";
+import { EngineDetail, EngineRadio, EngineSegmented, INSTALL_DOCS } from "../../components/AiEngineParts";
+import { isTypingTarget } from "../../keys/scopes";
 import { ForgeBadge } from "./ForgeBadge";
 
 const P = "connect-ai";
 
+/** Connect step 3: detect Claude Code and Codex, re-check, install links and the engine selector (`connect-ai.html`). */
 export function StepAi({ login, repoCount, error }: { login?: string; repoCount: number; error?: string }) {
+  const choice = useAiEngineChoice();
+  const recheck = useRefreshEngines();
+  const { mutate } = recheck;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "r" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || isTypingTarget(e.target)) return;
+      e.preventDefault();
+      mutate();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mutate]);
+
   return (
     <div className="wi" data-prr={`${P}.content`}>
       <div data-prr={`${P}.intro`}>
@@ -18,8 +38,59 @@ export function StepAi({ login, repoCount, error }: { login?: string; repoCount:
             <h2 data-prr={`${P}.engines.header.title`}>Engines found on this machine</h2>
           </div>
           <div className="cb" data-prr={`${P}.engines.body`}>
-            <div className="empty-box" data-ui="empty" data-prr={`${P}.engines.empty`}>
-              <b data-prr={`${P}.engines.empty.title`}>Comes in a later version</b>
+            {ENGINES.map((e) => {
+              const on = e === choice.engine;
+              return (
+                <div
+                  key={e}
+                  className="eng"
+                  data-ui="tile"
+                  data-selected={on ? "" : undefined}
+                  data-engine={e}
+                  onClick={() => choice.setEngine(e)}
+                  data-prr={`${P}.engines.item`}
+                >
+                  <EngineRadio on={on} prr={`${P}.engines.item.radio`} />
+                  <div style={{ flex: 1 }} data-prr={`${P}.engines.item.info`}>
+                    <b data-prr={`${P}.engines.item.name`}>{ENGINE_LABEL[e]}</b>{" "}
+                    {e === "claude-code" && <span className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${P}.engines.item.badge`}>default</span>}
+                    <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.engines.item.detail`}>
+                      <EngineDetail engine={e} status={choice.statusFor(e)} prr={`${P}.engines.item`} usesSubscription />
+                    </div>
+                  </div>
+                  <div className="acts" data-prr={`${P}.engines.item.actions`}>
+                    <a href={INSTALL_DOCS[e]} target="_blank" rel="noreferrer" data-ui="link" style={{ fontSize: 12 }} onClick={(ev) => ev.stopPropagation()} data-prr={`${P}.engines.item.docs`}>
+                      Install docs ↗
+                    </a>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      data-ui="button"
+                      data-size="sm"
+                      disabled={recheck.isPending}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        recheck.mutate();
+                      }}
+                      data-prr={`${P}.engines.item.recheck`}
+                    >
+                      Re-check <span className="kbd" data-ui="keycap" data-prr={`${P}.engines.item.recheck.key`}>r</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {recheck.isError && (
+              <div data-ui="notice" data-tone="bad" style={{ padding: "6px 8px", fontSize: 12 }} data-prr={`${P}.engines.error`}>
+                <b data-prr={`${P}.engines.error.title`}>Could not check the engines.</b> {recheck.error.message}
+              </div>
+            )}
+            <div className="field" data-prr={`${P}.engines.select`}>
+              <label data-ui="field-label" data-prr={`${P}.engines.select.label`}>Engine used for AI reviews and chat</label>
+              <EngineSegmented value={choice.engine} onChange={choice.setEngine} prr={`${P}.engines.select.options`} />
+            </div>
+            <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.engines.help`}>
+              The engine you pick later in the inbox, in a PR or in chat is remembered and used next time.
             </div>
           </div>
         </div>
@@ -36,6 +107,10 @@ export function StepAi({ login, repoCount, error }: { login?: string; repoCount:
               </div>
               <div className="row" data-prr={`${P}.summary.row`}>
                 <span data-prr={`${P}.summary.row.text`}>{repoCount} {repoCount === 1 ? "repo" : "repos"} watched</span>
+              </div>
+              <div className="row" data-prr={`${P}.summary.row`}>
+                <span className="chip ai" data-ui="chip" data-tone="ai" data-prr={`${P}.summary.row.badge`}>AI</span>
+                <span data-prr={`${P}.summary.row.text`}>{ENGINE_LABEL[choice.engine]} is the default engine</span>
               </div>
             </div>
             <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.summary.note`}>

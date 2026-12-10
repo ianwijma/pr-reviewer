@@ -24,3 +24,11 @@ path = "src/bin/fake-github.rs"
 [[bin]]
 name = "fake-bitbucket"
 path = "src/bin/fake-bitbucket.rs"
+
+[[bin]]
+name = "fake-claude"
+path = "src/bin/fake-claude.rs"
+
+[[bin]]
+name = "fake-codex"
+path = "src/bin/fake-codex.rs"

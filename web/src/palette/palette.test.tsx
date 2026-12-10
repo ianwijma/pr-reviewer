@@ -66,7 +66,7 @@ describe("palette", () => {
 
   it("lists later actions disabled", async () => {
     await openPalette();
-    const item = await within(dialog()).findByText("Start AI review…");
+    const item = await within(dialog()).findByText("Approve…");
     expect(item.closest('[data-prr="palette.item"]')).toHaveAttribute("data-disabled", "true");
   });
 
@@ -103,7 +103,7 @@ describe("palette", () => {
 
   it("every element of the palette has data-prr", async () => {
     await openPalette();
-    await within(dialog()).findByText("Start AI review…");
+    await within(dialog()).findByText("Approve…");
     expectAllHooked(document.querySelector('[data-prr="palette.stage"]')!);
     expectAllHooked(document.querySelector('[data-prr="palette.scrim"]')!);
   });

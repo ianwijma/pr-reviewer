@@ -46,7 +46,7 @@ describe("settings", () => {
     await waitFor(() => expect(document.querySelector('[data-tab="keyboard"]')).not.toBeNull());
   });
 
-  it.each(["ai", "review", "disclosure", "data"])("%s tab is an empty box", async (tab) => {
+  it.each(["review", "disclosure", "data"])("%s tab is an empty box", async (tab) => {
     await open(tab);
     expect(await screen.findByText("Comes in a later version")).toBeInTheDocument();
   });
@@ -153,7 +153,8 @@ describe("settings", () => {
 
   it("Repos lists watched repos and removes one", async () => {
     const { calls } = await open("repos");
-    expect(await screen.findByText("acme/infra")).toBeInTheDocument();
+    // The name shows in the watched list and in the AI rules card.
+    expect((await screen.findAllByText("acme/infra")).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Remove acme/infra" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
     const put = calls.find((c) => c.method === "PUT" && c.path === "/api/watched-repos")!;
@@ -169,7 +170,7 @@ describe("settings", () => {
       watched: [{ owner: "acme", name: "api" }, { forge: "bitbucket", owner: "payco", name: "billing" }],
       inbox: { ...inboxWithPrs, repoCaps: [{ forge: "bitbucket", polled: 30, total: 45 }] },
     });
-    expect(await screen.findByText("payco/billing")).toBeInTheDocument();
+    expect((await screen.findAllByText("payco/billing")).length).toBeGreaterThan(0);
     expect(document.querySelectorAll('[data-prr="settings.repos.watched.forge"]')).toHaveLength(2);
     expect(screen.getByText("Bitbucket: 30 of 45 repos per cycle")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Remove acme/api" }));
@@ -181,7 +182,7 @@ describe("settings", () => {
     const { calls } = await open("repos", {
       watched: [{ owner: "acme", name: "api" }, { owner: "acme", name: "idle" }],
     });
-    expect(await screen.findByText("acme/idle")).toBeInTheDocument();
+    expect((await screen.findAllByText("acme/idle")).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Remove acme/api" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
     expect(calls.find((c) => c.method === "PUT")!.body).toEqual({ repos: [{ forge: "github", owner: "acme", name: "idle" }] });
@@ -199,7 +200,7 @@ describe("settings", () => {
     await open(tab);
     if (tab === "appearance") await screen.findByText("twitch");
     if (tab === "accounts") await screen.findByText("octo");
-    if (tab === "repos") await screen.findByText("acme/infra");
+    if (tab === "repos") await screen.findAllByText("acme/infra");
     expectAllHooked(document.querySelector('[data-prr="app.sidebar"]')!);
     expectAllHooked(document.querySelector('[data-prr="settings.content"]')!);
   });

@@ -358,6 +358,8 @@ pub(crate) async fn detail_of(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<P
     let result = cx.adapter.get_pr(&cx.pr).await;
     note_budget(st, cx);
     let mut d = result.map_err(forge_error)?;
+    // A new head makes the chat context dirs of this PR obsolete (decision 122).
+    crate::ai::chat::drop_outdated_contexts(&st.db, st.ai.runs_root(), key, &d.head_sha).await;
     // The UI gates features on these; the adapter of the PR's forge is the authority.
     d.caps = cx.adapter.caps();
     if d.my_last_review_sha.is_none() {

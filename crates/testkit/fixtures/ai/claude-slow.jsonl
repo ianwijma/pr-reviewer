@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","cwd":".","permissionMode":"dontAsk","tools":["Glob","Grep","Read"],"session_id":"{{SESSION}}"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Working slowly."}]}}

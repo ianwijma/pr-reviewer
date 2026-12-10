@@ -1,0 +1,1134 @@
+//! M5 WP9: the AI HTTP routes against the fake CLIs and a fake forge adapter, through
+//! the real router (`serve`). Build the fakes first: `cargo build -p prr-testkit`.
+//!
+//! The engines read `PRR_CLAUDE_BIN` / `PRR_CODEX_BIN` from the process env, so the
+//! tests serialize on one lock. Fake secrets are built by string concatenation.
+
+use std::net::SocketAddr;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use jiff::Timestamp;
+use prr_core::ai::EngineId;
+use prr_core::db::{Db, NewAccount};
+use prr_core::model::{
+    Author, CiState, FileDiff, FileStatus, Forge, Mergeable, MyState, PrDetail, PrRef, PrState,
+    PrSummary, RateBudget, ReviewDecision, Section, TokenTestResult, ViewedState,
+};
+use prr_core::secrets::{MemoryStore, SecretStore};
+use prr_forge::{
+    Caps, FileContent, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, Viewer,
+};
+use prr_server::{Asset, AssetSource, ServerConfig, serve};
+use reqwest::Client;
+use serde_json::{Value, json};
+use tokio::sync::{Mutex as AsyncMutex, MutexGuard};
+
+static LOCK: AsyncMutex<()> = AsyncMutex::const_new(());
+
+const SESSION: &str = "session-token-FAKE";
+const KEY: &str = "github:github.com/o/r#1";
+const CLAUDE_SESSION: &str = "11111111-1111-4111-8111-111111111111";
+
+/// Built by concatenation so no scanner sees a token in this source.
+fn fake_aws_key() -> String {
+    ["AKIA", "IOSFODNN7EXAMPLE"].concat()
+}
+
+fn patch() -> String {
+    format!(
+        "@@ -10,3 +10,4 @@\n a\n-b\n+c\n+let k = \"{}\";\n d\n",
+        fake_aws_key()
+    )
+}
+
+// ---- fake forge ----
+
+struct FakeAdapter {
+    head: Arc<Mutex<String>>,
+}
+
+#[async_trait]
+impl ForgeAdapter for FakeAdapter {
+    fn forge(&self) -> Forge {
+        Forge::Github
+    }
+    fn caps(&self) -> Caps {
+        Caps::default()
+    }
+    async fn viewer(&self) -> ForgeResult<Viewer> {
+        Err(ForgeError::Offline)
+    }
+    async fn test_token(&self) -> ForgeResult<TokenTestResult> {
+        Err(ForgeError::Offline)
+    }
+    async fn list_repos(&self) -> ForgeResult<Vec<prr_core::model::RepoGroup>> {
+        Ok(vec![])
+    }
+    async fn list_inbox(&self, _q: InboxQuery) -> ForgeResult<InboxPage> {
+        Err(ForgeError::Offline)
+    }
+    async fn get_pr(&self, pr: &PrRef) -> ForgeResult<PrDetail> {
+        let head = self.head.lock().unwrap().clone();
+        Ok(detail(pr, &head))
+    }
+    async fn list_files(&self, _pr: &PrRef, _head: &str) -> ForgeResult<Vec<FileDiff>> {
+        Ok(vec![FileDiff {
+            path: "src/lib.rs".into(),
+            old_path: None,
+            status: FileStatus::Modified,
+            additions: 2,
+            deletions: 1,
+            patch: Some(patch()),
+            binary: false,
+            truncated: false,
+            noise: None,
+            is_test: false,
+            viewed: ViewedState::Unviewed,
+            blob_sha: None,
+            lazy: false,
+            too_large: false,
+        }])
+    }
+    async fn compare(
+        &self,
+        _pr: &PrRef,
+        _from: &str,
+        _to: &str,
+    ) -> ForgeResult<(Vec<FileDiff>, String)> {
+        Err(ForgeError::Offline)
+    }
+    async fn set_viewed(
+        &self,
+        _pr: &PrRef,
+        _node: &str,
+        _path: &str,
+        _viewed: bool,
+    ) -> ForgeResult<ViewedState> {
+        Err(ForgeError::Offline)
+    }
+    fn budget(&self) -> Option<RateBudget> {
+        None
+    }
+    async fn get_file(&self, _pr: &PrRef, sha: &str, path: &str) -> ForgeResult<FileContent> {
+        let text: String = (1..=250).map(|i| format!("line {i}\n")).collect();
+        Ok(FileContent {
+            path: path.into(),
+            sha: sha.into(),
+            text: Some(text),
+            binary: false,
+            too_large: false,
+        })
+    }
+}
+
+fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
+    let now: Timestamp = "2026-12-01T10:00:00Z".parse().unwrap();
+    let summary = PrSummary {
+        pr_key: pr_ref.pr_key(),
+        pr_ref: pr_ref.clone(),
+        id: "1".into(),
+        url: "https://github.com/o/r/pull/1".into(),
+        repo: "o/r".into(),
+        title: "PR 1".into(),
+        author: Author {
+            login: "ann".into(),
+            is_bot: false,
+            avatar_url: None,
+            display_name: None,
+            id: None,
+        },
+        state: PrState::Open,
+        draft: false,
+        created_at: now,
+        updated_at: now,
+        head_sha: head.into(),
+        base_sha: "base".into(),
+        additions: 2,
+        deletions: 1,
+        files_count: 1,
+        comments_count: 0,
+        ci_state: CiState::None,
+        review_decision: ReviewDecision::None,
+        my_state: MyState::New,
+        labels: vec![],
+        sections: vec![Section::Watched],
+        local_tags: vec![],
+        done_until_sha: None,
+        snoozed_until: None,
+        snooze_until_update_at: None,
+    };
+    PrDetail {
+        node_id: "1".into(),
+        body: "A description.".into(),
+        head_ref: "feature".into(),
+        base_ref: "main".into(),
+        head_sha: head.into(),
+        base_sha: "base".into(),
+        mergeable: Mergeable::Unknown,
+        merge_state: "unknown".into(),
+        review_decision: None,
+        reviewers: vec![],
+        commits: vec![],
+        reviews: vec![],
+        comments: vec![],
+        threads: vec![],
+        checks: vec![],
+        linked_issues: vec![],
+        my_last_review_sha: None,
+        changed_files: 1,
+        url: summary.url.clone(),
+        viewer: "me".into(),
+        can_dismiss: false,
+        caps: Caps::default(),
+        task_count: 0,
+        tasks: vec![],
+        local_tags: vec![],
+        summary,
+    }
+}
+
+// ---- harness ----
+
+struct NoAssets;
+impl AssetSource for NoAssets {
+    fn get(&self, _path: &str) -> Option<Asset> {
+        None
+    }
+}
+
+/// `target/<profile>/<name>`, found above the test binary.
+fn fake_bin(name: &str) -> PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    exe.ancestors()
+        .skip(1)
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| {
+            panic!("{name} not found above {exe:?}: run `cargo build -p prr-testkit`")
+        })
+}
+
+/// A shell wrapper that runs `real` with the scenario (and the recording) baked in.
+fn wrapper(dir: &Path, name: &str, real: &Path, scenario: &str) {
+    let env = format!(
+        "PRR_FAKE_AI_SCENARIO='{scenario}' PRR_FAKE_AI_RECORD='{}'",
+        dir.join(format!("{name}.jsonl")).display(),
+    );
+    let path = dir.join(name);
+    std::fs::write(
+        &path,
+        format!("#!/bin/sh\n{env} exec '{}' \"$@\"\n", real.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+struct Hx {
+    addr: SocketAddr,
+    c: Client,
+    db: Db,
+    head: Arc<Mutex<String>>,
+    dir: tempfile::TempDir,
+    _guard: MutexGuard<'static, ()>,
+}
+
+fn enc(key: &str) -> String {
+    key.replace(':', "%3A")
+        .replace('/', "%2F")
+        .replace('#', "%23")
+}
+
+fn pr(path: &str) -> String {
+    format!("/api/prs/{}{path}", enc(KEY))
+}
+
+impl Hx {
+    async fn new(claude: &str, codex: &str) -> Hx {
+        let guard = LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        wrapper(&bin, "claude", &fake_bin("fake-claude"), claude);
+        wrapper(&bin, "codex", &fake_bin("fake-codex"), codex);
+        // SAFETY: every test holds LOCK while it touches the env, and the engines
+        // read it only from tasks this test started.
+        unsafe {
+            std::env::set_var("PRR_CLAUDE_BIN", bin.join("claude"));
+            std::env::set_var("PRR_CODEX_BIN", bin.join("codex"));
+        }
+        let db = Db::open_in_memory().await.unwrap();
+        let store = MemoryStore::new();
+        store.set("github-token", "tok").unwrap();
+        let account = db
+            .insert_account(NewAccount {
+                forge: "github".into(),
+                host: "github.com".into(),
+                login: "me".into(),
+                user_id: "1".into(),
+                token_kind: "classic".into(),
+                keychain_ref: "github-token".into(),
+                created_at: Timestamp::now(),
+            })
+            .await
+            .unwrap();
+        db.replace_watched_repos(
+            account,
+            vec![prr_core::db::NewWatchedRepo {
+                owner: "o".into(),
+                repo: "r".into(),
+                enabled: true,
+            }],
+        )
+        .await
+        .unwrap();
+        let head = Arc::new(Mutex::new("head-1".to_owned()));
+        let adapter: Arc<dyn ForgeAdapter> = Arc::new(FakeAdapter { head: head.clone() });
+        let mut cfg = ServerConfig::new(
+            0,
+            SESSION.into(),
+            Arc::new(NoAssets),
+            prr_core::paths::Paths::new(dir.path()),
+            db.clone(),
+        );
+        cfg.secrets = Some(Box::new(store));
+        cfg.adapters = Some(Arc::new(move |_forge, _secret| Ok(adapter.clone())));
+        cfg.cache_dir = Some(dir.path().join("cache"));
+        cfg.poll_interval = Duration::from_secs(3600);
+        let (addr, _h) = serve(cfg, std::future::pending()).await.unwrap();
+        Hx {
+            addr,
+            c: Client::new(),
+            db,
+            head,
+            dir,
+            _guard: guard,
+        }
+    }
+
+    fn set_head(&self, sha: &str) {
+        *self.head.lock().unwrap() = sha.to_owned();
+    }
+
+    fn req(&self, m: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        self.c
+            .request(m, format!("http://{}{path}", self.addr))
+            .header("cookie", format!("prr_session={SESSION}"))
+    }
+
+    async fn send(&self, rb: reqwest::RequestBuilder) -> (u16, Value) {
+        let r = rb.send().await.unwrap();
+        let status = r.status().as_u16();
+        let text = r.text().await.unwrap();
+        let v = if text.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap_or(Value::String(text))
+        };
+        (status, v)
+    }
+
+    async fn get(&self, path: &str) -> (u16, Value) {
+        self.send(self.req(reqwest::Method::GET, path)).await
+    }
+
+    async fn post(&self, path: &str, body: &Value) -> (u16, Value) {
+        self.send(self.req(reqwest::Method::POST, path).json(body))
+            .await
+    }
+
+    async fn put(&self, path: &str, body: &Value) -> (u16, Value) {
+        self.send(self.req(reqwest::Method::PUT, path).json(body))
+            .await
+    }
+
+    async fn delete(&self, path: &str) -> (u16, Value) {
+        self.send(self.req(reqwest::Method::DELETE, path)).await
+    }
+
+    /// Starts a review and waits until the job is done.
+    async fn review(&self, engine: &str, rerun: bool) -> i64 {
+        let (s, v) = self
+            .post(
+                "/api/ai/reviews",
+                &json!({
+                    "prKeys": [KEY], "engine": engine, "origin": "pr",
+                    "rerun": if rerun { json!([KEY]) } else { json!([]) },
+                }),
+            )
+            .await;
+        assert_eq!(s, 200, "{v}");
+        let id = v["queued"][0]["id"]
+            .as_i64()
+            .unwrap_or_else(|| panic!("{v}"));
+        self.wait_done(id).await;
+        id
+    }
+
+    async fn wait_done(&self, id: i64) {
+        for _ in 0..400 {
+            let (_, v) = self.get(&format!("/api/ai/jobs/{id}")).await;
+            match v["run"]["state"].as_str() {
+                Some("done") => return,
+                Some("failed" | "cancelled") => panic!("job {id} ended: {v}"),
+                _ => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        }
+        panic!("job {id} never finished");
+    }
+
+    async fn findings(&self) -> Vec<Value> {
+        let (s, v) = self.get(&pr("/findings")).await;
+        assert_eq!(s, 200, "{v}");
+        v.as_array().unwrap().clone()
+    }
+
+    async fn finding(&self, title: &str) -> Value {
+        self.findings()
+            .await
+            .into_iter()
+            .find(|f| f["title"] == title)
+            .unwrap_or_else(|| panic!("no finding {title}"))
+    }
+
+    fn records(&self, engine: &str) -> Vec<Value> {
+        let text =
+            std::fs::read_to_string(self.dir.path().join("bin").join(format!("{engine}.jsonl")))
+                .unwrap_or_default();
+        text.lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    /// Chat sessions of the PR.
+    async fn chat(&self) -> Vec<Value> {
+        let (s, v) = self.get(&pr("/chat")).await;
+        assert_eq!(s, 200, "{v}");
+        v["sessions"].as_array().unwrap().clone()
+    }
+
+    async fn session(&self, id: i64) -> Value {
+        self.chat()
+            .await
+            .into_iter()
+            .find(|s| s["session"]["id"] == id)
+            .unwrap_or_else(|| panic!("no session {id}"))
+    }
+
+    /// Sends a turn and waits until the answer is stored (`n` messages in the session).
+    async fn ask(&self, body: Value, n: usize) -> Value {
+        let (s, sent) = self.post(&pr("/chat"), &body).await;
+        assert_eq!(s, 200, "{sent}");
+        let id = sent["session"]["id"].as_i64().unwrap();
+        for _ in 0..400 {
+            let session = self.session(id).await;
+            if session["messages"].as_array().unwrap().len() >= n {
+                return session;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("session {id} never had {n} messages");
+    }
+
+    fn runs_root(&self) -> PathBuf {
+        self.dir.path().join("cache/prr/ai/runs")
+    }
+}
+
+// ---- tests ----
+
+#[tokio::test]
+async fn write_routes_keep_the_guard() {
+    let hx = Hx::new("ok", "ok").await;
+    let url = format!("http://{}/api/ai/queue/pause", hx.addr);
+    // No session cookie.
+    let r = hx.c.post(&url).json(&json!({})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    // A foreign Origin.
+    let r =
+        hx.c.post(&url)
+            .header("cookie", format!("prr_session={SESSION}"))
+            .header("origin", "http://evil.example")
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    // A foreign Host.
+    let r =
+        hx.c.post(&url)
+            .header("cookie", format!("prr_session={SESSION}"))
+            .header("host", "evil.example")
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    let (s, _) = hx.post("/api/ai/queue/pause", &json!({})).await;
+    assert_eq!(s, 200);
+    let (s, v) = hx.post("/api/ai/queue/resume", &json!({})).await;
+    assert_eq!((s, &v["pausedAll"]), (200, &json!(false)));
+}
+
+#[tokio::test]
+async fn engines_queue_and_settings() {
+    let hx = Hx::new("ok", "ok").await;
+    let (s, v) = hx.get("/api/ai/engines").await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["engines"].as_array().unwrap().len(), 2);
+    assert_eq!(v["engines"][0]["engine"], "claude-code");
+    assert_eq!(v["engines"][0]["detect"]["installed"], true);
+    assert_eq!(v["runsToday"], 0);
+    let (s, v) = hx.post("/api/ai/engines/refresh", &json!({})).await;
+    assert_eq!(s, 200, "{v}");
+
+    // Pause one engine, then resume it.
+    let (_, v) = hx
+        .post("/api/ai/queue/pause", &json!({ "engine": "codex" }))
+        .await;
+    let paused: Vec<(&str, bool)> = v["engines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["engine"].as_str().unwrap(),
+                e["paused"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(paused, [("claude-code", false), ("codex", true)]);
+    let (_, v) = hx
+        .post("/api/ai/queue/resume", &json!({ "engine": "codex" }))
+        .await;
+    assert_eq!(v["engines"][1]["paused"], false);
+
+    // Settings: defaults, a round trip, and a PUT without `ai` leaves it alone.
+    let (s, mut settings) = hx.get("/api/settings").await;
+    assert_eq!(s, 200, "{settings}");
+    assert_eq!(settings["ai"]["engine"], "claude-code");
+    assert_eq!(settings["ai"]["maxConcurrent"], 2);
+    assert_eq!(settings["ai"]["limits"]["reviewTurns"], 60);
+    settings["ai"] = json!({
+        "engine": "codex", "models": { "claudeCode": null, "codex": "gpt-6.2-mini" }, "maxConcurrent": 3,
+        "handOver": true, "claudeStrictMcp": false,
+        "limits": { "reviewTurns": 40, "reviewMinutes": 15, "chatTurns": 20, "chatMinutes": 5 },
+        "rules": { "github:o/r": { "enabled": true, "path": ".prr/rules.md" } },
+    });
+    let (s, saved) = hx.put("/api/settings", &settings).await;
+    assert_eq!(s, 200, "{saved}");
+    assert_eq!(saved["ai"], settings["ai"]);
+    let (_, again) = hx.get("/api/settings").await;
+    assert_eq!(again["ai"], settings["ai"]);
+    let mut without = again.clone();
+    without.as_object_mut().unwrap().remove("ai");
+    let (s, kept) = hx.put("/api/settings", &without).await;
+    assert_eq!(s, 200);
+    assert_eq!(kept["ai"], settings["ai"]);
+    settings["ai"]["maxConcurrent"] = json!(0);
+    let (s, _) = hx.put("/api/settings", &settings).await;
+    assert_eq!(s, 400);
+}
+
+#[tokio::test]
+async fn findings_accept_dismiss_reopen_summary() {
+    let hx = Hx::new("findings", "findings").await;
+    let (s, v) = hx.get(&pr("/summary")).await;
+    assert_eq!(
+        (s, &v["summary"], &v["outdated"]),
+        (200, &Value::Null, &json!(false))
+    );
+    let run = hx.review("claude-code", false).await;
+
+    // Jobs list and detail.
+    let (_, jobs) = hx.get("/api/ai/jobs?state=done").await;
+    assert_eq!(jobs.as_array().unwrap().len(), 1);
+    assert_eq!(jobs[0]["id"], run);
+    let (_, detail) = hx.get(&format!("/api/ai/jobs/{run}")).await;
+    assert_eq!(detail["run"]["engine"], "claude-code");
+    assert!(detail["maskedSecrets"].as_i64().unwrap() >= 1);
+    let (s, _) = hx.get("/api/ai/jobs/9999").await;
+    assert_eq!(s, 404);
+
+    // The list: three findings, none outdated, with the run's engine.
+    let list = hx.findings().await;
+    assert_eq!(list.len(), 3);
+    assert!(
+        list.iter()
+            .all(|f| f["status"] == "open" && f["outdated"] == false)
+    );
+    assert!(list.iter().all(|f| f["runEngine"] == "claude-code"));
+    let by_title = |t: &str| list.iter().find(|f| f["title"] == t).unwrap().clone();
+    assert_eq!(by_title("Unchecked index")["inDiff"], true);
+    assert_eq!(by_title("Caller ignores the new error")["inDiff"], false);
+    assert_eq!(by_title("Module lacks documentation")["anchor"], "file");
+
+    // Summary of the review.
+    let (_, v) = hx.get(&pr("/summary")).await;
+    assert!(v["summary"].as_str().unwrap().starts_with("Fake review"));
+    assert_eq!(v["concerns"].as_array().unwrap().len(), 2);
+    assert_eq!(v["outdated"], false);
+    assert_eq!(v["run"]["id"], run);
+
+    // Accept: a line draft with origin ai and the decision 134 body.
+    let id = by_title("Unchecked index")["id"].as_i64().unwrap();
+    let (s, v) = hx
+        .post(&format!("/api/findings/{id}/accept"), &json!({}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["outdated"], false);
+    assert_eq!(v["finding"]["status"], "accepted");
+    let draft = &v["draft"];
+    assert_eq!(draft["origin"], "ai");
+    assert_eq!(draft["subject"], "line");
+    assert_eq!(
+        (
+            draft["side"].as_str(),
+            draft["line"].as_i64(),
+            draft["startLine"].as_i64()
+        ),
+        (Some("right"), Some(12), Some(10))
+    );
+    assert_eq!(draft["headSha"], "head-1");
+    assert_eq!(draft["findingId"], id.to_string());
+    assert_eq!(
+        draft["body"],
+        "**Unchecked index**\n\nThe index is used before the length is checked.\n\n_correctness · high severity_"
+    );
+    assert_eq!(v["finding"]["draftId"], draft["id"]);
+    let draft_id = draft["id"].as_i64().unwrap();
+    // Accepting twice is a conflict.
+    let (s, _) = hx
+        .post(&format!("/api/findings/{id}/accept"), &json!({}))
+        .await;
+    assert_eq!(s, 409);
+
+    // Deleting the draft sets the finding back to open.
+    let (s, _) = hx.delete(&pr(&format!("/drafts/{draft_id}"))).await;
+    assert_eq!(s, 204);
+    let f = hx.finding("Unchecked index").await;
+    assert_eq!(f["status"], "open");
+    assert!(f.get("draftId").is_none_or(Value::is_null));
+
+    // A file finding becomes a file draft, with an edited body.
+    let file_id = by_title("Module lacks documentation")["id"]
+        .as_i64()
+        .unwrap();
+    let (s, v) = hx
+        .post(
+            &format!("/api/findings/{file_id}/accept"),
+            &json!({ "body": "my own words" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["draft"]["subject"], "file");
+    assert_eq!(v["draft"]["body"], "my own words");
+    assert!(v["draft"]["line"].is_null());
+
+    // Dismiss: `other` needs a note.
+    let (s, _) = hx
+        .post(
+            &format!("/api/findings/{id}/dismiss"),
+            &json!({ "reason": "other" }),
+        )
+        .await;
+    assert_eq!(s, 400);
+    let (s, _) = hx
+        .post(
+            &format!("/api/findings/{id}/dismiss"),
+            &json!({ "reason": "other", "note": "  " }),
+        )
+        .await;
+    assert_eq!(s, 400);
+    let (s, v) = hx
+        .post(
+            &format!("/api/findings/{id}/dismiss"),
+            &json!({ "reason": "other", "note": "fine here" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        (&v["status"], &v["dismissReason"], &v["dismissNote"]),
+        (&json!("dismissed"), &json!("other"), &json!("fine here"))
+    );
+    let (s, _) = hx
+        .post(
+            &format!("/api/findings/{id}/dismiss"),
+            &json!({ "reason": "duplicate" }),
+        )
+        .await;
+    assert_eq!(s, 409);
+    let (s, v) = hx
+        .post(&format!("/api/findings/{id}/reopen"), &json!({}))
+        .await;
+    assert_eq!((s, &v["status"]), (200, &json!("open")));
+    let (s, _) = hx
+        .post(&format!("/api/findings/{id}/reopen"), &json!({}))
+        .await;
+    assert_eq!(s, 409);
+    let (s, _) = hx
+        .post(
+            &format!("/api/findings/{id}/dismiss"),
+            &json!({ "reason": "not-real" }),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (s, _) = hx.post("/api/findings/9999/reopen", &json!({})).await;
+    assert_eq!(s, 404);
+
+    // A new head makes everything outdated; accepting still works and says so.
+    hx.set_head("head-2");
+    assert!(hx.findings().await.iter().all(|f| f["outdated"] == true));
+    let (_, v) = hx.get(&pr("/summary")).await;
+    assert_eq!(v["outdated"], true);
+    let other = by_title("Caller ignores the new error")["id"]
+        .as_i64()
+        .unwrap();
+    let (s, v) = hx
+        .post(&format!("/api/findings/{other}/accept"), &json!({}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["outdated"], true);
+    assert_eq!(v["draft"]["headSha"], "head-2");
+    assert_eq!(v["draft"]["origin"], "ai");
+    // Not in the diff: a file draft (GitHub rejects line comments there) that keeps the lines in the body.
+    assert_eq!(v["draft"]["subject"], "file");
+    assert!(v["draft"]["line"].is_null());
+    assert!(
+        v["draft"]["body"]
+            .as_str()
+            .unwrap()
+            .starts_with("Lines 200-201:\n\n**Caller ignores the new error**"),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn secrets_route_never_returns_values() {
+    let hx = Hx::new("ok", "ok").await;
+    let (s, v) = hx.get(&pr("/secrets")).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        v,
+        json!([{ "path": "src/lib.rs", "line": 12, "kind": "aws-access-key-id" }])
+    );
+    assert!(!v.to_string().contains(&fake_aws_key()));
+    // A repository that is not connected is not found.
+    let (s, _) = hx
+        .get("/api/prs/github%3Agithub.com%2Fo%2Fother%231/secrets")
+        .await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn chat_turns_resume_cost_switch_and_context_dir() {
+    let hx = Hx::new("ok", "ok").await;
+    // Turn 1: a new session, context built once.
+    let s1 = hx
+        .ask(
+            json!({ "text": "what does this do?", "engine": "claude-code" }),
+            2,
+        )
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+    let ctx = PathBuf::from(s1["session"]["contextDir"].as_str().unwrap());
+    assert!(ctx.join("pr/diff.patch").is_file());
+    assert!(
+        std::fs::read_to_string(ctx.join("pr/meta.json"))
+            .unwrap()
+            .contains("head-1")
+    );
+    assert_eq!(s1["session"]["engineSessionId"], CLAUDE_SESSION);
+    assert_eq!(s1["session"]["lastTotalCostUsd"], 0.01);
+    assert_eq!(s1["session"]["headSha"], "head-1");
+    let msgs = s1["messages"].as_array().unwrap();
+    assert_eq!(
+        (msgs[0]["role"].as_str(), msgs[1]["role"].as_str()),
+        (Some("user"), Some("assistant"))
+    );
+    assert_eq!(msgs[1]["content"], "Fake answer from fake-claude.");
+    assert!(!msgs[1]["tools"].as_array().unwrap().is_empty());
+
+    // Turn 2: resumes the engine session, reuses the context, cost is the delta.
+    let s2 = hx
+        .ask(
+            json!({ "sessionId": sid, "text": "and the tests?", "engine": "claude-code" }),
+            4,
+        )
+        .await;
+    assert_eq!(s2["session"]["contextDir"], s1["session"]["contextDir"]);
+    let rec = hx.records("claude");
+    let turns: Vec<&Value> = rec
+        .iter()
+        .filter(|r| r["stdin"].as_str().is_some_and(|s| !s.is_empty()))
+        .collect();
+    assert_eq!(turns.len(), 2);
+    let argv: Vec<&str> = turns[1]["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    assert!(argv.windows(2).any(|w| w == ["--resume", CLAUDE_SESSION]));
+    assert_eq!(turns[1]["stdin"], "and the tests?");
+    let (_, jobs) = hx.get(&format!("/api/ai/jobs?pr={}", enc(KEY))).await;
+    let mut costs: Vec<f64> = jobs
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|j| j["usage"]["costUsd"].as_f64().unwrap())
+        .collect();
+    costs.sort_by(f64::total_cmp);
+    // The fake reports a running total of 0.01 every turn: 0.01 first, no change after.
+    assert!(
+        (costs[0] - 0.0).abs() < 1e-9 && (costs[1] - 0.01).abs() < 1e-9,
+        "{costs:?}"
+    );
+
+    // Switching the engine starts a new session; the old one stays readable.
+    let s3 = hx
+        .ask(
+            json!({ "sessionId": sid, "text": "ask codex", "engine": "codex" }),
+            2,
+        )
+        .await;
+    let sid3 = s3["session"]["id"].as_i64().unwrap();
+    assert_ne!(sid3, sid);
+    assert_eq!(s3["session"]["engine"], "codex");
+    assert_ne!(s3["session"]["contextDir"], s1["session"]["contextDir"]);
+    assert_eq!(
+        hx.session(sid).await["messages"].as_array().unwrap().len(),
+        4
+    );
+    assert_eq!(hx.chat().await.len(), 2);
+
+    // A new PR head rebuilds the context of the session on its next turn.
+    hx.set_head("head-2");
+    let s4 = hx
+        .ask(
+            json!({ "sessionId": sid, "text": "and now?", "engine": "claude-code" }),
+            6,
+        )
+        .await;
+    assert_eq!(s4["session"]["headSha"], "head-2");
+    let ctx4 = PathBuf::from(s4["session"]["contextDir"].as_str().unwrap());
+    assert!(
+        std::fs::read_to_string(ctx4.join("pr/meta.json"))
+            .unwrap()
+            .contains("head-2")
+    );
+
+    // To draft: with a selection a line draft, without it the review summary.
+    let answer = s4["messages"][5]["id"].as_i64().unwrap();
+    let text = s4["messages"][5]["content"].as_str().unwrap().to_owned();
+    let (s, v) = hx
+        .post(
+            &format!("/api/chat/messages/{answer}/draft"),
+            &json!({ "selection": { "path": "src/lib.rs", "side": "right", "startLine": 10, "endLine": 12 } }),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let d = &v["draft"];
+    assert_eq!(
+        (
+            d["origin"].as_str(),
+            d["subject"].as_str(),
+            d["line"].as_i64(),
+            d["startLine"].as_i64()
+        ),
+        (Some("ai"), Some("line"), Some(12), Some(10))
+    );
+    assert_eq!(d["body"], text.as_str());
+    assert!(d["findingId"].is_null());
+    let (s, v) = hx
+        .post(&format!("/api/chat/messages/{answer}/draft"), &json!({}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["reviewDraft"]["summary"], text.as_str());
+    let (_, v) = hx
+        .post(&format!("/api/chat/messages/{answer}/draft"), &json!({}))
+        .await;
+    assert_eq!(v["reviewDraft"]["summary"], format!("{text}\n\n{text}"));
+    let (s, _) = hx.post("/api/chat/messages/99999/draft", &json!({})).await;
+    assert_eq!(s, 404);
+
+    // Clear: the session and its dir go, the runs stay.
+    let runs_before = hx
+        .db
+        .list_runs(Default::default(), 100, 0)
+        .await
+        .unwrap()
+        .len();
+    let (s, _) = hx.delete(&format!("/api/chat/{sid}")).await;
+    assert_eq!(s, 204);
+    assert!(!ctx4.exists());
+    assert_eq!(hx.chat().await.len(), 1);
+    assert_eq!(
+        hx.db
+            .list_runs(Default::default(), 100, 0)
+            .await
+            .unwrap()
+            .len(),
+        runs_before
+    );
+    let (s, _) = hx.delete(&format!("/api/chat/{sid}")).await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn idle_chat_context_dirs_are_swept_after_seven_days() {
+    let hx = Hx::new("ok", "ok").await;
+    let root = hx.runs_root();
+    let make = |n: i64| {
+        let ctx = root.join(n.to_string()).join("ctx");
+        std::fs::create_dir_all(&ctx).unwrap();
+        ctx.canonicalize().unwrap()
+    };
+    let old = Timestamp::now() - jiff::SignedDuration::from_hours(8 * 24);
+    let (stale, fresh) = (make(-901), make(-902));
+    for (ctx, at) in [(&stale, old), (&fresh, Timestamp::now())] {
+        let s = hx
+            .db
+            .create_chat_session(KEY, EngineId::ClaudeCode, None, "head-1", at)
+            .await
+            .unwrap();
+        hx.db
+            .set_chat_context_dir(s.id, Some(ctx.display().to_string()), "head-1", at)
+            .await
+            .unwrap();
+    }
+    let cutoff = Timestamp::now() - jiff::SignedDuration::from_hours(7 * 24);
+    let n = prr_server::ai::chat::sweep_before(&hx.db, &root, cutoff).await;
+    assert_eq!(n, 1);
+    assert!(!stale.exists() && !stale.parent().unwrap().exists());
+    assert!(fresh.exists());
+    let sessions = hx.chat().await;
+    assert_eq!(
+        sessions
+            .iter()
+            .filter(|s| s["session"]["contextDir"].is_null())
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn chat_context_dir_of_a_running_turn_survives_a_new_head() {
+    let hx = Hx::new("ok", "ok").await;
+    let s1 = hx
+        .ask(
+            json!({ "text": "what does this do?", "engine": "claude-code" }),
+            2,
+        )
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+    let ctx = PathBuf::from(s1["session"]["contextDir"].as_str().unwrap());
+    // A turn of this session is still queued.
+    let live = hx
+        .db
+        .insert_run(prr_core::ai::NewRun {
+            pr_key: KEY.into(),
+            head_sha: "head-1".into(),
+            engine: EngineId::ClaudeCode,
+            model: None,
+            kind: prr_core::ai::RunKind::Chat,
+            priority: 0,
+            chat_session_id: Some(sid),
+            retry_of: None,
+            handed_over_from: None,
+            now: Timestamp::now(),
+        })
+        .await
+        .unwrap();
+    hx.set_head("head-2");
+    let (s, _) = hx.get(&format!("/api/prs/{}", enc(KEY))).await;
+    assert_eq!(s, 200);
+    assert!(ctx.is_dir(), "dir of a live turn must stay");
+    assert!(!hx.session(sid).await["session"]["contextDir"].is_null());
+    // Once the turn ended, the next refresh deletes it.
+    hx.db
+        .set_run_cancelled(live.id, None, None, Timestamp::now())
+        .await
+        .unwrap();
+    let (s, _) = hx.get(&format!("/api/prs/{}", enc(KEY))).await;
+    assert_eq!(s, 200);
+    assert!(!ctx.exists());
+    assert!(hx.session(sid).await["session"]["contextDir"].is_null());
+}
+
+#[tokio::test]
+async fn chat_context_dir_is_deleted_when_the_pr_gets_a_new_head() {
+    let hx = Hx::new("ok", "ok").await;
+    let s1 = hx
+        .ask(
+            json!({ "text": "what does this do?", "engine": "claude-code" }),
+            2,
+        )
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+    let ctx = PathBuf::from(s1["session"]["contextDir"].as_str().unwrap());
+    assert!(ctx.is_dir());
+    // The next PR refresh at another head removes the dir and the row's path, not the chat.
+    hx.set_head("head-2");
+    let (s, _) = hx.get(&format!("/api/prs/{}", enc(KEY))).await;
+    assert_eq!(s, 200);
+    assert!(!ctx.exists() && !ctx.parent().unwrap().exists());
+    let s2 = hx.session(sid).await;
+    assert!(s2["session"]["contextDir"].is_null());
+    assert_eq!(s2["messages"].as_array().unwrap().len(), 2);
+    // The next turn builds a context for the new head.
+    let s3 = hx
+        .ask(
+            json!({ "sessionId": sid, "text": "and now?", "engine": "claude-code" }),
+            4,
+        )
+        .await;
+    let ctx3 = PathBuf::from(s3["session"]["contextDir"].as_str().unwrap());
+    assert!(ctx3.join("pr/diff.patch").is_file());
+    assert_eq!(s3["session"]["headSha"], "head-2");
+}
+
+#[tokio::test]
+async fn rerun_at_the_same_head_hides_earlier_open_findings() {
+    let hx = Hx::new("findings", "findings").await;
+    hx.review("claude-code", false).await;
+    let first = hx.findings().await;
+    assert_eq!(first.len(), 3);
+    let id_of = |t: &str| {
+        first.iter().find(|f| f["title"] == t).unwrap()["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let (s, _) = hx
+        .post(
+            &format!("/api/findings/{}/accept", id_of("Unchecked index")),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (s, _) = hx
+        .post(
+            &format!(
+                "/api/findings/{}/dismiss",
+                id_of("Module lacks documentation")
+            ),
+            &json!({ "reason": "duplicate" }),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let run2 = hx.review("claude-code", true).await;
+    let list = hx.findings().await;
+    let old: Vec<_> = list.iter().filter(|f| f["runId"] != run2).collect();
+    let new: Vec<_> = list.iter().filter(|f| f["runId"] == run2).collect();
+    assert_eq!(new.len(), 3);
+    // Of the first run only the accepted and the dismissed finding stay.
+    let mut statuses: Vec<_> = old.iter().map(|f| f["status"].as_str().unwrap()).collect();
+    statuses.sort_unstable();
+    assert_eq!(statuses, ["accepted", "dismissed"]);
+}
+
+#[tokio::test]
+async fn accepting_an_outdated_in_diff_finding_makes_a_file_draft() {
+    let hx = Hx::new("findings", "findings").await;
+    hx.review("claude-code", false).await;
+    hx.set_head("head-2");
+    let f = hx.finding("Unchecked index").await;
+    assert_eq!(
+        (f["outdated"].as_bool(), f["inDiff"].as_bool()),
+        (Some(true), Some(true))
+    );
+    let (s, v) = hx
+        .post(
+            &format!("/api/findings/{}/accept", f["id"].as_i64().unwrap()),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["outdated"], true);
+    assert_eq!(v["draft"]["subject"], "file");
+    assert!(v["draft"]["line"].is_null());
+    assert!(
+        v["draft"]["body"]
+            .as_str()
+            .unwrap()
+            .starts_with("Lines 10-12:\n\n**Unchecked index**"),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn schema_retry_end_to_end_for_both_engines() {
+    let hx = Hx::new("invalid-then-fixed", "invalid-then-fixed").await;
+    hx.review("claude-code", false).await;
+    assert_eq!(hx.findings().await.len(), 3);
+    hx.review("codex", true).await;
+    // The rerun at the same head hides the first run's open findings (decision 135).
+    assert_eq!(hx.findings().await.len(), 3);
+    for engine in ["claude", "codex"] {
+        let rec = hx.records(engine);
+        let runs: Vec<&Value> = rec
+            .iter()
+            .filter(|r| r["stdin"].as_str().is_some_and(|s| !s.is_empty()))
+            .collect();
+        assert_eq!(runs.len(), 2, "{engine}");
+        let second = runs[1]["stdin"].as_str().unwrap();
+        assert!(
+            second.contains("did not match the schema"),
+            "{engine}: {second}"
+        );
+        let argv: Vec<&str> = runs[1]["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        if engine == "claude" {
+            assert!(argv.contains(&"--resume"));
+        } else {
+            assert_eq!(argv[..2], ["exec", "resume"]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn start_validates_and_skips() {
+    let hx = Hx::new("findings", "findings").await;
+    let (s, _) = hx
+        .post(
+            "/api/ai/reviews",
+            &json!({ "prKeys": [], "engine": "claude-code", "origin": "pr" }),
+        )
+        .await;
+    assert_eq!(s, 400);
+    let (s, _) = hx
+        .post(
+            "/api/ai/reviews",
+            &json!({ "prKeys": ["nope"], "engine": "claude-code", "origin": "pr" }),
+        )
+        .await;
+    assert_eq!(s, 400);
+    let (s, _) = hx
+        .post(
+            "/api/ai/reviews",
+            &json!({ "prKeys": [KEY], "engine": "claude-code", "origin": "pr", "model": "--bad" }),
+        )
+        .await;
+    assert_eq!(s, 400);
+    hx.review("claude-code", false).await;
+    let (s, v) = hx
+        .post(
+            "/api/ai/reviews",
+            &json!({ "prKeys": [KEY], "engine": "claude-code", "origin": "list" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["skipped"][0]["reason"], "already-reviewed");
+    // Cancel and retry of finished jobs: conflicts.
+    let (s, _) = hx.post("/api/ai/jobs/1/cancel", &json!({})).await;
+    assert_eq!(s, 409);
+    let (s, _) = hx.post("/api/ai/jobs/1/retry", &json!({})).await;
+    assert_eq!(s, 409);
+}

@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","cwd":".","permissionMode":"dontAsk","tools":["Glob","Grep","Read"],"session_id":"{{SESSION}}"}
+{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":4070908800,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":1.0,"resetsAt":4070908800,"status":"rejected"}}}}
+{"type":"result","subtype":"success","is_error":true,"num_turns":1,"result":"You've hit your session limit · resets 9:20pm (Europe/Amsterdam)","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"permission_denials":[],"terminal_reason":"completed","session_id":"{{SESSION}}"}
