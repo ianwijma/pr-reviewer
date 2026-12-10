@@ -9,9 +9,9 @@ use serde_json::Value;
 use ts_rs::TS;
 
 /// Which CLI runs a job.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+/// The TS type comes from `prr-core` (single source, same serde).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[ts(export)]
 pub enum EngineId {
     ClaudeCode,
     Codex,
@@ -44,9 +44,9 @@ pub enum JobKind {
 }
 
 /// Why a job failed. Stored as text, checked in Rust (decision 109).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+/// The TS type comes from `prr-core` (single source, same serde).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum ErrorKind {
     Limit,
     Auth,

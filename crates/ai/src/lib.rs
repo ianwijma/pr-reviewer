@@ -5,10 +5,14 @@ use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 use tokio_util::sync::CancellationToken;
 
+pub mod claude;
+pub mod codex;
 pub mod detect;
 pub mod models;
 pub mod process;
+pub mod schema;
 pub mod types;
+pub mod validate;
 
 // Engine slots, filled by later work packages:
 // pub mod claude; // WP2
