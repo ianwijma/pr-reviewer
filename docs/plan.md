@@ -849,8 +849,8 @@ Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 6
 | M2 | GitHub PR read | Review screen: diff, file tree, native viewed, threads, checks, hide noise, interdiff | M | Done ([PR #6](https://github.com/ianwijma/pr-reviewer/pull/6)) |
 | M3 | GitHub write | Comments, replies, resolve, suggestions, draft batch, submit review, single-PR merge, close, disclosure note, audit log. Diff: expand context and full-file view (decision 88), hunk separator row and the blank space above the first diff line (decision 89) | M | Done (2026-12-09, [PR #9](https://github.com/ianwijma/pr-reviewer/pull/9)) |
 | M4 | Bitbucket parity | BB auth, fan-out sync with budget, review screen, all BB actions, local viewed / tags / draft batch, tasks | L | Done (2026-12-09, [PR #11](https://github.com/ianwijma/pr-reviewer/pull/11)) |
-| M5 | AI engines | Claude + Codex engines, API-only context, user-started AI review (selected or all in list), engine selector, findings in diff, accept/dismiss, chat, jobs panel | L | Next |
-| M6 | Speed features | Risk score and risk-ranked inbox order (replaces newest-first, decision 54), next-reviewable queue, guided order (done/snooze already in M1, decision 71), verify pass, review-summary draft | M | Later |
+| M5 | AI engines | Claude + Codex engines, API-only context, user-started AI review (selected or all in list), engine selector, findings in diff, accept/dismiss, chat, jobs panel | L | Done (2026-12-10, [PR #13](https://github.com/ianwijma/pr-reviewer/pull/13)) |
+| M6 | Speed features | Risk score and risk-ranked inbox order (replaces newest-first, decision 54), next-reviewable queue, guided order (done/snooze already in M1, decision 71), verify pass, review-summary draft | M | Next |
 | M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L | Later |
 | M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M | Later |
 | M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M | Later |
