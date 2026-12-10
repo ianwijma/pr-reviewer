@@ -10,13 +10,15 @@ import type { ReviewVerdict } from "../../generated/ReviewVerdict";
 import type { SubmitResult } from "../../generated/SubmitResult";
 import { useScope } from "../../keys/KeysProvider";
 import { ForgeLogo, forgeName } from "../inbox/ForgeLogo";
-import { LaterButton } from "./parts";
+import { useDraftReviewText, useJob } from "../../api/ai";
+import { useAiEngineChoice } from "../../api/aiChoice";
 import {
   asVerdict,
   draftLocation,
   firstLine,
   isFailed,
   isTyping,
+  mergeDraftText,
   noteText,
   OWN_PR_TIP,
   sequence,
@@ -171,6 +173,38 @@ function SubmitForm({
     [],
   );
 
+  // ---- Draft with AI (M6 A8) ------------------------------------------------------------------
+  const choice = useAiEngineChoice();
+  const draftStart = useDraftReviewText(prKey);
+  const [draftRun, setDraftRun] = useState<number | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const draftJob = useJob(draftRun);
+  const drafting = draftStart.isPending || draftRun !== null;
+  const draftProblem = choice.problem;
+  const startDraft = () => {
+    if (drafting || draftProblem) return;
+    setDraftError(null);
+    draftStart.mutate(verdict, {
+      onSuccess: (r) => setDraftRun(r.runId),
+      onError: (e) => setDraftError(e instanceof Error ? e.message : "Could not start the draft"),
+    });
+  };
+  const run = draftJob.data?.run;
+  useEffect(() => {
+    if (draftRun === null || !run || run.id !== draftRun) return;
+    if (run.state === "done") {
+      // Read the box as it is now: the reviewer may have typed while the run went.
+      setSummary(mergeDraftText(latest.current.summary, run.summary ?? ""));
+      touch();
+      setDraftRun(null);
+    } else if (run.state === "failed" || run.state === "cancelled") {
+      setDraftError(run.error ?? "The draft was cancelled");
+      setDraftRun(null);
+    }
+    // `touch` only reads refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, draftRun]);
+
   const chooseVerdict = (v: ReviewVerdict) => {
     if (own && v !== "comment") return;
     setVerdict(v);
@@ -285,6 +319,10 @@ function SubmitForm({
           selectedCount={selected.length}
           forge={where}
           seq={seq}
+          drafting={drafting}
+          draftProblem={draftProblem}
+          draftError={draftError}
+          onDraftAi={startDraft}
         />
       ) : (
         <ProgressBody
@@ -377,7 +415,17 @@ function FormBody({
   selectedCount,
   forge,
   seq,
+  drafting,
+  draftProblem,
+  draftError,
+  onDraftAi,
 }: {
+  /** A draft-text run is queued or running. */
+  drafting: boolean;
+  /** Why the saved engine cannot run, or null. */
+  draftProblem: string | null;
+  draftError: string | null;
+  onDraftAi: () => void;
   forge: string;
   /** No atomic review: the steps are posted one by one (Bitbucket). */
   seq: boolean;
@@ -428,7 +476,22 @@ function FormBody({
         <div className="lbl" data-prr="confirm.summary.label">
           <span data-prr="confirm.summary.label.text">Summary</span>
           <span className="spacer" style={{ flex: 1 }} data-prr="confirm.summary.label.spacer" />
-          <LaterButton prr="confirm.summary.draft-ai" variant="ai" title="AI comes in a later version">Draft with AI</LaterButton>
+          <button
+            type="button"
+            className="btn sm ai"
+            data-ui="button"
+            data-variant="ai"
+            data-size="sm"
+            data-state={drafting ? "drafting" : "idle"}
+            disabled={drafting || draftProblem !== null}
+            data-disabled={drafting || draftProblem !== null ? "" : undefined}
+            aria-busy={drafting || undefined}
+            title={draftProblem ?? "Write a summary from your drafts and accepted findings"}
+            onClick={onDraftAi}
+            data-prr="confirm.summary.draft-ai"
+          >
+            {drafting ? "Drafting…" : "Draft with AI"}
+          </button>
         </div>
         <div className="box" data-ui="field" style={{ padding: 0 }} data-prr="confirm.summary.input">
           <textarea
@@ -444,6 +507,11 @@ function FormBody({
             <div className="disclosure" style={{ padding: "0 10px 6px" }} data-prr="confirm.summary.input.disclosure">{note}</div>
           )}
         </div>
+        {draftError && (
+          <div role="alert" style={{ fontSize: 12, padding: "6px 10px", marginTop: 6 }} data-ui="notice" data-tone="bad" data-prr="confirm.summary.error">
+            {draftError}
+          </div>
+        )}
       </div>
 
       <div data-prr="confirm.drafts">

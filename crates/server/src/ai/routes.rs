@@ -46,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/prs/{key}/findings", get(list_findings))
         .route("/api/prs/{key}/summary", get(summary))
         .route("/api/prs/{key}/secrets", get(pr_secrets))
+        .route("/api/prs/{key}/review-draft/ai", post(draft_review_text))
         .route("/api/findings/{id}/accept", post(accept))
         .route("/api/findings/{id}/dismiss", post(dismiss))
         .route("/api/findings/{id}/reopen", post(reopen))
@@ -137,6 +138,45 @@ async fn start_reviews(
         .await
         .map_err(ai_error)?;
     Ok(Json(out))
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DraftTextRequest {
+    /// `comment`, `approve` or `requestChanges`.
+    pub verdict: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DraftTextStarted {
+    #[ts(type = "number")]
+    pub run_id: i64,
+}
+
+/// Starts the "Draft with AI" run for the review summary (M6 spec section 7).
+async fn draft_review_text(
+    State(st): State<AppState>,
+    Path(key): Path<String>,
+    Json(req): Json<DraftTextRequest>,
+) -> ApiResult<Json<DraftTextStarted>> {
+    if parse_pr_key(&key).is_none() {
+        return Err(ApiError::bad_request("invalid pull request key"));
+    }
+    if !matches!(
+        req.verdict.as_str(),
+        "comment" | "approve" | "requestChanges"
+    ) {
+        return Err(ApiError::bad_request("unknown verdict"));
+    }
+    let run = st
+        .ai
+        .start_draft_text(&key, &req.verdict)
+        .await
+        .map_err(ai_error)?;
+    Ok(Json(DraftTextStarted { run_id: run.id }))
 }
 
 #[derive(Debug, Deserialize)]

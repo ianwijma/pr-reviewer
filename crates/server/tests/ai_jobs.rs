@@ -1319,3 +1319,65 @@ async fn verify_retry_keeps_its_kind() {
     hx.ai.resume(None);
     hx.wait_state(again.id, RunState::Done).await;
 }
+
+// ---- draft text (M6) ----
+
+#[tokio::test]
+async fn draft_text_stores_the_summary_on_the_run() {
+    use prr_core::write::{DraftOrigin, DraftSubject, NewDraft};
+    let hx = Hx::new("findings", "findings").await;
+    hx.db
+        .insert_draft(NewDraft {
+            pr_key: key(1),
+            subject: DraftSubject::Line,
+            path: "src/lib.rs".into(),
+            side: None,
+            line: Some(3),
+            start_line: None,
+            start_side: None,
+            body: "please rename this".into(),
+            origin: DraftOrigin::Human,
+            finding_id: None,
+            head_sha: head(1),
+            now: Timestamp::now(),
+        })
+        .await
+        .unwrap();
+    let run = hx
+        .ai
+        .start_draft_text(&key(1), "requestChanges")
+        .await
+        .unwrap();
+    assert_eq!(run.kind, RunKind::DraftText);
+    assert_eq!(run.priority, Origin::Pr.priority());
+    assert_eq!(run.engine, EngineId::ClaudeCode);
+    hx.wait_state(run.id, RunState::Done).await;
+
+    let done = hx.db.get_run(run.id).await.unwrap().unwrap();
+    assert_eq!(
+        done.summary.as_deref(),
+        Some("Fake summary: 1 comment(s), 0 accepted finding(s).")
+    );
+    let files: Vec<String> = done
+        .context_files
+        .unwrap()
+        .into_iter()
+        .map(|f| f.path)
+        .collect();
+    assert_eq!(files, ["pr/meta.json", "drafts.json"]);
+    // The context dir is gone, no verify run follows, and the prompt carries the verdict.
+    assert!(!hx.run_dir(run.id).exists());
+    assert!(hx.verify_runs().await.is_empty());
+    let rec = hx.records("claude");
+    let stdin = rec[rec.len() - 1]["stdin"].as_str().unwrap();
+    assert!(stdin.contains("verdict is `requestChanges`"));
+    // Not a review: it does not count as one, and it cannot be retried.
+    assert!(
+        hx.db
+            .latest_done_review(&key(1), &head(1))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(hx.ai.retry(run.id).await.is_err());
+}

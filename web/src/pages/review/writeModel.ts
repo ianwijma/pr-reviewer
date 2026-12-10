@@ -23,6 +23,16 @@ export const firstLine = (body: string): string => body.split("\n").find((l) => 
 export const noteText = (note: string | undefined): string =>
   (note ?? "_Posted with prr · AI-assisted review_").replace(/^_+|_+$/g, "");
 
+/**
+ * Draft with AI (M6 A8): the text fills an empty summary box, or goes after a blank line when the box
+ * has text. It never overwrites what the reviewer wrote (like decision 123).
+ */
+export function mergeDraftText(current: string, text: string): string {
+  const add = text.trim();
+  if (current.trim() === "") return add;
+  return `${current.trimEnd()}\n\n${add}`;
+}
+
 /** GitHub refuses approving or requesting changes on your own pull request. */
 export const viewerIsAuthor = (d: PrDetail): boolean => d.summary.author.login === d.viewer;
 

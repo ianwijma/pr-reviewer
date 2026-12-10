@@ -7,7 +7,12 @@ import type { PrSummary } from "../../generated/PrSummary";
 import type { RunKind } from "../../generated/RunKind";
 import type { RunState } from "../../generated/RunState";
 
-export const KIND_LABEL: Record<RunKind, string> = { review: "Review", chat: "Chat", verify: "Verify" };
+export const KIND_LABEL: Record<RunKind, string> = {
+  review: "Review",
+  chat: "Chat",
+  verify: "Verify",
+  "draft-text": "Draft text",
+};
 
 export const STATE_LABEL: Record<RunState, string> = {
   queued: "Queued",

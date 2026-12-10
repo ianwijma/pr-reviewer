@@ -22,14 +22,15 @@ use jiff::{Timestamp, Zoned};
 use prr_ai::claude::ClaudeEngine;
 use prr_ai::codex::CodexEngine;
 use prr_ai::schema::{
-    PromptMeta, RawVerdict, ReviewOutput, VerifyOutput, fix_json_message, review_prompt,
-    review_schema, verify_prompt, verify_schema,
+    DraftSummaryOutput, PromptMeta, RawVerdict, ReviewOutput, VerifyOutput, draft_summary_prompt,
+    draft_summary_schema, fix_json_message, review_prompt, review_schema, verify_prompt,
+    verify_schema,
 };
 use prr_ai::validate::{self, PrFile, PrFiles};
 use prr_ai::{Detect, Engine, EngineEvent, EngineJob, JobKind, ModelOption, Usage};
 use prr_core::ai::{
-    AiFinding, AiJobSummary, AiRun, Anchor, Category, EngineId, ErrorKind, NewFinding, NewRun,
-    RunDone, RunFailure, RunKind, RunState, RunUsage, Severity, Verdict,
+    AiFinding, AiJobSummary, AiRun, Anchor, Category, EngineId, ErrorKind, FindingStatus,
+    NewFinding, NewRun, RunDone, RunFailure, RunKind, RunState, RunUsage, Severity, Verdict,
 };
 use prr_core::db::Db;
 use prr_core::model::{BannerKind, PrDetail, PrRef, ServerEvent};
@@ -358,6 +359,8 @@ struct State {
     pauses: Pauses,
     tokens: HashMap<i64, CancellationToken>,
     chats: HashMap<i64, ChatEntry>,
+    /// Verdict a queued or running draft-text run writes for (not stored in the row).
+    draft_verdicts: HashMap<i64, String>,
     logs: HashMap<i64, RunLog>,
     log_order: VecDeque<i64>,
     banners: Vec<AiBanner>,
@@ -936,6 +939,7 @@ impl AiCtx {
                 let chat = {
                     let mut s = self.st();
                     s.queue.remove(id);
+                    s.draft_verdicts.remove(&id);
                     s.chats.remove(&id)
                 };
                 self.db
@@ -989,6 +993,11 @@ impl AiCtx {
         if !matches!(old.state, RunState::Failed | RunState::Cancelled) {
             return Err(AiError::Invalid(
                 "only failed or cancelled jobs can be retried".into(),
+            ));
+        }
+        if old.kind == RunKind::DraftText {
+            return Err(AiError::Invalid(
+                "a drafted summary is retried with the Draft with AI button".into(),
             ));
         }
         if old.kind == RunKind::Chat {
@@ -1190,6 +1199,39 @@ impl AiCtx {
         })
     }
 
+    /// Queues a run that drafts the review summary for `verdict` (M6 spec section 7):
+    /// the saved engine and model, the "open PR" priority. The text arrives in the
+    /// run's `summary`.
+    pub async fn start_draft_text(
+        self: &Arc<Self>,
+        pr_key: &str,
+        verdict: &str,
+    ) -> Result<AiRun, AiError> {
+        let head = self.loader.load(pr_key).await?.detail.head_sha;
+        let settings = self.settings().await;
+        let run = self
+            .db
+            .insert_run(NewRun {
+                pr_key: pr_key.to_owned(),
+                head_sha: head,
+                engine: settings.engine,
+                model: default_model(&settings, settings.engine),
+                kind: RunKind::DraftText,
+                priority: Origin::Pr.priority(),
+                chat_session_id: None,
+                retry_of: None,
+                handed_over_from: None,
+                now: Timestamp::now(),
+            })
+            .await
+            .map_err(internal)?;
+        self.st().draft_verdicts.insert(run.id, verdict.to_owned());
+        self.admit(&run);
+        self.emit(ServerEvent::AiEngines);
+        self.kick();
+        Ok(run)
+    }
+
     // ---- pipeline ----
 
     async fn execute(self: Arc<Self>, entry: Entry, token: CancellationToken) {
@@ -1226,8 +1268,12 @@ impl AiCtx {
             RunKind::Review => self.run_review(&run, &token).await,
             RunKind::Chat => self.run_chat(&run, &token).await,
             RunKind::Verify => self.run_verify(&run, &token).await,
+            RunKind::DraftText => self.run_draft_text(&run, &token).await,
         };
-        if matches!(run.kind, RunKind::Review | RunKind::Verify) {
+        if matches!(
+            run.kind,
+            RunKind::Review | RunKind::Verify | RunKind::DraftText
+        ) {
             // The context is for this run only (spec 6).
             let _ = context::delete(&context::run_dir(&self.runs_root, id));
         }
@@ -1338,6 +1384,9 @@ impl AiCtx {
             // handed-over job back in line on the other engine.
             let mut s = self.st();
             s.tokens.remove(&id);
+            if handed_to.is_none() {
+                s.draft_verdicts.remove(&id);
+            }
             if let Some(other) = handed_to {
                 s.queue.finish(id);
                 s.queue.push(id, other, run.priority);
@@ -1908,6 +1957,90 @@ impl AiCtx {
             usage,
             session_id: session,
             summary: None,
+            chat: None,
+        }
+    }
+
+    // ---- draft text ----
+
+    /// Writes the review summary text from the reviewer's drafts and accepted findings.
+    /// The text is stored as is in `ai_run.summary`.
+    async fn run_draft_text(self: &Arc<Self>, run: &AiRun, token: &CancellationToken) -> Outcome {
+        let id = run.id;
+        let settings = self.settings().await;
+        let fail = |m: String| Outcome::Failed(Failure::new(ErrorKind::Process, m));
+        let Some(verdict) = self.st().draft_verdicts.get(&id).cloned() else {
+            return fail("the verdict of this job is lost; start it again".into());
+        };
+        let loaded = match self.loader.load(&run.pr_key).await {
+            Ok(l) => l,
+            Err(e) => return fail(format!("could not load the pull request: {e}")),
+        };
+        let drafts = match self.db.list_drafts(&run.pr_key).await {
+            Ok(d) => d,
+            Err(e) => return fail(format!("could not read the drafts: {e}")),
+        };
+        let accepted: Vec<AiFinding> = match self.db.list_findings(&run.pr_key).await {
+            Ok(all) => all
+                .into_iter()
+                .filter(|f| f.status == FindingStatus::Accepted)
+                .collect(),
+            Err(e) => return fail(format!("could not read the findings: {e}")),
+        };
+        let pr = ContextPr::from(&loaded.detail);
+        let report = match context::build_draft(&self.runs_root, id, &pr, &drafts, &accepted) {
+            Ok(r) => r,
+            Err(e) => return fail(format!("could not build the context: {e:#}")),
+        };
+        self.st().log_mut(id).masked += report.masked_total;
+        for note in &report.notes {
+            self.log(id, note.clone());
+        }
+        let _ = self
+            .db
+            .set_run_context_files(id, report.files.clone())
+            .await;
+        if token.is_cancelled() {
+            return Outcome::Cancelled;
+        }
+
+        let job = EngineJob {
+            kind: JobKind::DraftText,
+            workdir: report.ctx_dir.clone(),
+            private_dir: report.private_dir.clone(),
+            prompt: draft_summary_prompt(&prompt_meta(&pr, false), &verdict),
+            output_schema: Some(draft_summary_schema()),
+            model: run.model.clone(),
+            max_turns: settings.limits.review_turns,
+            timeout: Duration::from_secs(u64::from(settings.limits.review_minutes) * 60),
+            strict_mcp: settings.claude_strict_mcp,
+            resume_session: None,
+        };
+        let engine = self.engine(run.engine);
+        let (output, usage, session) = match self
+            .structured::<DraftSummaryOutput>(run, &engine, job, token)
+            .await
+        {
+            Ok(r) => r,
+            Err(o) => return o,
+        };
+        if token.is_cancelled() {
+            return Outcome::Cancelled;
+        }
+        let text = output.summary.trim();
+        if text.is_empty() {
+            return Outcome::Failed(Failure {
+                kind: ErrorKind::InvalidOutput,
+                message: "the engine returned an empty summary".into(),
+                usage,
+                session_id: session,
+                resets_at: None,
+            });
+        }
+        Outcome::Done {
+            usage,
+            session_id: session,
+            summary: Some(text.to_owned()),
             chat: None,
         }
     }

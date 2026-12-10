@@ -26,6 +26,7 @@ use prr_core::ai::{AiFinding, ContextFile};
 use prr_core::model::{FileDiff, FileStatus, PrDetail, PrRef};
 use prr_core::review::DiffSide;
 use prr_core::settings::AiRepoRules;
+use prr_core::write::Draft;
 use prr_forge::ForgeAdapter;
 use serde_json::json;
 
@@ -149,6 +150,75 @@ pub fn write_findings(ctx_dir: &Path, findings: &[AiFinding]) -> Result<ContextF
         bytes: i64::try_from(text.len()).unwrap_or(i64::MAX),
         side: "findings".to_owned(),
         masked: hits,
+    })
+}
+
+/// Context of a draft-text run (M6 spec section 7): `pr/meta.json` and `drafts.json`
+/// only, no PR files and no forge calls. `drafts.json` is
+/// `{ comments: [{ path, line, body, origin }], findings: [{ title, path, line, severity }] }`.
+/// Both lists come from untrusted PR content, so every text goes through the secrets scanner.
+pub fn build_draft(
+    runs_root: &Path,
+    run_id: i64,
+    pr: &ContextPr,
+    drafts: &[Draft],
+    accepted: &[AiFinding],
+) -> Result<ContextReport> {
+    let (ctx_dir, private_dir) = create_dirs(runs_root, run_id)?;
+    let mut b = Builder {
+        ctx: ctx_dir.clone(),
+        files: Vec::new(),
+        notes: Vec::new(),
+        masked_total: 0,
+        calls: 0,
+    };
+    let meta = b.meta(pr);
+    b.write("pr/meta.json", "meta", &meta.0, &meta.1)?;
+
+    let mut hits = Vec::new();
+    let mut m = |s: &str| {
+        let (out, h) = secrets::mask(s);
+        hits.extend(h);
+        out
+    };
+    let comments: Vec<_> = drafts
+        .iter()
+        .map(|d| {
+            json!({
+                "path": m(&d.path),
+                "line": d.line,
+                "body": m(&d.body),
+                "origin": d.origin,
+            })
+        })
+        .collect();
+    let findings: Vec<_> = accepted
+        .iter()
+        .map(|f| {
+            json!({
+                "title": m(&f.title),
+                "path": m(&f.path),
+                "line": f.start_line,
+                "severity": f.severity,
+            })
+        })
+        .collect();
+    let text = serde_json::to_string_pretty(&json!({
+        "untrusted": true,
+        "comments": comments,
+        "findings": findings,
+    }))?;
+    b.write("drafts.json", "drafts", &text, &hits)?;
+
+    Ok(ContextReport {
+        rules_changed: false,
+        ctx_dir,
+        private_dir,
+        files: b.files,
+        notes: b.notes,
+        masked_total: b.masked_total,
+        forge_calls: 0,
+        pr_files: ContextPrFiles::default(),
     })
 }
 

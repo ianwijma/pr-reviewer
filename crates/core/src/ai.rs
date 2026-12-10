@@ -33,6 +33,9 @@ pub enum RunKind {
     Chat,
     /// Second pass over a review's findings (M6 spec section 6).
     Verify,
+    /// Review summary text written from the reviewer's drafts (M6 spec section 7).
+    #[serde(rename = "draft-text")]
+    DraftText,
 }
 
 /// Verify pass verdict on one finding. Stored in `ai_finding.verified`.

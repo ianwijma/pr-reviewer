@@ -98,6 +98,10 @@ interface Opts {
   mergeAnswer?: { status: number; body: unknown };
   moveAnswer?: { moved: number; kept: number };
   dismissRefused?: { status: number; body: unknown };
+  /** The saved engine is not installed. */
+  engineMissing?: boolean;
+  /** What the draft-text run ends as (default: done with a summary). */
+  draftRun?: { state: "done" | "failed"; summary?: string; error?: string };
 }
 
 type Call = { method: string; path: string; body: unknown };
@@ -152,6 +156,23 @@ function renderReview(opts: Opts = {}) {
           typeof opts.submit === "function"
             ? opts.submit(body)
             : (opts.submit ?? { ok: true, reviewUrl: "https://github.com/x#review", items: b.draftIds.map((draftId) => ({ draftId, ok: true })) });
+      } else if (method === "GET" && path === "/api/ai/engines") {
+        data = {
+          engines: ["claude-code", "codex"].map((engine) => ({
+            engine,
+            detect: { installed: !opts.engineMissing, loggedIn: true, version: "1" },
+            models: [{ value: null, label: "Default" }],
+            paused: false,
+            running: 0,
+            queued: 0,
+          })),
+          pausedAll: false,
+          runsToday: 0,
+        };
+      } else if (method === "POST" && path === `${PR_PATH}/review-draft/ai`) data = { runId: 41 };
+      else if (method === "GET" && path === "/api/ai/jobs/41") {
+        const r = opts.draftRun ?? { state: "done", summary: "AI summary." };
+        data = { run: { id: 41, prKey: KEY, kind: "draft-text", ...r }, maskedSecrets: 0, droppedFindings: null, log: [] };
       } else if (method === "GET" && path === `${PR_PATH}/merge-options`) data = opts.merge ?? readyOptions();
       else if (method === "POST" && path === `${PR_PATH}/merge`) {
         if (opts.mergeAnswer) ({ status, body: data } = opts.mergeAnswer);
@@ -419,12 +440,57 @@ describe("submit dialog", () => {
     expect(one("confirm.footer.submit").textContent).toContain("Approve");
   });
 
-  it("Draft with AI is disabled", async () => {
-    renderReview();
+  const summaryBox = () => one("confirm.summary.input.text") as HTMLTextAreaElement;
+
+  it("Draft with AI fills an empty summary and saves it", async () => {
+    const { calls } = renderReview();
     await loaded();
     shift("S");
     await dialog();
-    expect((one("confirm.summary.draft-ai") as HTMLButtonElement).disabled).toBe(true);
+    const button = one("confirm.summary.draft-ai") as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    click("confirm.summary.draft-ai");
+    await waitFor(() => expect(summaryBox().value).toBe("AI summary."));
+    expect(calls.find((c) => c.path === `${PR_PATH}/review-draft/ai`)?.body).toEqual({ verdict: "comment" });
+    expect(button.textContent).toBe("Draft with AI");
+    await waitFor(() =>
+      expect(writes(calls).some((c) => c.method === "PUT" && (c.body as { summary: string }).summary === "AI summary.")).toBe(true),
+    );
+    expect(q("confirm.summary.error")).toHaveLength(0);
+  });
+
+  it("Draft with AI appends after a blank line and never overwrites", async () => {
+    renderReview({ reviewDraft: { summary: "My own words." } });
+    await loaded();
+    shift("S");
+    await dialog();
+    await waitFor(() => expect(summaryBox().value).toBe("My own words."));
+    click("confirm.summary.draft-ai");
+    await waitFor(() => expect(summaryBox().value).toBe("My own words.\n\nAI summary."));
+  });
+
+  it("Draft with AI shows the run's error under the box and leaves the text alone", async () => {
+    renderReview({ reviewDraft: { summary: "Mine" }, draftRun: { state: "failed", error: "Claude Code hit its usage limit" } });
+    await loaded();
+    shift("S");
+    await dialog();
+    await waitFor(() => expect(summaryBox().value).toBe("Mine"));
+    click("confirm.summary.draft-ai");
+    await waitFor(() => expect(one("confirm.summary.error").textContent).toBe("Claude Code hit its usage limit"));
+    expect(summaryBox().value).toBe("Mine");
+    expect((one("confirm.summary.draft-ai") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Draft with AI is disabled with the reason when no engine can run", async () => {
+    const { calls } = renderReview({ engineMissing: true });
+    await loaded();
+    shift("S");
+    await dialog();
+    const button = one("confirm.summary.draft-ai") as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(true));
+    expect(button.title).toBe("Claude Code is not installed");
+    fireEvent.click(button);
+    expect(calls.some((c) => c.path.endsWith("/review-draft/ai"))).toBe(false);
   });
 
   it("ok:false shows each draft's error and Retry sends the review again", async () => {

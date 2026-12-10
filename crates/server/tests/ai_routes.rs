@@ -1134,3 +1134,41 @@ async fn start_validates_and_skips() {
     let (s, _) = hx.post("/api/ai/jobs/1/retry", &json!({})).await;
     assert_eq!(s, 409);
 }
+
+#[tokio::test]
+async fn draft_review_text_route_starts_a_run_with_the_summary() {
+    let hx = Hx::new("findings", "findings").await;
+    let path = pr("/review-draft/ai");
+    // Bad verdict and bad key.
+    let (s, _) = hx.post(&path, &json!({ "verdict": "ship-it" })).await;
+    assert_eq!(s, 400);
+    let (s, _) = hx
+        .post(
+            "/api/prs/nope/review-draft/ai",
+            &json!({ "verdict": "comment" }),
+        )
+        .await;
+    assert_eq!(s, 400);
+    // No session cookie: refused like every write route.
+    let r =
+        hx.c.post(format!("http://{}{path}", hx.addr))
+            .json(&json!({ "verdict": "comment" }))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+
+    let (s, v) = hx.post(&path, &json!({ "verdict": "approve" })).await;
+    assert_eq!(s, 200, "{v}");
+    let id = v["runId"].as_i64().unwrap();
+    hx.wait_done(id).await;
+    let (_, d) = hx.get(&format!("/api/ai/jobs/{id}")).await;
+    assert_eq!(d["run"]["kind"], "draft-text");
+    assert_eq!(
+        d["run"]["summary"],
+        "Fake summary: 0 comment(s), 0 accepted finding(s)."
+    );
+    // The review draft itself is untouched: the UI decides what to do with the text.
+    let (_, rd) = hx.get(&pr("/review-draft")).await;
+    assert_eq!(rd["summary"], "");
+}
