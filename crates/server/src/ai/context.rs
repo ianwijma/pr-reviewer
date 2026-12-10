@@ -117,6 +117,27 @@ pub fn delete(run_dir: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Removes review run dirs left behind by a crash (decision 124). Only dirs named by a
+/// positive run id go; chat contexts use negative ids and have their own lifetime
+/// (decision 122). Call at startup, when no run is live. Returns how many were removed.
+pub fn sweep_leftover(runs_root: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(runs_root) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let is_review_run = entry
+            .file_name()
+            .to_str()
+            .and_then(|n| n.parse::<i64>().ok())
+            .is_some_and(|n| n > 0);
+        if is_review_run && delete(&entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// Builds `ctx` and `private` for one run.
 pub async fn build(
     adapter: &dyn ForgeAdapter,
@@ -338,7 +359,7 @@ impl Builder {
         (text, hits)
     }
 
-    /// `rules.md` from the PR's base commit (a PR cannot change its own rules).
+    /// `rules.md` from the PR head, so rules changes in a PR apply to its own review (decision 136).
     async fn rules(
         &mut self,
         adapter: &dyn ForgeAdapter,
@@ -361,7 +382,7 @@ impl Builder {
             return Ok(());
         }
         self.calls += 1;
-        let got = match adapter.get_file(&pr.pr, &pr.base_sha, path).await {
+        let got = match adapter.get_file(&pr.pr, &pr.head_sha, path).await {
             Ok(g) => g,
             Err(e) => {
                 self.notes
@@ -375,8 +396,8 @@ impl Builder {
                 self.write("rules.md", "rules", &masked, &hits)?;
             }
             None => self.notes.push(format!(
-                "rules file {path} not found on base branch {}",
-                pr.base_ref
+                "rules file {path} not found at the PR head {}",
+                pr.head_sha
             )),
         }
         Ok(())
@@ -901,13 +922,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rules_from_base_when_on_and_absent_when_off() {
+    async fn rules_from_head_when_on_and_absent_when_off() {
         let fake = Fake {
             files: vec![],
             ..Default::default()
         }
-        .put("bbbb", ".prr/rules.md", "Be strict.\n")
-        .put("aaaa", ".prr/rules.md", "Head version, must not be used.\n");
+        .put("aaaa", ".prr/rules.md", "Be strict.\n")
+        .put("bbbb", ".prr/rules.md", "Base version, must not be used.\n");
 
         let on = AiRepoRules {
             enabled: true,
@@ -925,14 +946,14 @@ mod tests {
                 .lock()
                 .unwrap()
                 .iter()
-                .any(|c| c == "get_file bbbb .prr/rules.md")
+                .any(|c| c == "get_file aaaa .prr/rules.md")
         );
 
         let off = AiRepoRules {
             enabled: false,
             path: ".prr/rules.md".into(),
         };
-        let fake2 = Fake::default().put("bbbb", ".prr/rules.md", "x");
+        let fake2 = Fake::default().put("aaaa", ".prr/rules.md", "x");
         let (_t, r) = run(&fake2, &off).await;
         assert!(!r.ctx_dir.join("rules.md").exists());
         assert!(
@@ -956,7 +977,7 @@ mod tests {
         assert!(
             r.notes
                 .iter()
-                .any(|n| n.contains("RULES.md not found on base branch main"))
+                .any(|n| n.contains("RULES.md not found at the PR head aaaa"))
         );
 
         let empty = AiRepoRules {
@@ -997,7 +1018,7 @@ mod tests {
             ..Default::default()
         }
         .put("aaaa", "s.env", &head)
-        .put("bbbb", "RULES.md", &format!("rule {token}\n"));
+        .put("aaaa", "RULES.md", &format!("rule {token}\n"));
         let tmp = tempfile::tempdir().unwrap();
         let rules = AiRepoRules {
             enabled: true,

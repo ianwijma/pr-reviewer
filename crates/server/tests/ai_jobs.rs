@@ -789,7 +789,17 @@ async fn restart_cancels_queued_and_running() {
         .await
         .unwrap();
 
+    // A crash left review run dirs and a chat context dir behind.
+    for id in [queued.id, running.id, done.id, -7] {
+        let d = hx.run_dir(id);
+        std::fs::create_dir_all(d.join("ctx")).unwrap();
+        std::fs::write(d.join("ctx/x.txt"), "x").unwrap();
+    }
     assert_eq!(hx.ai.start().await.unwrap(), 2);
+    for id in [queued.id, running.id, done.id] {
+        assert!(!hx.run_dir(id).exists(), "run dir {id} left over");
+    }
+    assert!(hx.run_dir(-7).exists(), "chat context must stay");
     for id in [queued.id, running.id] {
         let r = hx.db.get_run(id).await.unwrap().unwrap();
         assert_eq!(r.state, RunState::Cancelled);
@@ -888,6 +898,41 @@ async fn limit_hands_over_when_switched_on() {
             .any(|(k, _)| *k == BannerKind::AiLimit)
     );
     assert_eq!(hx.db.list_findings(&key(1)).await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn handed_over_run_keeps_its_token_and_slot() {
+    let hx = Hx::new("limit", "slow").await;
+    hx.settings(|a| a.hand_over = true).await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    // The old run's cleanup must not free the new run's slot or cancel token.
+    hx.wait_running(EngineId::Codex, 1).await;
+    hx.stays(id, RunState::Running).await;
+    assert_eq!(hx.running(EngineId::Codex).await, 1);
+    assert_eq!(hx.running(EngineId::ClaudeCode).await, 0);
+    assert_eq!(
+        hx.db.get_run(id).await.unwrap().unwrap().engine,
+        EngineId::Codex
+    );
+
+    // The token is still there: cancelling stops the process, not only the row.
+    let pid_file = hx.dir.path().join("bin/codex.pid");
+    let pid: u32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    hx.ai.cancel(id).await.unwrap();
+    hx.wait_state(id, RunState::Cancelled).await;
+    for _ in 0..100 {
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    hx.wait_running(EngineId::Codex, 0).await;
 }
 
 #[tokio::test]

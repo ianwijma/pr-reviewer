@@ -385,8 +385,9 @@ enum Outcome {
     },
     Failed(Failure),
     Cancelled,
-    /// The job went back to the queue on the other engine.
-    HandedOver,
+    /// The job goes back to the queue on this engine; `finalize` requeues it after the
+    /// old run's cleanup, so the cleanup cannot touch the new run's token or slot.
+    HandedOver(EngineId),
 }
 
 struct Failure {
@@ -633,8 +634,11 @@ impl AiCtx {
     }
 
     /// Call once at server start: queued and running rows from the last run become
-    /// `cancelled` with `error_kind = restarted` (decision 124). Returns how many.
+    /// `cancelled` with `error_kind = restarted` (decision 124), and leftover review run
+    /// dirs are deleted. Returns how many runs were cancelled.
     pub async fn start(&self) -> Result<usize, AiError> {
+        // Run dirs a crash left behind; nothing is running yet.
+        context::sweep_leftover(&self.runs_root);
         self.db
             .sweep_restarted_runs(Timestamp::now())
             .await
@@ -1223,10 +1227,14 @@ impl AiCtx {
     async fn finalize(self: &Arc<Self>, run: &AiRun, outcome: Outcome) {
         let id = run.id;
         let now = Timestamp::now();
-        let chat_tx = if run.kind == RunKind::Chat && !matches!(outcome, Outcome::HandedOver) {
+        let chat_tx = if run.kind == RunKind::Chat && !matches!(outcome, Outcome::HandedOver(_)) {
             self.st().chats.remove(&id).and_then(|c| c.done)
         } else {
             None
+        };
+        let handed_to = match &outcome {
+            Outcome::HandedOver(e) => Some(*e),
+            _ => None,
         };
         match outcome {
             Outcome::Done {
@@ -1303,13 +1311,17 @@ impl AiCtx {
                     let _ = tx.send(ChatOutcome::Cancelled);
                 }
             }
-            Outcome::HandedOver => {}
+            Outcome::HandedOver(_) => {}
         }
         {
-            // A handed-over job is back in line; anything else is over.
+            // The old run is over: drop its token and slot, then (only now) put a
+            // handed-over job back in line on the other engine.
             let mut s = self.st();
             s.tokens.remove(&id);
-            if !s.queue.is_queued(id) {
+            if let Some(other) = handed_to {
+                s.queue.finish(id);
+                s.queue.push(id, other, run.priority);
+            } else if !s.queue.is_queued(id) {
                 s.queue.finish(id);
             }
         }
@@ -1438,15 +1450,18 @@ impl AiCtx {
             session_id,
             resets_at,
         };
-        if failure.kind == ErrorKind::Limit && self.on_limit(run, &failure).await {
-            return Outcome::HandedOver;
+        if failure.kind == ErrorKind::Limit
+            && let Some(other) = self.on_limit(run, &failure).await
+        {
+            return Outcome::HandedOver(other);
         }
         Outcome::Failed(failure)
     }
 
     /// A usage limit: pause the engine, raise the banner, and hand over when the switch
-    /// is on and the other engine is usable. True when the job was handed over.
-    async fn on_limit(self: &Arc<Self>, run: &AiRun, f: &Failure) -> bool {
+    /// is on and the other engine is usable. Returns the new engine when the job was
+    /// handed over; the caller requeues it after cleanup (`finalize`).
+    async fn on_limit(self: &Arc<Self>, run: &AiRun, f: &Failure) -> Option<EngineId> {
         let engine = run.engine;
         let now = Timestamp::now();
         // A reset time that has already passed still pauses for a minute, so the same limit is not hit at once.
@@ -1495,7 +1510,7 @@ impl AiCtx {
 
         let settings = self.settings().await;
         if !settings.hand_over || run.kind != RunKind::Review {
-            return false;
+            return None;
         }
         let other = other_engine(engine);
         let usable = {
@@ -1507,7 +1522,7 @@ impl AiCtx {
                 run.id,
                 format!("hand-over: {} is not usable", engine_label(other)),
             );
-            return false;
+            return None;
         }
         let model = default_model(&settings, other);
         // Queued reviews of the limited engine move too; chat sessions stay on theirs.
@@ -1525,7 +1540,7 @@ impl AiCtx {
                 .await,
             Ok(true)
         ) {
-            return false;
+            return None;
         }
         self.log(
             run.id,
@@ -1535,11 +1550,6 @@ impl AiCtx {
                 engine_label(other)
             ),
         );
-        {
-            let mut s = self.st();
-            s.queue.finish(run.id);
-            s.queue.push(run.id, other, run.priority);
-        }
         for id in queued {
             if matches!(
                 self.db
@@ -1559,7 +1569,7 @@ impl AiCtx {
                 self.emit_job(id).await;
             }
         }
-        true
+        Some(other)
     }
 
     // ---- review ----
