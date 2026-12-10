@@ -138,3 +138,9 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 132 | Codex is enabled in M5 on the assumption that it works; the live `codex exec` re-test is skipped and does not block M5. Ian does not use Codex himself but wants it supported. Accepts risk 11 for Codex until someone runs the test (Ian, 2026-12-10). | `docs/specs/m5-spec.md`, `docs/plan.md`, code (M5) |
 | 133 | Switching engine in an open chat starts a new chat session; the old one stays readable (Ian, 2026-12-10). | `docs/specs/m5-spec.md`, code (M5) |
 | 134 | A draft made by Accept has the title, the body and a line with category and severity (Ian, 2026-12-10). | `docs/specs/m5-spec.md`, code (M5) |
+| 135 | When a review is run again at the same head, the open findings of the earlier run are hidden; only the newest run's findings show. Accepted and dismissed ones keep their state (Ian, 2026-12-10). | `docs/specs/m5-spec.md`, code (M5) |
+| 136 | The per-repo AI rules file is read from the PR head, so rules changes in a PR apply to its own review (Ian, 2026-12-10). | `docs/specs/m5-spec.md`, code (M5) |
+| 137 | Accepting a finding outside the diff makes a file comment draft that starts with "Lines X-Y:" (Ian, 2026-12-10). | `docs/specs/m5-spec.md`, code (M5) |
+| 138 | The Overview AI summary shows a numbered list of concerns, as in the mockup; the engine output gets a `concerns` list, stored with the summary in `ai_run.summary` (no new column) (Ian, 2026-12-10). | `docs/specs/m5-spec.md`, code (M5) |
+| 139 | The findings rail folds away while the chat is open and comes back when the chat closes (Ian, 2026-12-10). | `docs/specs/m5-spec.md`, code (M5) |
+| 140 | Adds to decision 109: columns `ai_run.summary` and `ai_finding.in_diff` are part of the M5 storage. The M5 screens are accepted as built (Ian, 2026-12-10). | `docs/specs/m5-spec.md`, code (M5) |
