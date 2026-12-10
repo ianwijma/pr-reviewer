@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ENGINE_LABEL, useAiEngineChoice } from "../../api/aiChoice";
 import { useLive } from "../../api/events";
 import { queryKeys, useAppState, useInbox, useSaveSettings, useSettings, useSync, useUpdateLocal } from "../../api/hooks";
 import type { InboxResponse } from "../../generated/InboxResponse";
@@ -13,6 +14,7 @@ import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
 import { useUi, useUiStore } from "../../keys/ui";
 import { useNow } from "../../shell/time";
 import { TagPopover, type TagTarget } from "../../tags/TagPopover";
+import { StartAiDialog } from "../ai/StartAiDialog";
 import "./inbox.css";
 import { Row } from "./Row";
 import { Sidebar } from "./Sidebar";
@@ -119,6 +121,21 @@ export function InboxPage() {
   const idx = Math.max(0,Math.min(focusIdx, rows.length - 1));
   const focused: PrSummary | undefined = rows[idx];
 
+  // AI review (C3, decision 40): the ticked rows, or the whole current list when none is ticked.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [aiOpen, setAiOpen] = useState(false);
+  const aiChoice = useAiEngineChoice();
+  const toggleSelected = (key: string) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const aiTargets = useMemo(() => {
+    const ticked = rows.filter((p) => selected.has(p.prKey));
+    return ticked.length > 0 ? { selected: true, prs: ticked } : { selected: false, prs: rows };
+  }, [rows, selected]);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -204,6 +221,9 @@ export function InboxPage() {
       tagAnchor.current = row ?? null;
       setTagTargets([tagTarget(focused)]);
       setTagOpen(true);
+    },
+    "inbox.ai-review": () => {
+      if (aiTargets.prs.length > 0) setAiOpen(true);
     },
     "inbox.open": () => openPr(focused),
     "inbox.open-alt": () => openPr(focused),
@@ -347,6 +367,8 @@ export function InboxPage() {
                           style={{ position: "absolute", top: 0, left: 0, right: 0, height: ROW_H, transform: `translateY(${v.start}px)` }}
                           onFocus={() => setFocusIdx(v.index)}
                           onOpen={() => openPr(pr)}
+                          checked={selected.has(pr.prKey)}
+                          onToggle={() => toggleSelected(pr.prKey)}
                         />
                       );
                     })}
@@ -383,12 +405,22 @@ export function InboxPage() {
             onDeleted={(tag) => setBaseFilters((f) => renameInTagFilter(f, tag, null))}
           />
 
-          <div className="bulkbar" role="toolbar" aria-label="Bulk actions" data-disabled="" data-prr="inbox.bulkbar">
-            <b data-prr="inbox.bulkbar.count">0 selected</b>
+          <div className="bulkbar" role="toolbar" aria-label="Bulk actions" data-prr="inbox.bulkbar">
+            <b data-prr="inbox.bulkbar.count">{aiTargets.selected ? `${aiTargets.prs.length} selected` : "0 selected"}</b>
             <span className="spacer flex-1" data-prr="inbox.bulkbar.spacer" />
-            <span className="eng" data-prr="inbox.bulkbar.engine">Claude Code ▾</span>
-            <button type="button" disabled data-disabled="" className="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" data-prr="inbox.bulkbar.action.ai-review">
-              <span data-prr="inbox.bulkbar.action.ai-review.badge" data-ui="ai-badge">AI</span> Start AI review… <span className="kbd" data-ui="keycap" data-prr="inbox.bulkbar.action.ai-review.key">⇧I</span>
+            <span className="eng" data-prr="inbox.bulkbar.engine">{ENGINE_LABEL[aiChoice.engine]}</span>
+            <button
+              type="button"
+              disabled={aiTargets.prs.length === 0}
+              className="btn sm primary"
+              data-ui="button"
+              data-variant="primary"
+              data-size="sm"
+              title={aiTargets.selected ? "Start AI review for the selected PRs" : "Start AI review for every PR in this list"}
+              onClick={() => setAiOpen(true)}
+              data-prr="inbox.bulkbar.action.ai-review"
+            >
+              <span data-prr="inbox.bulkbar.action.ai-review.badge" data-ui="ai-badge">AI</span> Start AI review…{!aiTargets.selected && aiTargets.prs.length > 0 ? ` (all ${aiTargets.prs.length})` : ""} <span className="kbd" data-ui="keycap" data-prr="inbox.bulkbar.action.ai-review.key">⇧I</span>
             </button>
             {(
               [
@@ -403,6 +435,7 @@ export function InboxPage() {
               </button>
             ))}
           </div>
+          {aiOpen && aiTargets.prs.length > 0 && <StartAiDialog prs={aiTargets.prs} origin="list" onClose={() => setAiOpen(false)} />}
         </section>
       </div>
     </>

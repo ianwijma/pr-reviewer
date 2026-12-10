@@ -38,7 +38,7 @@ interface Entry {
 const SECTION_IDS: Section[] = ["reviewRequested", "changesSinceReview", "mine", "watched", "done", "snoozed"];
 /** Registry entries that are not palette actions (the palette itself, Esc, the inbox search focus). */
 const NOT_ACTIONS = new Set(["palette.open", "overlay.close", "search.focus"]);
-const LATER_ACTIONS = ["inbox.ai-review", "inbox.approve", "inbox.request-changes", "inbox.merge"];
+const LATER_ACTIONS = ["inbox.approve", "inbox.request-changes", "inbox.merge"];
 const MODE_LABEL: Record<Mode, string> = { light: "Light", dark: "Dark", system: "Follow system" };
 const MODE_ICON: Record<Mode, string> = { light: "☀", dark: "☾", system: "◑" };
 

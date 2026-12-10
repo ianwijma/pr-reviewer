@@ -1,0 +1,54 @@
+/* AI confirm dialog and AI jobs panel LAYOUT only, ported from the <style> blocks of docs/designs/ai-confirm.html
+   and docs/designs/ai-jobs.html. Colours, surfaces, radii and shadows come from the theme layers.
+   Dialog rules are scoped to `.aidlg`, jobs rules to the ai-jobs screen. Unlayered on purpose, like the mockup CSS. */
+.aiscrim { position: fixed; inset: 0; z-index: 20; }
+.aistage { position: fixed; inset: 0; z-index: 25; display: flex; padding: 90px 36px 40px; align-items: flex-start; justify-content: center; pointer-events: none; }
+.aistage .modal { position: static; transform: none; max-width: 100%; max-height: calc(100vh - 130px); display: flex; flex-direction: column; pointer-events: auto; outline: 0; }
+.aidlg { width: 640px; }
+.aidlg .dh { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); flex: none; }
+.aidlg .dh h2 { font-size: 15px; }
+.aidlg .db { padding: 12px 16px; display: grid; gap: 12px; overflow: auto; min-height: 0; align-content: start; }
+.aidlg .lbl { margin-bottom: 4px; }
+.aidlg .engrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.aidlg .engsel { display: inline-flex; padding: 2px; gap: 2px; overflow: visible; }
+.aidlg .engsel span { padding: 5px 14px; font-weight: 600; cursor: pointer; }
+.aidlg .engsel span.on { font-weight: 650; }
+.aidlg .modelsel { margin-left: auto; padding: 4px 8px; }
+.aidlg .list { border: 1px solid var(--border); max-height: 220px; overflow: auto; }
+.aidlg .pr { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.aidlg .pr:last-child { border-bottom: 0; }
+.aidlg .pr .ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aidlg .secrets { flex-basis: 100%; padding: 6px 10px; font-size: 12px; display: grid; gap: 2px; }
+.aidlg .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.aidlg .fact { border: 1px solid transparent; padding: 7px 10px; }
+.aidlg .fact b { display: block; font-size: 15px; }
+.aidlg .df { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); flex: none; }
+
+[data-screen="ai-jobs"] .jobs { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; margin: calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) 0 calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) calc(var(--app-inset, 8px) - var(--app-inset, 0px)); position: relative; z-index: 2; }
+[data-screen="ai-jobs"] .jh { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+[data-screen="ai-jobs"] .jh h1 { font-size: 15px; }
+[data-screen="ai-jobs"] .sum { display: grid; grid-template-columns: 1fr 1fr 1fr 1.4fr; gap: 8px; padding: 10px 12px; }
+[data-screen="ai-jobs"] .sum .tl { border: 1px solid transparent; padding: 7px 10px; display: grid; gap: 2px; align-content: start; }
+[data-screen="ai-jobs"] .sum .tl b { font-size: 15px; }
+[data-screen="ai-jobs"] .sum .sub { font-size: 12px; }
+[data-screen="ai-jobs"] .sum .eh { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+[data-screen="ai-jobs"] .tw { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 6px; }
+[data-screen="ai-jobs"] table.t td.num, [data-screen="ai-jobs"] table.t th.num { text-align: right; }
+[data-screen="ai-jobs"] table.t td.pr { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+[data-screen="ai-jobs"] table.t td.pr .forge { margin-right: 8px; vertical-align: middle; }
+[data-screen="ai-jobs"] table.t td.pr .mono { margin-right: 8px; }
+[data-screen="ai-jobs"] table.t td { padding: 6px 8px; }
+[data-screen="ai-jobs"] table.t tr.jobrow { cursor: pointer; }
+[data-screen="ai-jobs"] .drawer { width: 492px; margin: calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) calc(var(--app-inset, 8px) - var(--app-inset, 0px)) calc(var(--pane-gap, 6px) - var(--pane-gap, 0px)) 0; border-left: 0; flex: none; display: flex; flex-direction: column; position: relative; z-index: 2; overflow: hidden; }
+[data-screen="ai-jobs"] .dh { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+[data-screen="ai-jobs"] .dh b { font-size: 14px; }
+[data-screen="ai-jobs"] .ctx { display: flex; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; align-items: center; }
+[data-screen="ai-jobs"] .db { padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; flex: 1; overflow: auto; }
+[data-screen="ai-jobs"] .counts { display: flex; gap: 6px; flex-wrap: wrap; }
+[data-screen="ai-jobs"] .err { padding: 8px 10px; font-size: 12.5px; line-height: 1.5; display: grid; gap: 2px; }
+[data-screen="ai-jobs"] .files { border: 1px solid var(--border); }
+[data-screen="ai-jobs"] .files > div { display: flex; align-items: center; gap: 8px; padding: 3px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
+[data-screen="ai-jobs"] .files > div:last-child { border-bottom: 0; }
+[data-screen="ai-jobs"] .log { padding: 8px 10px; font: 11.5px/1.6 var(--mono, ui-monospace, monospace); max-height: 260px; overflow: auto; }
+[data-screen="ai-jobs"] .log div { display: flex; gap: 8px; white-space: pre-wrap; }
+[data-screen="ai-jobs"] .df { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }

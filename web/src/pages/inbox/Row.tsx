@@ -49,10 +49,15 @@ export function Row({
   style,
   onFocus,
   onOpen,
+  checked,
+  onToggle,
 }: {
   pr: PrSummary;
   index: number;
   focused: boolean;
+  /** Ticked for a bulk action (the AI review reads the ticks). */
+  checked: boolean;
+  onToggle: () => void;
   now: number;
   style: CSSProperties;
   onFocus: () => void;
@@ -81,7 +86,21 @@ export function Row({
       data-author-kind={bot ? "bot" : "human"}
       data-prr="inbox.list.row"
     >
-      <span className="cb" data-ui="checkbox" data-disabled="" aria-hidden="true" data-prr="inbox.list.row.checkbox" />
+      <span
+        className={`cb${checked ? " on" : ""}`}
+        role="checkbox"
+        aria-checked={checked}
+        aria-label={`Select ${pr.repo} #${pr.ref.number}`}
+        data-ui="checkbox"
+        data-checked={checked ? "" : undefined}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+        data-prr="inbox.list.row.checkbox"
+      >
+        {checked && <span data-prr="inbox.list.row.checkbox.glyph">✓</span>}
+      </span>
       <ForgeLogo forge={pr.ref.forge} prr="inbox.list.row.forge" />
       <div className="title" data-prr="inbox.list.row.title">
         <span className="ttl" data-prr="inbox.list.row.title.main">
