@@ -8,6 +8,8 @@
 //! Environment:
 //! - `PRR_FAKE_AI_SCENARIO`: `ok` (default), `findings`, `invalid-then-fixed`,
 //!   `invalid-twice`, `limit`, `auth`, `slow`, `crash`, `secrets`.
+//! - `PRR_FAKE_AI_SCENARIO_FILE`: file holding a scenario name, read on every
+//!   run; wins over `PRR_FAKE_AI_SCENARIO` when it exists and is not empty.
 //! - `PRR_FAKE_AI_FINDINGS_FILE`: JSON file replacing the canned findings.
 //! - `PRR_FAKE_AI_RECORD`: append one JSON line per invocation.
 //! - `PRR_FAKE_AI_LOGGED_IN`: `false` makes the status commands fail.
@@ -182,7 +184,16 @@ pub fn run(engine: Engine, args: Vec<String>) -> i32 {
 }
 
 fn run_scenario(engine: Engine, args: &[String]) -> i32 {
-    let scenario = std::env::var("PRR_FAKE_AI_SCENARIO").unwrap_or_else(|_| "ok".into());
+    // The scenario file is read on every run, so one test can switch scenarios without a restart.
+    let from_file = std::env::var("PRR_FAKE_AI_SCENARIO_FILE")
+        .ok()
+        .filter(|p| !p.is_empty())
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let scenario = from_file
+        .or_else(|| std::env::var("PRR_FAKE_AI_SCENARIO").ok())
+        .unwrap_or_else(|| "ok".into());
     let (resume_id, default_session) = match engine {
         Engine::Claude => (
             flag_value(args, &["--resume", "-r"]).map(str::to_owned),

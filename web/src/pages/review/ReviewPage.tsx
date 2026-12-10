@@ -398,6 +398,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
           threads={detail.threads}
           prRanges={prRanges}
           now={now}
+          onStartAi={isOpen ? () => setDialog({ kind: "ai" }) : undefined}
         />
       )}
       <StaleDrafts prKey={prKey} headSha={detail.headSha} />

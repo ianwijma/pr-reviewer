@@ -169,6 +169,8 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   // AI chat (M5, C11). The chat provider supplies the handlers; `Shift+.` is bound by key code (KeysProvider).
   { id: "review.chat", keys: ".", label: "Open / close chat drawer", scope: "review", group: REVIEW_GROUP },
   { id: "review.ask", keys: "Shift+.", label: "Ask about selection (or the current finding)", scope: "review", group: REVIEW_GROUP },
+  // The chat drawer handles its own keys (Esc closes, Ctrl+Enter sends); Alt+E is listed here for the overview.
+  { id: "chat.engine", keys: "Alt+E", label: "Switch engine in the chat drawer", scope: "overlay", group: REVIEW_GROUP },
   // AI findings (M5, C6): the review page supplies the handlers; `e` (edit) also edits the current finding.
   { id: "review.finding-next", keys: "]", label: "Next AI finding", scope: "review", group: REVIEW_GROUP },
   { id: "review.finding-prev", keys: "[", label: "Previous AI finding", scope: "review", group: REVIEW_GROUP },

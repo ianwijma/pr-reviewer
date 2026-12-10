@@ -1,4 +1,5 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
+import fs from "node:fs";
 
 export const appUrl = (): string => {
   const u = process.env.PRR_E2E_URL;
@@ -23,9 +24,9 @@ export interface Watch {
 }
 
 /** Collect console errors and requests to hosts other than the local server. Avatars are blocked. */
-export async function watch(context: BrowserContext): Promise<Watch> {
+export async function watch(context: BrowserContext, url: string = appUrl()): Promise<Watch> {
   const w: Watch = { consoleErrors: [], foreignRequests: [] };
-  const local = new URL(appUrl()).host;
+  const local = new URL(url).host;
   await context.route("**/*", (route) => {
     const u = new URL(route.request().url());
     if (u.protocol === "data:" || u.protocol === "blob:" || u.protocol === "about:") return route.continue();
@@ -49,10 +50,24 @@ export async function watch(context: BrowserContext): Promise<Watch> {
 }
 
 /** New context, open the app URL once: the server swaps ?t=<token> for a cookie. */
-export async function openApp(browser: Browser, colorScheme: "light" | "dark" = "light") {
-  const context = await browser.newContext({ baseURL: origin(), viewport: { width: 1440, height: 900 }, colorScheme });
-  const w = await watch(context);
+export async function openApp(browser: Browser, colorScheme: "light" | "dark" = "light", url: string = appUrl()) {
+  const context = await browser.newContext({ baseURL: new URL(url).origin, viewport: { width: 1440, height: 900 }, colorScheme });
+  const w = await watch(context, url);
   const page = await context.newPage();
-  await page.goto(appUrl());
+  await page.goto(url);
   return { context, page, w };
 }
+
+/** The second prr of the run: it has the fake `claude` and `codex` CLIs (see global setup) and its own fake GitHub. */
+export const aiAppUrl = (): string => {
+  const u = process.env.PRR_E2E_AI_URL;
+  if (!u) throw new Error("PRR_E2E_AI_URL missing: global setup did not run");
+  return u;
+};
+
+/** Which scenario the fake CLIs play on their next run (the file is read on every run). */
+export const setAiScenario = (name: string): void => {
+  const f = process.env.PRR_E2E_AI_SCENARIO_FILE;
+  if (!f) throw new Error("PRR_E2E_AI_SCENARIO_FILE missing: global setup did not run");
+  fs.writeFileSync(f, `${name}\n`);
+};

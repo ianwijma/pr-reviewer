@@ -32,7 +32,7 @@ import {
   type PreparedFile,
 } from "./model";
 import type { LazyStatus } from "./lazyPatches";
-import { LaterButton, Stat } from "./parts";
+import { Stat } from "./parts";
 import { ThreadBox } from "./ThreadBox";
 
 const activate = (fn: () => void) => (e: KeyboardEvent) => {
@@ -160,6 +160,8 @@ export interface FilesTabProps {
    * drawer on that finding (`useOpenChat`).
    */
   onAsk?: (finding: FindingItem) => void;
+  /** The "Start AI review" button of the findings rail (same as Shift+I). Omitted: the button is disabled. */
+  onStartAi?: () => void;
 }
 
 /** Comment keys of the files tab (`c`, Shift+C, `s`) and the finding keys, called by the review page. */
@@ -726,7 +728,22 @@ export function FilesTab(p: FilesTabProps) {
           state={findingsQ.isError ? "error" : findingsQ.isPending ? "loading" : "ready"}
           open={railOpen}
           onToggle={toggleRail}
-          startSlot={<LaterButton prr="review.findings.engine-row.start" variant="ai" keyHint="⇧I">Start AI review…</LaterButton>}
+          startSlot={
+            <button
+              type="button"
+              className="btn sm ai"
+              data-ui="button"
+              data-variant="ai"
+              data-size="sm"
+              disabled={!p.onStartAi}
+              data-disabled={p.onStartAi ? undefined : ""}
+              onClick={p.onStartAi}
+              data-prr="review.findings.engine-row.start"
+            >
+              Start AI review…{" "}
+              <span className="kbd" data-ui="keycap" data-prr="review.findings.engine-row.start.key">⇧I</span>
+            </button>
+          }
         />
       </div>
     </>

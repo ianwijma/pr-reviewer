@@ -56,7 +56,9 @@ test("repo picker, empty AI step, Finish opens the inbox", async () => {
   await expect(page.getByRole("checkbox", { name: "other-org/lib" })).toHaveAttribute("aria-checked", "false");
 
   await page.getByRole("button", { name: /Next: check AI/ }).click();
-  await expect(page.locator('[data-prr="connect-ai.engines.empty"]')).toBeVisible();
+  // No engine on this server (global setup points both at a missing file): both are listed as not installed.
+  await expect(page.locator('[data-prr="connect-ai.engines.item"]')).toHaveCount(2);
+  await expect(page.locator('[data-prr="connect-ai.engines.item.detail"]').first()).toContainText("not installed");
   await page.getByRole("button", { name: /Finish/ }).click();
   await expect(page).toHaveURL(/\/inbox$/);
 });

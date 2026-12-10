@@ -49,6 +49,8 @@ const P_GENERATED: &str = include_str!("../fixtures/review/patches/generated_set
 const P_UI: &str = include_str!("../fixtures/review/patches/ui_tsx.patch");
 const P_INBOX_PAGE: &str = include_str!("../fixtures/review/patches/inbox_page_tsx.patch");
 const P_ROW: &str = include_str!("../fixtures/review/patches/row_tsx.patch");
+/// Sandbox #5: one added file with an obviously fake AWS access key (secrets warning).
+const P_AWS_ENV: &str = include_str!("../fixtures/review/patches/aws_env.patch");
 
 /// One file of a PR as GitHub's REST list shows it.
 struct FileSpec {
@@ -194,10 +196,16 @@ fn files_pr2() -> Vec<FileSpec> {
     ]
 }
 
+/// Files of sandbox #5: one env file holding a fake AWS key.
+fn files_pr5() -> Vec<FileSpec> {
+    vec![FileSpec::new("deploy/aws.env", "added", Some(P_AWS_ENV))]
+}
+
 fn files_for(key: &str) -> Option<Vec<FileSpec>> {
     match key {
         "ianwijma/prr-sandbox#1" => Some(files_pr1()),
         "ianwijma/prr-sandbox#2" => Some(files_pr2()),
+        "ianwijma/prr-sandbox#5" => Some(files_pr5()),
         other => try_pr_node(other).map(|_| Vec::new()),
     }
 }
@@ -586,18 +594,21 @@ pub(crate) async fn mount(server: &MockServer, with_writes: bool) {
     }
 
     // REST: files of a PR, one page of up to 100, empty after that.
-    let rest: HashMap<String, Arc<Vec<Value>>> =
-        ["ianwijma/prr-sandbox#1", "ianwijma/prr-sandbox#2"]
-            .into_iter()
-            .filter_map(|k| {
-                files_for(k).map(|f| {
-                    (
-                        k.to_owned(),
-                        Arc::new(f.iter().map(FileSpec::to_rest).collect()),
-                    )
-                })
-            })
-            .collect();
+    let rest: HashMap<String, Arc<Vec<Value>>> = [
+        "ianwijma/prr-sandbox#1",
+        "ianwijma/prr-sandbox#2",
+        "ianwijma/prr-sandbox#5",
+    ]
+    .into_iter()
+    .filter_map(|k| {
+        files_for(k).map(|f| {
+            (
+                k.to_owned(),
+                Arc::new(f.iter().map(FileSpec::to_rest).collect()),
+            )
+        })
+    })
+    .collect();
     let rest = Arc::new(rest);
     server
         .mock_async(move |when, then| {

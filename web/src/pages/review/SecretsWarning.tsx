@@ -10,8 +10,8 @@ export function SecretsWarning({ prKey }: { prKey: string }) {
   return (
     <div className="banner warn secrets" role="alert" data-ui="banner" data-tone="warn" data-prr="review.secrets">
       <div className="t" data-prr="review.secrets.text">
-        <b data-prr="review.secrets.title">This PR seems to contain committed credentials</b>
-        <span data-prr="review.secrets.note">They are masked before the AI sees them. Check them and rotate any real key.</span>
+        <b className="block" data-prr="review.secrets.title">This PR seems to contain committed credentials</b>
+        <span className="block" data-prr="review.secrets.note">They are masked before the AI sees them. Check them and rotate any real key.</span>
         <ul data-prr="review.secrets.list">
           {hits.map((h) => (
             <li key={`${h.path}:${h.line}:${h.kind}`} data-prr="review.secrets.item">

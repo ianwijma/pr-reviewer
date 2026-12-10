@@ -55,7 +55,7 @@ export function tokens(j: Pick<AiJobSummary, "usage">): string | null {
   return n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`;
 }
 
-export const cost = (j: Pick<AiJobSummary, "usage">): string | null => (j.usage.costUsd === undefined ? null : `$${j.usage.costUsd.toFixed(2)}`);
+export const cost = (j: Pick<AiJobSummary, "usage">): string | null => (j.usage.costUsd == null ? null : `$${j.usage.costUsd.toFixed(2)}`);
 
 export interface PrLabel {
   forge: Forge;

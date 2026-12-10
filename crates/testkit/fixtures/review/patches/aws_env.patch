@@ -1,0 +1,6 @@
+@@ -0,0 +1,5 @@
++# Fake credentials for tests. Not a real key.
++AWS_REGION=eu-west-1
++AWS_ACCESS_KEY_ID=AKIAFAKEFAKEFAKE0000
++BUCKET=prr-fake-bucket
++RETRIES=3
