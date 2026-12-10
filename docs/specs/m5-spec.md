@@ -1,6 +1,6 @@
 # M5 spec: AI engines
 
-Status: **built, Claude live check pending.** All open choices are answered by decisions 109-134 in `docs/decisions.md`; they win over anything else here. [m5-open-choices.md](m5-open-choices.md) is history only. Date: 2026-12-10.
+Status: **built; Claude live check passed 2026-12-10 (`docs/spikes/ai-cli.md`); Codex live re-test skipped (decision 132).** All open choices are answered by decisions 109-134 in `docs/decisions.md`; they win over anything else here. [m5-open-choices.md](m5-open-choices.md) is history only. Date: 2026-12-10.
 Sources (binding): `docs/decisions.md` (esp. 4, 6, 8, 10, 14, 15, 27, 39, 40, 45, 46, 49, 55, 65, 75, 85, 109-134), `docs/plan.md` section 6 row M5 and what it relies on (2.5, 3.2, 3.3, 3.10, 3.13 AI, 3.14, 3.15, 4.1, 4.6, 4.7, 4.9, risks 10-15, 35), `docs/spikes/ai-cli.md` (incl. "M5 pre-check"), mockups `docs/designs/ai-confirm.html`, `ai-jobs.html`, `chat.html`, `connect-ai.html`, `settings-ai.html`, `settings-repos.html`, `review.html` (findings rail, inline finding), `inbox.html`, `banners.html`, `review-overview.html`; `docs/specs/m1-spec.md` to `m4-spec.md` (conventions).
 Every coder brief names this file and `docs/decisions.md`. Rules for every agent: create and change files only with the Read/Edit/Write tools, never via shell redirection, `sed`, heredocs or scripts; commands with long output go to the scratchpad; CI uses the fake CLIs only, real CLIs are run by hand (decision 49); a choice not covered here or in the decisions: stop and report `QUESTION:`.
 

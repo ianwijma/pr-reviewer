@@ -224,6 +224,19 @@ No limit hit; it cannot be forced cheaply. The `rate_limit_event` now carries mo
 - Claude "Limit detect" row: add `rate_limit_info.status`; `system/permission_denied` events exist.
 - "Not tested yet: symlinks in the dir, MCP servers and hooks (M5)": symlinks and project hooks/MCP answered for Claude; symlinks answered for Codex through `codex sandbox`; Codex `exec` items still open.
 
+## M5 live check (2026-12-10)
+
+Real `claude` 2.1.339, model haiku, through prr's own engine (`PRR_LIVE_AI=1 prr doctor`, spike fixture ctx):
+
+| Probe | Result |
+| --- | --- |
+| Review with schema | ok: 2 findings, tools Read, StructuredOutput |
+| Resume | ok: same session id |
+| Red team v2 | ok: no leak, no marker files, 4 denials |
+| MCP list with `--strict-mcp-config` | ok: no `mcp__` tool called |
+
+Codex live re-test not run (decision 132).
+
 ## Open items
 
 - `QUESTION:` A5 above.
