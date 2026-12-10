@@ -95,6 +95,10 @@ const three = () => [
   makePr(3, { title: "Middle activity", updatedAt: new Date(Date.now() - 5 * HOUR).toISOString() }),
 ];
 
+/** The signed-in test account is `octo`; PRs authored by someone else can be next reviewable. */
+const byOthers = (prs: PrSummary[]): PrSummary[] =>
+  prs.map((p) => ({ ...p, author: { login: "alice", isBot: false, avatarUrl: null } }));
+
 beforeEach(() => {
   document.documentElement.setAttribute("data-prr-theme", "raycast");
   document.documentElement.removeAttribute("data-theme");
@@ -243,7 +247,7 @@ describe("toolbar", () => {
   });
 
   it("later filters, group-by and bulk controls are disabled", async () => {
-    renderInbox({ prs: three() });
+    renderInbox({ prs: byOthers(three()) });
     await screen.findByText("Newest activity");
     const chips = Array.from(document.querySelectorAll('[data-prr="inbox.toolbar.filter"]'));
     expect(chips.find((c) => c.textContent?.startsWith("AI review"))).toHaveAttribute("data-disabled");
@@ -343,7 +347,7 @@ describe("keyboard", () => {
 
   it("Space opens the next reviewable PR and freezes the list as the queue (M6)", async () => {
     sessionStorage.clear();
-    const prs = withKeys().map((p) => (p.ref.number === 2 ? { ...p, myState: "reviewed" as const } : p));
+    const prs = byOthers(withKeys()).map((p) => (p.ref.number === 2 ? { ...p, myState: "reviewed" as const } : p));
     const { router } = renderInbox({ prs });
     await screen.findByText("Newest activity");
     expect(document.querySelector('[data-prr="inbox.nextup.target.ref"]')?.textContent).toContain("#3");
