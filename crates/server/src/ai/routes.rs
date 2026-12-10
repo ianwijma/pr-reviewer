@@ -431,6 +431,8 @@ async fn reopen(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Js
 pub struct SummaryReply {
     /// `None` until a review is done.
     pub summary: Option<String>,
+    /// The main concerns, shown as a numbered list. Empty for an old plain-text summary.
+    pub concerns: Vec<String>,
     pub run: Option<AiJobSummary>,
     /// The PR has a newer head than the review.
     pub outdated: bool,
@@ -444,13 +446,24 @@ async fn summary(
     let head = live_meta(&st, &cx, &key).await?.head_sha;
     let run = st.db.latest_done_review_any(&key).await?;
     Ok(Json(match run {
-        Some(r) => SummaryReply {
-            outdated: r.head_sha != head,
-            summary: r.summary.clone(),
-            run: Some(AiJobSummary::from(&r)),
-        },
+        Some(r) => {
+            let stored = r
+                .summary
+                .as_deref()
+                .map(prr_core::ai::StoredSummary::decode);
+            SummaryReply {
+                outdated: r.head_sha != head,
+                concerns: stored
+                    .as_ref()
+                    .map(|s| s.concerns.clone())
+                    .unwrap_or_default(),
+                summary: stored.map(|s| s.text),
+                run: Some(AiJobSummary::from(&r)),
+            }
+        }
         None => SummaryReply {
             summary: None,
+            concerns: Vec::new(),
             run: None,
             outdated: false,
         },

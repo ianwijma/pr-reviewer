@@ -8,7 +8,11 @@ export type SummaryReply = {
 /**
  * `None` until a review is done.
  */
-summary: string | null, run: AiJobSummary | null, 
+summary: string | null, 
+/**
+ * The main concerns, shown as a numbered list. Empty for an old plain-text summary.
+ */
+concerns: Array<string>, run: AiJobSummary | null, 
 /**
  * The PR has a newer head than the review.
  */

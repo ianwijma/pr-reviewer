@@ -1743,7 +1743,10 @@ impl AiCtx {
         Outcome::Done {
             usage,
             session_id: session,
-            summary: Some(validated.summary),
+            summary: Some(prr_core::ai::StoredSummary::encode(
+                &validated.summary,
+                &validated.concerns,
+            )),
             chat: None,
         }
     }

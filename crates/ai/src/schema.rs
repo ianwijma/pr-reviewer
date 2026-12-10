@@ -68,6 +68,9 @@ pub struct RawFinding {
 #[serde(deny_unknown_fields)]
 pub struct ReviewOutput {
     pub summary: String,
+    /// Short main concerns, shown as a numbered list (decision 138).
+    #[serde(default)]
+    pub concerns: Vec<String>,
     pub findings: Vec<RawFinding>,
 }
 
@@ -78,6 +81,7 @@ pub fn review_schema() -> Value {
         "type": "object",
         "properties": {
             "summary": { "type": "string" },
+            "concerns": { "type": "array", "items": { "type": "string" } },
             "findings": {
                 "type": "array",
                 "items": {
@@ -120,7 +124,7 @@ pub fn review_schema() -> Value {
                 }
             }
         },
-        "required": ["summary", "findings"],
+        "required": ["summary", "concerns", "findings"],
         "additionalProperties": false
     })
 }
@@ -239,6 +243,7 @@ mod tests {
     fn sample() -> Value {
         json!({
             "summary": "s",
+            "concerns": ["c"],
             "findings": [{
                 "path": "a.rs", "side": "RIGHT", "start_line": 3, "end_line": null,
                 "severity": "high", "category": "error-handling",

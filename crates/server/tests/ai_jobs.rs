@@ -529,7 +529,9 @@ async fn findings_summary_usage_and_context_cleanup() {
     hx.wait_state(id, RunState::Done).await;
 
     let run = hx.db.get_run(id).await.unwrap().unwrap();
-    assert!(run.summary.as_deref().unwrap().starts_with("Fake review"));
+    let stored = prr_core::ai::StoredSummary::decode(run.summary.as_deref().unwrap());
+    assert!(stored.text.starts_with("Fake review"));
+    assert_eq!(stored.concerns.len(), 2);
     assert_eq!(run.session_id.as_deref(), Some(CLAUDE_SESSION));
     assert!(run.usage.cost_usd.is_some());
     assert!(run.usage.input_tokens.is_some());

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FindingItem } from "../../generated/FindingItem";
+import { useChatOpen } from "./chatContext";
 import { FindingCard } from "./FindingCard";
 import {
   loadRailOpen,
@@ -35,12 +36,16 @@ export interface FindingsRailProps {
 /**
  * Remembered collapse state of the rail (decision 114): open unless the reader collapsed it.
  * Kept in the browser (a per-viewer convenience); storage that is blocked just means "open".
+ * While the chat drawer is open the rail is folded away (decision 139); the remembered state is
+ * not touched and returns when the chat closes. The toggle does nothing meanwhile.
  */
 export function useRailOpen(): [boolean, () => void] {
   const [open, setOpen] = useState(loadRailOpen);
+  const chatOpen = useChatOpen();
   return [
-    open,
+    open && !chatOpen,
     () => {
+      if (chatOpen) return;
       saveRailOpen(!open);
       setOpen(!open);
     },

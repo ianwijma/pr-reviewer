@@ -24,6 +24,7 @@ export function SummaryCard({ prKey, now }: { prKey: string; now: number }) {
   const prr = "review.overview.summary";
   const data = useReviewSummary(prKey).data;
   const text = data?.summary?.trim();
+  const concerns = data?.concerns ?? [];
   const run = data?.run;
   const ranAt = run?.finishedAt ?? run?.queuedAt;
   return (
@@ -44,9 +45,21 @@ export function SummaryCard({ prKey, now }: { prKey: string; now: number }) {
       </div>
       <div className="cb" data-author="ai" data-prr={`${prr}.body`}>
         {text ? (
-          <div className="md" data-prr={`${prr}.markdown`}>
-            <Markdown text={text} prr={`${prr}.markdown`} />
-          </div>
+          <>
+            <div className="md" data-prr={`${prr}.markdown`}>
+              <Markdown text={text} prr={`${prr}.markdown`} />
+            </div>
+            {concerns.length > 0 && (
+              <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }} aria-label="Main concerns" data-prr={`${prr}.concerns`}>
+                {concerns.map((c, i) => (
+                  <li key={i} className="cn" style={{ display: "flex", gap: 10, alignItems: "baseline" }} data-prr={`${prr}.concern`}>
+                    <span className="step" style={{ minWidth: 22, textAlign: "center", fontSize: 12 }} data-prr={`${prr}.concern.step`}>{i + 1}</span>
+                    <span data-prr={`${prr}.concern.text`}>{c}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </>
         ) : (
           <span data-text="secondary" data-prr={`${prr}.body.empty`}>No AI review yet. Start one to get a summary here.</span>
         )}

@@ -6,6 +6,8 @@ use crate::schema::{RawFinding, RawSide, RelatedRange, ReviewOutput};
 
 /// Findings kept per run (rule 5).
 pub const MAX_FINDINGS: usize = 50;
+/// Concerns kept per run (decision 138).
+pub const MAX_CONCERNS: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileStatus {
@@ -73,6 +75,8 @@ pub struct ValidFinding {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Validated {
     pub summary: String,
+    /// Trimmed, non-empty, at most [`MAX_CONCERNS`].
+    pub concerns: Vec<String>,
     pub findings: Vec<ValidFinding>,
     /// Out of diff and no related range overlapping a hunk (rule 4).
     pub dropped_unrelated: usize,
@@ -107,6 +111,13 @@ fn related_hits(file: &PrFile, related: &[RelatedRange]) -> bool {
 pub fn validate(output: ReviewOutput, files: &PrFiles) -> Validated {
     let mut v = Validated {
         summary: output.summary,
+        concerns: output
+            .concerns
+            .iter()
+            .map(|c| c.trim().to_owned())
+            .filter(|c| !c.is_empty())
+            .take(MAX_CONCERNS)
+            .collect(),
         ..Default::default()
     };
     for f in output.findings {
@@ -179,6 +190,7 @@ mod tests {
     fn out(findings: Vec<RawFinding>) -> ReviewOutput {
         ReviewOutput {
             summary: "sum".into(),
+            concerns: vec!["  first ".into(), "".into(), "second".into()],
             findings,
         }
     }
@@ -217,6 +229,7 @@ mod tests {
         assert_eq!(v.dropped_unknown_path, 1);
         assert!(v.findings.is_empty());
         assert_eq!(v.summary, "sum");
+        assert_eq!(v.concerns, vec!["first", "second"]);
     }
 
     #[test]

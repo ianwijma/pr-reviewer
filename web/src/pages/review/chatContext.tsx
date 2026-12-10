@@ -32,7 +32,7 @@ export interface ChatApi {
 // Whether the chat drawer is open, for the hint bar (it sits outside the review screen's provider).
 let chatOpen = false;
 const chatOpenListeners = new Set<() => void>();
-function setChatOpen(v: boolean) {
+export function setChatOpen(v: boolean) {
   if (chatOpen === v) return;
   chatOpen = v;
   chatOpenListeners.forEach((l) => l());

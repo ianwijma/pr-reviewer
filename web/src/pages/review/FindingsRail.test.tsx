@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFindings } from "../../api/ai";
@@ -7,6 +7,7 @@ import type { FindingItem } from "../../generated/FindingItem";
 import { expectAllHooked } from "../../test/hooks";
 import { DEFAULT_FILTERS, filterFindings, sortFindings, type FindingFilters } from "./findingsModel";
 import { finding, KEY } from "./findingsTestkit";
+import { setChatOpen } from "./chatContext";
 import { FindingsRail, useRailOpen } from "./FindingsRail";
 import { useFindingActions } from "./useFindingActions";
 
@@ -137,6 +138,25 @@ describe("FindingsRail", () => {
     cleanup();
     mount();
     expect(await screen.findByRole("button", { name: "Collapse AI findings" })).toBeInTheDocument();
+  });
+
+  it("folds away while the chat is open and returns to the remembered state (decision 139)", async () => {
+    mount();
+    await screen.findByText("High in a");
+    act(() => setChatOpen(true));
+    expect(screen.queryByText("High in a")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-prr="review.findings"]')).toHaveAttribute("data-collapsed");
+    // The toggle does nothing while the chat is open.
+    fireEvent.click(screen.getByRole("button", { name: "Expand AI findings" }));
+    expect(screen.queryByText("High in a")).not.toBeInTheDocument();
+    act(() => setChatOpen(false));
+    expect(await screen.findByText("High in a")).toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+    // A rail the reader collapsed stays collapsed after the chat closes.
+    fireEvent.click(screen.getByRole("button", { name: "Collapse AI findings" }));
+    act(() => setChatOpen(true));
+    act(() => setChatOpen(false));
+    expect(await screen.findByRole("button", { name: "Expand AI findings" })).toBeInTheDocument();
   });
 
   it("shows the marks, the disabled verified filter and hooks on everything", async () => {

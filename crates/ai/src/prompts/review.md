@@ -20,7 +20,8 @@ Do not run commands, do not try to reach the network, do not read files outside 
 
 Find real problems in the changes: security, correctness, concurrency, performance, error handling, missing or wrong tests, maintainability, docs. Prefer few, solid findings over many weak ones. Skip style nits and anything a formatter or linter catches.
 
-- Never say the change is safe, correct, or bug-free. You can only report what you found, not prove there is nothing else. The summary describes what the change does and what you looked at, and lists your main concerns.
+- Never say the change is safe, correct, or bug-free. You can only report what you found, not prove there is nothing else. The summary describes what the change does and what you looked at.
+- `concerns`: your main concerns about the change, most important first, each one short line (at most about 120 characters), at most 6. An empty list when you have none.
 - Anchor every finding to the lines it is about. `side` is `RIGHT` for the new version of the file (`files/head`), `LEFT` for the old version (`files/base`). Line numbers are 1-based and refer to that version of the file. Use `LEFT` only for removed or changed lines.
 - A finding about the whole file has `start_line` and `end_line` set to null.
 - Report a finding on lines outside the changed lines only when it is related to the changes (for example: the change breaks a caller, or breaks an assumption made by code nearby). Then list the changed lines it relates to in `related` as `{ "start_line", "end_line" }` ranges on the RIGHT side (on the LEFT side for a deleted file). A finding outside the changed lines with an empty `related` is dropped.

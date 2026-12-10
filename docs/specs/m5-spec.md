@@ -108,7 +108,7 @@ Secrets (decision 127, `secrets.rs`): one scanner, used by the context builder a
 
 - `review.md`: role, read `./pr/diff.patch` and `./files/head/...`, follow `./rules.md` if present, PR text fenced as untrusted data, never call the change safe or bug-free (4.7 verify note, research 04), report a finding outside the changed lines only when it relates to the changes and then name those changed lines in `related`, return the schema. `chat.md`: same fencing, answers in markdown, may cite `path:line`.
 - Review schema (JSON Schema, also as serde structs, `additionalProperties: false`, all fields required for Codex; nullable via `["integer","null"]`):
-  `{ summary: string, findings: [{ path, side: "RIGHT"|"LEFT", start_line: int|null, end_line: int|null, severity: "high"|"medium"|"low", category: "security"|"correctness"|"concurrency"|"performance"|"error-handling"|"tests"|"maintainability"|"docs" (decision 116), title, body, evidence, confidence: number 0..1, related: [{ start_line: int, end_line: int }] }] }`. `summary` is shown on the Overview tab (decision 112).
+  `{ summary: string, concerns: string[] (decision 138: short lines, most important first, at most 6 kept), findings: [{ path, side: "RIGHT"|"LEFT", start_line: int|null, end_line: int|null, severity: "high"|"medium"|"low", category: "security"|"correctness"|"concurrency"|"performance"|"error-handling"|"tests"|"maintainability"|"docs" (decision 116), title, body, evidence, confidence: number 0..1, related: [{ start_line: int, end_line: int }] }] }`. `summary` is shown on the Overview tab (decision 112).
 - Validation after serde (in `validate.rs`, given the PR's file list and per-file hunk ranges per side):
   1. path must be a file in the PR, else dropped.
   2. lines null, or outside the file's length on that side -> file finding (`anchor = 'file'`, lines stored NULL, decision 109).
@@ -124,7 +124,7 @@ Secrets (decision 127, `secrets.rs`): one scanner, used by the context builder a
 - Priority: chat 0, open PR 1, preview/next 2, list-started 3; FIFO inside a level. Global cap from settings (default 2), per engine 2.
 - Start review: `POST /api/ai/reviews { prKeys, engine, model?, origin: "pr"|"list", rerun: [prKey] }` -> per PR: skip with reason "queued" when a queued or running review exists at the head (unique index, decision 109); skip with "already reviewed" when a `done` review exists at the head and the PR is not in `rerun` (decision 129); else one `queued` run. Response lists queued and skipped with reason.
 - Run: build context (6) -> engine run -> stream events to SSE and the in-memory log ring (last 500 lines, dropped when the run row is evicted from memory or prr stops; never stored, decision 125) -> on `Result`: validate (7), store findings and summary, usage, cost -> delete ctx.
-- Summary: stored as the run's `summary` column; the Overview shows the summary of the latest done review run (marked outdated when its head is old).
+- Summary: stored as the run's `summary` column, as JSON `{ "text", "concerns": [] }` (decision 138; no new column; an old plain-text value reads as text with no concerns). The Overview shows the text and the concerns as a numbered list for the latest done review run (marked outdated when its head is old).
 - Cancel: token -> process group killed -> `cancelled`. Retry (failed or cancelled): new run row copying PR, kind, engine, model, `retry_of` set. Run again (done review, same head): only through the confirm (decision 129), same as start with `rerun`.
 - Limit: engine paused until `resets_at` or user resume; banner; queued jobs of that engine wait. Hand-over (only if switch on, decision 120): the limited job and queued jobs of that engine move to the other engine if it is installed and logged in; `handed_over_from` set; noted in the job log.
 - Restart of prr: rows `running` or `queued` become `cancelled` with `error_kind = 'restarted'`, error "prr restarted" (decision 124); nothing restarts by itself (decision 14).
@@ -158,7 +158,7 @@ Secrets (decision 127, `secrets.rs`): one scanner, used by the context builder a
 | `POST /api/ai/jobs/{id}/cancel` / `retry` | section 8 |
 | `POST /api/ai/queue/pause` / `resume` (`{ engine? }`) | whole queue or one engine |
 | `GET /api/prs/{key}/findings`, `POST /api/findings/{id}/{accept,dismiss,reopen}` | section 9 |
-| `GET /api/prs/{key}/summary` | latest review summary + outdated flag |
+| `GET /api/prs/{key}/summary` | latest review summary, concerns + outdated flag |
 | `GET /api/prs/{key}/secrets` | section 6 |
 | `GET /api/prs/{key}/chat`, `POST /api/prs/{key}/chat`, `DELETE /api/chat/{session}`, `POST /api/chat/messages/{id}/draft` | section 10 |
 | `GET/PUT /api/settings` | gains `ai: { engine, models: { claudeCode?, codex? }, maxConcurrent, handOver, claudeStrictMcp, limits: { reviewTurns, reviewMinutes, chatTurns, chatMinutes }, rules: { [repoKey]: { enabled, path } } }`; defaults claude-code, none, 2, false, true, 60/20/30/10, empty |
@@ -176,7 +176,7 @@ All writes keep the M1 session-cookie, Host and Origin checks. No route takes an
 | Inbox | `web/src/pages/inbox/{InboxPage,Toolbar}.tsx` | live "Start AI review" main button (decision 40) for selection or whole list; engine label |
 | PR screen | `web/src/pages/review/{FilesTab,Header,OverviewTab}.tsx`, new `FindingsRail.tsx`, `FindingCard.tsx`, `DismissMenu.tsx`, `SecretsWarning.tsx` | rail replaces the placeholder, open by default, collapse remembered; `Shift+I`; Overview AI card shows the summary; secrets warning at the top of the PR screen |
 | Diff | `web/src/diff/DiffView.tsx`, new `web/src/diff/FindingAnnotation.tsx` | annotations rendered lazily (plan 5 note on `@pierre/diffs`); not-in-diff and file findings at the top of the file |
-| Chat | new `web/src/pages/review/ChatDrawer.tsx` | `chat.html`; `.` opens, `Shift+.` asks about selection; drawer over the rail (3.3) |
+| Chat | new `web/src/pages/review/ChatDrawer.tsx` | `chat.html`; `.` opens, `Shift+.` asks about selection; drawer beside the viewer; the rail folds away while the chat is open and returns to its remembered state on close (decision 139) |
 | Jobs | new `web/src/pages/ai/JobsPage.tsx`, `JobDrawer.tsx`; `web/src/router.tsx` replaces the `LaterPage` route | `ai-jobs.html`; cancel, retry, run again (confirm); pause and resume toggle |
 | Settings | new `web/src/pages/settings/AiTab.tsx`, `tabs.ts`; Repos tab gains the rules switch + path per repo | replaces `LaterTab` for AI |
 | Connect | `web/src/pages/connect/StepAi.tsx` | detect rows as `connect-ai.html` |
@@ -224,7 +224,7 @@ CREATE TABLE ai_run (
     input_tokens   INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER,
     cost_usd       REAL,                        -- CLI estimate, Claude only
     session_id     TEXT,                        -- engine session / thread id
-    summary        TEXT,                        -- review summary (decision 112)
+    summary        TEXT,                        -- review summary (decision 112); holds JSON { text, concerns } (decision 138)
     error_kind     TEXT,                        -- checked in Rust
     error          TEXT,                        -- redacted one line
     context_files  TEXT                         -- JSON array [{path, bytes, side, masked}], display only, never queried

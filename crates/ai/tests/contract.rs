@@ -174,6 +174,7 @@ async fn review_ok_with_schema_gives_structured_output() {
         let review: ReviewOutput = serde_json::from_value(output.expect("output")).unwrap();
         assert_eq!(review.findings.len(), 3, "{id:?}");
         assert!(review.summary.starts_with("Fake review"));
+        assert_eq!(review.concerns.len(), 2, "{id:?}");
         assert_eq!(session.as_deref(), Some(default_session(id)));
         // Tool use shows up as events before the result.
         assert!(

@@ -569,6 +569,7 @@ async fn findings_accept_dismiss_reopen_summary() {
     // Summary of the review.
     let (_, v) = hx.get(&pr("/summary")).await;
     assert!(v["summary"].as_str().unwrap().starts_with("Fake review"));
+    assert_eq!(v["concerns"].as_array().unwrap().len(), 2);
     assert_eq!(v["outdated"], false);
     assert_eq!(v["run"]["id"], run);
 

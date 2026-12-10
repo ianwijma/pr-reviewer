@@ -301,6 +301,35 @@ pub struct RunFilter {
     pub pr_key: Option<String>,
 }
 
+/// A review summary with its numbered concerns (decision 138). Stored as JSON in
+/// `ai_run.summary`; an old plain-text value reads as the text with no concerns.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredSummary {
+    pub text: String,
+    #[serde(default)]
+    pub concerns: Vec<String>,
+}
+
+impl StoredSummary {
+    pub fn encode(text: &str, concerns: &[String]) -> String {
+        serde_json::to_string(&StoredSummary {
+            text: text.to_owned(),
+            concerns: concerns.to_vec(),
+        })
+        .unwrap_or_else(|_| text.to_owned())
+    }
+
+    pub fn decode(stored: &str) -> StoredSummary {
+        match serde_json::from_str::<StoredSummary>(stored) {
+            Ok(s) => s,
+            Err(_) => StoredSummary {
+                text: stored.to_owned(),
+                concerns: Vec::new(),
+            },
+        }
+    }
+}
+
 const RUN_COLS: &str = "id, pr_key, head_sha, engine, model, kind, priority, state, \
      chat_session_id, retry_of, handed_over_from, queued_at, started_at, finished_at, \
      input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, \
@@ -1210,6 +1239,15 @@ mod tests {
 
     fn ts(s: &str) -> Timestamp {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn stored_summary_round_trips_and_reads_plain_text() {
+        let concerns = vec!["one".to_owned(), "two".to_owned()];
+        let got = StoredSummary::decode(&StoredSummary::encode("text", &concerns));
+        assert_eq!((got.text.as_str(), got.concerns), ("text", concerns));
+        let old = StoredSummary::decode("looks fine");
+        assert_eq!((old.text.as_str(), old.concerns.len()), ("looks fine", 0));
     }
 
     fn new_run(pr: &str, head: &str, kind: RunKind) -> NewRun {

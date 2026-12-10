@@ -1,5 +1,9 @@
 {
   "summary": "Fake review: three findings, one in the diff, one outside it that relates to the change, one on the whole file.",
+  "concerns": [
+    "Unchecked index in src/lib.rs",
+    "No tests cover the new path"
+  ],
   "findings": [
     {
       "path": "src/lib.rs",

@@ -139,6 +139,7 @@ describe("SummaryCard (Overview)", () => {
       finishedAt: "2026-12-10T11:50:00Z",
       usage: {},
     } as unknown as NonNullable<SummaryReply["run"]>,
+    concerns: ["Token rotation has no expiry test", "Cookie helpers renamed without a shim"],
     outdated: false,
     ...over,
   });
@@ -151,7 +152,16 @@ describe("SummaryCard (Overview)", () => {
     expect(screen.getByText("Login moves to it")).toBeInTheDocument();
     expect(screen.getByText(/Claude Code/)).toBeInTheDocument();
     expect(screen.queryByText("outdated")).not.toBeInTheDocument();
+    const items = within(screen.getByLabelText("Main concerns")).getAllByRole("listitem").map((li) => li.textContent);
+    expect(items).toEqual(["1Token rotation has no expiry test", "2Cookie helpers renamed without a shim"]);
     expectAllHooked(container);
+  });
+
+  it("shows no numbered list for an old summary without concerns", async () => {
+    stub({ "/summary": reply({ concerns: [] }) });
+    withQuery(<SummaryCard prKey={KEY} now={now} />);
+    expect(await screen.findByText("Adds a rotating token store.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Main concerns")).not.toBeInTheDocument();
   });
 
   it("marks a summary of an older head as outdated", async () => {
