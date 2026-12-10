@@ -925,6 +925,23 @@ impl Db {
         .await
     }
 
+    /// The findings the rail shows (decision 135): like [`Self::list_findings`], but the
+    /// open findings of a review that a newer finished review at the same head replaced
+    /// are left out. Accepted and dismissed findings always stay.
+    pub async fn list_visible_findings(&self, pr_key: &str) -> DbResult<Vec<AiFinding>> {
+        let key = pr_key.to_owned();
+        self.read(move |c| {
+            let mut st = c.prepare(&format!(
+                "{FINDING_SELECT} WHERE f.pr_key = ?1 AND (f.status != 'open' OR NOT EXISTS (\
+                   SELECT 1 FROM ai_run r2 WHERE r2.pr_key = r.pr_key AND r2.head_sha = r.head_sha \
+                   AND r2.kind = r.kind AND r2.state = 'done' AND r2.id > r.id)) \
+                 ORDER BY f.run_id DESC, f.id ASC"
+            ))?;
+            st.query_map([key], finding_row)?.collect()
+        })
+        .await
+    }
+
     pub async fn get_finding(&self, id: i64) -> DbResult<Option<AiFinding>> {
         self.read(move |c| {
             c.query_row(

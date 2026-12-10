@@ -91,6 +91,32 @@ pub async fn sweep_before(db: &Db, runs_root: &FsPath, cutoff: Timestamp) -> usi
     n
 }
 
+/// Deletes the context dir of every chat session of `pr_key` that was built from another
+/// head than `head` (decision 122: deleted when the PR gets a new head). The session and
+/// its messages stay; the next turn builds a new context. Returns how many were deleted.
+pub async fn drop_outdated_contexts(
+    db: &Db,
+    runs_root: &FsPath,
+    pr_key: &str,
+    head: &str,
+) -> usize {
+    let sessions = db.list_chat_sessions(pr_key).await.unwrap_or_default();
+    let mut n = 0;
+    for s in sessions {
+        let Some(dir) = &s.context_dir else { continue };
+        if s.head_sha == head {
+            continue;
+        }
+        remove_context(runs_root, dir);
+        // Keeps the row's own clock and head: the next turn sees an outdated session.
+        let _ = db
+            .set_chat_context_dir(s.id, None, &s.head_sha, s.updated_at)
+            .await;
+        n += 1;
+    }
+    n
+}
+
 /// Sweep of chat dirs idle for 7 days, now and hourly (decision 122).
 pub fn spawn_sweeper(db: Db, runs_root: PathBuf) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {

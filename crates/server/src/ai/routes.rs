@@ -234,7 +234,7 @@ async fn list_findings(
     let head = live_meta(&st, &cx, &key).await?.head_sha;
     let items = st
         .db
-        .list_findings(&key)
+        .list_visible_findings(&key)
         .await?
         .into_iter()
         .map(|f| FindingItem::new(f, &head))
@@ -305,9 +305,11 @@ async fn accept(
         _ => default_draft_body(&f),
     };
     // GitHub rejects a line comment outside the diff: such a finding becomes a file draft
-    // and the body keeps the line reference.
+    // and the body keeps the line reference (decision 137). The same holds for a finding
+    // of an older head: its lines may have moved, so no line anchor on the new head (decision 118).
+    let current = f.run_head_sha == head;
     let line_anchor = match (f.anchor, f.start_line, f.end_line) {
-        (Anchor::Line, start, Some(end)) if f.in_diff => Some((start, end)),
+        (Anchor::Line, start, Some(end)) if f.in_diff && current => Some((start, end)),
         (Anchor::Line, start, Some(end)) => {
             text = match start.filter(|s| *s != end) {
                 Some(s) => format!("Lines {s}-{end}:\n\n{text}"),

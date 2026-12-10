@@ -101,7 +101,7 @@ Not live-verified (decision 132): fixtures follow the docs and the spike.
 
 Per run: `<cache>/prr/ai/runs/<run_id>/ctx` (0700), canonicalized; private files (settings, schema, `-o`) in `<cache>/prr/ai/runs/<run_id>/private`. Layout as plan 4.7: `pr/meta.json` (title, author, branches, description, labels; top-level key `"untrusted": true`), `pr/diff.patch` (whole diff), `files/head/<path>` for every changed file, `files/base/<path>` for every changed file that has a base version, `rules.md` when the repo's rules switch is on (decision 126). No size limits and no split into file groups (decision 113).
 Rules: write regular files only, never symlinks; skip diff entries with mode `120000`, binaries, and noise per the existing noise rules; reject paths with `..`, absolute paths, or that canonicalize outside `ctx`; a file whose name is `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.claude/`, `.codex/` at any depth is written under its path anyway (spike: not loaded) but listed in the job log. Fetch through the existing adapters (`file_patch`, `get_file`) at P4; Bitbucket raw-file budget counted. Deleted when a review run ends, or by the chat rule (section 10). The list of files sent is stored on the run (`context_files`).
-Rules file (decision 126): per-repo setting `{ enabled: false, path: "" }` (section 11 settings); when enabled and a path is set, the file is fetched from the PR's **base** branch (a PR cannot change its own rules) and written as `ctx/rules.md`; missing file = a log line, not an error. The review prompt says to follow `./rules.md` when present.
+Rules file (decision 126): per-repo setting `{ enabled: false, path: "" }` (section 11 settings); when enabled and a path is set, the file is fetched from the PR's **head** (decision 136, replacing the base-branch rule of 126: rules changes in a PR apply to its own review) and written as `ctx/rules.md`; missing file = a log line, not an error. The review prompt says to follow `./rules.md` when present.
 Secrets (decision 127, `secrets.rs`): one scanner, used by the context builder and the PR warning. Patterns: AWS access key id (`AKIA`/`ASIA` + 16), AWS secret next to `aws_secret_access_key`, GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`), Slack (`xox[abpors]-`, Slack webhook URLs), PEM private key blocks. Every hit in every context file (diff, head, base, meta) is replaced with `[masked by prr: <kind>]`; counts per file go to the job log and the job detail. The PR warning: `GET /api/prs/{key}/secrets` scans the PR's diff (added lines only) and returns `[{ path, line, kind }]`, never the value.
 
 ## 7. Prompts and output (`crates/ai/src/prompts/`, `crates/ai/src/schema.rs`, `validate.rs`)
@@ -133,8 +133,8 @@ Secrets (decision 127, `secrets.rs`): one scanner, used by the context builder a
 
 ## 9. Findings and drafts
 
-- `GET /api/prs/{key}/findings` -> all findings of the PR (latest run first), each with `outdated`, `inDiff`, `status`, `draftId`, run engine and model.
-- Accept: `POST /api/findings/{id}/accept { body? }` -> `insert_draft(NewDraft { subject: line|file, path, side, line: end_line, start_line, body, origin: Ai, finding_id: Some(id.to_string()), head_sha: current PR head })`, finding `status = accepted`, `draft_id` set. Body default (decision 134): `**{title}**\n\n{body}\n\n_{category} · {severity} severity_`. Outdated findings can be accepted (decision 118); the UI shows the warning before and on the draft. Deleting the draft sets the finding back to `open` (decision 109; SQL trigger in V5).
+- `GET /api/prs/{key}/findings` -> the findings of the PR (latest run first). A review run again at the same head hides the earlier run's `open` findings; `accepted` and `dismissed` ones keep their state and stay (decision 135; `Db::list_visible_findings`). Findings of an older head are not hidden by this (decision 118). Each with `outdated`, `inDiff`, `status`, `draftId`, run engine and model.
+- Accept: `POST /api/findings/{id}/accept { body? }` -> `insert_draft(NewDraft { subject: line|file, path, side, line: end_line, start_line, body, origin: Ai, finding_id: Some(id.to_string()), head_sha: current PR head })`, finding `status = accepted`, `draft_id` set. Body default (decision 134): `**{title}**\n\n{body}\n\n_{category} · {severity} severity_`. A finding outside the diff becomes a file draft whose body starts "Lines X-Y:" (decision 137). Outdated findings can be accepted (decision 118); the old line numbers may not fit the new head, so an outdated finding is also a file draft with "Lines X-Y:" (same as 137), and the reply has `outdated: true` so the UI shows the warning before and on the draft. Deleting the draft sets the finding back to `open` (decision 109; SQL trigger in V5).
 - Edit: accept, then open the draft editor on that draft (existing `DraftBox`).
 - Dismiss: `POST /api/findings/{id}/dismiss { reason, note? }` with reason one of `not-real`, `not-important`, `handled-elsewhere`, `duplicate`, `out-of-scope`, `other` (decision 115; `other` needs a note); reopen: `POST /api/findings/{id}/reopen`.
 - Inline anchor: an in-diff finding shows in the diff at `end_line` on its side; a "not in diff" finding and a file finding show at the top of their file in the diff and in the rail.
@@ -142,7 +142,7 @@ Secrets (decision 127, `secrets.rs`): one scanner, used by the context builder a
 ## 10. Chat
 
 - `chat_session` per PR and engine; `POST /api/prs/{key}/chat { sessionId?, text, selection?: { path, side, startLine, endLine }, findingId?, engine, model? }` -> queues a `chat` job at priority 0; the engine resumes the stored engine session id. Switching engine starts a new session; the old one stays readable (decision 133).
-- Context: same builder as review, built once per session and kept while the chat lives; deleted when the PR gets a new head (next turn builds a new session context), the chat is cleared (`DELETE /api/chat/{session}`), or 7 days after the last turn (sweep at start and hourly) (decision 122). Deleting a chat session keeps its runs (decision 109).
+- Context: same builder as review, built once per session and kept while the chat lives; deleted as soon as a PR refresh (`detail_of`) sees a new head (the session stays, the next turn builds a new context; `drop_outdated_contexts`), the chat is cleared (`DELETE /api/chat/{session}`), or 7 days after the last turn (sweep at start and hourly) (decision 122). Deleting a chat session keeps its runs (decision 109).
 - Stream to SSE as `AiChatDelta`; final message stored. Stop = cancel of that job.
 - To draft (decision 123): `POST /api/chat/messages/{id}/draft { selection? }` -> with a selection a line draft on that range (origin `ai`, no finding); without, the text is appended to the PR's review summary draft (`put_review_draft`).
 
@@ -304,7 +304,7 @@ Note on the trigger timestamp: the format must match the one `crates/core` write
 
 ## 15. Decisions
 
-Open choices O1-O25 are answered by decisions 109-134. New open choices found during the build go to the lead as `QUESTION:`.
+Open choices O1-O25 are answered by decisions 109-134; decisions 135-137 (re-run hides open findings, rules file from the PR head, "Lines X-Y:" file drafts) are recorded in sections 6 and 9. New open choices found during the build go to the lead as `QUESTION:`.
 
 ## 16. Work packages
 

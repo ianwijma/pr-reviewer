@@ -915,12 +915,113 @@ async fn idle_chat_context_dirs_are_swept_after_seven_days() {
 }
 
 #[tokio::test]
+async fn chat_context_dir_is_deleted_when_the_pr_gets_a_new_head() {
+    let hx = Hx::new("ok", "ok").await;
+    let s1 = hx
+        .ask(
+            json!({ "text": "what does this do?", "engine": "claude-code" }),
+            2,
+        )
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+    let ctx = PathBuf::from(s1["session"]["contextDir"].as_str().unwrap());
+    assert!(ctx.is_dir());
+    // The next PR refresh at another head removes the dir and the row's path, not the chat.
+    hx.set_head("head-2");
+    let (s, _) = hx.get(&format!("/api/prs/{}", enc(KEY))).await;
+    assert_eq!(s, 200);
+    assert!(!ctx.exists() && !ctx.parent().unwrap().exists());
+    let s2 = hx.session(sid).await;
+    assert!(s2["session"]["contextDir"].is_null());
+    assert_eq!(s2["messages"].as_array().unwrap().len(), 2);
+    // The next turn builds a context for the new head.
+    let s3 = hx
+        .ask(
+            json!({ "sessionId": sid, "text": "and now?", "engine": "claude-code" }),
+            4,
+        )
+        .await;
+    let ctx3 = PathBuf::from(s3["session"]["contextDir"].as_str().unwrap());
+    assert!(ctx3.join("pr/diff.patch").is_file());
+    assert_eq!(s3["session"]["headSha"], "head-2");
+}
+
+#[tokio::test]
+async fn rerun_at_the_same_head_hides_earlier_open_findings() {
+    let hx = Hx::new("findings", "findings").await;
+    hx.review("claude-code", false).await;
+    let first = hx.findings().await;
+    assert_eq!(first.len(), 3);
+    let id_of = |t: &str| {
+        first.iter().find(|f| f["title"] == t).unwrap()["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let (s, _) = hx
+        .post(
+            &format!("/api/findings/{}/accept", id_of("Unchecked index")),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (s, _) = hx
+        .post(
+            &format!(
+                "/api/findings/{}/dismiss",
+                id_of("Module lacks documentation")
+            ),
+            &json!({ "reason": "duplicate" }),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let run2 = hx.review("claude-code", true).await;
+    let list = hx.findings().await;
+    let old: Vec<_> = list.iter().filter(|f| f["runId"] != run2).collect();
+    let new: Vec<_> = list.iter().filter(|f| f["runId"] == run2).collect();
+    assert_eq!(new.len(), 3);
+    // Of the first run only the accepted and the dismissed finding stay.
+    let mut statuses: Vec<_> = old.iter().map(|f| f["status"].as_str().unwrap()).collect();
+    statuses.sort_unstable();
+    assert_eq!(statuses, ["accepted", "dismissed"]);
+}
+
+#[tokio::test]
+async fn accepting_an_outdated_in_diff_finding_makes_a_file_draft() {
+    let hx = Hx::new("findings", "findings").await;
+    hx.review("claude-code", false).await;
+    hx.set_head("head-2");
+    let f = hx.finding("Unchecked index").await;
+    assert_eq!(
+        (f["outdated"].as_bool(), f["inDiff"].as_bool()),
+        (Some(true), Some(true))
+    );
+    let (s, v) = hx
+        .post(
+            &format!("/api/findings/{}/accept", f["id"].as_i64().unwrap()),
+            &json!({}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["outdated"], true);
+    assert_eq!(v["draft"]["subject"], "file");
+    assert!(v["draft"]["line"].is_null());
+    assert!(
+        v["draft"]["body"]
+            .as_str()
+            .unwrap()
+            .starts_with("Lines 10-12:\n\n**Unchecked index**"),
+        "{v}"
+    );
+}
+
+#[tokio::test]
 async fn schema_retry_end_to_end_for_both_engines() {
     let hx = Hx::new("invalid-then-fixed", "invalid-then-fixed").await;
     hx.review("claude-code", false).await;
     assert_eq!(hx.findings().await.len(), 3);
     hx.review("codex", true).await;
-    assert_eq!(hx.findings().await.len(), 6);
+    // The rerun at the same head hides the first run's open findings (decision 135).
+    assert_eq!(hx.findings().await.len(), 3);
     for engine in ["claude", "codex"] {
         let rec = hx.records(engine);
         let runs: Vec<&Value> = rec
