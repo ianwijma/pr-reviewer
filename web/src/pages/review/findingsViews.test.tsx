@@ -10,7 +10,7 @@ import { shortcuts } from "../../keys/registry";
 import { expectAllHooked } from "../../test/hooks";
 import { DraftOutdatedNote } from "./FindingCard";
 import { finding, KEY } from "./findingsTestkit";
-import { SummaryCard } from "./OverviewTab";
+import { IntentCard, SummaryCard } from "./OverviewTab";
 import { SecretsWarning } from "./SecretsWarning";
 import type { FindingActions } from "./useFindingActions";
 
@@ -140,6 +140,7 @@ describe("SummaryCard (Overview)", () => {
       usage: {},
     } as unknown as NonNullable<SummaryReply["run"]>,
     concerns: ["Token rotation has no expiry test", "Cookie helpers renamed without a shim"],
+    concernFiles: [],
     outdated: false,
     ...over,
   });
@@ -176,6 +177,21 @@ describe("SummaryCard (Overview)", () => {
     withQuery(<SummaryCard prKey={KEY} now={now} />);
     expect(await screen.findByText(/No AI review yet/)).toBeInTheDocument();
     expect(screen.queryByText("outdated")).not.toBeInTheDocument();
+  });
+
+  it("IntentCard shows the verdict and note, and is hidden without an intent", async () => {
+    stub({ "/summary": reply({ intent: { verdict: "more", note: "Also removes the sliding window." } }) });
+    const { container } = withQuery(<IntentCard prKey={KEY} />);
+    expect(await screen.findByText("Does more than described")).toBeInTheDocument();
+    expect(screen.getByText("Also removes the sliding window.")).toBeInTheDocument();
+    expectAllHooked(container);
+  });
+
+  it("IntentCard renders nothing for an old summary", async () => {
+    stub({ "/summary": reply() });
+    const { container } = withQuery(<IntentCard prKey={KEY} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(container.querySelector('[data-prr="review.overview.intent"]')).toBeNull();
   });
 });
 

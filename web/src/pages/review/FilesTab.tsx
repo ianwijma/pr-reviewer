@@ -5,6 +5,7 @@ import { fetchFileSides, useFileSides, useReloadPr, type FileSidesRequest } from
 import { DiffView, type DiffAnnotationInput, type DiffFile, type DiffLineRange, type DiffViewHandle } from "../../diff/DiffView";
 import { commentableLine, commentableRange, hunkStarts, type HunkRanges } from "../../diff/patch";
 import type { DiffLayout } from "../../generated/DiffLayout";
+import type { FileOrder } from "../../generated/FileOrder";
 import type { DiffRange } from "../../generated/DiffRange";
 import type { DiffRangeKind } from "../../generated/DiffRangeKind";
 import type { PrDetail } from "../../generated/PrDetail";
@@ -30,6 +31,7 @@ import {
   STATUS_CLASS,
   STATUS_LETTER,
   type PreparedFile,
+  type TreeGroup,
 } from "./model";
 import type { LazyStatus } from "./lazyPatches";
 import { Stat } from "./parts";
@@ -118,6 +120,14 @@ export interface FilesTabProps {
   visible: PreparedFile[];
   /** After the text filter (what the tree lists). */
   listed: PreparedFile[];
+  /** The tree's groups of `listed`: folders, or AI concerns in guided order. */
+  groups: TreeGroup[];
+  order: FileOrder;
+  /** The latest summary for this head has concern files. */
+  concernAvailable: boolean;
+  onOrder: (o: FileOrder) => void;
+  /** The AI concern of the current file, when the tree is by concern. */
+  concern: { n: number; title: string } | undefined;
   noiseCount: number;
   filesState: "loading" | "error" | "ready";
   onRetry: () => void;
@@ -567,7 +577,11 @@ export function FilesTab(p: FilesTabProps) {
     <>
       <div className="grid files" data-prr="review.grid">
         <FileTree
-          files={p.listed}
+          groups={p.groups}
+          order={p.order}
+          concernAvailable={p.concernAvailable}
+          onOrder={p.onOrder}
+          fileCount={p.listed.length}
           currentPath={cur?.file.path}
           threadCounts={threadCounts(p.threads)}
           noiseCount={p.noiseCount}
@@ -682,6 +696,7 @@ export function FilesTab(p: FilesTabProps) {
               )}
               <span data-text="secondary" style={{ fontSize: 12 }} data-prr="review.viewer.file-header.position">
                 File {p.currentIndex + 1} of {p.visible.length}
+                {p.concern ? ` · concern ${p.concern.n}: ${p.concern.title}` : ""}
               </span>
             </div>
           )}

@@ -13,6 +13,8 @@ import {
   duration,
   fileNotice,
   folderGroups,
+  guidedOrder,
+  treeGroups,
   mergeLine,
   nextUnviewed,
   openTasks,
@@ -245,5 +247,71 @@ describe("tasks", () => {
     expect(taskComment(d, "p1")?.where).toBeUndefined();
     expect(taskComment(d, "gone")).toBeUndefined();
     expect(quoteText(c)).toBe("“Round per day, not per month”");
+  });
+});
+
+describe("guidedOrder", () => {
+  const prep = (files: FileDiff[]) => prepareFiles(files, false);
+  const paths = (g: { files: { file: FileDiff }[] }) => g.files.map((f) => f.file.path);
+
+  it("groups by concern in AI order, a file in several concerns goes in the first, the rest in Other", () => {
+    const files = prep([file("a.ts"), file("b.ts"), file("c.ts"), file("d.ts")]);
+    const groups = guidedOrder(files, ["One", "Two"], [["a.ts", "b.ts"], ["b.ts", "c.ts"]]);
+    expect(groups.map((g) => [g.title, g.concern, paths(g)])).toEqual([
+      ["One", 1, ["a.ts", "b.ts"]],
+      ["Two", 2, ["c.ts"]],
+      ["Other", undefined, ["d.ts"]],
+    ]);
+  });
+
+  it("skips a concern without changed files but keeps the AI numbering", () => {
+    const files = prep([file("b.ts")]);
+    const groups = guidedOrder(files, ["One", "Two"], [["gone.ts"], ["b.ts"]]);
+    expect(groups.map((g) => [g.concern, paths(g)])).toEqual([[2, ["b.ts"]]]);
+  });
+
+  it("orders layers: schema, source, routes, UI, config and docs", () => {
+    const files = prep([
+      file("README.md"),
+      file("web/src/Panel.tsx"),
+      file("server/routes/users.ts"),
+      file("server/users.ts"),
+      file("db/migrations/001_users.sql"),
+    ]);
+    const [g] = guidedOrder(files, ["All"], [files.map((f) => f.file.path)]);
+    expect(g && paths(g)).toEqual([
+      "db/migrations/001_users.sql",
+      "server/users.ts",
+      "server/routes/users.ts",
+      "web/src/Panel.tsx",
+      "README.md",
+    ]);
+  });
+
+  it("puts a test right after its source and unmatched tests at the group end", () => {
+    const files = prep([
+      file("src/a.ts"),
+      file("src/b.ts"),
+      file("src/a.test.ts", { isTest: true }),
+      file("e2e/login.spec.ts", { isTest: true }),
+      file("src/b_test.ts", { isTest: true }),
+    ]);
+    const [g] = guidedOrder(files, ["All"], [files.map((f) => f.file.path)]);
+    expect(g && paths(g)).toEqual(["src/a.ts", "src/a.test.ts", "src/b.ts", "src/b_test.ts", "e2e/login.spec.ts"]);
+  });
+
+  it("keeps noise in a last group", () => {
+    const files = prep([file("pnpm-lock.yaml", { noise: "lockfile" }), file("a.ts"), file("z.ts")]);
+    const groups = guidedOrder(files, ["One"], [["a.ts"]]);
+    expect(groups.map((g) => g.key)).toEqual(["concern-0", "other", "noise"]);
+  });
+});
+
+describe("treeGroups", () => {
+  it("falls back to folders without concern files", () => {
+    const files = prepareFiles([file("src/a.ts"), file("b.ts")], false);
+    expect(treeGroups(files, "concern", ["One"], []).map((g) => g.title)).toEqual(["(root)", "src"]);
+    expect(treeGroups(files, "folder", ["One"], [["b.ts"]]).map((g) => g.title)).toEqual(["(root)", "src"]);
+    expect(treeGroups(files, "concern", ["One"], [["b.ts"]]).map((g) => g.title)).toEqual(["One", "Other"]);
   });
 });

@@ -144,6 +144,94 @@ export const filterFiles = (files: PreparedFile[], query: string): PreparedFile[
 
 export const treeOrder = (files: PreparedFile[]): PreparedFile[] => folderGroups(files).flatMap((g) => g.files);
 
+// ---- guided order (M6 spec 10.5, decision 144) ---------------------------------------------
+
+/** A group of the file tree: a folder, a concern, "Other" or the noise at the bottom. */
+export interface TreeGroup {
+  key: string;
+  title: string;
+  /** 1-based number of the AI concern; absent for folders, "Other" and noise. */
+  concern?: number;
+  files: PreparedFile[];
+}
+
+/** Layer rank inside a group: schema/migrations/types, source, routes/API, UI, config/docs. */
+function layerOf(path: string): number {
+  const lower = path.toLowerCase();
+  const words = lower.split(/[/._-]+/);
+  const has = (...w: string[]) => w.some((x) => words.includes(x));
+  if (/\.(md|mdx|txt|json|ya?ml|toml|ini|lock)$/.test(lower) || has("docs", "doc", "config", "configs", "github")) return 4;
+  if (/\.(sql|proto|prisma|graphql)$/.test(lower) || lower.endsWith(".d.ts") || has("migration", "migrations", "schema", "schemas", "types")) return 0;
+  if (has("route", "routes", "router", "api", "handler", "handlers", "controller", "controllers", "endpoint", "endpoints")) return 2;
+  if (/\.(tsx|jsx|vue|svelte|css|scss|html)$/.test(lower) || has("components", "pages", "ui", "views")) return 3;
+  return 1;
+}
+
+/** `foo.test.ts`, `foo_test.go`, `test_foo.py`, `FooTest.java` -> `foo`; a non-test file keeps its stem. */
+function stemOf(path: string, isTest: boolean): string {
+  let s = splitPath(path).base.replace(/\.[^.]+$/, "").toLowerCase();
+  if (isTest) s = s.replace(/[._-](test|spec)s?$/, "").replace(/^test_/, "").replace(/test$/, "");
+  return s;
+}
+
+const byPath = (a: PreparedFile, b: PreparedFile) => a.file.path.localeCompare(b.file.path);
+
+/** One group in guided order: layers first, each test file right after the source it tests, unmatched tests last. */
+function orderGroup(files: PreparedFile[]): PreparedFile[] {
+  const sources = files.filter((f) => !f.file.isTest).sort((a, b) => layerOf(a.file.path) - layerOf(b.file.path) || byPath(a, b));
+  const tests = files.filter((f) => f.file.isTest).sort(byPath);
+  const placed = new Set<PreparedFile>();
+  const out: PreparedFile[] = [];
+  for (const s of sources) {
+    out.push(s);
+    const stem = stemOf(s.file.path, false);
+    for (const t of tests) {
+      if (!placed.has(t) && stemOf(t.file.path, true) === stem) {
+        placed.add(t);
+        out.push(t);
+      }
+    }
+  }
+  return [...out, ...tests.filter((t) => !placed.has(t))];
+}
+
+/**
+ * Files grouped by AI concern, in the AI's order. A file in several concerns goes in the first;
+ * changed files no concern lists go in a last group `Other`; noise files stay at the very bottom.
+ * `concernFiles` is index-aligned with `concerns`; a concern without files makes no group.
+ */
+export function guidedOrder(files: PreparedFile[], concerns: readonly string[], concernFiles: readonly (readonly string[])[]): TreeGroup[] {
+  const owner = new Map<string, number>();
+  concerns.forEach((_, i) => {
+    for (const p of concernFiles[i] ?? []) if (!owner.has(p)) owner.set(p, i);
+  });
+  const normal = files.filter((f) => !f.noise);
+  const noise = files.filter((f) => f.noise);
+  const groups: TreeGroup[] = [];
+  concerns.forEach((title, i) => {
+    const list = normal.filter((f) => owner.get(f.file.path) === i);
+    if (list.length > 0) groups.push({ key: `concern-${i}`, title, concern: i + 1, files: orderGroup(list) });
+  });
+  const other = normal.filter((f) => !owner.has(f.file.path));
+  if (other.length > 0) groups.push({ key: "other", title: "Other", files: orderGroup(other) });
+  if (noise.length > 0) groups.push({ key: "noise", title: "Generated and lock files", files: orderGroup(noise) });
+  return groups;
+}
+
+/** The AI listed files for at least one concern (decision 144); otherwise "By concern" falls back to folders. */
+export const hasConcernFiles = (concernFiles: readonly (readonly string[])[]): boolean => concernFiles.some((c) => c.length > 0);
+
+/** The tree's groups for the chosen order; `concern` needs the concern files of a summary for this head. */
+export function treeGroups(
+  files: PreparedFile[],
+  order: "concern" | "folder",
+  concerns: readonly string[],
+  concernFiles: readonly (readonly string[])[],
+): TreeGroup[] {
+  if (order === "concern" && hasConcernFiles(concernFiles)) return guidedOrder(files, concerns, concernFiles);
+  return folderGroups(files).map((g) => ({ key: g.dir, title: g.dir || "(root)", files: g.files }));
+}
+
 export type FileNotice = "binary" | "tooLarge" | "noContent" | null;
 
 /** Why a file has no diff to render (B15). */
