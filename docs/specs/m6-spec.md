@@ -1,7 +1,7 @@
 # M6 spec: Speed features
 
-Status: **in build; open choices Q1-Q4 (section 9) wait for Ian.** Date: 2026-12-10.
-Sources (binding): `docs/decisions.md` (esp. 14, 27, 31, 39, 52, 54, 85, 109, 112, 123, 138, 140), `docs/plan.md` section 6 row M6 and 2.2, 2.3, 2.5, 3.2, 3.3, 3.4, 3.10, 3.13, 4.5, 4.6, 4.7 ("Verify pass"); mockups `docs/designs/inbox.html`, `review.html`, `review-overview.html`, `confirm.html`, `settings-ai.html`, `settings-repos.html`, `settings-review.html`, `ai-jobs.html`; hooks in `docs/designs/theming/hooks.md`; `docs/specs/m5-spec.md` (conventions, engine layer).
+Status: **in build; Q1-Q4 decided by decisions 141-146 (section 9); round 2 in section 10.** Date: 2026-12-10.
+Sources (binding): `docs/decisions.md` (esp. 14, 27, 31, 39, 52, 54, 85, 109, 112, 123, 138, 140, 141-146; they win over anything here), `docs/plan.md` section 6 row M6 and 2.2, 2.3, 2.5, 3.2, 3.3, 3.4, 3.10, 3.13, 4.5, 4.6, 4.7 ("Verify pass"); mockups `docs/designs/inbox.html`, `review.html`, `review-overview.html`, `confirm.html`, `settings-ai.html`, `settings-repos.html`, `settings-review.html`, `ai-jobs.html`; hooks in `docs/designs/theming/hooks.md`; `docs/specs/m5-spec.md` (conventions, engine layer).
 Every coder brief names this file and `docs/decisions.md`. Rules for every agent: create and change files only with the Read/Edit/Write tools, never via shell redirection, `sed`, heredocs or scripts; commands with long output go to the scratchpad; run only the affected tests, one at a time; CI uses fake CLIs only (decision 49); a choice not covered here or in the decisions: stop and report `QUESTION:`. No new or changed DB/storage schema without Ian's answer (section 9).
 
 ## 1. Goal
@@ -108,13 +108,65 @@ Web:
 
 Order: WP0 first (before any UI change). WP1 and WP3 in parallel; then WP2 (needs WP1 types) and WP4; WP5 after WP3 (same files). Types regenerate with `TS_RS_EXPORT_DIR=<dir> cargo test -p prr-core -p prr-forge -p prr-ai -p prr-server -- export_bindings`, checked by `scripts/check-types.sh`.
 
-## 9. Open choices (QUESTION, not built)
+## 9. Decided choices (decisions 141-146)
 
-| # | Choice | Options | Recommendation |
-| --- | --- | --- | --- |
-| Q1 | Path and author data for inbox risk | a) add `paths: Vec<String>` (cap 300) and `first_time_author: Option<bool>` to `PrSummary`, stored inside the existing `pr_cache.summary_json` (no SQL migration); GitHub: `files(first:100){nodes{path}}` and `authorAssociation` in the inbox query; Bitbucket: one diffstat call per PR only when its head changes, counted in the budget. b) path factors only for PRs opened this session (as built now) | a: the mockup's inbox reasons need paths; cost is small on GitHub, one call per new head on Bitbucket |
-| Q2 | Editable sensitive paths (decision 52) | a) per repo in Settings > Repos as in `settings-repos.html` ("Sensitive paths (always held in bulk, raise risk)"), stored as a new `setting` key `risk` = `{ default: [globs], repos: { <repo key>: [globs] } }`; b) a `sensitive_paths TEXT` (JSON) column on `watched_repo` (migration V6) | a: settings JSON, same pattern as per-repo AI rules (`AiRepoRules`); no migration |
-| Q3 | Store verify evidence | a) migration V6: `ALTER TABLE ai_finding ADD COLUMN verify_note TEXT` (evidence quote, shown under the verified mark); b) keep evidence in the in-memory job log only (as built now) | a: the user can see why a finding was rejected after a restart |
-| Q4 | Concern file groups + intent check (decisions 112, 138) | a) extend the review output and the stored `ai_run.summary` JSON (backward compatible): `concerns: [{ title, files: [path] }]` (old string lists still decode) and `intent: { verdict: "matches"|"more"|"unclear", note }`; enables "By concern" tree (`review.html`, `settings-review.html` File order By concern / By folder, new pref key `file_order`), dependency order and tests next to code inside a group, and the Overview intent card. b) defer to a later milestone | a: no new column (same rule as decision 138); runs before M6 keep the folder view |
+| # | Decision | Effect on this spec |
+| --- | --- | --- |
+| Q1 | 141 | Inbox sync stores paths and the first-time-author flag in `pr_cache.summary_json`. Cleared before the inbox response, carried forward while the head is unchanged, old rows = no paths yet |
+| Q2 | 142 | Setting key `risk`, per-repo globs, edited in Settings > Repos; only user edits stored; lockfiles move into the editable default list |
+| Q3 | 143 | V6 `ai_finding.verify_note TEXT` (nullable), written with the verdict in one UPDATE |
+| Q4 | 144 | `concerns` stays `Vec<String>`; new `concern_files` and `intent` fields in the `ai_run.summary` JSON; old rows still decode |
+| - | 145 | Section 4 points and tiers stand; "auth" / "permission" match whole words only; lockfile lines do not count toward size |
+| - | 146 | Next reviewable skips drafts, my own PRs, and PRs I reviewed at the current head (Bitbucket too) |
 
-Also to confirm (built with these defaults, one table each, easy to change): risk points and tier edges (section 4); "next reviewable" skips drafts and PRs I reviewed at the current head (section 5); Draft with AI appends instead of overwriting (section 7); Verify uses the review's engine and model (section 6).
+Draft with AI appends instead of overwriting (section 7) and Verify uses the review's engine and model (section 6) are built as written.
+
+## 10. Round 2 (decisions 141-146)
+
+### 10.1 Inbox paths and author (141, 145)
+- `PrSummary` gains `paths: Option<Vec<String>>` and `first_time_author: Option<bool>`, both `#[serde(default, skip_serializing_if = "Option::is_none")]`. `None` = not known yet (old rows).
+- GitHub inbox query: `files(first: 100) { totalCount nodes { path } }` (page with `after` up to 300 paths when `totalCount > 100`, only for PRs whose head changed; if the cap is hit, set `paths_truncated`-style handling: do not emit "No test changes" when the stored list is shorter than `files_count`) and `authorAssociation` (`FIRST_TIME_CONTRIBUTOR`, `FIRST_TIMER` = true; other values = false).
+- Bitbucket: one paged diffstat call per PR only when its head changed since the cached row, counted in the request budget; `first_time_author = None`.
+- Carry forward: in `sync.rs`, when rebuilding a row whose `head_sha` equals the cached row's, copy `paths` / `first_time_author` from the cached summary instead of refetching.
+- `inbox.rs` `build()` reads `paths` from the cached summary (falls back to the in-memory review cache), computes risk, then sets `paths = None` and `first_time_author = None` on the response row. `cache_row` keeps clearing `risk`.
+- Risk fixes (145): `auth` / `permission` globs match whole path words only (`src/auth/x.rs`, `auth.ts`, `user_auth.go`, `permissions/` match; `AuthorChip.tsx`, `oauthlib/` do not; words split on `/ . _ -` and case changes). Lines in lockfile paths do not count toward size: on the review screen use per-file counts; in the inbox subtract only when known (see open item O1).
+- First-time author: flag stored and passed into `RiskInput`, scored per open item O2.
+
+### 10.2 Editable sensitive paths (142)
+- New `setting` key `risk` = `{ repos: { "<repo key>": { add: [glob], remove: [glob] } } }` (only user edits; the default list stays in code so updates apply). Lockfile globs (`**/package-lock.json`, `**/pnpm-lock.yaml`, `**/yarn.lock`, `**/Cargo.lock`, `**/poetry.lock`, `**/Gemfile.lock`, `**/composer.lock`, `**/go.sum`) join `DEFAULT_SENSITIVE`; the hard-coded `is_lockfile` sensitive check goes.
+- Effective list per repo = defaults − remove + add. Used by inbox and review risk.
+- Routes: existing settings GET/PUT pattern (`RiskSettings` ts-rs type).
+- Settings > Repos (`settings-repos.html`): per repo "Path rules for <repo>" -> "Sensitive paths (always held in bulk, raise risk)", chips of the effective list with remove (x), `+ add` text input, "Reset to defaults". Hooks in `hooks.md`.
+
+### 10.3 Verify note (143)
+- Migration `crates/core/migrations/V6__verify_note.sql`: `ALTER TABLE ai_finding ADD COLUMN verify_note TEXT;`.
+- `update_verified(db, id, verdict, note)` sets both in one UPDATE; `AiFinding.verify_note: Option<String>` (ts-rs). Rail card and inline finding show the note under the mark (secondary text, clamp 2 lines, full text in `title`).
+
+### 10.4 Concern files and intent (144)
+- Review output schema adds `concern_files: [[path]]` (index-aligned with `concerns`) and `intent: { verdict: "matches"|"more"|"unclear", note: string }`. Prompt asks for both; intent compares the diff with title, description and linked issue text (untrusted).
+- `StoredSummary { text, concerns, concern_files: Vec<Vec<String>> (default empty), intent: Option<Intent> }`; `decode` still reads old rows. `SummaryReply` exposes both.
+- Overview: intent card `AI Intent check` with state `Matches description` / `Does more than described` / `Unclear` and the note (`review-overview.html`, hook `review.overview .intent`). Hidden when no intent.
+
+### 10.5 Guided file order (2.3, 144)
+- Pref key `file_order` (`concern` | `folder`, default `concern`), same pattern as `diff_layout`; Settings > Review "File order in the tree": `By concern` / `By folder` with the mockup help text. The FileTree segment toggles it too.
+- By concern (only when the latest summary for this head has `concern_files`; else folder, per the mockup help): groups `1 <concern>` ... in AI order, a file in several concerns goes in the first; unlisted changed files in a last group `Other`; hidden noise stays at the bottom.
+- Within a group (pure TS function `guidedOrder` in `web/src/pages/review/model.ts`, unit-tested): layer order schema/migrations/types -> source -> routes/API -> UI -> config/docs; each test file placed right after the source file it tests (stem match, `is_test_path` rules mirrored in TS), unmatched tests at the group end.
+- Viewer line `File 2 of 12 · concern 1: <concern>` (`review.html:154`); `v` / `Shift+J` follow the guided order.
+
+### 10.6 Next reviewable (146)
+- Skip drafts, PRs authored by me, and PRs whose `my_state` is `Reviewed` (reviewed at the current head). Bitbucket `mapping.rs` computes `Reviewed` only when the last-reviewed head equals the current head, else `ChangedSinceReview`.
+
+### 10.7 Work packages, round 2
+| WP | Scope | Main files |
+| --- | --- | --- |
+| WP7 | 10.1, 10.2 backend, 10.6 Bitbucket head | `model.rs`, `risk.rs`, `settings.rs`, `github` / `bitbucket` inbox + mapping, `sync.rs`, `inbox.rs`, `review.rs`, routes |
+| WP8 | 10.3, 10.4 backend, `file_order` pref | `migrations/V6`, `core/src/ai.rs`, `ai/src/schema.rs`, `prompts/review.md`, testkit fixture, `server/src/ai/*` |
+| WP9 | 10.2 UI, 10.3 UI, 10.6 UI | `settings/ReposTab`, findings rail / inline, `inbox/model.ts` |
+| WP10 | 10.4 UI, 10.5 | `OverviewTab.tsx`, `FileTree.tsx`, `FilesTab.tsx`, `review/model.ts`, settings Review tab |
+| WP11 | full checks, after shots (+ guided tree, Settings > Repos) | - |
+
+### 10.8 Open items
+| # | Item | Recommendation |
+| --- | --- | --- |
+| O1 | Inbox size without lockfile lines needs per-file line counts the inbox does not store (141 stores paths only) | Store `lockfile_lines: Option<u32>` in the summary JSON (same carry-forward and clearing as paths). Until decided, the inbox uses total lines; the review screen excludes lockfile lines |
+| O2 | Points for a first-time author (section 4 has none) | +1, label `First-time contributor`. Until decided: stored, not scored |
