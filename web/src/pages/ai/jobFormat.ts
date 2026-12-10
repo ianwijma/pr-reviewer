@@ -2,6 +2,7 @@ import { ENGINE_LABEL } from "../../api/aiChoice";
 import type { AiJobSummary } from "../../generated/AiJobSummary";
 import type { ErrorKind } from "../../generated/ErrorKind";
 import type { Forge } from "../../generated/Forge";
+import type { PrAiStatus } from "../../generated/PrAiStatus";
 import type { PrSummary } from "../../generated/PrSummary";
 import type { RunKind } from "../../generated/RunKind";
 import type { RunState } from "../../generated/RunState";
@@ -35,6 +36,29 @@ export const ERROR_TITLE: Record<ErrorKind, string> = {
   cancelled: "Cancelled",
   restarted: "prr restarted",
 };
+
+/** "1 finding", "3 findings". */
+export const findingsText = (n: number) => `${n} ${n === 1 ? "finding" : "findings"}`;
+
+/**
+ * What the inbox AI column and the PR header chip say about the latest review run
+ * (inbox.html, review.html). A cancelled run says nothing: the PR counts as not reviewed.
+ */
+export function aiRunText(s: Pick<PrAiStatus, "state" | "openFindings"> | undefined): { inbox: string; header: string } | null {
+  if (!s) return null;
+  switch (s.state) {
+    case "queued":
+      return { inbox: "AI review queued", header: "AI review queued" };
+    case "running":
+      return { inbox: "AI review running…", header: "AI review running" };
+    case "done":
+      return { inbox: findingsText(s.openFindings), header: s.openFindings > 0 ? `AI review done · ${findingsText(s.openFindings)}` : "AI review done · no findings" };
+    case "failed":
+      return { inbox: "AI review failed", header: "AI review failed" };
+    case "cancelled":
+      return null;
+  }
+}
 
 export const engineModel = (j: Pick<AiJobSummary, "engine" | "model">) => `${ENGINE_LABEL[j.engine]} · ${j.model ?? "default"}`;
 

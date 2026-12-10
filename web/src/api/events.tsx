@@ -199,6 +199,7 @@ export function useServerEvents(path = "/api/events") {
       }
       if (ev.type === "aiFindings") {
         void qcRef.current.invalidateQueries({ queryKey: aiKeys.findings(ev.prKey) });
+        void qcRef.current.invalidateQueries({ queryKey: aiKeys.prStatus });
         void qcRef.current.invalidateQueries({ queryKey: aiKeys.summary(ev.prKey) });
         void qcRef.current.invalidateQueries({ queryKey: ["drafts", ev.prKey] });
       }

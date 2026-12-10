@@ -153,6 +153,21 @@ describe("start AI review confirm", () => {
     expect(settings().ai.engine).toBe("claude-code");
   });
 
+  it("can choose Default over a remembered model: no model is sent and Default is remembered (B3)", async () => {
+    const user = userEvent.setup();
+    const { button, calls, settings } = await openFromInbox({}, { ai: { ...baseAi, models: { claudeCode: "sonnet" } } });
+    await user.click(button);
+    const d = await dialog();
+    const model = (await within(d).findByLabelText("Model")) as HTMLSelectElement;
+    await waitFor(() => expect(model.value).toBe("sonnet"));
+    await user.selectOptions(model, "");
+    expect(model.value).toBe("");
+    await user.click(within(d).getByRole("button", { name: /Start AI review/ }));
+    await waitFor(() => expect(posts(calls)).toHaveLength(1));
+    expect(posts(calls)[0]).not.toHaveProperty("model");
+    await waitFor(() => expect(settings().ai.models.claudeCode ?? null).toBeNull());
+  });
+
   it("Alt+E switches the engine; a logged-out engine disables start with the reason", async () => {
     const user = userEvent.setup();
     const { button, calls } = await openFromInbox();

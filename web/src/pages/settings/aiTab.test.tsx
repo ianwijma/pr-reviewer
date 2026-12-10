@@ -53,6 +53,21 @@ describe("settings > AI engines", () => {
     expect(puts(calls)[1]!.models).toEqual({});
   });
 
+  it("run limit rows share one three-column layout with a framed number input (C7)", async () => {
+    await openTab("ai");
+    const rows = await waitFor(() => {
+      const r = document.querySelectorAll('[data-prr="settings.ai.limits.body"] .numopt');
+      expect(r).toHaveLength(4);
+      return Array.from(r);
+    });
+    for (const row of rows) {
+      const input = row.querySelector("input")!;
+      expect(input).toHaveClass("numinp");
+      expect(input).toHaveAttribute("data-surface", "well");
+      expect(row.querySelector(".numunit")).not.toBeNull();
+    }
+  });
+
   it("picking Codex saves it as the engine", async () => {
     const user = userEvent.setup();
     const { calls } = await openTab("ai");

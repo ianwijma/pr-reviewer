@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { usePrAiStatus } from "../../api/ai";
 import { ENGINE_LABEL, useAiEngineChoice } from "../../api/aiChoice";
 import { useLive } from "../../api/events";
 import { queryKeys, useAppState, useInbox, useSaveSettings, useSettings, useSync, useUpdateLocal } from "../../api/hooks";
@@ -72,6 +73,7 @@ export function InboxPage() {
   const sync = useSync();
   const live = useLive();
   const now = useNow(10_000);
+  const aiStatus = usePrAiStatus();
 
   const [section, setSectionRaw] = useState<Section>("reviewRequested");
   // The search text lives in the top bar (the UI store); the other filters stay here.
@@ -361,6 +363,7 @@ export function InboxPage() {
                         <Row
                           key={pr.prKey}
                           pr={pr}
+                          ai={aiStatus.status(pr.prKey)}
                           index={v.index}
                           focused={v.index === idx}
                           now={now}

@@ -20,6 +20,11 @@
 .tc .row2 > :last-child { margin-left: auto; }
 .tc .seg { min-width: 0; }
 .tc .seg span { padding: 2px 5px; font-size: 11.5px; cursor: pointer; }
+/* Settings > AI run limits: label, number, unit in three fixed columns so every row lines up. */
+.numopt { display: grid; grid-template-columns: minmax(0, 1fr) 72px 64px; gap: 10px; align-items: center; }
+.numopt .numinp { display: block; width: 100%; box-sizing: border-box; text-align: right; padding: 5px 9px; border: 1px solid var(--border-strong, var(--border)); border-radius: var(--r-sm, 5px); background: var(--field, var(--surface)); color: var(--text); font-family: var(--mono); font-size: 12px; }
+.numopt .numinp:focus-visible { outline: var(--focus-width, 2px) solid var(--focus, var(--accent)); outline-offset: 1px; }
+.numopt .numunit { font-size: 12px; }
 .path { padding: 5px 9px; font-family: var(--mono); font-size: 12px; }
 
 .sk .sr { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; gap: 8px; }

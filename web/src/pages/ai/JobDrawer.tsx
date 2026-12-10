@@ -88,9 +88,12 @@ export function JobDrawer({ job, label, canRunAgain, now, busy, onClose, onCance
           <span className="chip" data-ui="chip" data-prr="ai-jobs.drawer.counts.masked">
             {detail.data ? detail.data.maskedSecrets : "–"} masked {detail.data?.maskedSecrets === 1 ? "secret" : "secrets"}
           </span>
-          <span className="chip" data-ui="chip" data-prr="ai-jobs.drawer.counts.dropped">
-            {detail.data?.droppedFindings ?? "–"} dropped {detail.data?.droppedFindings === 1 ? "finding" : "findings"}
-          </span>
+          {/* null = not known (a run from before a restart), 0 = nothing to say: no chip for either. */}
+          {(detail.data?.droppedFindings ?? 0) > 0 && (
+            <span className="chip" data-ui="chip" data-prr="ai-jobs.drawer.counts.dropped">
+              {detail.data?.droppedFindings} dropped {detail.data?.droppedFindings === 1 ? "finding" : "findings"}
+            </span>
+          )}
         </div>
         <div data-prr="ai-jobs.drawer.context">
           <div className="sec-h" style={{ margin: "0 0 5px" }} data-prr="ai-jobs.drawer.context.title">

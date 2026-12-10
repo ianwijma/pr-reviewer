@@ -22,14 +22,14 @@ function NumberField({ label, value, min, max, unit, onCommit, prr }: { label: s
     }
   };
   return (
-    <div className="opt" data-prr={prr}>
+    <div className="opt numopt" data-prr={prr}>
       <label className="d" htmlFor={`${prr}.input`} data-prr={`${prr}.text`}>{label}</label>
       <input
         id={`${prr}.input`}
-        className="inp"
+        className="inp numinp"
         data-ui="input"
+        data-surface="well"
         inputMode="numeric"
-        style={{ width: 64 }}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
@@ -41,7 +41,7 @@ function NumberField({ label, value, min, max, unit, onCommit, prr }: { label: s
         }}
         data-prr={`${prr}.input`}
       />
-      <span data-text="secondary" style={{ fontSize: 12, minWidth: 44 }} data-prr={`${prr}.unit`}>{unit}</span>
+      <span className="numunit" data-text="secondary" data-prr={`${prr}.unit`}>{unit}</span>
     </div>
   );
 }

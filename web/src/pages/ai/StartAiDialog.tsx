@@ -63,7 +63,8 @@ export function StartAiDialog({ prs, origin, rerun, onClose }: StartAiDialogProp
   const [result, setResult] = useState<StartResult | null>(null);
 
   const engine = pickedEngine ?? choice.engine;
-  const model: string | null = pickedModels[engine] ?? choice.modelFor(engine) ?? null;
+  // `null` in pickedModels means the user chose Default; only a missing key falls back to the remembered model.
+  const model: string | null = engine in pickedModels ? (pickedModels[engine] ?? null) : (choice.modelFor(engine) ?? null);
   const problem = engineProblem(choice.statusFor(engine));
   const options = choice.optionsFor(engine);
   const known = model === null || options.some((o) => o.value === model);

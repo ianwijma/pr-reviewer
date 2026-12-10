@@ -102,6 +102,21 @@ describe("AI jobs panel", () => {
     expectAllHooked(drawer);
   });
 
+  it("shows the dropped-findings chip only with a number above zero, and the jobs hints in the hint bar (C6)", async () => {
+    const user = userEvent.setup();
+    await openJobs();
+    const hints = document.querySelector('[data-prr="app.hintbar"]')!;
+    expect(hints).toHaveTextContent("cancel job");
+    expect(hints).toHaveTextContent("pause / resume queue");
+    expect(hints).not.toHaveTextContent("refresh now");
+    await user.click(rows()[1]!);
+    const drawer = await screen.findByRole("complementary", { name: "Job details" });
+    await within(drawer).findByText("0 masked secrets");
+    // Unknown (null) and zero both leave the chip out: no "– dropped findings".
+    expect(drawer.querySelector('[data-prr="ai-jobs.drawer.counts.dropped"]')).toBeNull();
+    expect(drawer).not.toHaveTextContent("dropped");
+  });
+
   it("an empty log after a run says logs are not kept", async () => {
     const user = userEvent.setup();
     await openJobs();

@@ -1,9 +1,11 @@
 import type { CSSProperties } from "react";
 import type { CiState } from "../../generated/CiState";
 import type { MyState } from "../../generated/MyState";
+import type { PrAiStatus } from "../../generated/PrAiStatus";
 import type { PrSummary } from "../../generated/PrSummary";
 import type { ReviewDecision } from "../../generated/ReviewDecision";
 import { RowTags } from "../../tags/TagChips";
+import { aiRunText } from "../ai/jobFormat";
 import { ForgeLogo } from "./ForgeLogo";
 import { shortAge } from "./model";
 
@@ -51,8 +53,11 @@ export function Row({
   onOpen,
   checked,
   onToggle,
+  ai,
 }: {
   pr: PrSummary;
+  /** Latest AI review run of this PR, when it has one. */
+  ai?: PrAiStatus;
   index: number;
   focused: boolean;
   /** Ticked for a bulk action (the AI review reads the ticks). */
@@ -67,6 +72,7 @@ export function Row({
   const review = REVIEW[pr.reviewDecision];
   const mine = MINE[pr.myState];
   const bot = pr.author.isBot;
+  const aiText = aiRunText(ai);
   return (
     <div
       className={`row${focused ? " cur" : ""}`}
@@ -126,7 +132,19 @@ export function Row({
       <span data-text="secondary" data-prr="inbox.list.row.risk">—</span>
       <span className={`ci ${ci.cls}`} data-ui="ci" data-ci={ci.cls} title={ci.title} data-prr="inbox.list.row.ci">{ci.glyph}</span>
       <div data-prr="inbox.list.row.ai">
-        <span className="noai" data-prr="inbox.list.row.ai.unreviewed">not reviewed by AI yet</span>
+        {aiText ? (
+          <span
+            className={`chip ${ai?.state === "failed" ? "high" : "ai"}`}
+            data-ui="chip"
+            data-tone={ai?.state === "failed" ? "high" : "ai"}
+            data-state={ai?.state}
+            data-prr="inbox.list.row.ai.badge"
+          >
+            {aiText.inbox}
+          </span>
+        ) : (
+          <span className="noai" data-prr="inbox.list.row.ai.unreviewed">not reviewed by AI yet</span>
+        )}
         {mine && (
           <>
             {" "}

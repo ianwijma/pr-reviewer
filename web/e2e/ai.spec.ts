@@ -149,6 +149,14 @@ test.describe("flow", () => {
     await expect(q(page, "review.overview.summary.markdown")).toContainText("The row change is small");
   });
 
+  test("the PR header chip and the inbox AI column show the real run state (C4)", async () => {
+    await openPr(page, PR1, "overview");
+    await expect(q(page, "review.header.ai-status")).toContainText("AI review done · 3 findings · Claude Code", { timeout: 15_000 });
+    await openInboxWatched(page);
+    await expect(row(page, T1).locator('[data-prr="inbox.list.row.ai.badge"]')).toHaveText("3 findings", { timeout: 15_000 });
+    await expect(row(page, T5).locator('[data-prr="inbox.list.row.ai.unreviewed"]')).toBeVisible();
+  });
+
   test("accept a finding: the draft carries the AI badge, then submit the review", async () => {
     await openRowDiff(page, PR1);
     await card(page, IN_DIFF).locator('[data-prr="review.findings.item.actions.accept"]').click();
@@ -275,6 +283,12 @@ test.describe("shots", () => {
       await expect(q(p, "settings.ai.engine")).toBeVisible();
       await expect(q(p, "settings.ai.engine.item").first()).toBeVisible();
       await shot(p, `${scheme}-ai-settings-engine`);
+      await q(p, "settings.ai.limits").scrollIntoViewIfNeeded();
+      await shot(p, `${scheme}-ai-settings-limits`);
+
+      // Inbox AI column: the reviewed PR shows its finding count (C4).
+      await openInboxWatched(p);
+      await shot(p, `${scheme}-ai-inbox-column`);
 
       // Findings rail and the finding under its line.
       await openRowDiff(p, target);

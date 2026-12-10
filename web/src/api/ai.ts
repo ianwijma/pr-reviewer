@@ -11,6 +11,7 @@ import type { EnginesStatus } from "../generated/EnginesStatus";
 import type { FindingItem } from "../generated/FindingItem";
 import type { JobDetail } from "../generated/JobDetail";
 import type { Origin } from "../generated/Origin";
+import type { PrAiStatus } from "../generated/PrAiStatus";
 import type { RunState } from "../generated/RunState";
 import type { SecretHit } from "../generated/SecretHit";
 import type { StartResult } from "../generated/StartResult";
@@ -45,6 +46,8 @@ export const aiKeys = {
   jobs: ["ai", "jobs"] as const,
   jobList: (state?: RunState, pr?: string) => ["ai", "jobs", "list", state ?? null, pr ?? null] as const,
   job: (id: number) => ["ai", "jobs", "detail", id] as const,
+  /** Under the jobs key: every job event refreshes it too. */
+  prStatus: ["ai", "jobs", "pr-status"] as const,
   findings: (prKey: string) => ["ai", "findings", prKey] as const,
   summary: (prKey: string) => ["ai", "summary", prKey] as const,
   secrets: (prKey: string) => ["ai", "secrets", prKey] as const,
@@ -64,6 +67,7 @@ export const aiApi = {
     return request<AiJobSummary[]>("GET", `/api/ai/jobs${qs ? `?${qs}` : ""}`);
   },
   job: (id: number) => request<JobDetail>("GET", `/api/ai/jobs/${id}`),
+  prStatus: () => request<PrAiStatus[]>("GET", "/api/ai/pr-status"),
   cancel: (id: number) => request<void>("POST", `/api/ai/jobs/${id}/cancel`),
   retry: (id: number) => request<AiJobSummary>("POST", `/api/ai/jobs/${id}/retry`),
   pause: (engine?: EngineId) => request<EnginesStatus>("POST", "/api/ai/queue/pause", engine ? { engine } : {}),
@@ -116,6 +120,13 @@ export const useJobs = (state?: RunState, pr?: string) =>
 export const useJob = (id: number | null) =>
   useQuery({ queryKey: aiKeys.job(id ?? -1), queryFn: () => aiApi.job(id as number), enabled: id !== null });
 
+/** Latest AI review state of every PR, by PR key (inbox AI column, PR header chip). */
+export function usePrAiStatus() {
+  const q = useQuery({ queryKey: aiKeys.prStatus, queryFn: aiApi.prStatus });
+  const byKey = new Map((Array.isArray(q.data) ? q.data : []).map((s) => [s.prKey, s]));
+  return { byKey, status: (prKey: string) => byKey.get(prKey) };
+}
+
 function useJobsChanged() {
   const qc = useQueryClient();
   return () => {
@@ -167,6 +178,7 @@ function useFindingsChanged(prKey: string) {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: aiKeys.findings(prKey) });
+    void qc.invalidateQueries({ queryKey: aiKeys.prStatus });
     void qc.invalidateQueries({ queryKey: ["drafts", prKey] });
   };
 }

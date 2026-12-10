@@ -119,6 +119,7 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(audit::routes())
         .merge(metrics::routes())
         .merge(ai::routes::routes())
+        .merge(ai::status::routes())
         .merge(extra)
         .fallback(themes::fallback)
         .layer(middleware::from_fn_with_state(

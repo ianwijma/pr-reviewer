@@ -1,4 +1,7 @@
+import { usePrAiStatus } from "../../api/ai";
+import { ENGINE_LABEL } from "../../api/aiChoice";
 import type { PrDetail } from "../../generated/PrDetail";
+import { aiRunText } from "../ai/jobFormat";
 import { relativeAgo } from "../../shell/time";
 import { ForgeLogo } from "../inbox/ForgeLogo";
 import {
@@ -47,6 +50,8 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
   const own = viewerIsAuthor(detail);
   const state = STATE_CHIP[s.state];
   const ci = ciHeadline(detail.checks);
+  const ai = usePrAiStatus().status(prKey);
+  const aiText = aiRunText(ai);
   const pct = viewed.total > 0 ? Math.round((viewed.done / viewed.total) * 100) : 0;
   const tabHref = (t: ReviewTab) => `/pr/${encodeURIComponent(prKey)}?tab=${t}`;
   return (
@@ -114,7 +119,16 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
             </span>
           ))}
         </span>
-        <span className="chip ai" data-ui="chip" data-tone="ai" data-disabled="" title="AI review comes in a later version" data-prr="review.header.ai-status">AI review · not started</span>
+        <span
+          className={`chip ${ai?.state === "failed" ? "high" : "ai"}`}
+          data-ui="chip"
+          data-tone={ai?.state === "failed" ? "high" : "ai"}
+          data-state={aiText ? ai?.state : "none"}
+          title={aiText ? `Latest AI review run: ${ENGINE_LABEL[ai!.engine]}` : "No AI review run yet"}
+          data-prr="review.header.ai-status"
+        >
+          {aiText ? `${aiText.header} · ${ENGINE_LABEL[ai!.engine]}` : "AI review · not started"}
+        </span>
       </div>
       <TagRow detail={detail} prKey={prKey} />
       <nav className="tabs" aria-label="PR tabs" data-prr="review.tabs">

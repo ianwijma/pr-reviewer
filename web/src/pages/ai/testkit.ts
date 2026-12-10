@@ -1,6 +1,7 @@
 import type { AiJobSummary } from "../../generated/AiJobSummary";
 import type { EnginesStatus } from "../../generated/EnginesStatus";
 import type { JobDetail } from "../../generated/JobDetail";
+import type { PrAiStatus } from "../../generated/PrAiStatus";
 import type { PrSummary } from "../../generated/PrSummary";
 import type { SecretHit } from "../../generated/SecretHit";
 import type { StartResult } from "../../generated/StartResult";
@@ -11,6 +12,7 @@ import type { AiServerOpts } from "../../test/aiHarness";
 export interface AiFixture {
   prs?: PrSummary[];
   jobs?: AiJobSummary[];
+  prStatus?: PrAiStatus[];
   details?: Record<number, Partial<JobDetail>>;
   secrets?: Record<string, SecretHit[]>;
   start?: StartResult;
@@ -37,6 +39,7 @@ export function aiExtra(f: AiFixture): NonNullable<AiServerOpts["extra"]> {
   return (method, path) => {
     if (method === "GET" && path === "/api/inbox") return { ...emptyInbox, prs: f.prs ?? [] };
     if (method === "GET" && path === "/api/ai/jobs") return f.jobs ?? [];
+    if (method === "GET" && path === "/api/ai/pr-status") return f.prStatus ?? [];
     const detail = path.match(/^\/api\/ai\/jobs\/(\d+)$/);
     if (method === "GET" && detail) {
       const id = Number(detail[1]);

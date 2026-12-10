@@ -7,6 +7,7 @@ pub mod jobs;
 pub mod queue;
 pub mod routes;
 pub mod secrets;
+pub mod status;
 
 pub use jobs::{
     AiCtx, AiError, ChatHandle, ChatJobSpec, ChatOutcome, EngineStatus, EnginesStatus, EventSink,
