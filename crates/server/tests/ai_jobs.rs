@@ -256,9 +256,10 @@ struct Opts {
 /// A shell wrapper that runs `real` with the scenario (and the recording) baked in.
 fn wrapper(dir: &Path, name: &str, real: &Path, scenario: &str, opts: &Opts) -> PathBuf {
     let mut env = format!(
-        "PRR_FAKE_AI_SCENARIO='{scenario}' PRR_FAKE_AI_RECORD='{}' PRR_FAKE_AI_CHILD_PID_FILE='{}'",
+        "PRR_FAKE_AI_SCENARIO='{scenario}' PRR_FAKE_AI_RECORD='{}' PRR_FAKE_AI_CHILD_PID_FILE='{}' PRR_FAKE_AI_VERIFY_GATE='{}'",
         dir.join(format!("{name}.jsonl")).display(),
         dir.join(format!("{name}.pid")).display(),
+        dir.join("verify.gate").display(),
     );
     if let Some(f) = &opts.findings_file {
         env.push_str(&format!(" PRR_FAKE_AI_FINDINGS_FILE='{}'", f.display()));
@@ -334,6 +335,15 @@ impl Hx {
             dir,
             _guard: guard,
         }
+    }
+
+    /// Holds every verify run `Running` (the fake waits) until `open_verify_gate`.
+    fn close_verify_gate(&self) {
+        std::fs::write(self.dir.path().join("bin").join("verify.gate"), "").unwrap();
+    }
+
+    fn open_verify_gate(&self) {
+        let _ = std::fs::remove_file(self.dir.path().join("bin").join("verify.gate"));
     }
 
     async fn settings(&self, f: impl FnOnce(&mut AiSettings)) {
@@ -1485,11 +1495,9 @@ async fn verify_sources_are_dropped_at_a_final_state() {
 #[tokio::test]
 async fn verify_source_is_kept_when_the_run_is_cancelled() {
     let hx = Hx::with("findings", "findings", verify_on()).await;
-    hx.settings(|a| a.max_concurrent = 1).await;
+    // The review finishes, and its chained verify run is held in flight by the gate.
+    hx.close_verify_gate();
     let review = hx.start(1, EngineId::ClaudeCode, Origin::List).await;
-    hx.wait_running(EngineId::ClaudeCode, 1).await;
-    // The review finishes, but its chained verify run stays queued.
-    hx.ai.pause(None);
     hx.wait_state(review, RunState::Done).await;
     let vid = hx.wait_verify_run().await;
     // The row is visible a moment before its source is remembered.
@@ -1500,19 +1508,12 @@ async fn verify_source_is_kept_when_the_run_is_cancelled() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(hx.ai.verify_source_count(), 1);
-    // Queued (paused) or already started on a fast machine: either way it ends cancelled
-    // or done. Cancelled keeps its source (for a retry); done drops it.
-    let _ = hx.ai.cancel(vid).await;
-    for _ in 0..100 {
-        if !matches!(hx.state(vid).await, RunState::Queued | RunState::Running) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    hx.ai.resume(None);
-    let want = usize::from(hx.state(vid).await == RunState::Cancelled);
+    // The gate keeps it queued or running, so the cancel always lands: the source is kept.
+    hx.ai.cancel(vid).await.unwrap();
+    hx.wait_state(vid, RunState::Cancelled).await;
+    hx.open_verify_gate();
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(hx.ai.verify_source_count(), want);
+    assert_eq!(hx.ai.verify_source_count(), 1);
     hx.cancel_all().await;
 }
 
@@ -1520,11 +1521,9 @@ async fn verify_source_is_kept_when_the_run_is_cancelled() {
 async fn retry_of_a_cancelled_verify_checks_the_review_that_queued_it() {
     use prr_core::ai::Verdict;
     let hx = Hx::with("findings", "findings", verify_on()).await;
-    hx.settings(|a| a.max_concurrent = 1).await;
-    // R1 finishes, its chained verify run stays queued (paused) and is cancelled.
+    // R1 finishes, its chained verify run is held in flight by the gate and is cancelled.
+    hx.close_verify_gate();
     let r1 = hx.start(1, EngineId::ClaudeCode, Origin::List).await;
-    hx.wait_running(EngineId::ClaudeCode, 1).await;
-    hx.ai.pause(None);
     hx.wait_state(r1, RunState::Done).await;
     let v1 = hx.wait_verify_run().await;
     hx.ai.cancel(v1).await.unwrap();
@@ -1532,7 +1531,7 @@ async fn retry_of_a_cancelled_verify_checks_the_review_that_queued_it() {
 
     // R2 at the same head is newer. No more chained verify runs.
     hx.settings(|a| a.verify = false).await;
-    hx.ai.resume(None);
+    hx.open_verify_gate();
     let r2 = hx
         .ai
         .start_reviews(

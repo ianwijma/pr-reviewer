@@ -17,6 +17,8 @@
 //! - `PRR_FAKE_AI_DRAFT_FILE`: JSON file replacing the canned draft-text output. A run whose
 //!   working directory has `drafts.json` is a draft-text run: the findings placeholders
 //!   then render `{ summary }` (M6).
+//! - `PRR_FAKE_AI_VERIFY_GATE`: a verify run waits (before it prints anything) for as long as
+//!   this file exists, so a test can hold a verify run `Running` without racing the clock.
 //! - `PRR_FAKE_AI_RECORD`: append one JSON line per invocation.
 //! - `PRR_FAKE_AI_LOGGED_IN`: `false` makes the status commands fail.
 //! - `PRR_FAKE_AI_CHILD_PID_FILE`: `slow` writes its child's pid here.
@@ -285,6 +287,19 @@ fn run_scenario(engine: Engine, args: &[String]) -> i32 {
     };
     let resumed = resume_id.is_some();
     let session = resume_id.unwrap_or_else(|| default_session.to_string());
+
+    // A verify run (it has `findings.json` in its working directory) waits while the gate exists.
+    if let Ok(gate) = std::env::var("PRR_FAKE_AI_VERIFY_GATE")
+        && !gate.is_empty()
+        && std::path::Path::new("findings.json").exists()
+    {
+        for _ in 0..3000 {
+            if !std::path::Path::new(&gate).exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
 
     let file = match scenario.as_str() {
         "ok" | "secrets" => "ok",
