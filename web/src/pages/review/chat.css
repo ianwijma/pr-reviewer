@@ -1,8 +1,16 @@
 /* Chat drawer LAYOUT only, ported from the <style> block of docs/designs/chat.html.
    Colours, surfaces, radii and shadows come from the theme layers (base.css hooks for chat.drawer.*).
    Every rule is scoped to `.chatd`. Unlayered on purpose, like the mockup CSS. */
-.chatd { position: fixed; top: 64px; right: 8px; bottom: 40px; width: 492px; max-width: calc(100vw - 16px); z-index: 15; display: flex; flex-direction: column; }
-.chatd .dh { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex: none; }
+/* A flex sibling of the PR column inside the shell's .main row (chat.html): the viewer shrinks, nothing is covered. */
+.chatd { flex: none; width: 492px; max-width: 45%; min-height: 0; margin: 0; display: flex; flex-direction: column; }
+.chatd .dh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex: none; }
+/* the drawer is too narrow for one row: title and Esc on the first, engine and Clear chat on the second */
+.chatd .dh > .spacer { order: 1; flex: 1; }
+.chatd .dh > .kbd { order: 2; }
+.chatd .dh > :not(b):not(.spacer):not(.kbd) { order: 3; }
+.chatd .dh b, .chatd .dh [role="radio"] { white-space: nowrap; }
+.chatd .dh [role="radio"] { display: inline-flex; align-items: center; gap: 6px; }
+.chatd .dh [role="radio"] .kbd { font-size: 10px; line-height: 14px; }
 .chatd .dh .kbd { background: transparent; cursor: pointer; font: inherit; }
 .chatd .ctx { display: flex; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; align-items: center; flex: none; }
 .chatd .ctx .chip { border: 1px solid transparent; }

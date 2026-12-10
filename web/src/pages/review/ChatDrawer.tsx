@@ -1,5 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
+import { displayKeys } from "../../keys/registry";
 import { aiKeys, useCancelJob, useChat, useChatToDraft, useDeleteChat, useJob, useSendChat } from "../../api/ai";
 import { ENGINE_LABEL, ENGINES, engineProblem, useAiEngineChoice } from "../../api/aiChoice";
 import { useAiStream } from "../../api/events";
@@ -22,6 +24,28 @@ interface Live {
 interface Stream {
   text: string;
   tools: string[];
+}
+
+/**
+ * Where "Go to file" takes you for an answer: the lines the question was about, else the first
+ * `path/to/file.ext:12` the answer mentions. Undefined when it names no file.
+ */
+export function answerTarget(answer: string, asked?: ChatSelection): { path: string; line?: number } | undefined {
+  if (asked) return { path: asked.path, line: asked.startLine };
+  const m = /([\w@.-]+(?:\/[\w@.-]+)+\.\w+):(\d+)/.exec(answer);
+  return m ? { path: m[1]!, line: Number(m[2]) } : undefined;
+}
+
+const baseName = (p: string) => p.split("/").pop() ?? p;
+
+function GoTo({ target, onGo }: { target?: { path: string; line?: number }; onGo?: (path: string, line?: number) => void }) {
+  if (!target || !onGo) return null;
+  return (
+    <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => onGo(target.path, target.line)} data-prr="chat.drawer.message.text.actions.goto">
+      Go to {baseName(target.path)}
+      {target.line ? `:${target.line}` : ""}
+    </button>
+  );
 }
 
 const selKey = (s: ChatSelection) => `${s.path}:${s.side}:${s.startLine}-${s.endLine}`;
@@ -180,6 +204,12 @@ export function ChatDrawer({ prKey }: { prKey: string }) {
     );
   };
 
+  const targetFor = (m: ChatMessage, list: ChatMessage[]) => {
+    const i = list.findIndex((x) => x.id === m.id);
+    const before = list.slice(0, i).reverse().find((x) => x.role === "user");
+    return answerTarget(m.content, before?.selection ?? undefined);
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -187,6 +217,9 @@ export function ChatDrawer({ prKey }: { prKey: string }) {
     } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       submit(text);
+    } else if ((e.metaKey || e.ctrlKey) && e.key === ".") {
+      e.preventDefault();
+      if (live) cancel.mutate(live.runId);
     } else if (e.altKey && e.code === "KeyE") {
       e.preventDefault();
       switchEngine(ENGINES.find((x) => x !== engine) ?? engine);
@@ -198,12 +231,15 @@ export function ChatDrawer({ prKey }: { prKey: string }) {
   const messages = active?.messages ?? [];
   const showStream = live && live.sessionId === activeId;
   const options = choice.optionsFor(engine);
-  return (
+  // The drawer sits beside the PR column inside the shell's `.main` row (chat.html), so the viewer shrinks.
+  const host = document.querySelector('[data-prr="app.main"]');
+  const wrap = (el: React.ReactElement) => (host ? createPortal(el, host) : el);
+  return wrap(
     <aside className="pane chatd" aria-label="AI chat" data-surface="panel" data-prr="chat.drawer" onKeyDown={onKeyDown}>
       <div className="dh" data-ui="panel-header" data-prr="chat.drawer.header">
         <b data-prr="chat.drawer.header.title">Chat about this PR</b>
         <span className="spacer" data-prr="chat.drawer.header.spacer" />
-        <EngineSegmented value={engine} onChange={switchEngine} prr="chat.drawer.header.engine" />
+        <EngineSegmented value={engine} onChange={switchEngine} prr="chat.drawer.header.engine" keyHint={displayKeys("Alt+E").replace("Alt+", "⌥")} />
         <button type="button" className="btn sm" data-ui="button" data-size="sm" disabled={activeId == null || remove.isPending} onClick={clear} data-prr="chat.drawer.header.clear">
           Clear chat
         </button>
@@ -334,6 +370,7 @@ export function ChatDrawer({ prKey }: { prKey: string }) {
                   >
                     Copy
                   </button>
+                  <GoTo target={targetFor(m, messages)} onGo={chat.goToFile} />
                 </div>
                 {notes[m.id] && (
                   <div className="disclosure" role="status" data-prr="chat.drawer.message.text.status">
@@ -365,7 +402,7 @@ export function ChatDrawer({ prKey }: { prKey: string }) {
         )}
       </div>
       <div className="input" data-prr="chat.drawer.composer">
-        {messages.length === 0 && !running && (
+        {!running && (
           <div className="sug" data-prr="chat.drawer.composer.suggestions">
             {SUGGESTIONS.map((s) => (
               <button key={s} type="button" className="chip filter" data-ui="chip" data-tone="filter" disabled={!canSend} onClick={() => submit(s)} data-prr="chat.drawer.composer.suggestions.item">
@@ -400,7 +437,7 @@ export function ChatDrawer({ prKey }: { prKey: string }) {
               onClick={() => cancel.mutate(live.runId)}
               data-prr="chat.drawer.composer.footer.stop"
             >
-              Stop
+              Stop <span className="kbd" data-ui="keycap" data-prr="chat.drawer.composer.footer.stop.key">{displayKeys("$mod+.")}</span>
             </button>
           )}
           <button
@@ -417,6 +454,6 @@ export function ChatDrawer({ prKey }: { prKey: string }) {
           </button>
         </div>
       </div>
-    </aside>
+    </aside>,
   );
 }

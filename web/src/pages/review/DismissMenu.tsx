@@ -1,6 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { DismissReason } from "../../generated/DismissReason";
 import { DISMISS_REASONS } from "./findingsModel";
+
+const EDGE = 8;
+
+/**
+ * Where a popup of `pop` size goes under (or, when it does not fit, above) the `anchor` rect, kept
+ * fully inside a `vw` x `vh` viewport. Pure, so the flip and clamp are unit-tested.
+ */
+export function placePopup(
+  anchor: { left: number; top: number; bottom: number },
+  pop: { width: number; height: number },
+  vw: number,
+  vh: number,
+): { left: number; top: number } {
+  const left = Math.max(EDGE, Math.min(anchor.left, vw - pop.width - EDGE));
+  let top = anchor.bottom + 2;
+  if (top + pop.height > vh - EDGE) top = anchor.top - pop.height - 2;
+  top = Math.max(EDGE, Math.min(top, vh - pop.height - EDGE));
+  return { left, top };
+}
 
 export interface DismissMenuProps {
   /** Hook prefix of the place it sits in (rail card or inline finding). */
@@ -27,9 +47,35 @@ export function DismissMenu({ prr, open, onOpenChange, onDismiss, disabled }: Di
     if (n) onDismiss("other", n);
   };
 
+  // The menu is fixed to the viewport and rendered inside the screen root, so the findings rail's scroll
+  // box cannot clip it; it flips above the button and slides left when it would leave the window.
+  const button = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) {
+      setAt(null);
+      return;
+    }
+    const place = () => {
+      const b = button.current?.getBoundingClientRect();
+      const p = pop.current?.getBoundingClientRect();
+      if (b && p) setAt(placePopup(b, p, window.innerWidth, window.innerHeight));
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, other]);
+  const root = button.current?.closest("[data-screen]") ?? document.body;
+
   return (
     <span className="fmenu" data-prr={`${prr}.dismiss`}>
       <button
+        ref={button}
         type="button"
         className="btn sm"
         data-ui="button"
@@ -42,9 +88,12 @@ export function DismissMenu({ prr, open, onOpenChange, onDismiss, disabled }: Di
       >
         Dismiss ▾ <span className="kbd" data-ui="keycap" data-prr={`${prr}.dismiss.button.key`}>d</span>
       </button>
-      {open && (
+      {open &&
+        createPortal(
         <div
-          className="pop"
+          ref={pop}
+          className="pop fpop"
+          style={at ? { left: at.left, top: at.top } : { left: 0, top: 0, visibility: "hidden" }}
           role="menu"
           aria-label="Dismiss reason"
           data-surface="panel"
@@ -119,8 +168,9 @@ export function DismissMenu({ prr, open, onOpenChange, onDismiss, disabled }: Di
               </button>
             </div>
           )}
-        </div>
-      )}
+        </div>,
+          root,
+        )}
     </span>
   );
 }

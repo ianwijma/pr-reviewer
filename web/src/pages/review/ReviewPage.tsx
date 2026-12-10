@@ -327,7 +327,13 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
 
   return (
     <ReviewWriteContext.Provider value={writeCtx}>
-    <ChatProvider>
+    <ChatProvider
+      onGoToFile={(path, line) => {
+        select(path);
+        setTab("files");
+        if (line) window.setTimeout(() => diffRef.current?.scrollToLine(path, "right", line), 150);
+      }}
+    >
       <Header
         detail={detail}
         prKey={prKey}

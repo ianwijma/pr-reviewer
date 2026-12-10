@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { DiffLineRange } from "../../diff/DiffView";
 import type { ChatSelection } from "../../generated/ChatSelection";
 import type { FindingItem } from "../../generated/FindingItem";
@@ -25,6 +25,28 @@ export interface ChatApi {
   openChat: (req?: OpenChatRequest) => void;
   closeChat: () => void;
   reportSelection: (r: DiffLineRange | null) => void;
+  /** Show a file (and line) of the PR in the Files tab; the chat's "Go to file" action. */
+  goToFile?: (path: string, line?: number) => void;
+}
+
+// Whether the chat drawer is open, for the hint bar (it sits outside the review screen's provider).
+let chatOpen = false;
+const chatOpenListeners = new Set<() => void>();
+function setChatOpen(v: boolean) {
+  if (chatOpen === v) return;
+  chatOpen = v;
+  chatOpenListeners.forEach((l) => l());
+}
+/** True while the chat drawer is open. */
+export function useChatOpen(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      chatOpenListeners.add(cb);
+      return () => chatOpenListeners.delete(cb);
+    },
+    () => chatOpen,
+    () => false,
+  );
 }
 
 export const ChatContext = createContext<ChatApi | null>(null);
@@ -57,8 +79,12 @@ export const selectionLabel = (s: ChatSelection) => (s.startLine === s.endLine ?
  * Holds whether the chat drawer is open, the live diff selection and the pending "ask about" request,
  * and owns the chat keys: `.` opens or closes the drawer, `Shift+.` asks about the selection.
  */
-export function ChatProvider({ children }: { children?: ReactNode }) {
+export function ChatProvider({ children, onGoToFile }: { children?: ReactNode; onGoToFile?: (path: string, line?: number) => void }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    setChatOpen(open);
+    return () => setChatOpen(false);
+  }, [open]);
   const [request, setRequest] = useState<PendingChatRequest | null>(null);
   const [selection, setSelection] = useState<ChatSelection | null>(null);
   const selRef = useRef<ChatSelection | null>(null);
@@ -85,8 +111,8 @@ export function ChatProvider({ children }: { children?: ReactNode }) {
   });
 
   const value = useMemo<ChatApi>(
-    () => ({ open, request, selection, openChat, closeChat, reportSelection }),
-    [open, request, selection, openChat, closeChat, reportSelection],
+    () => ({ open, request, selection, openChat, closeChat, reportSelection, goToFile: onGoToFile }),
+    [open, request, selection, openChat, closeChat, reportSelection, onGoToFile],
   );
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

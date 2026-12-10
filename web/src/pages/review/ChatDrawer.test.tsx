@@ -17,7 +17,7 @@ import { makeRouter } from "../../router";
 import { enginesOk, stubAiServer } from "../../test/aiHarness";
 import { expectAllHooked } from "../../test/hooks";
 import { makePr } from "../inbox/testkit";
-import { ChatDrawer } from "./ChatDrawer";
+import { answerTarget, ChatDrawer } from "./ChatDrawer";
 import { ChatContext, type ChatApi, type PendingChatRequest } from "./chatContext";
 
 const PR = makePr(7, { title: "Add retry to the sync worker" });
@@ -89,9 +89,17 @@ function server(fake: Fake) {
   });
 }
 
-function Harness({ selection = null, request = null }: { selection?: ChatSelection | null; request?: PendingChatRequest | null }) {
+function Harness({
+  selection = null,
+  request = null,
+  goToFile,
+}: {
+  selection?: ChatSelection | null;
+  request?: PendingChatRequest | null;
+  goToFile?: (path: string, line?: number) => void;
+}) {
   const [open, setOpen] = useState(true);
-  const api: ChatApi = { open, request, selection, openChat: () => setOpen(true), closeChat: () => setOpen(false), reportSelection: () => {} };
+  const api: ChatApi = { open, request, selection, openChat: () => setOpen(true), closeChat: () => setOpen(false), reportSelection: () => {}, goToFile };
   return (
     <ChatContext.Provider value={api}>
       <ChatDrawer prKey={KEY} />
@@ -131,6 +139,31 @@ afterEach(() => {
   cleanup();
   while (uiStore.closeTop());
   vi.unstubAllGlobals();
+});
+
+describe("chat drawer (WP4: C1, C2)", () => {
+  it("answerTarget: the asked lines win, else the first path:line in the answer", () => {
+    expect(answerTarget("see src/a.ts:12", { path: "src/b.ts", side: "right", startLine: 4, endLine: 6 })).toEqual({ path: "src/b.ts", line: 4 });
+    expect(answerTarget("Only `routes/login.ts:34` calls it", undefined)).toEqual({ path: "routes/login.ts", line: 34 });
+    expect(answerTarget("nothing to see", undefined)).toBeUndefined();
+  });
+
+  it("keeps the suggestion chips with messages, shows the engine key on Codex, and has Go to file", async () => {
+    const sel: ChatSelection = { path: "auth/refresh.ts", side: "right", startLine: 76, endLine: 78 };
+    const fake: Fake = {
+      sessions: [session(1, "claude-code", [msg(1, 1, "user", "Why?", { selection: sel }), msg(2, 1, "assistant", "Because.")])],
+      jobState: "done",
+    };
+    const goToFile = vi.fn();
+    renderDrawer(fake, { goToFile });
+    await waitFor(() => expect(q("chat.drawer.message")).toHaveLength(2));
+    expect(q("chat.drawer.composer.suggestions.item").map((e) => e.textContent)).toEqual(["Explain this change", "What could break?", "Draft a review summary"]);
+    const opts = q("chat.drawer.header.engine.option");
+    expect(opts[0]?.querySelector('[data-prr="chat.drawer.header.engine.key"]')).toBeNull();
+    expect(opts[1]?.querySelector('[data-prr="chat.drawer.header.engine.key"]')?.textContent).toMatch(/E$/);
+    fireEvent.click(one("chat.drawer.message.text.actions.goto"));
+    expect(goToFile).toHaveBeenCalledWith("auth/refresh.ts", 76);
+  });
 });
 
 describe("chat drawer", () => {
@@ -326,5 +359,20 @@ describe("chat keys", () => {
     await waitFor(() => expect(q("chat.drawer")).toHaveLength(1));
     fireEvent.keyDown(one("chat.drawer.composer.input"), { key: "Escape", code: "Escape" });
     await waitFor(() => expect(q("chat.drawer")).toHaveLength(0));
+  });
+
+  it("the drawer sits beside the PR column in the main row, and the hint bar shows the chat keys", async () => {
+    renderPage();
+    await screen.findByText("Add retry to the sync worker");
+    const labels = () => q("app.hintbar.item.label").map((e) => e.textContent);
+    expect(labels()).toContain("tag");
+    press(".");
+    await waitFor(() => expect(q("chat.drawer")).toHaveLength(1));
+    expect(one("chat.drawer").parentElement).toBe(one("app.main"));
+    expect(one("review.body").parentElement).toBe(one("app.main"));
+    await waitFor(() => expect(labels()).toEqual(expect.arrayContaining(["open / focus chat", "ask about selection", "switch engine", "send", "stop", "close"])));
+    expect(labels()).not.toContain("tag");
+    press(".");
+    await waitFor(() => expect(labels()).toContain("tag"));
   });
 });

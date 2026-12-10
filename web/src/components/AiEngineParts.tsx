@@ -11,7 +11,18 @@ export const INSTALL_DOCS: Record<EngineId, string> = {
 export const LOGIN_COMMAND: Record<EngineId, string> = { "claude-code": "claude login", codex: "codex login" };
 
 /** The engine picker (segmented control), as in `connect-ai.html` and `settings-ai.html`. */
-export function EngineSegmented({ value, onChange, prr }: { value: EngineId; onChange: (e: EngineId) => void; prr: string }) {
+export function EngineSegmented({
+  value,
+  onChange,
+  prr,
+  keyHint,
+}: {
+  value: EngineId;
+  onChange: (e: EngineId) => void;
+  prr: string;
+  /** A key that switches to the other engine; shown as a keycap on the engine that is not selected. */
+  keyHint?: string;
+}) {
   return (
     <div className="engsel" role="radiogroup" aria-label="AI engine" style={{ width: "max-content" }} data-ui="segmented" data-prr={prr}>
       {ENGINES.map((e) => {
@@ -35,6 +46,12 @@ export function EngineSegmented({ value, onChange, prr }: { value: EngineId; onC
             data-prr={`${prr}.option`}
           >
             {ENGINE_LABEL[e]}
+            {keyHint && !on && (
+              <>
+                {" "}
+                <span className="kbd" data-ui="keycap" data-prr={`${prr}.key`}>{keyHint}</span>
+              </>
+            )}
           </span>
         );
       })}

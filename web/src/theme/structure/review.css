@@ -69,9 +69,10 @@
 [data-screen="review"] .fc .why { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
 [data-screen="review"] .fc .warn-line { font-size: 12px; margin-top: 4px; }
 [data-screen="review"] .fmenu { position: relative; display: inline-block; }
-[data-screen="review"] .fmenu .pop { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 210px; padding: 4px; display: grid; gap: 2px; }
-[data-screen="review"] .fmenu .pop button { text-align: left; }
-[data-screen="review"] .fmenu .pop textarea { width: 100%; min-height: 52px; resize: vertical; }
+/* the menu is portalled into the screen root and fixed to the viewport (placed by DismissMenu), so no scroll box clips it */
+[data-screen="review"] .fpop { position: fixed; z-index: 40; min-width: 210px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; padding: 4px; display: grid; gap: 2px; }
+[data-screen="review"] .fpop button { text-align: left; }
+[data-screen="review"] .fpop textarea { width: 100%; min-height: 52px; resize: vertical; }
 [data-screen="review"] .ftop { display: grid; gap: 4px; }
 [data-screen="review"] .secrets { margin: 0 0 6px; }
 [data-screen="review"] .secrets ul { margin: 2px 0 0; padding-left: 18px; font-family: var(--mono); font-size: 12px; }
