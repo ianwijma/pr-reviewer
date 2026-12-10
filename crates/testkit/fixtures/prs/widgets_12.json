@@ -16,6 +16,8 @@
   "reviewDecision": "REVIEW_REQUIRED",
   "repository": { "nameWithOwner": "acme/widgets" },
   "author": { "login": "carol", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/4444?v=4" },
+  "authorAssociation": "CONTRIBUTOR",
+  "files": { "totalCount": 5, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [ { "path": "src/widgets/list.ts" }, { "path": "src/widgets/list.test.ts" }, { "path": "src/widgets/item.ts" }, { "path": "src/widgets/index.ts" }, { "path": "README.md" } ] },
   "labels": { "nodes": [ { "name": "feature", "color": "a2eeef" } ] },
   "latestReviews": { "nodes": [] },
   "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "SUCCESS" } } } ] }

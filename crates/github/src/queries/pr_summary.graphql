@@ -16,6 +16,8 @@ fragment PrSummary on PullRequest {
   reviewDecision
   repository { nameWithOwner }
   author { login __typename avatarUrl }
+  authorAssociation
+  files(first: 100) { totalCount pageInfo { hasNextPage endCursor } nodes { path } }
   labels(first: 10) { nodes { name color } }
   latestReviews(first: 10) {
     nodes { author { login } state commit { oid } submittedAt }

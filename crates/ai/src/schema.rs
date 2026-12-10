@@ -73,7 +73,29 @@ pub struct ReviewOutput {
     /// Short main concerns, shown as a numbered list (decision 138).
     #[serde(default)]
     pub concerns: Vec<String>,
+    /// Changed files of each concern, index-aligned with `concerns` (decision 144).
+    #[serde(default)]
+    pub concern_files: Vec<Vec<String>>,
+    /// Whether the diff matches the PR title and description (decision 144).
+    #[serde(default)]
+    pub intent: Option<RawIntent>,
     pub findings: Vec<RawFinding>,
+}
+
+/// Intent check verdict. Same strings as `prr-core`'s `IntentVerdict`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RawIntentVerdict {
+    Matches,
+    More,
+    Unclear,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawIntent {
+    pub verdict: RawIntentVerdict,
+    pub note: String,
 }
 
 /// JSON Schema for [`ReviewOutput`]. Every object has `additionalProperties: false`
@@ -84,6 +106,19 @@ pub fn review_schema() -> Value {
         "properties": {
             "summary": { "type": "string" },
             "concerns": { "type": "array", "items": { "type": "string" } },
+            "concern_files": {
+                "type": "array",
+                "items": { "type": "array", "items": { "type": "string" } }
+            },
+            "intent": {
+                "type": "object",
+                "properties": {
+                    "verdict": { "type": "string", "enum": ["matches", "more", "unclear"] },
+                    "note": { "type": "string" }
+                },
+                "required": ["verdict", "note"],
+                "additionalProperties": false
+            },
             "findings": {
                 "type": "array",
                 "items": {
@@ -126,7 +161,7 @@ pub fn review_schema() -> Value {
                 }
             }
         },
-        "required": ["summary", "concerns", "findings"],
+        "required": ["summary", "concerns", "concern_files", "intent", "findings"],
         "additionalProperties": false
     })
 }
@@ -367,6 +402,8 @@ mod tests {
         json!({
             "summary": "s",
             "concerns": ["c"],
+            "concern_files": [["a.rs"]],
+            "intent": { "verdict": "matches", "note": "n" },
             "findings": [{
                 "path": "a.rs", "side": "RIGHT", "start_line": 3, "end_line": null,
                 "severity": "high", "category": "error-handling",
@@ -435,7 +472,7 @@ mod tests {
         let schema = review_schema();
         let mut count = 0;
         check_objects(&schema, &mut count);
-        assert_eq!(count, 3);
+        assert_eq!(count, 4);
         let f = &schema["properties"]["findings"]["items"]["properties"];
         assert_eq!(f["start_line"]["type"], json!(["integer", "null"]));
         assert_eq!(f["end_line"]["type"], json!(["integer", "null"]));

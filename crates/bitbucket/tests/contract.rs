@@ -159,6 +159,7 @@ async fn inbox_sections() {
         .list_inbox(InboxQuery {
             watched: watched(),
             viewer_login: None,
+            ..InboxQuery::default()
         })
         .await
         .unwrap();
@@ -197,12 +198,46 @@ async fn inbox_sections() {
 }
 
 #[tokio::test]
+async fn inbox_fetches_paths_only_for_changed_heads() {
+    let (_f, a) = setup().await;
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched(),
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    let key = "bitbucket:bitbucket.org/prr-sandbox/api#1";
+    let api1 = by_key(&page.prs, key);
+    let paths = api1.paths.clone().expect("diffstat paths");
+    assert!(!paths.is_empty());
+    assert_eq!(api1.first_time_author, None);
+    assert!(page.prs.iter().all(|p| p.paths.is_some()));
+
+    // A cached row with the same head (short or full) skips the diffstat call.
+    let mut known = std::collections::HashMap::new();
+    known.insert(key.to_owned(), api1.head_sha.clone());
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched(),
+            known_heads: known,
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    assert!(by_key(&page.prs, key).paths.is_none());
+    let web1 = by_key(&page.prs, "bitbucket:bitbucket.org/prr-sandbox/web#1");
+    assert!(web1.paths.is_some());
+}
+
+#[tokio::test]
 async fn unwatched_repos_still_give_mine() {
     let (_f, a) = setup().await;
     let page = a
         .list_inbox(InboxQuery {
             watched: vec![],
             viewer_login: None,
+            ..InboxQuery::default()
         })
         .await
         .unwrap();
@@ -219,6 +254,7 @@ async fn failed_repo_is_reported_and_others_stay() {
         .list_inbox(InboxQuery {
             watched: w,
             viewer_login: None,
+            ..InboxQuery::default()
         })
         .await
         .unwrap();
@@ -238,6 +274,7 @@ async fn rate_limit_stops_the_cycle() {
         .list_inbox(InboxQuery {
             watched: watched(),
             viewer_login: None,
+            ..InboxQuery::default()
         })
         .await;
     assert!(matches!(
@@ -256,6 +293,7 @@ async fn changes_since_my_review_uses_the_local_head() {
         .list_inbox(InboxQuery {
             watched: watched(),
             viewer_login: None,
+            ..InboxQuery::default()
         })
         .await
         .unwrap();

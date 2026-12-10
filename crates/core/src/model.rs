@@ -57,6 +57,11 @@ impl PrRef {
             self.forge, self.host, self.owner, self.repo, self.number
         )
     }
+
+    /// Key of per-repo settings: `<forge>:<owner>/<repo>` (the `ai.rules` and `risk` keys).
+    pub fn repo_key(&self) -> String {
+        format!("{}:{}/{}", self.forge, self.owner, self.repo)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -205,6 +210,15 @@ pub struct PrSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub risk: Option<Risk>,
+    /// Changed file paths, stored in the cache by sync for the risk score (decision 141).
+    /// `None` = not known yet. The server clears it before the inbox response.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub paths: Option<Vec<String>>,
+    /// The author is a first-time contributor (GitHub only); stored like `paths`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub first_time_author: Option<bool>,
 }
 
 // ---- Accounts, tokens, repos ----
@@ -450,6 +464,16 @@ pub enum DiffLayout {
     Split,
 }
 
+/// How the file tree orders changed files (M6 spec 10.5): by AI concern or by folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum FileOrder {
+    #[default]
+    Concern,
+    Folder,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -470,10 +494,16 @@ pub struct Settings {
     pub hide_noise: bool,
     #[serde(default)]
     pub hide_whitespace: bool,
+    #[serde(default)]
+    pub file_order: FileOrder,
     /// AI settings (M5). A PUT without it leaves the stored AI settings alone.
     #[serde(default)]
     #[ts(as = "crate::settings::AiSettings")]
     pub ai: Option<crate::settings::AiSettings>,
+    /// Sensitive path edits per repo (M6 spec 10.2). A PUT without it leaves them alone.
+    #[serde(default)]
+    #[ts(as = "crate::settings::RiskSettings")]
+    pub risk: Option<crate::settings::RiskSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -631,6 +661,8 @@ mod tests {
             snoozed_until: None,
             snooze_until_update_at: None,
             risk: None,
+            paths: None,
+            first_time_author: None,
         }
     }
 

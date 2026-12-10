@@ -470,10 +470,19 @@ async fn fetch(
     let cap_before = adapter
         .budget()
         .map_or(total, |b| prr_bitbucket::repo_cap(b.remaining));
+    let db_err = |e: prr_core::db::DbError| ForgeError::Decode(format!("database: {e}"));
+    let old = db.list_pr_cache(account.id).await.map_err(db_err)?;
+    let cached = cached_paths(&old);
+    let known_heads: HashMap<String, String> = cached
+        .iter()
+        .filter(|(_, c)| c.paths.is_some())
+        .map(|(k, c)| (k.clone(), c.head_sha.clone()))
+        .collect();
     let page = adapter
         .list_inbox(InboxQuery {
             watched,
             viewer_login: Some(account.login.clone()).filter(|l| !l.is_empty()),
+            known_heads,
         })
         .await?;
     for w in &page.warnings {
@@ -481,15 +490,14 @@ async fn fetch(
     }
 
     let fetched_at = Timestamp::now();
-    let db_err = |e: prr_core::db::DbError| ForgeError::Decode(format!("database: {e}"));
     let mut prs = page.prs;
+    carry_forward(&mut prs, &cached);
     // Bitbucket reports repos it left out (cap, quiet) or that failed; their previous rows stay.
     let (kept_repos, failed_watched) = match forge {
         Forge::Bitbucket => (page.failed_watched.clone(), Vec::new()),
         Forge::Github => (Vec::new(), page.failed_watched.clone()),
     };
     if !page.failed_sections.is_empty() || !kept_repos.is_empty() {
-        let old = db.list_pr_cache(account.id).await.map_err(db_err)?;
         if !page.failed_sections.is_empty() {
             merge_failed(&old, &mut prs, &page.failed_sections, &failed_watched);
         }
@@ -545,6 +553,48 @@ async fn fetch(
     }
     ctx.emit(ServerEvent::InboxChanged);
     Ok(())
+}
+
+/// What a cached row stored for the risk score (decision 141).
+struct CachedExtras {
+    head_sha: String,
+    paths: Option<Vec<String>>,
+    first_time_author: Option<bool>,
+}
+
+fn cached_paths(old: &[PrCacheRow]) -> HashMap<String, CachedExtras> {
+    old.iter()
+        .filter_map(|row| {
+            let s: PrSummary = serde_json::from_str(&row.summary_json).ok()?;
+            Some((
+                s.pr_key,
+                CachedExtras {
+                    head_sha: s.head_sha,
+                    paths: s.paths,
+                    first_time_author: s.first_time_author,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// A row whose head is the cached row's head keeps the stored paths and author flag instead
+/// of fetching them again; a changed head starts from what the fetch brought.
+fn carry_forward(prs: &mut [PrSummary], cached: &HashMap<String, CachedExtras>) {
+    for pr in prs {
+        let Some(c) = cached.get(&pr.pr_key) else {
+            continue;
+        };
+        if !same_sha(&c.head_sha, &pr.head_sha) {
+            continue;
+        }
+        if c.paths.is_some() {
+            pr.paths.clone_from(&c.paths);
+        }
+        if pr.first_time_author.is_none() {
+            pr.first_time_author = c.first_time_author;
+        }
+    }
 }
 
 /// Repos the forge did not poll this cycle: keep their previous Watched and
@@ -773,6 +823,8 @@ mod tests {
             snoozed_until: None,
             snooze_until_update_at: None,
             risk: None,
+            paths: None,
+            first_time_author: None,
         }
     }
 
@@ -780,6 +832,36 @@ mod tests {
         prs.iter()
             .map(|p| cache_row(p, 1, ts("2026-12-08T10:00:00Z")).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn paths_carry_forward_while_the_head_is_unchanged() {
+        let mut old = pr("a", 1, "o/r", vec![Section::Mine]);
+        old.paths = Some(vec!["src/a.rs".into()]);
+        old.first_time_author = Some(true);
+        let cached = cached_paths(&rows(&[old]));
+        assert_eq!(cached["a"].paths.as_deref().map(<[String]>::len), Some(1));
+
+        // Same head: the stored paths win, the flag fills in when the fetch has none.
+        let mut same = vec![pr("a", 1, "o/r", vec![Section::Mine])];
+        carry_forward(&mut same, &cached);
+        assert_eq!(same[0].paths.as_deref(), Some(&["src/a.rs".to_owned()][..]));
+        assert_eq!(same[0].first_time_author, Some(true));
+
+        // New head: nothing is copied, the fetched values stay.
+        let mut moved = pr("a", 1, "o/r", vec![Section::Mine]);
+        moved.head_sha = "zz".into();
+        moved.first_time_author = Some(false);
+        let mut moved = vec![moved];
+        carry_forward(&mut moved, &cached);
+        assert!(moved[0].paths.is_none());
+        assert_eq!(moved[0].first_time_author, Some(false));
+
+        // The cache row keeps both fields and drops the risk.
+        let mut p = pr("a", 1, "o/r", vec![]);
+        p.paths = Some(vec!["x".into()]);
+        let row = cache_row(&p, 1, ts("2026-12-08T10:00:00Z")).unwrap();
+        assert!(row.summary_json.contains("\"paths\":[\"x\"]"));
     }
 
     #[test]

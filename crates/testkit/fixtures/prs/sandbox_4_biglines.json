@@ -16,6 +16,8 @@
   "reviewDecision": "CHANGES_REQUESTED",
   "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
   "author": { "login": "bob", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/3333?v=4" },
+  "authorAssociation": "FIRST_TIME_CONTRIBUTOR",
+  "files": { "totalCount": 1, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [ { "path": "web/src/pages/inbox/InboxPage.tsx" } ] },
   "labels": { "nodes": [ { "name": "bug", "color": "d73a4a" } ] },
   "latestReviews": {
     "nodes": [

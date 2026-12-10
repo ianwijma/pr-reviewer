@@ -8,6 +8,7 @@ use prr_bitbucket::{apply_last_reviewed, same_sha};
 use prr_core::db::{PrCacheRow, PrLocal};
 use prr_core::model::{Forge, InboxResponse, PrSummary, Section};
 use prr_core::risk::{self, RiskInput};
+use prr_core::settings::RiskSettings;
 
 use crate::sync::SyncStatus;
 
@@ -82,18 +83,28 @@ pub fn build(
     status: &SyncStatus,
     now: Timestamp,
 ) -> InboxResponse {
-    build_with_paths(rows, locals, status, now, &|_, _| None)
+    build_with_paths(
+        rows,
+        locals,
+        status,
+        now,
+        &|_, _| None,
+        &RiskSettings::default(),
+    )
 }
 
-/// Like [`build`], with the changed paths of the PRs whose file list is cached.
+/// Like [`build`], with the changed paths of the PRs whose file list is cached in memory and
+/// the per-repo sensitive path edits. Paths and the author flag come from the cached summary
+/// first; both are cleared from the response rows.
 pub fn build_with_paths(
     rows: &[PrCacheRow],
     locals: &[PrLocal],
     status: &SyncStatus,
     now: Timestamp,
     paths_for: PathsFn<'_>,
+    risk_settings: &RiskSettings,
 ) -> InboxResponse {
-    let sensitive = risk::default_sensitive();
+    let mut sensitive: HashMap<String, Vec<String>> = HashMap::new();
     let local_by_key: HashMap<&str, &PrLocal> =
         locals.iter().map(|l| (l.pr_key.as_str(), l)).collect();
     let mut prs: Vec<PrSummary> = rows
@@ -110,14 +121,20 @@ pub fn build_with_paths(
         .map(|pr| {
             let local = local_by_key.get(pr.pr_key.as_str()).copied();
             let mut pr = apply_local(pr, local, now);
-            let paths = paths_for(&pr.pr_key, &pr.head_sha);
+            let stored = pr.paths.take();
+            let first_time_author = pr.first_time_author.take();
+            let paths = stored.or_else(|| paths_for(&pr.pr_key, &pr.head_sha));
+            let globs = sensitive
+                .entry(pr.pr_ref.repo_key())
+                .or_insert_with_key(|k| risk_settings.sensitive_for(k));
             pr.risk = Some(risk::assess(&RiskInput {
                 additions: u64::from(pr.additions),
                 deletions: u64::from(pr.deletions),
                 files_count: u64::from(pr.files_count),
                 ci_state: pr.ci_state,
                 paths: paths.as_deref(),
-                sensitive: &sensitive,
+                sensitive: globs,
+                first_time_author,
             }));
             pr
         })
@@ -203,6 +220,8 @@ mod tests {
             snoozed_until: None,
             snooze_until_update_at: None,
             risk: None,
+            paths: None,
+            first_time_author: None,
         }
     }
 
@@ -338,15 +357,62 @@ mod tests {
         let p = pr(1, "a", "2026-12-08T01:00:00Z", vec![Section::Mine]);
         let q = pr(2, "b", "2026-12-08T02:00:00Z", vec![Section::Mine]);
         let rows = [row(&p), row(&q)];
-        let out = build_with_paths(&rows, &[], &SyncStatus::default(), ts(NOW), &|key, head| {
-            (key == p.pr_key && head == "a").then(|| vec!["src/auth/login.rs".to_owned()])
-        });
+        let out = build_with_paths(
+            &rows,
+            &[],
+            &SyncStatus::default(),
+            ts(NOW),
+            &|key, head| {
+                (key == p.pr_key && head == "a").then(|| vec!["src/auth/login.rs".to_owned()])
+            },
+            &RiskSettings::default(),
+        );
         let first = &out.prs[0];
         assert_eq!(first.pr_ref.number, 1);
         let r = first.risk.as_ref().unwrap();
         assert!(r.paths_known);
         assert_eq!(r.score, 3);
         assert!(!out.prs[1].risk.as_ref().unwrap().paths_known);
+    }
+
+    #[test]
+    fn stored_paths_score_and_are_cleared_from_the_response() {
+        let mut p = pr(1, "a", "2026-12-08T01:00:00Z", vec![Section::Mine]);
+        p.paths = Some(vec!["Cargo.lock".to_owned()]);
+        p.first_time_author = Some(true);
+        let out = build(&[row(&p)], &[], &SyncStatus::default(), ts(NOW));
+        let r = out.prs[0].risk.as_ref().unwrap();
+        assert!(r.paths_known);
+        assert_eq!(r.score, 3);
+        assert!(out.prs[0].paths.is_none() && out.prs[0].first_time_author.is_none());
+        let v = serde_json::to_value(&out.prs[0]).unwrap();
+        assert!(v.get("paths").is_none() && v.get("firstTimeAuthor").is_none());
+    }
+
+    #[test]
+    fn repo_edits_change_the_effective_list() {
+        use prr_core::settings::RepoRiskRules;
+        let mut p = pr(1, "a", "2026-12-08T01:00:00Z", vec![Section::Mine]);
+        p.paths = Some(vec!["Cargo.lock".to_owned(), "db/schema.sql".to_owned()]);
+        let mut settings = RiskSettings::default();
+        settings.repos.insert(
+            p.pr_ref.repo_key(),
+            RepoRiskRules {
+                add: vec!["db/**".into()],
+                remove: vec!["**/Cargo.lock".into()],
+            },
+        );
+        let out = build_with_paths(
+            &[row(&p)],
+            &[],
+            &SyncStatus::default(),
+            ts(NOW),
+            &|_, _| None,
+            &settings,
+        );
+        let r = out.prs[0].risk.as_ref().unwrap();
+        assert_eq!(r.score, 3);
+        assert_eq!(r.reasons[0].label, "Touches db (sensitive path)");
     }
 
     #[test]

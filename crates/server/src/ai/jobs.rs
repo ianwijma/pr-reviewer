@@ -22,9 +22,9 @@ use jiff::{Timestamp, Zoned};
 use prr_ai::claude::ClaudeEngine;
 use prr_ai::codex::CodexEngine;
 use prr_ai::schema::{
-    DraftSummaryOutput, PromptMeta, RawVerdict, ReviewOutput, VerifyOutput, draft_summary_prompt,
-    draft_summary_schema, fix_json_message, review_prompt, review_schema, verify_prompt,
-    verify_schema,
+    DraftSummaryOutput, PromptMeta, RawIntentVerdict, RawVerdict, ReviewOutput, VerifyOutput,
+    draft_summary_prompt, draft_summary_schema, fix_json_message, review_prompt, review_schema,
+    verify_prompt, verify_schema,
 };
 use prr_ai::validate::{self, PrFile, PrFiles};
 use prr_ai::{Detect, Engine, EngineEvent, EngineJob, JobKind, ModelOption, Usage};
@@ -1838,6 +1838,19 @@ impl AiCtx {
             summary: Some(prr_core::ai::StoredSummary::encode(
                 &validated.summary,
                 &validated.concerns,
+                &validated.concern_files,
+                validated
+                    .intent
+                    .as_ref()
+                    .map(|i| prr_core::ai::Intent {
+                        verdict: match i.verdict {
+                            RawIntentVerdict::Matches => prr_core::ai::IntentVerdict::Matches,
+                            RawIntentVerdict::More => prr_core::ai::IntentVerdict::More,
+                            RawIntentVerdict::Unclear => prr_core::ai::IntentVerdict::Unclear,
+                        },
+                        note: i.note.clone(),
+                    })
+                    .as_ref(),
             )),
             chat: None,
         }
@@ -1846,7 +1859,7 @@ impl AiCtx {
     // ---- verify ----
 
     /// Second pass over the findings of the newest finished review at this head.
-    /// Verdicts go to `ai_finding.verified`, evidence to the job log only.
+    /// Verdicts go to `ai_finding.verified`, masked evidence to `verify_note` and the job log.
     async fn run_verify(self: &Arc<Self>, run: &AiRun, token: &CancellationToken) -> Outcome {
         let id = run.id;
         let settings = self.settings().await;
@@ -1923,7 +1936,9 @@ impl AiCtx {
                 RawVerdict::Invalid => (Verdict::Invalid, 1),
                 RawVerdict::Unsure => (Verdict::Unsure, 2),
             };
-            if let Err(e) = self.db.update_verified(r.id, verdict).await {
+            let note = secrets::mask(r.evidence.trim()).0;
+            let note = (!note.is_empty()).then_some(note);
+            if let Err(e) = self.db.update_verified(r.id, verdict, note).await {
                 return Outcome::Failed(Failure {
                     kind: ErrorKind::Process,
                     message: format!("could not store the verdicts: {e}"),

@@ -15,4 +15,8 @@ export type AiFinding = { id: number, runId: number, prKey: string, path: string
 /**
  * Verify pass verdict; `None` until a verify run answered for it.
  */
-verified?: Verdict, status: FindingStatus, dismissReason?: DismissReason, dismissNote?: string, draftId?: number, createdAt: string, updatedAt: string, runEngine: EngineId, runModel?: string, runHeadSha: string, };
+verified?: Verdict, 
+/**
+ * The verify pass's evidence for the verdict (decision 143).
+ */
+verifyNote?: string, status: FindingStatus, dismissReason?: DismissReason, dismissNote?: string, draftId?: number, createdAt: string, updatedAt: string, runEngine: EngineId, runModel?: string, runHeadSha: string, };

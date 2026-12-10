@@ -115,6 +115,9 @@ pub struct InboxQuery {
     pub watched: Vec<(String, String)>,
     /// Login of the token's user, when the caller knows it. Saves a lookup.
     pub viewer_login: Option<String>,
+    /// `pr_key` to head sha of the PRs whose cached row already holds the changed paths.
+    /// The adapter skips extra path calls for them when the head is the same (decision 141).
+    pub known_heads: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

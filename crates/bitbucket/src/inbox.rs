@@ -9,7 +9,7 @@ use prr_forge::{ForgeError, ForgeResult};
 
 use crate::client::{BitbucketClient, pagelen};
 use crate::mapping::{Extras, is_author, is_reviewer, map_summary, my_verdict, same_sha, ts};
-use crate::review::pct;
+use crate::review::{list_files, pct};
 use crate::wire::WirePr;
 
 /// Hard maximum of repos polled per cycle.
@@ -199,6 +199,7 @@ pub async fn fetch(
     viewer_id: &str,
     workspaces: &[String],
     polled: &[RepoKey],
+    known_heads: &HashMap<String, String>,
 ) -> ForgeResult<Fetched> {
     let mut out = Fetched::default();
     let mut index: HashMap<String, usize> = HashMap::new();
@@ -255,6 +256,29 @@ pub async fn fetch(
     for r in &mut rows {
         r.sections.sort_by_key(|s| section_rank(*s));
         r.sections.dedup();
+    }
+
+    // Changed paths for the risk score (decision 141): one paged diffstat per PR whose head
+    // changed since the cached row, at most `repo_cap` per cycle. The next cycle gets the rest.
+    let mut left = repo_cap(client.budget().remaining);
+    for r in &mut rows {
+        if known_heads
+            .get(&r.pr_key)
+            .is_some_and(|h| same_sha(h, &r.head_sha))
+        {
+            continue;
+        }
+        if left == 0 {
+            break;
+        }
+        left -= 1;
+        match list_files(client, &r.pr_ref).await {
+            Ok(files) => r.paths = Some(files.into_iter().map(|f| f.path).collect()),
+            Err(e) if fatal(&e) => return Err(e),
+            Err(e) => out
+                .warnings
+                .push(format!("{}: changed files: {e}", r.pr_key)),
+        }
     }
     out.prs = rows;
     Ok(out)

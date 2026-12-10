@@ -473,6 +473,11 @@ pub struct SummaryReply {
     pub summary: Option<String>,
     /// The main concerns, shown as a numbered list. Empty for an old plain-text summary.
     pub concerns: Vec<String>,
+    /// Files of each concern, index-aligned with `concerns`. Empty on old summaries.
+    pub concern_files: Vec<Vec<String>>,
+    /// The intent check; `None` on old summaries.
+    #[ts(optional)]
+    pub intent: Option<prr_core::ai::Intent>,
     pub run: Option<AiJobSummary>,
     /// The PR has a newer head than the review.
     pub outdated: bool,
@@ -491,19 +496,21 @@ async fn summary(
                 .summary
                 .as_deref()
                 .map(prr_core::ai::StoredSummary::decode);
+            let stored = stored.unwrap_or_default();
             SummaryReply {
                 outdated: r.head_sha != head,
-                concerns: stored
-                    .as_ref()
-                    .map(|s| s.concerns.clone())
-                    .unwrap_or_default(),
-                summary: stored.map(|s| s.text),
+                concerns: stored.concerns,
+                concern_files: stored.concern_files,
+                intent: stored.intent,
+                summary: r.summary.is_some().then_some(stored.text),
                 run: Some(AiJobSummary::from(&r)),
             }
         }
         None => SummaryReply {
             summary: None,
             concerns: Vec::new(),
+            concern_files: Vec::new(),
+            intent: None,
             run: None,
             outdated: false,
         },

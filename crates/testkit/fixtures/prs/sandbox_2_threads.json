@@ -16,6 +16,8 @@
   "reviewDecision": "REVIEW_REQUIRED",
   "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
   "author": { "login": "alice", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/2222?v=4" },
+  "authorAssociation": "MEMBER",
+  "files": { "totalCount": 2, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [ { "path": "crates/big/src/table.rs" }, { "path": "crates/big/tests/table.rs" } ] },
   "labels": { "nodes": [ { "name": "needs-review", "color": "fbca04" } ] },
   "latestReviews": {
     "nodes": [

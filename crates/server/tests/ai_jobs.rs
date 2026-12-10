@@ -187,6 +187,8 @@ impl PrLoader for FakeLoader {
             snoozed_until: None,
             snooze_until_update_at: None,
             risk: None,
+            paths: None,
+            first_time_author: None,
         };
         let detail = PrDetail {
             node_id: n.to_string(),
@@ -564,6 +566,12 @@ async fn findings_summary_usage_and_context_cleanup() {
     let stored = prr_core::ai::StoredSummary::decode(run.summary.as_deref().unwrap());
     assert!(stored.text.starts_with("Fake review"));
     assert_eq!(stored.concerns.len(), 2);
+    assert_eq!(stored.concern_files.len(), 2);
+    assert_eq!(stored.concern_files[0], vec!["src/lib.rs".to_string()]);
+    assert_eq!(
+        stored.intent.map(|i| i.verdict),
+        Some(prr_core::ai::IntentVerdict::Matches)
+    );
     assert_eq!(run.session_id.as_deref(), Some(CLAUDE_SESSION));
     assert!(run.usage.cost_usd.is_some());
     assert!(run.usage.input_tokens.is_some());
@@ -1159,6 +1167,11 @@ async fn verify_chains_after_review_and_writes_verdicts() {
     assert!(!hx.run_dir(vid).exists());
 
     let found = hx.db.list_findings(&key(1)).await.unwrap();
+    assert!(found.iter().all(|f| {
+        f.verify_note
+            .as_deref()
+            .is_some_and(|n| n.starts_with("fake evidence for finding"))
+    }));
     let verdicts: Vec<Option<Verdict>> = found.iter().map(|f| f.verified).collect();
     assert_eq!(
         verdicts,

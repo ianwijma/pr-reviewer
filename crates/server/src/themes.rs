@@ -64,8 +64,23 @@ pub(crate) fn to_wire(s: store::Settings) -> Settings {
         diff_continuous: s.diff_continuous,
         hide_noise: s.hide_noise,
         hide_whitespace: s.hide_whitespace,
+        file_order: s.file_order,
         ai: Some(s.ai),
+        risk: Some(s.risk),
     }
+}
+
+/// Bounds of the risk settings a client may save (spec 10.2).
+fn valid_risk(risk: &store::RiskSettings) -> bool {
+    let glob = |g: &String| !g.trim().is_empty() && g.len() <= 255;
+    risk.repos.len() <= 1000
+        && risk.repos.iter().all(|(k, r)| {
+            k.len() <= 255
+                && r.add.len() <= 500
+                && r.remove.len() <= 500
+                && r.add.iter().all(glob)
+                && r.remove.iter().all(glob)
+        })
 }
 
 /// Bounds of the AI settings a client may save (spec 11).
@@ -122,6 +137,9 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
     if body.ai.as_ref().is_some_and(|ai| !valid_ai(ai)) {
         return (StatusCode::BAD_REQUEST, "invalid AI settings\n").into_response();
     }
+    if body.risk.as_ref().is_some_and(|r| !valid_risk(r)) {
+        return (StatusCode::BAD_REQUEST, "invalid risk settings\n").into_response();
+    }
     let sort = match body.sort {
         InboxSort::Risk => store::InboxSort::Risk,
         InboxSort::NewestActivity => store::InboxSort::Newest,
@@ -143,8 +161,12 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
             body.hide_whitespace,
         )
         .await?;
+        store::Settings::set_file_order(&st.db, body.file_order).await?;
         if let Some(ai) = &body.ai {
             store::Settings::set_ai(&st.db, ai).await?;
+        }
+        if let Some(risk) = &body.risk {
+            store::Settings::set_risk(&st.db, risk).await?;
         }
         store::Settings::load(&st.db).await
     }

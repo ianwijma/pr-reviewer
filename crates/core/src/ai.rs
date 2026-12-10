@@ -323,13 +323,42 @@ pub struct StoredSummary {
     pub text: String,
     #[serde(default)]
     pub concerns: Vec<String>,
+    /// Files of each concern, index-aligned with `concerns` (decision 144). Empty on old rows.
+    #[serde(default)]
+    pub concern_files: Vec<Vec<String>>,
+    #[serde(default)]
+    pub intent: Option<Intent>,
+}
+
+/// Intent check: does the diff match the PR text? (decision 144).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum IntentVerdict {
+    Matches,
+    More,
+    Unclear,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Intent {
+    pub verdict: IntentVerdict,
+    pub note: String,
 }
 
 impl StoredSummary {
-    pub fn encode(text: &str, concerns: &[String]) -> String {
+    pub fn encode(
+        text: &str,
+        concerns: &[String],
+        concern_files: &[Vec<String>],
+        intent: Option<&Intent>,
+    ) -> String {
         serde_json::to_string(&StoredSummary {
             text: text.to_owned(),
             concerns: concerns.to_vec(),
+            concern_files: concern_files.to_vec(),
+            intent: intent.cloned(),
         })
         .unwrap_or_else(|_| text.to_owned())
     }
@@ -339,7 +368,7 @@ impl StoredSummary {
             Ok(s) => s,
             Err(_) => StoredSummary {
                 text: stored.to_owned(),
-                concerns: Vec::new(),
+                ..Default::default()
             },
         }
     }
@@ -460,6 +489,9 @@ pub struct AiFinding {
     /// Verify pass verdict; `None` until a verify run answered for it.
     #[ts(optional)]
     pub verified: Option<Verdict>,
+    /// The verify pass's evidence for the verdict (decision 143).
+    #[ts(optional)]
+    pub verify_note: Option<String>,
     pub status: FindingStatus,
     #[ts(optional)]
     pub dismiss_reason: Option<DismissReason>,
@@ -478,7 +510,7 @@ pub struct AiFinding {
 const FINDING_SELECT: &str = "SELECT f.id, f.run_id, f.pr_key, f.path, f.side, f.anchor, \
      f.start_line, f.end_line, f.severity, f.category, f.title, f.body, f.evidence, \
      f.confidence, f.in_diff, f.status, f.dismiss_reason, f.dismiss_note, f.draft_id, \
-     f.created_at, f.updated_at, r.engine, r.model, r.head_sha, f.verified \
+     f.created_at, f.updated_at, r.engine, r.model, r.head_sha, f.verified, f.verify_note \
      FROM ai_finding f JOIN ai_run r ON r.id = f.run_id";
 
 fn finding_row(r: &Row<'_>) -> rusqlite::Result<AiFinding> {
@@ -515,6 +547,7 @@ fn finding_row(r: &Row<'_>) -> rusqlite::Result<AiFinding> {
         run_model: r.get(22)?,
         run_head_sha: r.get(23)?,
         verified: enum_opt(r, 24)?,
+        verify_note: r.get(25)?,
     })
 }
 
@@ -1003,11 +1036,16 @@ impl Db {
     }
 
     /// Store a verify verdict. Returns whether the finding exists.
-    pub async fn update_verified(&self, finding_id: i64, verdict: Verdict) -> DbResult<bool> {
+    pub async fn update_verified(
+        &self,
+        finding_id: i64,
+        verdict: Verdict,
+        note: Option<String>,
+    ) -> DbResult<bool> {
         self.write(move |c| {
             c.execute(
-                "UPDATE ai_finding SET verified = ?2 WHERE id = ?1",
-                params![finding_id, enum_text(&verdict)],
+                "UPDATE ai_finding SET verified = ?2, verify_note = ?3 WHERE id = ?1",
+                params![finding_id, enum_text(&verdict), note],
             )
             .map(|n| n > 0)
         })
@@ -1275,10 +1313,29 @@ mod tests {
     #[test]
     fn stored_summary_round_trips_and_reads_plain_text() {
         let concerns = vec!["one".to_owned(), "two".to_owned()];
-        let got = StoredSummary::decode(&StoredSummary::encode("text", &concerns));
-        assert_eq!((got.text.as_str(), got.concerns), ("text", concerns));
+        let files = vec![vec!["a.rs".to_owned()], vec![]];
+        let intent = Intent {
+            verdict: IntentVerdict::More,
+            note: "n".into(),
+        };
+        let got = StoredSummary::decode(&StoredSummary::encode(
+            "text",
+            &concerns,
+            &files,
+            Some(&intent),
+        ));
+        assert_eq!(got.text, "text");
+        assert_eq!(got.concerns, concerns);
+        assert_eq!(got.concern_files, files);
+        assert_eq!(got.intent, Some(intent));
         let old = StoredSummary::decode("looks fine");
         assert_eq!((old.text.as_str(), old.concerns.len()), ("looks fine", 0));
+        // a row written before decision 144
+        let m5 = StoredSummary::decode(r#"{"text":"t","concerns":["c"]}"#);
+        assert_eq!(
+            (m5.concerns.len(), m5.concern_files.len(), m5.intent),
+            (1, 0, None)
+        );
     }
 
     fn new_run(pr: &str, head: &str, kind: RunKind) -> NewRun {
@@ -1393,7 +1450,7 @@ mod tests {
             .unwrap();
         }
         let db = Db::open(&path).await.unwrap();
-        assert_eq!(db.schema_version().await.unwrap(), 5);
+        assert_eq!(db.schema_version().await.unwrap(), 6);
         assert_eq!(
             db.get_setting("theme").await.unwrap(),
             Some(serde_json::json!("github"))
@@ -1982,12 +2039,15 @@ mod tests {
             db.get_finding(ids[0]).await.unwrap().unwrap().verified,
             None
         );
-        assert!(db.update_verified(ids[0], Verdict::Unsure).await.unwrap());
-        assert_eq!(
-            db.get_finding(ids[0]).await.unwrap().unwrap().verified,
-            Some(Verdict::Unsure)
+        assert!(
+            db.update_verified(ids[0], Verdict::Unsure, Some("see line 4".into()))
+                .await
+                .unwrap()
         );
-        assert!(!db.update_verified(999, Verdict::Valid).await.unwrap());
+        let f = db.get_finding(ids[0]).await.unwrap().unwrap();
+        assert_eq!(f.verified, Some(Verdict::Unsure));
+        assert_eq!(f.verify_note.as_deref(), Some("see line 4"));
+        assert!(!db.update_verified(999, Verdict::Valid, None).await.unwrap());
         let v = db
             .insert_run(new_run("gh:o/r#1", "h1", RunKind::Verify))
             .await

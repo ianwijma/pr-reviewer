@@ -13,6 +13,7 @@ use prr_core::model::{
     DiffRange, DiffRangeKind, FileDiff, FilesResponse, Forge, PrDetail, PrRef, PrSummary, Risk,
     ViewedState,
 };
+use prr_core::noise::is_lockfile;
 use prr_core::risk::{self, RiskInput};
 use prr_forge::{ForgeAdapter, ForgeError};
 use serde::{Deserialize, Serialize};
@@ -346,15 +347,23 @@ pub(crate) async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
     })
 }
 
-/// Risk of a PR with the default sensitive paths; `paths` is the changed file list when known.
-pub(crate) fn risk_of(s: &PrSummary, paths: Option<&[String]>) -> Risk {
+/// Risk of a PR with the full file list: lines of lockfiles do not count toward size
+/// (decision 145), `sensitive` is the repo's effective list (decision 142).
+pub(crate) fn risk_of(s: &PrSummary, files: &[FileDiff], sensitive: &[String]) -> Risk {
+    let (mut additions, mut deletions) = (u64::from(s.additions), u64::from(s.deletions));
+    for f in files.iter().filter(|f| is_lockfile(&f.path)) {
+        additions = additions.saturating_sub(u64::from(f.additions));
+        deletions = deletions.saturating_sub(u64::from(f.deletions));
+    }
+    let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
     risk::assess(&RiskInput {
-        additions: u64::from(s.additions),
-        deletions: u64::from(s.deletions),
+        additions,
+        deletions,
         files_count: u64::from(s.files_count),
         ci_state: s.ci_state,
-        paths,
-        sensitive: &risk::default_sensitive(),
+        paths: Some(&paths),
+        sensitive,
+        first_time_author: s.first_time_author,
     })
 }
 
@@ -428,8 +437,11 @@ async fn get_pr(State(st): State<AppState>, Path(key): Path<String>) -> ApiResul
     // Risk with the full file list (cached for the files route that follows). A failed
     // list keeps the adapter's risk without path factors.
     if let Ok(files) = load_files(&st, &cx, &key, &m, DiffRangeKind::All).await {
-        let paths: Vec<String> = files.files.iter().map(|f| f.path.clone()).collect();
-        detail.risk = risk_of(&detail.summary, Some(&paths));
+        let sensitive = prr_core::settings::Settings::load(&st.db)
+            .await?
+            .risk
+            .sensitive_for(&cx.pr.repo_key());
+        detail.risk = risk_of(&detail.summary, &files.files, &sensitive);
     }
     Ok(Json(detail))
 }

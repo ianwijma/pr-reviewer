@@ -271,6 +271,8 @@ pub fn map_summary(
         snoozed_until: None,
         snooze_until_update_at: None,
         risk: None,
+        paths: None,
+        first_time_author: None,
         pr_ref,
     })
 }

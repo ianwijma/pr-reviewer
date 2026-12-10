@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::schema::{RawFinding, RawSide, RelatedRange, ReviewOutput};
+use crate::schema::{RawFinding, RawIntent, RawSide, RelatedRange, ReviewOutput};
 
 /// Findings kept per run (rule 5).
 pub const MAX_FINDINGS: usize = 50;
@@ -77,6 +77,9 @@ pub struct Validated {
     pub summary: String,
     /// Trimmed, non-empty, at most [`MAX_CONCERNS`].
     pub concerns: Vec<String>,
+    /// Same length as `concerns`: PR files only, no repeats within a concern.
+    pub concern_files: Vec<Vec<String>>,
+    pub intent: Option<RawIntent>,
     pub findings: Vec<ValidFinding>,
     /// Fully outside every hunk and no related range overlapping a hunk (rule 4).
     pub dropped_unrelated: usize,
@@ -111,15 +114,30 @@ fn related_hits(file: &PrFile, related: &[RelatedRange]) -> bool {
 pub fn validate(output: ReviewOutput, files: &PrFiles) -> Validated {
     let mut v = Validated {
         summary: output.summary,
-        concerns: output
-            .concerns
-            .iter()
-            .map(|c| c.trim().to_owned())
-            .filter(|c| !c.is_empty())
-            .take(MAX_CONCERNS)
-            .collect(),
+        intent: output.intent.map(|i| RawIntent {
+            verdict: i.verdict,
+            note: i.note.trim().to_owned(),
+        }),
         ..Default::default()
     };
+    // Concerns and their files stay index-aligned: an empty concern drops both.
+    for (i, c) in output.concerns.iter().enumerate() {
+        let c = c.trim();
+        if c.is_empty() {
+            continue;
+        }
+        if v.concerns.len() == MAX_CONCERNS {
+            break;
+        }
+        let mut paths: Vec<String> = Vec::new();
+        for p in output.concern_files.get(i).into_iter().flatten() {
+            if files.files.contains_key(p) && !paths.contains(p) {
+                paths.push(p.clone());
+            }
+        }
+        v.concerns.push(c.to_owned());
+        v.concern_files.push(paths);
+    }
     for f in output.findings {
         // 1. path must be in the PR
         let Some(file) = files.files.get(&f.path) else {
@@ -170,7 +188,7 @@ pub fn validate(output: ReviewOutput, files: &PrFiles) -> Validated {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::{RawCategory, RawSeverity};
+    use crate::schema::{RawCategory, RawIntentVerdict, RawSeverity};
 
     fn finding(path: &str, side: RawSide, s: Option<i64>, e: Option<i64>) -> RawFinding {
         RawFinding {
@@ -192,6 +210,15 @@ mod tests {
         ReviewOutput {
             summary: "sum".into(),
             concerns: vec!["  first ".into(), "".into(), "second".into()],
+            concern_files: vec![
+                vec!["a.rs".into(), "nope.rs".into(), "a.rs".into()],
+                vec!["gone.rs".into()],
+                vec!["gone.rs".into()],
+            ],
+            intent: Some(RawIntent {
+                verdict: RawIntentVerdict::More,
+                note: "  extra refactor ".into(),
+            }),
             findings,
         }
     }
@@ -231,6 +258,14 @@ mod tests {
         assert!(v.findings.is_empty());
         assert_eq!(v.summary, "sum");
         assert_eq!(v.concerns, vec!["first", "second"]);
+        // aligned with the kept concerns; unknown and repeated paths dropped
+        assert_eq!(
+            v.concern_files,
+            vec![vec!["a.rs".to_string()], vec!["gone.rs".to_string()]]
+        );
+        let intent = v.intent.unwrap();
+        assert_eq!(intent.verdict, RawIntentVerdict::More);
+        assert_eq!(intent.note, "extra refactor");
     }
 
     #[test]

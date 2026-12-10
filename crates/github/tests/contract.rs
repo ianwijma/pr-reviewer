@@ -397,6 +397,7 @@ async fn inbox_query_sends_viewer_login_and_my_reviews() {
         .list_inbox(InboxQuery {
             watched: vec![],
             viewer_login: Some("known-login".into()),
+            ..InboxQuery::default()
         })
         .await
         .unwrap();

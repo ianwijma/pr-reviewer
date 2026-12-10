@@ -32,6 +32,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/V3__write.sql")),
         M::up(include_str!("../migrations/V4__bitbucket.sql")),
         M::up(include_str!("../migrations/V5__ai.sql")),
+        M::up(include_str!("../migrations/V6__verify_note.sql")),
     ])
 }
 
@@ -694,7 +695,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         assert_eq!(mode, "wal");
         assert_eq!(fk, 1);
         assert_eq!(
@@ -826,7 +827,7 @@ mod tests {
         );
         db.replace_pr_cache(a, vec![]).await.unwrap();
         assert!(db.list_pr_cache(a).await.unwrap().is_empty());
-        assert_eq!(db.schema_version().await.unwrap(), 5);
+        assert_eq!(db.schema_version().await.unwrap(), 6);
     }
 
     #[tokio::test]

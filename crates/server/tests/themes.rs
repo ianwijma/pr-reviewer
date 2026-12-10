@@ -83,18 +83,21 @@ async fn settings_round_trip() {
         json!({
             "theme": "raycast", "modes": {}, "sort": "risk",
             "diffLayout": "unified", "diffContinuous": false,
-            "hideNoise": true, "hideWhitespace": false, "ai": ai
+            "hideNoise": true, "hideWhitespace": false, "fileOrder": "concern", "ai": ai,
+            "risk": {"repos": {}}
         })
     );
 
     // A PUT without `ai` keeps the stored AI settings, which the answer shows.
     let mut body = json!({
         "theme": "linear", "modes": {"linear": "dark", "raycast": "light"}, "sort": "size",
-        "diffLayout": "split", "diffContinuous": true, "hideNoise": false, "hideWhitespace": true
+        "diffLayout": "split", "diffContinuous": true, "hideNoise": false, "hideWhitespace": true,
+        "fileOrder": "folder"
     });
     let r = e.put_settings(&body).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::OK);
     body["ai"] = ai;
+    body["risk"] = json!({"repos": {}});
     assert_eq!(r.json::<Value>().await.unwrap(), body);
 
     let v: Value = e
@@ -112,6 +115,36 @@ async fn settings_round_trip() {
         .send()
         .await
         .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn risk_settings_round_trip_and_bounds() {
+    let e = start().await;
+    let risk = json!({"repos": {
+        "github:o/r": {"add": ["db/**"], "remove": ["**/go.sum"]},
+        "github:o/empty": {"add": [], "remove": []}
+    }});
+    let body = json!({"theme": "raycast", "modes": {}, "sort": "risk", "risk": risk});
+    let r = e.put_settings(&body).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    // Only edits are stored: the repo without any is dropped.
+    let v = r.json::<Value>().await.unwrap();
+    assert_eq!(
+        v["risk"],
+        json!({"repos": {"github:o/r": {"add": ["db/**"], "remove": ["**/go.sum"]}}})
+    );
+    // A PUT without `risk` keeps what is stored.
+    let body = json!({"theme": "raycast", "modes": {}, "sort": "risk"});
+    let v = e.put_settings(&body).send().await.unwrap();
+    assert_eq!(
+        v.json::<Value>().await.unwrap()["risk"]["repos"]["github:o/r"]["add"][0],
+        "db/**"
+    );
+    // An empty glob is refused.
+    let bad = json!({"theme": "raycast", "modes": {}, "sort": "risk",
+        "risk": {"repos": {"github:o/r": {"add": [" "], "remove": []}}}});
+    let r = e.put_settings(&bad).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 }
 

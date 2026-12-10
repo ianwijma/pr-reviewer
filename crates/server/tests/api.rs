@@ -454,7 +454,11 @@ async fn connect_watch_inbox() {
     let mut sorted = order.clone();
     sorted.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
     assert_eq!(order, sorted);
-    assert_eq!(inbox["prs"][0]["risk"]["pathsKnown"], false);
+    // Sync stored the changed paths of every row (decision 141); the response omits them.
+    for p in inbox["prs"].as_array().unwrap() {
+        assert_eq!(p["risk"]["pathsKnown"], true, "{}", p["prKey"]);
+        assert!(p.get("paths").is_none() && p.get("firstTimeAuthor").is_none());
+    }
 
     // Sections.
     assert_eq!(sections(&inbox, SANDBOX2)[0], "reviewRequested");

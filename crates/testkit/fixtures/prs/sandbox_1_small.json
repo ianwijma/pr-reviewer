@@ -16,6 +16,8 @@
   "reviewDecision": null,
   "repository": { "nameWithOwner": "ianwijma/prr-sandbox" },
   "author": { "login": "ianwijma", "__typename": "User", "avatarUrl": "https://avatars.githubusercontent.com/u/1234567?v=4" },
+  "authorAssociation": "OWNER",
+  "files": { "totalCount": 2, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [ { "path": "crates/server/src/lib.rs" }, { "path": "crates/server/src/sync.rs" } ] },
   "labels": { "nodes": [] },
   "latestReviews": { "nodes": [] },
   "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "SUCCESS" } } } ] }

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::model::{CiState, PrSummary};
-use crate::noise::{is_lockfile, is_test_path, noise_kind};
+use crate::noise::{is_test_path, noise_kind};
 use crate::review::FileStatus;
 
 // ---- points table ----
@@ -26,13 +26,12 @@ const NO_TESTS_MIN_LINES: u64 = 50;
 const TIER_MEDIUM: u32 = 3;
 const TIER_HIGH: u32 = 5;
 
-/// Decision 52: auth and permission code, CI and deploy config, migrations, secrets and
-/// env files, lockfiles (the latter through `noise::is_lockfile`).
+/// Decision 52 and 142: auth and permission code, CI and deploy config, migrations, secrets
+/// and env files, lockfiles. `word:<w>` matches a whole path word (decision 145): the path is
+/// split on `/ . _ -` and case changes, and a word equals `<w>` or `<w>s`.
 pub const DEFAULT_SENSITIVE: &[&str] = &[
-    "**/auth/**",
-    "**/*auth*.*",
-    "**/permission*/**",
-    "**/*permission*.*",
+    "word:auth",
+    "word:permission",
     ".github/workflows/**",
     ".gitlab-ci.yml",
     "bitbucket-pipelines.yml",
@@ -44,6 +43,14 @@ pub const DEFAULT_SENSITIVE: &[&str] = &[
     "**/*secret*",
     "**/*.pem",
     "**/*.key",
+    "**/package-lock.json",
+    "**/pnpm-lock.yaml",
+    "**/yarn.lock",
+    "**/Cargo.lock",
+    "**/poetry.lock",
+    "**/Gemfile.lock",
+    "**/composer.lock",
+    "**/go.sum",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -95,6 +102,8 @@ pub struct RiskInput<'a> {
     pub paths: Option<&'a [String]>,
     /// Sensitive path globs, usually [`DEFAULT_SENSITIVE`].
     pub sensitive: &'a [String],
+    /// The author is a first-time contributor. Passed in, not scored yet (open item O2).
+    pub first_time_author: Option<bool>,
 }
 
 pub fn tier_of(score: u32) -> RiskTier {
@@ -120,6 +129,7 @@ pub fn assess_summary(s: &PrSummary) -> Risk {
         ci_state: s.ci_state,
         paths: None,
         sensitive: &[],
+        first_time_author: s.first_time_author,
     })
 }
 
@@ -160,7 +170,9 @@ pub fn assess(input: &RiskInput) -> Risk {
                 format!("Touches {what} (sensitive path)"),
             );
         }
-        if lines >= NO_TESTS_MIN_LINES && changes_source_without_tests(paths) {
+        // A stored list shorter than the file count was cut short: a test file may be missing.
+        let complete = paths.len() as u64 >= input.files_count;
+        if complete && lines >= NO_TESTS_MIN_LINES && changes_source_without_tests(paths) {
             add(
                 POINTS_NO_TESTS,
                 RiskReasonKind::Tests,
@@ -190,11 +202,17 @@ fn changes_source_without_tests(paths: &[String]) -> bool {
 /// (`.github/workflows`) and as the file otherwise.
 fn first_sensitive(paths: &[String], globs: &[String]) -> Option<String> {
     for path in paths {
-        if is_lockfile(path) {
-            return Some(path.clone());
-        }
         for glob in globs {
-            if glob_match(glob, path) {
+            if let Some(word) = glob.strip_prefix(WORD_PREFIX) {
+                if let Some(i) = word_segment(word, path) {
+                    let segs: Vec<&str> = path.split('/').collect();
+                    return Some(if i + 1 < segs.len() {
+                        segs[..=i].join("/")
+                    } else {
+                        path.clone()
+                    });
+                }
+            } else if glob_match(glob, path) {
                 return Some(if glob.ends_with("/**") {
                     path.rsplit_once('/')
                         .map_or_else(|| path.clone(), |(dir, _)| dir.to_owned())
@@ -207,9 +225,56 @@ fn first_sensitive(paths: &[String], globs: &[String]) -> Option<String> {
     None
 }
 
+const WORD_PREFIX: &str = "word:";
+
+/// Words of one path segment: split on `. _ -` and case changes (`UserAuth` is `user`,
+/// `auth`; `HTTPAuth` is `http`, `auth`), lowercased.
+fn segment_words(seg: &str) -> Vec<String> {
+    let chars: Vec<char> = seg.chars().collect();
+    let mut words = Vec::new();
+    let mut cur = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        if matches!(c, '.' | '_' | '-') {
+            if !cur.is_empty() {
+                words.push(std::mem::take(&mut cur));
+            }
+            continue;
+        }
+        let prev = i.checked_sub(1).map(|p| chars[p]);
+        let next = chars.get(i + 1).copied();
+        let boundary = c.is_uppercase()
+            && prev.is_some_and(|p| {
+                p.is_lowercase() || (p.is_uppercase() && next.is_some_and(char::is_lowercase))
+            });
+        if boundary && !cur.is_empty() {
+            words.push(std::mem::take(&mut cur));
+        }
+        cur.extend(c.to_lowercase());
+    }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    words
+}
+
+/// Index of the first path segment holding the whole word `word` (or its plural).
+fn word_segment(word: &str, path: &str) -> Option<usize> {
+    let word = word.to_lowercase();
+    let plural = format!("{word}s");
+    path.split('/').position(|seg| {
+        segment_words(seg)
+            .iter()
+            .any(|w| *w == word || *w == plural)
+    })
+}
+
 /// Case-insensitive glob over `/`-separated paths: `**` as a whole segment matches zero or
 /// more directories, `*` matches any run of characters inside a segment, `?` one character.
+/// `word:<w>` matches a path with the whole word `<w>` in it (see [`DEFAULT_SENSITIVE`]).
 pub fn glob_match(pattern: &str, path: &str) -> bool {
+    if let Some(word) = pattern.strip_prefix(WORD_PREFIX) {
+        return word_segment(word, path).is_some();
+    }
     let pat: Vec<String> = pattern.split('/').map(str::to_lowercase).collect();
     let segs: Vec<String> = path.split('/').map(str::to_lowercase).collect();
     segments_match(&pat, &segs)
@@ -278,6 +343,7 @@ mod tests {
             ci_state: ci,
             paths: owned.as_deref(),
             sensitive: &sensitive,
+            first_time_author: None,
         })
     }
 
@@ -315,6 +381,7 @@ mod tests {
             ci_state: CiState::None,
             paths: None,
             sensitive: &[],
+            first_time_author: Some(true),
         });
         assert_eq!(r.reasons[0].label, "Large change: 599 lines");
     }
@@ -381,6 +448,63 @@ mod tests {
         // Unknown paths skip the factor.
         let r = run(60, 1, CiState::None, None);
         assert_eq!(kinds(&r), vec![RiskReasonKind::Size]);
+    }
+
+    #[test]
+    fn no_test_changes_needs_the_whole_file_list() {
+        // 3 files changed but only 2 paths stored: a test file may be missing.
+        let r = run(60, 3, CiState::None, Some(&["src/a.rs", "src/b.rs"]));
+        assert!(!kinds(&r).contains(&RiskReasonKind::Tests));
+        let r = run(60, 2, CiState::None, Some(&["src/a.rs", "src/b.rs"]));
+        assert!(kinds(&r).contains(&RiskReasonKind::Tests));
+    }
+
+    #[test]
+    fn auth_and_permission_match_whole_words() {
+        for p in [
+            "src/auth/x.rs",
+            "auth.ts",
+            "user_auth.go",
+            "src/UserAuth.java",
+            "src/permissions/mod.rs",
+            "lib/permission.rb",
+            "api/http-auth.rs",
+        ] {
+            assert_eq!(run(1, 1, CiState::None, Some(&[p])).score, 3, "{p}");
+        }
+        for p in [
+            "web/AuthorChip.tsx",
+            "oauthlib/x.py",
+            "src/author.rs",
+            "src/authentication.rs",
+        ] {
+            assert_eq!(run(1, 1, CiState::None, Some(&[p])).score, 0, "{p}");
+        }
+    }
+
+    #[test]
+    fn lockfiles_are_default_sensitive_globs() {
+        for p in [
+            "Cargo.lock",
+            "web/pnpm-lock.yaml",
+            "go.sum",
+            "a/b/Gemfile.lock",
+        ] {
+            let r = run(1, 1, CiState::None, Some(&[p]));
+            assert_eq!(r.score, 3, "{p}");
+            assert_eq!(r.reasons[0].label, format!("Touches {p} (sensitive path)"));
+        }
+        // With the glob removed, the lockfile no longer counts.
+        let r = assess(&RiskInput {
+            additions: 1,
+            deletions: 0,
+            files_count: 1,
+            ci_state: CiState::None,
+            paths: Some(&["Cargo.lock".to_owned()]),
+            sensitive: &[],
+            first_time_author: None,
+        });
+        assert_eq!(r.score, 0);
     }
 
     #[test]

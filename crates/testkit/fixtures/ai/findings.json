@@ -4,6 +4,11 @@
     "Unchecked index in src/lib.rs",
     "No tests cover the new path"
   ],
+  "concern_files": [
+    ["src/lib.rs"],
+    ["src/lib.rs"]
+  ],
+  "intent": { "verdict": "matches", "note": "The diff does what the title says." },
   "findings": [
     {
       "path": "src/lib.rs",

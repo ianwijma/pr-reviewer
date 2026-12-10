@@ -19,7 +19,7 @@ use crate::client::GitHubClient;
 use crate::inbox::{self, RESULT_CAP, Search, chunk_repo_queries};
 use crate::mapping::{
     SEARCH_AUTHORED, SEARCH_REVIEW_REQUESTED, SEARCH_REVIEWED_BY, SEARCH_WATCHED_PREFIX, map_inbox,
-    search_name,
+    node_pr_key, search_name,
 };
 use crate::{review, write};
 
@@ -282,6 +282,13 @@ impl ForgeAdapter for GitHubAdapter {
             None => self.viewer_login().await?,
         };
         let mut fetched = inbox::fetch(&self.client, &login, &searches).await?;
+        // More than 100 changed files: page the rest, only for heads not cached with paths.
+        let host = HOST;
+        inbox::page_more_paths(&self.client, &mut fetched.searches, &|node| {
+            let key = node_pr_key(node, host);
+            q.known_heads.get(&key) == Some(&node.head_ref_oid)
+        })
+        .await?;
         let prs = map_inbox(&fetched.viewer_login, HOST, &fetched.searches)?;
         let mut failed_sections: Vec<Section> = Vec::new();
         let mut failed_watched: Vec<(String, String)> = Vec::new();

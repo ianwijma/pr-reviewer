@@ -29,4 +29,13 @@ localTags: Array<string>, doneUntilSha?: string, snoozedUntil?: string, snoozeUn
 /**
  * Risk of the PR, filled at read time by the server; never stored in the cache.
  */
-risk?: Risk, };
+risk?: Risk, 
+/**
+ * Changed file paths, stored in the cache by sync for the risk score (decision 141).
+ * `None` = not known yet. The server clears it before the inbox response.
+ */
+paths?: Array<string>, 
+/**
+ * The author is a first-time contributor (GitHub only); stored like `paths`.
+ */
+firstTimeAuthor?: boolean, };
