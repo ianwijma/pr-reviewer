@@ -67,6 +67,7 @@ pub(crate) fn to_wire(s: store::Settings) -> Settings {
         file_order: s.file_order,
         ai: Some(s.ai),
         risk: Some(s.risk),
+        risk_defaults: Some(prr_core::risk::default_sensitive()),
     }
 }
 

@@ -78,13 +78,15 @@ async fn settings_round_trip() {
         "limits": {"reviewTurns": 60, "reviewMinutes": 20, "chatTurns": 30, "chatMinutes": 10},
         "rules": {}, "verify": true
     });
+    let defaults = json!(prr_core::risk::default_sensitive());
+    assert!(defaults.as_array().is_some_and(|a| !a.is_empty()));
     assert_eq!(
         v,
         json!({
             "theme": "raycast", "modes": {}, "sort": "risk",
             "diffLayout": "unified", "diffContinuous": false,
             "hideNoise": true, "hideWhitespace": false, "fileOrder": "concern", "ai": ai,
-            "risk": {"repos": {}}
+            "risk": {"repos": {}}, "riskDefaults": defaults
         })
     );
 
@@ -98,6 +100,7 @@ async fn settings_round_trip() {
     assert_eq!(r.status(), StatusCode::OK);
     body["ai"] = ai;
     body["risk"] = json!({"repos": {}});
+    body["riskDefaults"] = defaults;
     assert_eq!(r.json::<Value>().await.unwrap(), body);
 
     let v: Value = e

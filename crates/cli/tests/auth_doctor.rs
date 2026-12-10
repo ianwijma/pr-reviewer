@@ -64,7 +64,7 @@ async fn auth_add_then_doctor() {
     let t = text(&out);
     assert!(!out.status.success(), "{t}");
     assert!(t.contains("config dir"), "{t}");
-    assert!(t.contains("migration version 5"), "{t}");
+    assert!(t.contains("migration version 6"), "{t}");
     assert!(t.contains("account") && t.contains("FAIL"), "{t}");
 
     // Add the account; the token comes from stdin (not a terminal).

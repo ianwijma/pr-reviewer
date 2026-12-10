@@ -7,52 +7,27 @@ import type { Settings } from "../../generated/Settings";
 
 const rulesKey = (r: { forge: Forge; owner: string; name: string }) => `${r.forge}:${r.owner}/${r.name}`;
 
-/** Mirror of `DEFAULT_SENSITIVE` in `crates/core/src/risk.rs`; the server stores only the edits (decision 142). */
-export const DEFAULT_SENSITIVE: ReadonlyArray<string> = [
-  "word:auth",
-  "word:permission",
-  ".github/workflows/**",
-  ".gitlab-ci.yml",
-  "bitbucket-pipelines.yml",
-  "**/Dockerfile",
-  "deploy/**",
-  "infra/**",
-  "**/migrations/**",
-  "**/.env*",
-  "**/*secret*",
-  "**/*.pem",
-  "**/*.key",
-  "**/package-lock.json",
-  "**/pnpm-lock.yaml",
-  "**/yarn.lock",
-  "**/Cargo.lock",
-  "**/poetry.lock",
-  "**/Gemfile.lock",
-  "**/composer.lock",
-  "**/go.sum",
-];
-
 /** `word:auth` shows as "auth (word)"; other globs as they are. */
 export const globLabel = (g: string) => (g.startsWith("word:") ? `${g.slice(5)} (word)` : g);
 
 /** Effective list: defaults minus `remove`, plus `add` (as `RiskSettings::sensitive_for`). */
-export function effectiveGlobs(rules: RepoRiskRules | undefined): string[] {
-  const list = DEFAULT_SENSITIVE.filter((g) => !rules?.remove.includes(g));
+export function effectiveGlobs(defaults: ReadonlyArray<string>, rules: RepoRiskRules | undefined): string[] {
+  const list = defaults.filter((g) => !rules?.remove.includes(g));
   for (const g of rules?.add ?? []) if (!list.includes(g)) list.push(g);
   return list;
 }
 
-export function removeGlob(rules: RepoRiskRules | undefined, glob: string): RepoRiskRules {
+export function removeGlob(defaults: ReadonlyArray<string>, rules: RepoRiskRules | undefined, glob: string): RepoRiskRules {
   const cur = rules ?? { add: [], remove: [] };
-  if (DEFAULT_SENSITIVE.includes(glob)) {
+  if (defaults.includes(glob)) {
     return { add: cur.add.filter((g) => g !== glob), remove: cur.remove.includes(glob) ? cur.remove : [...cur.remove, glob] };
   }
   return { ...cur, add: cur.add.filter((g) => g !== glob) };
 }
 
-export function addGlob(rules: RepoRiskRules | undefined, glob: string): RepoRiskRules {
+export function addGlob(defaults: ReadonlyArray<string>, rules: RepoRiskRules | undefined, glob: string): RepoRiskRules {
   const cur = rules ?? { add: [], remove: [] };
-  if (DEFAULT_SENSITIVE.includes(glob)) return { ...cur, remove: cur.remove.filter((g) => g !== glob) };
+  if (defaults.includes(glob)) return { ...cur, remove: cur.remove.filter((g) => g !== glob) };
   return cur.add.includes(glob) ? cur : { ...cur, add: [...cur.add, glob] };
 }
 
@@ -81,11 +56,12 @@ export function PathRulesCard({ repo }: { repo: { forge: Forge; owner: string; n
   const key = rulesKey(repo);
   const full = `${repo.owner}/${repo.name}`;
   const rules = settings.data?.risk?.repos?.[key];
-  const globs = effectiveGlobs(rules);
+  const defaults = settings.data?.riskDefaults ?? [];
+  const globs = effectiveGlobs(defaults, rules);
   const edited = rules != null;
   const commit = () => {
     const g = text.trim();
-    if (g) edit(key, addGlob(rules, g));
+    if (g) edit(key, addGlob(defaults, rules, g));
     setText("");
     setAdding(false);
   };
@@ -108,7 +84,7 @@ export function PathRulesCard({ repo }: { repo: { forge: Forge; owner: string; n
                   data-variant="ghost"
                   data-size="sm"
                   aria-label={`Remove ${globLabel(g)}`}
-                  onClick={() => edit(key, removeGlob(rules, g))}
+                  onClick={() => edit(key, removeGlob(defaults, rules, g))}
                   data-prr="settings.repos.rules.sensitive.globs.item.remove"
                 >
                   ×

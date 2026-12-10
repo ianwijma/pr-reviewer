@@ -504,6 +504,9 @@ pub struct Settings {
     #[serde(default)]
     #[ts(as = "crate::settings::RiskSettings")]
     pub risk: Option<crate::settings::RiskSettings>,
+    /// Default sensitive path globs, read-only: set by the server on GET, ignored on PUT (decision 142).
+    #[serde(default)]
+    pub risk_defaults: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

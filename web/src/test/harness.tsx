@@ -34,6 +34,7 @@ export const baseSettings: Settings = {
   fileOrder: "concern",
   ai: baseAi,
   risk: { repos: {} },
+  riskDefaults: ["word:auth", "infra/**", "**/go.sum"],
 };
 
 export const baseState: AppState = {

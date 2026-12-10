@@ -69,7 +69,19 @@ test("@shots m6 light: inbox, overview, files with findings, submit dialog, sett
   await expect(q(p, "review.header.title")).toBeVisible();
   await expect(q(p, "review.overview.summary.markdown")).toContainText("The row change is small");
   await expect(q(p, "review.header.ai-status")).toContainText("AI review done", { timeout: 15_000 });
+  if (prefix !== "before" && prefix !== "before2") {
+    await expect(q(p, "review.overview.intent.result.verdict")).toBeVisible({ timeout: 15_000 });
+  }
   await shot(p, "review-overview");
+
+  // 2b. Files tab, tree by concern with groups (M6 only).
+  if (prefix !== "before" && prefix !== "before2") {
+    await p.goto(`/pr/${enc(PR1)}?tab=files`);
+    await expect(q(p, "review.header.title")).toBeVisible();
+    await expect(q(p, "review.files.group").first()).toBeVisible({ timeout: 15_000 });
+    await expect(q(p, "review.files.group.step").first()).toBeVisible();
+    await shot(p, "files-guided");
+  }
 
   // 3. Files tab with the findings rail
   await p.goto(`/pr/${enc(PR1)}?tab=files`);

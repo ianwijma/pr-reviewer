@@ -18,4 +18,8 @@ ai: AiSettings,
 /**
  * Sensitive path edits per repo (M6 spec 10.2). A PUT without it leaves them alone.
  */
-risk: RiskSettings, };
+risk: RiskSettings, 
+/**
+ * Default sensitive path globs, read-only: set by the server on GET, ignored on PUT (decision 142).
+ */
+riskDefaults: Array<string> | null, };
