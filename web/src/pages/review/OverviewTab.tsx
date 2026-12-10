@@ -45,8 +45,9 @@ const RISK_ROW: Record<RiskReasonKind, { chip: string; tone: "med" | "high" }> =
   sensitive: { chip: "Sensitive path", tone: "high" },
   tests: { chip: "Tests", tone: "med" },
   ci: { chip: "CI", tone: "high" },
+  author: { chip: "Author", tone: "med" },
 };
-const RISK_ORDER: RiskReasonKind[] = ["size", "files", "sensitive", "tests", "ci"];
+const RISK_ORDER: RiskReasonKind[] = ["size", "files", "sensitive", "tests", "ci", "author"];
 
 /** "Why it is high risk": one row per scored factor (A3). */
 export function RiskCard({ risk }: { risk: Risk }) {

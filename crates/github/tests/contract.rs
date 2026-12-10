@@ -335,6 +335,40 @@ async fn partial_graphql_data_is_kept_with_a_warning() {
     assert!(page.warnings.iter().any(|w| w.contains("12, 34")));
 }
 
+/// F2: the second page of changed files fails: the sync still works and keeps the first page,
+/// which is shorter than the file count (the risk then skips "No test changes").
+#[tokio::test]
+async fn failing_second_files_page_keeps_the_first_page() {
+    let server = MockServer::start_async().await;
+    let mut node = pr_node("ianwijma/prr-sandbox#1");
+    node["changedFiles"] = json!(150);
+    node["files"] = json!({
+        "totalCount": 150,
+        "pageInfo": {"hasNextPage": true, "endCursor": "c1"},
+        "nodes": [{"path": "src/a.rs", "additions": 1, "deletions": 0}]
+    });
+    let mut answer = empty_answer();
+    answer["data"]["authored"] = json!({"issueCount": 1, "pageInfo": {"hasNextPage": false, "endCursor": null},
+                                        "nodes": [node]});
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::POST).path("/graphql");
+            then.respond_with(move |req: &HttpMockRequest| {
+                if req.body_string().contains("MorePaths") {
+                    resp(502, &[], json!({"message": "bad gateway"}))
+                } else {
+                    resp(200, &[], answer.clone())
+                }
+            });
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let page = a.list_inbox(InboxQuery::default()).await.unwrap();
+    let pr = by_key(&page.prs, "github:github.com/ianwijma/prr-sandbox#1");
+    assert_eq!(pr.paths.as_deref(), Some(&["src/a.rs".to_owned()][..]));
+    assert!(u32::try_from(pr.paths.as_ref().unwrap().len()).unwrap() < pr.files_count);
+}
+
 #[tokio::test]
 async fn failed_aliases_are_reported() {
     let server = MockServer::start_async().await;

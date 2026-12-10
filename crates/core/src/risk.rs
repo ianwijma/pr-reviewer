@@ -20,6 +20,7 @@ const POINTS_FILES: u32 = 1;
 const POINTS_CI: u32 = 2;
 const POINTS_SENSITIVE: u32 = 3;
 const POINTS_NO_TESTS: u32 = 1;
+const POINTS_AUTHOR: u32 = 1;
 /// "No test changes" only counts for changes of at least this many lines.
 const NO_TESTS_MIN_LINES: u64 = 50;
 /// Score from which the tier is Medium and High.
@@ -71,6 +72,7 @@ pub enum RiskReasonKind {
     Sensitive,
     Tests,
     Ci,
+    Author,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -102,7 +104,7 @@ pub struct RiskInput<'a> {
     pub paths: Option<&'a [String]>,
     /// Sensitive path globs, usually [`DEFAULT_SENSITIVE`].
     pub sensitive: &'a [String],
-    /// The author is a first-time contributor. Passed in, not scored yet (open item O2).
+    /// The author is a first-time contributor: adds 1 point (decision 148).
     pub first_time_author: Option<bool>,
 }
 
@@ -161,6 +163,13 @@ pub fn assess(input: &RiskInput) -> Risk {
     }
     if input.ci_state == CiState::Failure {
         add(POINTS_CI, RiskReasonKind::Ci, "CI failing".to_owned());
+    }
+    if input.first_time_author == Some(true) {
+        add(
+            POINTS_AUTHOR,
+            RiskReasonKind::Author,
+            "First-time contributor".to_owned(),
+        );
     }
     if let Some(paths) = input.paths {
         if let Some(what) = first_sensitive(paths, input.sensitive) {
@@ -281,20 +290,34 @@ pub fn glob_match(pattern: &str, path: &str) -> bool {
 }
 
 fn segments_match(pat: &[String], segs: &[String]) -> bool {
-    match pat.split_first() {
-        None => segs.is_empty(),
-        Some((p, rest)) if p == "**" => {
-            // A trailing `**` needs at least one more segment (a directory has content).
-            if rest.is_empty() {
-                return !segs.is_empty();
+    // Table over pattern segments from the back: `next[j]` = the rest of the pattern matches
+    // `segs[j..]`. Linear in pattern x path (F5), no recursion.
+    let n = segs.len();
+    let mut next: Vec<bool> = (0..=n).map(|j| j == n).collect();
+    for (i, p) in pat.iter().enumerate().rev() {
+        let mut cur = vec![false; n + 1];
+        if p == "**" {
+            if i + 1 == pat.len() {
+                // A trailing `**` needs at least one more segment (a directory has content).
+                for (j, c) in cur.iter_mut().enumerate() {
+                    *c = j < n;
+                }
+            } else {
+                // Zero or more directories: any later start of the rest works.
+                let mut any = false;
+                for j in (0..=n).rev() {
+                    any |= next[j];
+                    cur[j] = any;
+                }
             }
-            (0..=segs.len()).any(|skip| segments_match(rest, &segs[skip..]))
+        } else {
+            for j in 0..n {
+                cur[j] = next[j + 1] && segment_match(p, &segs[j]);
+            }
         }
-        Some((p, rest)) => match segs.split_first() {
-            Some((s, tail)) => segment_match(p, s) && segments_match(rest, tail),
-            None => false,
-        },
+        next = cur;
     }
+    next[0]
 }
 
 /// `*` and `?` inside one segment.
@@ -505,6 +528,32 @@ mod tests {
             first_time_author: None,
         });
         assert_eq!(r.score, 0);
+    }
+
+    #[test]
+    fn first_time_contributor_adds_one_point() {
+        let r = assess(&RiskInput {
+            additions: 1,
+            deletions: 0,
+            files_count: 1,
+            ci_state: CiState::None,
+            paths: None,
+            sensitive: &[],
+            first_time_author: Some(true),
+        });
+        assert_eq!((r.score, kinds(&r)), (1, vec![RiskReasonKind::Author]));
+        assert_eq!(r.reasons[0].label, "First-time contributor");
+        assert_eq!(run(1, 1, CiState::None, None).score, 0);
+    }
+
+    #[test]
+    fn pathological_glob_finishes_fast() {
+        let pattern = format!("{}x", "**/".repeat(200));
+        let path = format!("{}y", "a/".repeat(200));
+        let start = std::time::Instant::now();
+        assert!(!glob_match(&pattern, &path));
+        assert!(glob_match(&pattern, &format!("{}x", "a/".repeat(200))));
+        assert!(start.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

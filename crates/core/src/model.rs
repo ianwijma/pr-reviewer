@@ -219,6 +219,11 @@ pub struct PrSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub first_time_author: Option<bool>,
+    /// Added plus removed lines in lockfiles, stored like `paths` (decision 147). The inbox
+    /// leaves them out of the risk size. `None` = not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub lockfile_lines: Option<u32>,
 }
 
 // ---- Accounts, tokens, repos ----
@@ -666,6 +671,7 @@ mod tests {
             risk: None,
             paths: None,
             first_time_author: None,
+            lockfile_lines: None,
         }
     }
 

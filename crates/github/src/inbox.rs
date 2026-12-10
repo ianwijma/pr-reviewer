@@ -71,6 +71,11 @@ pub struct FilesConnection {
 #[derive(Debug, Clone, Deserialize)]
 pub struct PathNode {
     pub path: String,
+    /// Added and removed lines of the file (lockfile lines, decision 147).
+    #[serde(default)]
+    pub additions: u32,
+    #[serde(default)]
+    pub deletions: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -149,17 +154,18 @@ pub struct PageInfo {
 
 /// Most paths stored per PR (decision 141): the first page plus two more.
 pub const MAX_PATHS: usize = 300;
-const MORE_PATHS_QUERY: &str = "query MorePaths($id: ID!, $after: String) {\n  rateLimit { cost remaining limit resetAt }\n  node(id: $id) { ... on PullRequest { files(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { path } } } }\n}";
+const MORE_PATHS_QUERY: &str = "query MorePaths($id: ID!, $after: String) {\n  rateLimit { cost remaining limit resetAt }\n  node(id: $id) { ... on PullRequest { files(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { path additions deletions } } } }\n}";
 
 /// Page the changed files of PRs with more than 100 of them, up to [`MAX_PATHS`] paths.
 /// Only PRs not in `skip` (their head is unchanged and the cached row has paths) are paged.
-/// Failures keep the first page; the path list then stays shorter than `changedFiles`.
+/// A failing page never fails the sync (F2): the pages read so far stay, the path list then
+/// stays shorter than `changedFiles` and the risk skips the "No test changes" factor.
 pub async fn page_more_paths(
     client: &GitHubClient,
     searches: &mut [SearchOutcome],
     skip: &(dyn Fn(&PrNode) -> bool + Sync),
 ) -> ForgeResult<()> {
-    let mut more: std::collections::HashMap<String, Vec<String>> = Default::default();
+    let mut more: std::collections::HashMap<String, Vec<PathNode>> = Default::default();
     for node in searches.iter().flat_map(|s| s.nodes.iter()) {
         let Some(files) = &node.files else { continue };
         if !files.page_info.has_next_page
@@ -169,14 +175,17 @@ pub async fn page_more_paths(
         {
             continue;
         }
-        let mut paths: Vec<String> = Vec::new();
+        let mut paths: Vec<PathNode> = Vec::new();
         let mut after = files.page_info.end_cursor.clone();
         let first = files.nodes.len();
         while first + paths.len() < MAX_PATHS {
             let Some(cursor) = after.take() else { break };
-            let resp = client
+            let Ok(resp) = client
                 .graphql(MORE_PATHS_QUERY, json!({ "id": node.id, "after": cursor }))
-                .await?;
+                .await
+            else {
+                break;
+            };
             let Some(page) = resp
                 .data
                 .as_ref()
@@ -188,7 +197,7 @@ pub async fn page_more_paths(
             let Ok(page) = serde_json::from_value::<FilesConnection>(page.clone()) else {
                 break;
             };
-            paths.extend(page.nodes.into_iter().flatten().map(|n| n.path));
+            paths.extend(page.nodes.into_iter().flatten());
             if page.page_info.has_next_page {
                 after = page.page_info.end_cursor;
             }
@@ -197,9 +206,7 @@ pub async fn page_more_paths(
     }
     for node in searches.iter_mut().flat_map(|s| s.nodes.iter_mut()) {
         if let (Some(extra), Some(files)) = (more.get(&node.id), node.files.as_mut()) {
-            files
-                .nodes
-                .extend(extra.iter().map(|p| Some(PathNode { path: p.clone() })));
+            files.nodes.extend(extra.iter().cloned().map(Some));
             files.nodes.truncate(MAX_PATHS);
             files.page_info.has_next_page = false;
         }

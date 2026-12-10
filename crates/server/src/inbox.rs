@@ -123,13 +123,21 @@ pub fn build_with_paths(
             let mut pr = apply_local(pr, local, now);
             let stored = pr.paths.take();
             let first_time_author = pr.first_time_author.take();
+            // Lockfile lines do not count toward the size (decisions 145 and 147).
+            let lockfile = u64::from(pr.lockfile_lines.take().unwrap_or(0));
+            let additions = u64::from(pr.additions);
+            let deletions = u64::from(pr.deletions);
+            let size_cut = (additions + deletions).saturating_sub(lockfile);
+            // Split the cut over additions and deletions: only the sum is scored.
+            let additions = additions.min(size_cut);
+            let deletions = size_cut - additions;
             let paths = stored.or_else(|| paths_for(&pr.pr_key, &pr.head_sha));
             let globs = sensitive
                 .entry(pr.pr_ref.repo_key())
                 .or_insert_with_key(|k| risk_settings.sensitive_for(k));
             pr.risk = Some(risk::assess(&RiskInput {
-                additions: u64::from(pr.additions),
-                deletions: u64::from(pr.deletions),
+                additions,
+                deletions,
                 files_count: u64::from(pr.files_count),
                 ci_state: pr.ci_state,
                 paths: paths.as_deref(),
@@ -222,6 +230,7 @@ mod tests {
             risk: None,
             paths: None,
             first_time_author: None,
+            lockfile_lines: None,
         }
     }
 
@@ -383,7 +392,8 @@ mod tests {
         let out = build(&[row(&p)], &[], &SyncStatus::default(), ts(NOW));
         let r = out.prs[0].risk.as_ref().unwrap();
         assert!(r.paths_known);
-        assert_eq!(r.score, 3);
+        // 3 (lockfile is a sensitive path) + 1 (first-time contributor, decision 148).
+        assert_eq!(r.score, 4);
         assert!(out.prs[0].paths.is_none() && out.prs[0].first_time_author.is_none());
         let v = serde_json::to_value(&out.prs[0]).unwrap();
         assert!(v.get("paths").is_none() && v.get("firstTimeAuthor").is_none());
@@ -413,6 +423,36 @@ mod tests {
         let r = out.prs[0].risk.as_ref().unwrap();
         assert_eq!(r.score, 3);
         assert_eq!(r.reasons[0].label, "Touches db (sensitive path)");
+    }
+
+    #[test]
+    fn lockfile_lines_leave_the_inbox_size_out() {
+        let mut p = pr(1, "a", "2026-12-08T01:00:00Z", vec![Section::Mine]);
+        p.additions = 400;
+        p.deletions = 150;
+        p.lockfile_lines = Some(500);
+        let run = |p: &PrSummary| {
+            build_with_paths(
+                &[row(p)],
+                &[],
+                &SyncStatus::default(),
+                ts(NOW),
+                &|_, _| None,
+                &RiskSettings::default(),
+            )
+        };
+        // 550 lines, 500 of them lockfile: 50 left is the lowest size step.
+        let out = run(&p);
+        let r = out.prs[0].risk.as_ref().unwrap();
+        assert_eq!(r.reasons[0].label, "Change: 50 lines");
+        assert!(out.prs[0].lockfile_lines.is_none());
+        // Unknown: the full size counts.
+        p.lockfile_lines = None;
+        let out = run(&p);
+        assert_eq!(
+            out.prs[0].risk.as_ref().unwrap().reasons[0].label,
+            "Large change: 550 lines"
+        );
     }
 
     #[test]

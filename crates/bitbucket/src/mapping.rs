@@ -273,6 +273,7 @@ pub fn map_summary(
         risk: None,
         paths: None,
         first_time_author: None,
+        lockfile_lines: None,
         pr_ref,
     })
 }

@@ -203,6 +203,14 @@ fn map_node(
             .author_association
             .as_deref()
             .map(|a| matches!(a, "FIRST_TIME_CONTRIBUTOR" | "FIRST_TIMER")),
+        lockfile_lines: node.files.as_ref().map(|f| {
+            f.nodes
+                .iter()
+                .flatten()
+                .filter(|n| prr_core::noise::is_lockfile(&n.path))
+                .map(|n| n.additions.saturating_add(n.deletions))
+                .fold(0, u32::saturating_add)
+        }),
     })
 }
 
@@ -300,13 +308,15 @@ mod tests {
             json!({
                 "authorAssociation": "FIRST_TIMER",
                 "files": {"totalCount": 2, "pageInfo": {"hasNextPage": false, "endCursor": null},
-                          "nodes": [{"path": "a.rs"}, {"path": "b/c.rs"}]}
+                          "nodes": [{"path": "a.rs", "additions": 5, "deletions": 1},
+                                    {"path": "web/pnpm-lock.yaml", "additions": 300, "deletions": 20}]}
             }),
         );
         let out = map_inbox("me", "github.com", &[search(SEARCH_AUTHORED, vec![n])]).unwrap();
+        assert_eq!(out[0].lockfile_lines, Some(320));
         assert_eq!(
             out[0].paths.as_deref(),
-            Some(&["a.rs".to_owned(), "b/c.rs".to_owned()][..])
+            Some(&["a.rs".to_owned(), "web/pnpm-lock.yaml".to_owned()][..])
         );
         assert_eq!(out[0].first_time_author, Some(true));
         // Other associations are not first-time; a node without the fields is unknown.

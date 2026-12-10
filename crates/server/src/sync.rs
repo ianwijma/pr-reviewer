@@ -560,6 +560,7 @@ struct CachedExtras {
     head_sha: String,
     paths: Option<Vec<String>>,
     first_time_author: Option<bool>,
+    lockfile_lines: Option<u32>,
 }
 
 fn cached_paths(old: &[PrCacheRow]) -> HashMap<String, CachedExtras> {
@@ -572,6 +573,7 @@ fn cached_paths(old: &[PrCacheRow]) -> HashMap<String, CachedExtras> {
                     head_sha: s.head_sha,
                     paths: s.paths,
                     first_time_author: s.first_time_author,
+                    lockfile_lines: s.lockfile_lines,
                 },
             ))
         })
@@ -590,6 +592,7 @@ fn carry_forward(prs: &mut [PrSummary], cached: &HashMap<String, CachedExtras>) 
         }
         if c.paths.is_some() {
             pr.paths.clone_from(&c.paths);
+            pr.lockfile_lines = c.lockfile_lines;
         }
         if pr.first_time_author.is_none() {
             pr.first_time_author = c.first_time_author;
@@ -825,6 +828,7 @@ mod tests {
             risk: None,
             paths: None,
             first_time_author: None,
+            lockfile_lines: None,
         }
     }
 
@@ -839,6 +843,7 @@ mod tests {
         let mut old = pr("a", 1, "o/r", vec![Section::Mine]);
         old.paths = Some(vec!["src/a.rs".into()]);
         old.first_time_author = Some(true);
+        old.lockfile_lines = Some(40);
         let cached = cached_paths(&rows(&[old]));
         assert_eq!(cached["a"].paths.as_deref().map(<[String]>::len), Some(1));
 
@@ -847,6 +852,7 @@ mod tests {
         carry_forward(&mut same, &cached);
         assert_eq!(same[0].paths.as_deref(), Some(&["src/a.rs".to_owned()][..]));
         assert_eq!(same[0].first_time_author, Some(true));
+        assert_eq!(same[0].lockfile_lines, Some(40));
 
         // New head: nothing is copied, the fetched values stay.
         let mut moved = pr("a", 1, "o/r", vec![Section::Mine]);
@@ -855,6 +861,7 @@ mod tests {
         let mut moved = vec![moved];
         carry_forward(&mut moved, &cached);
         assert!(moved[0].paths.is_none());
+        assert!(moved[0].lockfile_lines.is_none());
         assert_eq!(moved[0].first_time_author, Some(false));
 
         // The cache row keeps both fields and drops the risk.

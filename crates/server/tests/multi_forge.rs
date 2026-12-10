@@ -134,6 +134,7 @@ impl Fake {
             risk: None,
             paths: None,
             first_time_author: None,
+            lockfile_lines: None,
         }
     }
 

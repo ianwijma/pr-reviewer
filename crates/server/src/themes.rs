@@ -71,14 +71,20 @@ pub(crate) fn to_wire(s: store::Settings) -> Settings {
     }
 }
 
+/// Most added (and most removed) globs per repo, and most `/` segments per glob (F5).
+const MAX_GLOBS_PER_REPO: usize = 100;
+const MAX_GLOB_SEGMENTS: usize = 16;
+
 /// Bounds of the risk settings a client may save (spec 10.2).
 fn valid_risk(risk: &store::RiskSettings) -> bool {
-    let glob = |g: &String| !g.trim().is_empty() && g.len() <= 255;
+    let glob = |g: &String| {
+        !g.trim().is_empty() && g.len() <= 255 && g.split('/').count() <= MAX_GLOB_SEGMENTS
+    };
     risk.repos.len() <= 1000
         && risk.repos.iter().all(|(k, r)| {
             k.len() <= 255
-                && r.add.len() <= 500
-                && r.remove.len() <= 500
+                && r.add.len() <= MAX_GLOBS_PER_REPO
+                && r.remove.len() <= MAX_GLOBS_PER_REPO
                 && r.add.iter().all(glob)
                 && r.remove.iter().all(glob)
         })

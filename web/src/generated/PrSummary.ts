@@ -38,4 +38,9 @@ paths?: Array<string>,
 /**
  * The author is a first-time contributor (GitHub only); stored like `paths`.
  */
-firstTimeAuthor?: boolean, };
+firstTimeAuthor?: boolean, 
+/**
+ * Added plus removed lines in lockfiles, stored like `paths` (decision 147). The inbox
+ * leaves them out of the risk size. `None` = not known.
+ */
+lockfileLines?: number, };

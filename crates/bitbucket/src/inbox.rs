@@ -273,7 +273,15 @@ pub async fn fetch(
         }
         left -= 1;
         match list_files(client, &r.pr_ref).await {
-            Ok(files) => r.paths = Some(files.into_iter().map(|f| f.path).collect()),
+            Ok(files) => {
+                let lockfile: u32 = files
+                    .iter()
+                    .filter(|f| prr_core::noise::is_lockfile(&f.path))
+                    .map(|f| f.additions.saturating_add(f.deletions))
+                    .fold(0, u32::saturating_add);
+                r.lockfile_lines = Some(lockfile);
+                r.paths = Some(files.into_iter().map(|f| f.path).collect());
+            }
             Err(e) if fatal(&e) => return Err(e),
             Err(e) => out
                 .warnings

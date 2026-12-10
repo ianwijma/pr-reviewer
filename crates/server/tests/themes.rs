@@ -149,6 +149,17 @@ async fn risk_settings_round_trip_and_bounds() {
         "risk": {"repos": {"github:o/r": {"add": [" "], "remove": []}}}});
     let r = e.put_settings(&bad).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    // Too many segments in one glob, and too many globs per repo, are refused (F5).
+    let long = "**/".repeat(40);
+    let bad = json!({"theme": "raycast", "modes": {}, "sort": "risk",
+        "risk": {"repos": {"github:o/r": {"add": [long], "remove": []}}}});
+    let r = e.put_settings(&bad).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let many: Vec<String> = (0..101).map(|i| format!("d{i}/**")).collect();
+    let bad = json!({"theme": "raycast", "modes": {}, "sort": "risk",
+        "risk": {"repos": {"github:o/r": {"add": many, "remove": []}}}});
+    let r = e.put_settings(&bad).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
