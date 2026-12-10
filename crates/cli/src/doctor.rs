@@ -654,7 +654,10 @@ mod tests {
         assert_eq!(rows[0].level, Level::Warn);
         assert_eq!(rows[1].level, Level::Warn);
         let last = rows.last().unwrap();
-        assert_eq!((last.name.as_str(), last.level), ("ai engines", Level::Fail));
+        assert_eq!(
+            (last.name.as_str(), last.level),
+            ("ai engines", Level::Fail)
+        );
         assert!(rows[0].detail.contains("claude auth login"));
     }
 

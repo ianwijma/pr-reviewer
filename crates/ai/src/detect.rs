@@ -141,9 +141,18 @@ mod tests {
 
     #[test]
     fn version_parsing() {
-        assert_eq!(parse_version("2.1.0 (Claude Code)\n").as_deref(), Some("2.1.0"));
-        assert_eq!(parse_version("codex-cli 0.174.0").as_deref(), Some("0.174.0"));
-        assert_eq!(parse_version("\n  weird build \n").as_deref(), Some("weird build"));
+        assert_eq!(
+            parse_version("2.1.0 (Claude Code)\n").as_deref(),
+            Some("2.1.0")
+        );
+        assert_eq!(
+            parse_version("codex-cli 0.174.0").as_deref(),
+            Some("0.174.0")
+        );
+        assert_eq!(
+            parse_version("\n  weird build \n").as_deref(),
+            Some("weird build")
+        );
         assert_eq!(parse_version("  \n"), None);
     }
 

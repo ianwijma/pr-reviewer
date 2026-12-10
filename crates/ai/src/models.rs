@@ -55,7 +55,11 @@ pub fn parse_codex_models(json: &str) -> Option<Vec<ModelOption>> {
         if m.get("visibility").and_then(Value::as_str) != Some("list") {
             continue;
         }
-        let Some(slug) = m.get("slug").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+        let Some(slug) = m
+            .get("slug")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        else {
             continue;
         };
         let label = m

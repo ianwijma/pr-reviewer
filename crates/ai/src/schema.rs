@@ -4,7 +4,7 @@
 //! (this crate must not depend on `prr-core`).
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub const REVIEW_PROMPT: &str = include_str!("prompts/review.md");
 pub const CHAT_PROMPT: &str = include_str!("prompts/chat.md");
@@ -229,9 +229,7 @@ pub fn chat_prompt(
 
 /// Sent once on resume when the output did not parse (spec 7, "Invalid").
 pub fn fix_json_message(serde_error: &str) -> String {
-    format!(
-        "Your output did not match the schema: {serde_error}. Return only valid output."
-    )
+    format!("Your output did not match the schema: {serde_error}. Return only valid output.")
 }
 
 #[cfg(test)]

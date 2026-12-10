@@ -8,7 +8,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 cd "$root"
-TS_RS_EXPORT_DIR="$tmp" cargo test -p prr-core -p prr-forge --quiet -- export_bindings >/dev/null
+TS_RS_EXPORT_DIR="$tmp" cargo test -p prr-core -p prr-forge -p prr-ai --quiet -- export_bindings >/dev/null
 
 if diff -r "$root/web/src/generated" "$tmp"; then
   echo "types: no drift"

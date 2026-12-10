@@ -166,29 +166,14 @@ async fn auth_add_rejects_bad_token_without_echo() {
 /// Doctor text with the given engine env, no account, no network.
 async fn doctor_ai(claude: &Path, codex: &Path, logged_in: bool) -> String {
     let dir = tempfile::tempdir().unwrap();
-    // prr-ai strips `PRR_FAKE_*` from the engine's env, so logged-out fakes need a wrapper.
-    let wrap = |name: &str, real: &Path| {
-        use std::os::unix::fs::PermissionsExt;
-        if logged_in || !real.exists() {
-            return real.to_owned();
-        }
-        let p = dir.path().join(name);
-        std::fs::write(
-            &p,
-            format!(
-                "#!/bin/sh\nPRR_FAKE_AI_LOGGED_IN=false exec {} \"$@\"\n",
-                real.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        p
-    };
-    let (claude, codex) = (wrap("claude", claude), wrap("codex", codex));
     let mut c = prr(dir.path(), "http://127.0.0.1:1");
     c.arg("doctor")
         .env("PRR_CLAUDE_BIN", claude)
         .env("PRR_CODEX_BIN", codex);
+    if !logged_in {
+        // `PRR_FAKE_AI_*` passes through prr-ai's env allowlist to the fakes.
+        c.env("PRR_FAKE_AI_LOGGED_IN", "false");
+    }
     let out = run(&mut c, "").await;
     text(&out)
 }
@@ -211,10 +196,18 @@ async fn doctor_ai_rows_ok_with_fake_engines() {
 
 #[tokio::test]
 async fn doctor_ai_one_missing_is_warn_not_fail() {
-    let t = doctor_ai(&fake_bin("fake-claude"), Path::new("/nonexistent/codex"), true).await;
+    let t = doctor_ai(
+        &fake_bin("fake-claude"),
+        Path::new("/nonexistent/codex"),
+        true,
+    )
+    .await;
     let rows = ai_lines(&t);
     assert_eq!(rows.len(), 2, "{t}");
-    assert!(rows[1].contains("warn") && rows[1].contains("not installed"), "{t}");
+    assert!(
+        rows[1].contains("warn") && rows[1].contains("not installed"),
+        "{t}"
+    );
     assert!(rows[1].contains("github.com/openai/codex"), "{t}");
     assert!(!t.contains("ai engines"), "{t}");
 }
@@ -224,11 +217,20 @@ async fn doctor_ai_all_logged_out_fails_with_hints_and_no_secrets() {
     let t = doctor_ai(&fake_bin("fake-claude"), &fake_bin("fake-codex"), false).await;
     let rows = ai_lines(&t);
     assert_eq!(rows.len(), 3, "{t}");
-    assert!(rows[0].contains("warn") && rows[0].contains("claude auth login"), "{t}");
-    assert!(rows[1].contains("warn") && rows[1].contains("codex login"), "{t}");
+    assert!(
+        rows[0].contains("warn") && rows[0].contains("claude auth login"),
+        "{t}"
+    );
+    assert!(
+        rows[1].contains("warn") && rows[1].contains("codex login"),
+        "{t}"
+    );
     assert!(rows[2].contains("FAIL"), "{t}");
     for l in &rows {
-        assert!(!l.contains('@') && !l.to_lowercase().contains("token"), "{l}");
+        assert!(
+            !l.contains('@') && !l.to_lowercase().contains("token"),
+            "{l}"
+        );
     }
 }
 

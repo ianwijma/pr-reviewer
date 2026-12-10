@@ -268,9 +268,15 @@ fn error_event(
 fn classify_failure(text: &str, state: &ParseState) -> ErrorKind {
     let t = text.to_lowercase();
     if state.limit_seen
-        || ["hit your", "usage limit", "rate limit", "limit reached", "429"]
-            .iter()
-            .any(|p| t.contains(p))
+        || [
+            "hit your",
+            "usage limit",
+            "rate limit",
+            "limit reached",
+            "429",
+        ]
+        .iter()
+        .any(|p| t.contains(p))
     {
         ErrorKind::Limit
     } else if [
@@ -375,7 +381,9 @@ async fn run_job(job: EngineJob, cancel: CancellationToken, tx: mpsc::Sender<Eng
             } else {
                 ErrorKind::Process
             };
-            let _ = tx.send(failure(kind, format!("could not start Claude Code: {e}"))).await;
+            let _ = tx
+                .send(failure(kind, format!("could not start Claude Code: {e}")))
+                .await;
             return;
         }
     };
@@ -519,7 +527,12 @@ mod tests {
     fn settings_asset_is_readonly() {
         let v: Value = serde_json::from_str(READONLY_SETTINGS).unwrap();
         assert_eq!(v["permissions"]["defaultMode"], "dontAsk");
-        assert!(v["permissions"]["deny"].as_array().unwrap().contains(&json!("Bash")));
+        assert!(
+            v["permissions"]["deny"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("Bash"))
+        );
     }
 
     fn parse(line: &str, st: &mut ParseState) -> Vec<EngineEvent> {

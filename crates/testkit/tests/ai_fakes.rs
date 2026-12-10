@@ -27,7 +27,12 @@ fn run(bin: &str, args: &[&str], envs: &[(&str, &str)], stdin: &str) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
     child.wait_with_output().unwrap()
 }
 
@@ -41,11 +46,21 @@ fn events(out: &Output) -> Vec<Value> {
 fn claude(scenario: &str, extra: &[&str]) -> Output {
     let mut args = vec!["-p", "--output-format", "stream-json", "--verbose"];
     args.extend_from_slice(extra);
-    run(CLAUDE, &args, &[("PRR_FAKE_AI_SCENARIO", scenario)], "review this")
+    run(
+        CLAUDE,
+        &args,
+        &[("PRR_FAKE_AI_SCENARIO", scenario)],
+        "review this",
+    )
 }
 
 fn codex(scenario: &str, args: &[&str]) -> Output {
-    run(CODEX, args, &[("PRR_FAKE_AI_SCENARIO", scenario)], "review this")
+    run(
+        CODEX,
+        args,
+        &[("PRR_FAKE_AI_SCENARIO", scenario)],
+        "review this",
+    )
 }
 
 fn result(evs: &[Value]) -> &Value {
@@ -63,13 +78,23 @@ fn version_and_status() {
     assert!(o.status.success());
     let v: Value = serde_json::from_slice(&o.stdout).unwrap();
     assert_eq!(v["loggedIn"], true);
-    let o = run(CLAUDE, &["auth", "status"], &[("PRR_FAKE_AI_LOGGED_IN", "false")], "");
+    let o = run(
+        CLAUDE,
+        &["auth", "status"],
+        &[("PRR_FAKE_AI_LOGGED_IN", "false")],
+        "",
+    );
     assert!(!o.status.success());
     let v: Value = serde_json::from_slice(&o.stdout).unwrap();
     assert_eq!(v["loggedIn"], false);
 
     assert!(run(CODEX, &["login", "status"], &[], "").status.success());
-    let o = run(CODEX, &["login", "status"], &[("PRR_FAKE_AI_LOGGED_IN", "false")], "");
+    let o = run(
+        CODEX,
+        &["login", "status"],
+        &[("PRR_FAKE_AI_LOGGED_IN", "false")],
+        "",
+    );
     assert_eq!(o.status.code(), Some(1));
 }
 
@@ -78,7 +103,11 @@ fn codex_models_catalog() {
     let o = run(CODEX, &["debug", "models"], &[], "");
     let v: Value = serde_json::from_slice(&o.stdout).unwrap();
     let models = v["models"].as_array().unwrap();
-    assert!(models.iter().any(|m| m["visibility"] == "list" && m["slug"] == "gpt-6.2-sol"));
+    assert!(
+        models
+            .iter()
+            .any(|m| m["visibility"] == "list" && m["slug"] == "gpt-6.2-sol")
+    );
     assert!(models.iter().any(|m| m["visibility"] == "hide"));
     assert!(models.iter().all(|m| m["display_name"].is_string()));
 }
@@ -143,7 +172,10 @@ fn claude_limit_auth_crash() {
     let o = claude("limit", &[]);
     assert_eq!(o.status.code(), Some(1));
     let evs = events(&o);
-    let rl = evs.iter().find(|e| e["type"] == "rate_limit_event").unwrap();
+    let rl = evs
+        .iter()
+        .find(|e| e["type"] == "rate_limit_event")
+        .unwrap();
     assert_eq!(rl["rate_limit_info"]["status"], "rejected");
     let r = result(&evs);
     assert_eq!(r["is_error"], true);
@@ -151,7 +183,12 @@ fn claude_limit_auth_crash() {
 
     let o = claude("auth", &[]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(result(&events(&o))["result"].as_str().unwrap().contains("Not logged in"));
+    assert!(
+        result(&events(&o))["result"]
+            .as_str()
+            .unwrap()
+            .contains("Not logged in")
+    );
 
     let o = claude("crash", &[]);
     assert_eq!(o.status.code(), Some(3));
@@ -168,32 +205,57 @@ fn codex_ok_writes_output_file() {
     assert_eq!(evs[0]["type"], "thread.started");
     assert_eq!(evs[0]["thread_id"], prr_testkit::ai::CODEX_SESSION);
     assert!(evs.iter().any(|e| e["type"] == "turn.completed"));
-    assert_eq!(std::fs::read_to_string(out).unwrap(), "Fake answer from fake-codex.");
+    assert_eq!(
+        std::fs::read_to_string(out).unwrap(),
+        "Fake answer from fake-codex."
+    );
 }
 
 #[test]
 fn codex_findings_invalid_and_resume() {
     let dir = scratch("codex-findings");
     let out = dir.join("out.json");
-    let o = codex("findings", &["exec", "--json", "-o", out.to_str().unwrap(), "-"]);
+    let o = codex(
+        "findings",
+        &["exec", "--json", "-o", out.to_str().unwrap(), "-"],
+    );
     assert!(o.status.success());
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
     check_findings(&v);
 
-    let o = codex("invalid-then-fixed", &["exec", "--json", "-o", out.to_str().unwrap(), "-"]);
+    let o = codex(
+        "invalid-then-fixed",
+        &["exec", "--json", "-o", out.to_str().unwrap(), "-"],
+    );
     assert!(o.status.success());
     assert!(serde_json::from_str::<Value>(&std::fs::read_to_string(&out).unwrap()).is_err());
 
     let o = codex(
         "invalid-then-fixed",
-        &["exec", "resume", "thr-9", "--json", "-o", out.to_str().unwrap(), "-"],
+        &[
+            "exec",
+            "resume",
+            "thr-9",
+            "--json",
+            "-o",
+            out.to_str().unwrap(),
+            "-",
+        ],
     );
     assert_eq!(events(&o)[0]["thread_id"], "thr-9");
     check_findings(&serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap());
 
     let o = codex(
         "invalid-twice",
-        &["exec", "resume", "thr-9", "--json", "-o", out.to_str().unwrap(), "-"],
+        &[
+            "exec",
+            "resume",
+            "thr-9",
+            "--json",
+            "-o",
+            out.to_str().unwrap(),
+            "-",
+        ],
     );
     assert!(o.status.success());
     assert!(serde_json::from_str::<Value>(&std::fs::read_to_string(&out).unwrap()).is_err());
@@ -242,10 +304,16 @@ fn record_file_has_one_line_per_invocation() {
     assert!(o.success());
 
     let text = std::fs::read_to_string(&rec).unwrap();
-    let lines: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0]["argv"], serde_json::json!(["--version"]));
-    assert_eq!(lines[1]["argv"], serde_json::json!(["-p", "--model", "haiku"]));
+    assert_eq!(
+        lines[1]["argv"],
+        serde_json::json!(["-p", "--model", "haiku"])
+    );
     assert_eq!(lines[1]["stdin"], "the prompt");
     let cwd = std::fs::canonicalize(lines[1]["cwd"].as_str().unwrap()).unwrap();
     assert_eq!(cwd, std::fs::canonicalize(&dir).unwrap());
@@ -280,10 +348,16 @@ fn slow_sleeps_until_group_kill_and_child_dies_too() {
         {
             break p;
         }
-        assert!(start.elapsed() < Duration::from_secs(10), "child pid file never appeared");
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "child pid file never appeared"
+        );
         std::thread::sleep(Duration::from_millis(50));
     };
-    assert!(child.try_wait().unwrap().is_none(), "slow must keep running");
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "slow must keep running"
+    );
     assert!(std::path::Path::new(&format!("/proc/{grandchild}")).exists());
 
     let killed = Command::new("kill")
@@ -295,7 +369,10 @@ fn slow_sleeps_until_group_kill_and_child_dies_too() {
 
     let start = Instant::now();
     while std::path::Path::new(&format!("/proc/{grandchild}")).exists() {
-        assert!(start.elapsed() < Duration::from_secs(5), "grandchild survived the group kill");
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "grandchild survived the group kill"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
 }

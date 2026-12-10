@@ -204,7 +204,10 @@ mod tests {
 
     #[test]
     fn rule1_unknown_path_dropped() {
-        let v = validate(out(vec![finding("nope.rs", RawSide::Right, Some(1), Some(1))]), &files());
+        let v = validate(
+            out(vec![finding("nope.rs", RawSide::Right, Some(1), Some(1))]),
+            &files(),
+        );
         assert_eq!(v.dropped_unknown_path, 1);
         assert!(v.findings.is_empty());
         assert_eq!(v.summary, "sum");
@@ -212,42 +215,72 @@ mod tests {
 
     #[test]
     fn rule2_null_lines_is_file_finding() {
-        let v = validate(out(vec![finding("a.rs", RawSide::Right, None, None)]), &files());
+        let v = validate(
+            out(vec![finding("a.rs", RawSide::Right, None, None)]),
+            &files(),
+        );
         assert_eq!(v.findings[0].anchor, Anchor::File);
         assert_eq!(v.findings[0].start_line, None);
         assert!(v.findings[0].in_diff);
         // one null only
-        let v = validate(out(vec![finding("a.rs", RawSide::Right, Some(12), None)]), &files());
+        let v = validate(
+            out(vec![finding("a.rs", RawSide::Right, Some(12), None)]),
+            &files(),
+        );
         assert_eq!(v.findings[0].anchor, Anchor::File);
     }
 
     #[test]
     fn rule2_past_eof_is_file_finding() {
-        let v = validate(out(vec![finding("a.rs", RawSide::Right, Some(95), Some(101))]), &files());
+        let v = validate(
+            out(vec![finding("a.rs", RawSide::Right, Some(95), Some(101))]),
+            &files(),
+        );
         assert_eq!(v.findings[0].anchor, Anchor::File);
         // LEFT side length is the base length (90)
-        let v = validate(out(vec![finding("a.rs", RawSide::Left, Some(10), Some(91))]), &files());
+        let v = validate(
+            out(vec![finding("a.rs", RawSide::Left, Some(10), Some(91))]),
+            &files(),
+        );
         assert_eq!(v.findings[0].anchor, Anchor::File);
         // RIGHT side of a deleted file has no lines
-        let v = validate(out(vec![finding("gone.rs", RawSide::Right, Some(1), Some(1))]), &files());
+        let v = validate(
+            out(vec![finding("gone.rs", RawSide::Right, Some(1), Some(1))]),
+            &files(),
+        );
         assert_eq!(v.findings[0].anchor, Anchor::File);
         // start < 1 and end < start
-        let v = validate(out(vec![finding("a.rs", RawSide::Right, Some(0), Some(5))]), &files());
+        let v = validate(
+            out(vec![finding("a.rs", RawSide::Right, Some(0), Some(5))]),
+            &files(),
+        );
         assert_eq!(v.findings[0].anchor, Anchor::File);
-        let v = validate(out(vec![finding("a.rs", RawSide::Right, Some(9), Some(5))]), &files());
+        let v = validate(
+            out(vec![finding("a.rs", RawSide::Right, Some(9), Some(5))]),
+            &files(),
+        );
         assert_eq!(v.findings[0].anchor, Anchor::File);
     }
 
     #[test]
     fn rule3_overlap_is_in_diff() {
-        let v = validate(out(vec![finding("a.rs", RawSide::Right, Some(5), Some(10))]), &files());
+        let v = validate(
+            out(vec![finding("a.rs", RawSide::Right, Some(5), Some(10))]),
+            &files(),
+        );
         assert_eq!(v.findings[0].anchor, Anchor::Line);
         assert!(v.findings[0].in_diff);
         assert_eq!(v.findings[0].start_line, Some(5));
         // LEFT uses left hunks
-        let v = validate(out(vec![finding("a.rs", RawSide::Left, Some(12), Some(12))]), &files());
+        let v = validate(
+            out(vec![finding("a.rs", RawSide::Left, Some(12), Some(12))]),
+            &files(),
+        );
         assert!(v.findings[0].in_diff);
-        let v = validate(out(vec![finding("a.rs", RawSide::Left, Some(50), Some(51))]), &files());
+        let v = validate(
+            out(vec![finding("a.rs", RawSide::Left, Some(50), Some(51))]),
+            &files(),
+        );
         assert!(v.findings.is_empty());
         assert_eq!(v.dropped_unrelated, 1);
     }
@@ -256,8 +289,14 @@ mod tests {
     fn rule4_out_of_diff_kept_with_related_hunk() {
         let mut f = finding("a.rs", RawSide::Right, Some(70), Some(72));
         f.related = vec![
-            RelatedRange { start_line: 1, end_line: 3 },
-            RelatedRange { start_line: 55, end_line: 60 },
+            RelatedRange {
+                start_line: 1,
+                end_line: 3,
+            },
+            RelatedRange {
+                start_line: 55,
+                end_line: 60,
+            },
         ];
         let v = validate(out(vec![f]), &files());
         assert_eq!(v.findings.len(), 1);
@@ -273,7 +312,10 @@ mod tests {
         assert!(v.findings.is_empty());
         assert_eq!(v.dropped_unrelated, 1);
         // related that misses every hunk
-        f.related = vec![RelatedRange { start_line: 21, end_line: 49 }];
+        f.related = vec![RelatedRange {
+            start_line: 21,
+            end_line: 49,
+        }];
         let v = validate(out(vec![f]), &files());
         assert_eq!(v.dropped_unrelated, 1);
     }
@@ -282,7 +324,10 @@ mod tests {
     fn rule4_deleted_file_uses_left_hunks() {
         // out of diff is impossible on LEFT of a fully changed file; use related on RIGHT (ignored)
         let mut f = finding("a.rs", RawSide::Left, Some(40), Some(41));
-        f.related = vec![RelatedRange { start_line: 11, end_line: 12 }];
+        f.related = vec![RelatedRange {
+            start_line: 11,
+            end_line: 12,
+        }];
         let v = validate(out(vec![f]), &files());
         assert_eq!(v.findings.len(), 1);
         assert!(!v.findings[0].in_diff);
@@ -290,11 +335,17 @@ mod tests {
         let mut files = files();
         files.files.get_mut("gone.rs").unwrap().left_hunks = vec![(1, 5)];
         let mut f = finding("gone.rs", RawSide::Left, Some(20), Some(21));
-        f.related = vec![RelatedRange { start_line: 2, end_line: 3 }];
+        f.related = vec![RelatedRange {
+            start_line: 2,
+            end_line: 3,
+        }];
         let v = validate(out(vec![f.clone()]), &files);
         assert_eq!(v.findings.len(), 1);
         assert!(!v.findings[0].in_diff);
-        f.related = vec![RelatedRange { start_line: 10, end_line: 12 }];
+        f.related = vec![RelatedRange {
+            start_line: 10,
+            end_line: 12,
+        }];
         let v = validate(out(vec![f]), &files);
         assert_eq!(v.dropped_unrelated, 1);
     }

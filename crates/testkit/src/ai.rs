@@ -77,7 +77,10 @@ fn render(template: &str, session: &str) -> Result<String, String> {
     let mut out = template.replace("{{SESSION}}", session);
     if out.contains("{{FINDINGS") {
         let f = findings_json()?;
-        out = out.replace("\"{{FINDINGS_STR}}\"", &Value::String(f.clone()).to_string());
+        out = out.replace(
+            "\"{{FINDINGS_STR}}\"",
+            &Value::String(f.clone()).to_string(),
+        );
         out = out.replace("\"{{FINDINGS}}\"", &f);
     }
     Ok(out)
@@ -98,7 +101,11 @@ fn record(args: &[String], stdin: &str) {
         "cwd": std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default(),
         "env_names": env_names,
     });
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
         let _ = writeln!(f, "{line}");
     }
 }

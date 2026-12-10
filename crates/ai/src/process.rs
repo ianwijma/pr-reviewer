@@ -38,9 +38,13 @@ const ENV_ALLOWLIST: &[&str] = &[
     "CODEX_HOME",
 ];
 
+/// Prefix of the test-only scenario variables read by the fake CLIs. They carry
+/// file paths and scenario names, never secrets.
+const FAKE_AI_PREFIX: &str = "PRR_FAKE_AI_";
+
 /// True when `name` may reach the child. Forge tokens and `CLAUDECODE` never do.
 pub fn env_allowed(name: &str) -> bool {
-    ENV_ALLOWLIST.contains(&name) || name.starts_with("LC_")
+    ENV_ALLOWLIST.contains(&name) || name.starts_with("LC_") || name.starts_with(FAKE_AI_PREFIX)
 }
 
 /// Filter an env listing down to the allowlist.
@@ -246,7 +250,10 @@ pub async fn run_capture(
 /// SIGTERM the group, SIGKILL after the grace period, then reap.
 async fn terminate(child: &mut tokio::process::Child, pid: Option<libc::pid_t>) {
     signal_group(pid, libc::SIGTERM);
-    if tokio::time::timeout(KILL_GRACE, child.wait()).await.is_err() {
+    if tokio::time::timeout(KILL_GRACE, child.wait())
+        .await
+        .is_err()
+    {
         signal_group(pid, libc::SIGKILL);
         let _ = child.wait().await;
     }
@@ -366,6 +373,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn fake_ai_vars_pass_but_secrets_do_not() {
+        let input = vec![
+            os("PRR_FAKE_AI_SCENARIO", "slow"),
+            os("PRR_FAKE_AI_RECORD", "/x"),
+            os("PRR_FAKE_AI", "no"),
+            os("PRR_GITHUB_TOKEN", "x"),
+            os("GITHUB_TOKEN", "x"),
+            os("CLAUDECODE", "1"),
+        ];
+        let kept: Vec<String> = filter_env(input)
+            .into_iter()
+            .map(|(k, _)| k.into_string().unwrap())
+            .collect();
+        assert_eq!(kept, ["PRR_FAKE_AI_SCENARIO", "PRR_FAKE_AI_RECORD"]);
+    }
+
     #[tokio::test]
     async fn child_sees_only_allowlisted_env() {
         let (out, lines) = run_capture(
@@ -457,10 +481,7 @@ mod tests {
     async fn timeout_kills_the_whole_group() {
         let started = Instant::now();
         let mut h = spawn(
-            sh(
-                "sleep 30 & echo $! ; sleep 30",
-                Duration::from_millis(300),
-            ),
+            sh("sleep 30 & echo $! ; sleep 30", Duration::from_millis(300)),
             CancellationToken::new(),
         )
         .unwrap();

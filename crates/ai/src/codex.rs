@@ -15,13 +15,11 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::Engine;
 use crate::detect::{TtlCache, detect_with_binary, find_binary};
 use crate::models::{codex_models, fallback_models};
 use crate::process::{Ending, ProcSpec, redact_home, spawn};
-use crate::types::{
-    Detect, EngineEvent, EngineId, EngineJob, ErrorKind, ModelOption, Usage,
-};
-use crate::Engine;
+use crate::types::{Detect, EngineEvent, EngineId, EngineJob, ErrorKind, ModelOption, Usage};
 
 /// Profile template; the placeholder is resolved at run time.
 pub const PROFILE_TEMPLATE: &str = include_str!("../assets/codex-readonly-profile.toml");
@@ -74,7 +72,11 @@ pub fn resolve_profile(template: &str, packages_dir: &Path) -> Profile {
         let Some((k, v)) = line.split_once(" = ") else {
             continue;
         };
-        let unquote = |s: &str| s.trim().trim_matches('"').replace(PACKAGES_PLACEHOLDER, &dir);
+        let unquote = |s: &str| {
+            s.trim()
+                .trim_matches('"')
+                .replace(PACKAGES_PLACEHOLDER, &dir)
+        };
         let (k, v) = (unquote(k), unquote(v));
         match (section.as_str(), k.as_str()) {
             ("", "default_permissions") => profile.default_permissions = v,
@@ -129,7 +131,11 @@ pub fn packages_dir(bin: &Path) -> Option<PathBuf> {
 
 /// The argv (without the program) of spec 5.3. Never `--sandbox`, never `--trust`.
 /// The prompt goes on stdin (`-`).
-pub fn build_args(job: &EngineJob, packages_dir: &Path, files: Option<&OutputFiles>) -> Vec<String> {
+pub fn build_args(
+    job: &EngineJob,
+    packages_dir: &Path,
+    files: Option<&OutputFiles>,
+) -> Vec<String> {
     let mut a: Vec<String> = vec!["exec".into()];
     if let Some(id) = &job.resume_session {
         a.push("resume".into());
@@ -166,7 +172,10 @@ pub enum Parsed {
     ThreadStarted(String),
     /// An `agent_message`.
     Message(String),
-    Tool { name: String, detail: String },
+    Tool {
+        name: String,
+        detail: String,
+    },
     Usage(Usage),
     /// An `error` event (may be a notice; fatal only with `TurnFailed` or a bad exit).
     Error(String),
@@ -265,7 +274,10 @@ pub fn parse_try_again(text: &str, now: Timestamp, tz: &TimeZone) -> Option<Time
     let today = tz.to_datetime(now).date();
     let (date, explicit) = match date_toks {
         [] => (today, false),
-        [mon, day] => (Date::new(today.year(), parse_month(mon)?, parse_day(day)?).ok()?, true),
+        [mon, day] => (
+            Date::new(today.year(), parse_month(mon)?, parse_day(day)?).ok()?,
+            true,
+        ),
         [mon, day, year] => (
             Date::new(year.parse().ok()?, parse_month(mon)?, parse_day(day)?).ok()?,
             true,
@@ -285,14 +297,18 @@ pub fn parse_try_again(text: &str, now: Timestamp, tz: &TimeZone) -> Option<Time
 fn parse_month(s: &str) -> Option<i8> {
     let l = s.to_lowercase();
     let l = l.get(..3)?;
-    let i = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-        .iter()
-        .position(|m| *m == l)?;
+    let i = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ]
+    .iter()
+    .position(|m| *m == l)?;
     i8::try_from(i + 1).ok()
 }
 
 fn parse_day(s: &str) -> Option<i8> {
-    s.trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse().ok()
+    s.trim_end_matches(|c: char| c.is_ascii_alphabetic())
+        .parse()
+        .ok()
 }
 
 fn parse_time(hm: &str, ampm: &str) -> Option<Time> {
@@ -309,7 +325,10 @@ fn parse_time(hm: &str, ampm: &str) -> Option<Time> {
 }
 
 fn error_event(kind: ErrorKind, message: String, resets_at: Option<Timestamp>) -> EngineEvent {
-    let retryable = matches!(kind, ErrorKind::Limit | ErrorKind::Timeout | ErrorKind::Process);
+    let retryable = matches!(
+        kind,
+        ErrorKind::Limit | ErrorKind::Timeout | ErrorKind::Process
+    );
     EngineEvent::Error {
         kind,
         message,
@@ -385,25 +404,41 @@ impl Engine for CodexEngine {
 async fn run_job(job: EngineJob, cancel: CancellationToken, tx: &mpsc::Sender<EngineEvent>) {
     let Some(bin) = find_binary(EngineId::Codex) else {
         let _ = tx
-            .send(error_event(ErrorKind::Missing, "codex is not installed".into(), None))
+            .send(error_event(
+                ErrorKind::Missing,
+                "codex is not installed".into(),
+                None,
+            ))
             .await;
         return;
     };
     let Some(pkg) = packages_dir(&bin) else {
         let _ = tx
-            .send(error_event(ErrorKind::Missing, "codex binary not found".into(), None))
+            .send(error_event(
+                ErrorKind::Missing,
+                "codex binary not found".into(),
+                None,
+            ))
             .await;
         return;
     };
-    let files = job.output_schema.as_ref().map(|_| OutputFiles::in_dir(&job.private_dir));
+    let files = job
+        .output_schema
+        .as_ref()
+        .map(|_| OutputFiles::in_dir(&job.private_dir));
     if let (Some(f), Some(schema)) = (&files, &job.output_schema) {
         let _ = std::fs::remove_file(&f.output);
-        let written = serde_json::to_vec(schema)
+        let written = std::fs::create_dir_all(&job.private_dir)
             .map_err(|e| e.to_string())
+            .and_then(|()| serde_json::to_vec(schema).map_err(|e| e.to_string()))
             .and_then(|b| std::fs::write(&f.schema, b).map_err(|e| e.to_string()));
         if let Err(e) = written {
             let _ = tx
-                .send(error_event(ErrorKind::Process, format!("cannot write schema file: {e}"), None))
+                .send(error_event(
+                    ErrorKind::Process,
+                    format!("cannot write schema file: {e}"),
+                    None,
+                ))
                 .await;
             return;
         }
@@ -420,7 +455,9 @@ async fn run_job(job: EngineJob, cancel: CancellationToken, tx: &mpsc::Sender<En
             } else {
                 ErrorKind::Process
             };
-            let _ = tx.send(error_event(kind, format!("cannot start codex: {e}"), None)).await;
+            let _ = tx
+                .send(error_event(kind, format!("cannot start codex: {e}"), None))
+                .await;
             return;
         }
     };
@@ -477,7 +514,8 @@ async fn run_job(job: EngineJob, cancel: CancellationToken, tx: &mpsc::Sender<En
         Ending::Cancelled => error_event(ErrorKind::Cancelled, "cancelled".into(), None),
         Ending::Exited(code) => {
             let stderr = redact_home(outcome.stderr_tail.trim());
-            if let Some(msg) = turn_failed.or_else(|| (code != Some(0)).then(|| last_error.clone()).flatten())
+            if let Some(msg) =
+                turn_failed.or_else(|| (code != Some(0)).then(|| last_error.clone()).flatten())
             {
                 failure_event(&msg)
             } else if code != Some(0) {
@@ -486,7 +524,10 @@ async fn run_job(job: EngineJob, cancel: CancellationToken, tx: &mpsc::Sender<En
                 } else {
                     error_event(
                         ErrorKind::Process,
-                        format!("codex exited with {}: {stderr}", code.map_or("a signal".into(), |c| c.to_string())),
+                        format!(
+                            "codex exited with {}: {stderr}",
+                            code.map_or("a signal".into(), |c| c.to_string())
+                        ),
                         None,
                     )
                 }
@@ -524,8 +565,8 @@ fn finish_ok(
 
 /// Read the `-o` file and parse it as JSON.
 pub fn read_output(path: &Path) -> Result<Value, String> {
-    let raw = std::fs::read_to_string(path)
-        .map_err(|e| format!("codex wrote no output file ({e})"))?;
+    let raw =
+        std::fs::read_to_string(path).map_err(|e| format!("codex wrote no output file ({e})"))?;
     serde_json::from_str(raw.trim()).map_err(|e| format!("codex output is not valid JSON: {e}"))
 }
 
@@ -572,7 +613,14 @@ mod tests {
     #[test]
     fn exec_argv_is_exact() {
         let args = build_args(&job(), Path::new(PKG), None);
-        let mut want = strs(&["exec", "--json", "--ignore-user-config", "--skip-git-repo-check", "-C", "/ctx/run1"]);
+        let mut want = strs(&[
+            "exec",
+            "--json",
+            "--ignore-user-config",
+            "--skip-git-repo-check",
+            "-C",
+            "/ctx/run1",
+        ]);
         want.extend(profile_args());
         want.push("-".into());
         assert_eq!(args, want);
@@ -605,7 +653,13 @@ mod tests {
         let mut j = job();
         j.resume_session = Some("thread-1".into());
         let args = build_args(&j, Path::new(PKG), None);
-        let mut want = strs(&["exec", "resume", "thread-1", "--json", "--ignore-user-config"]);
+        let mut want = strs(&[
+            "exec",
+            "resume",
+            "thread-1",
+            "--json",
+            "--ignore-user-config",
+        ]);
         want.extend(profile_args());
         want.push("-".into());
         assert_eq!(args, want);
@@ -619,7 +673,11 @@ mod tests {
             j.resume_session = resume;
             j.model = Some("m".into());
             let args = build_args(&j, Path::new(PKG), None);
-            assert!(!args.iter().any(|a| a.contains("--sandbox") || a.contains("--trust")));
+            assert!(
+                !args
+                    .iter()
+                    .any(|a| a.contains("--sandbox") || a.contains("--trust"))
+            );
             assert!(!args.iter().any(|a| a.contains("sandbox_mode")));
         }
     }
@@ -629,7 +687,10 @@ mod tests {
         let p = resolve_profile(PROFILE_TEMPLATE, Path::new(PKG));
         assert_eq!(p.default_permissions, "prr-ro");
         assert_eq!(p.extends, ":read-only");
-        assert_eq!(p.filesystem.last().unwrap(), &(PKG.to_string(), "read".to_string()));
+        assert_eq!(
+            p.filesystem.last().unwrap(),
+            &(PKG.to_string(), "read".to_string())
+        );
         let joined = profile_overrides(Path::new(PKG)).join(" ");
         assert!(!joined.contains("{{"));
         assert!(!PROFILE_TEMPLATE.contains("/home/"));
@@ -643,9 +704,15 @@ mod tests {
         let root = std::fs::canonicalize(dir.path()).unwrap();
         std::fs::create_dir_all(root.join("pkg/bin")).unwrap();
         std::fs::write(root.join("pkg/bin/codex"), "").unwrap();
-        assert_eq!(packages_dir(&root.join("pkg/bin/codex")), Some(root.join("pkg")));
+        assert_eq!(
+            packages_dir(&root.join("pkg/bin/codex")),
+            Some(root.join("pkg"))
+        );
         std::fs::write(root.join("pkg/other"), "").unwrap();
-        assert_eq!(packages_dir(&root.join("pkg/other")), Some(root.join("pkg")));
+        assert_eq!(
+            packages_dir(&root.join("pkg/other")),
+            Some(root.join("pkg"))
+        );
         assert_eq!(packages_dir(&root.join("missing")), None);
     }
 
@@ -656,7 +723,9 @@ mod tests {
             Some(Parsed::ThreadStarted("abc".into()))
         );
         assert_eq!(
-            parse_line(r#"{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"hello"}}"#),
+            parse_line(
+                r#"{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"hello"}}"#
+            ),
             Some(Parsed::Message("hello".into()))
         );
         assert_eq!(parse_line(r#"{"type":"turn.started"}"#), None);
@@ -666,24 +735,44 @@ mod tests {
     #[test]
     fn parses_tool_items() {
         assert_eq!(
-            parse_line(r#"{"type":"item.completed","item":{"type":"command_execution","command":"cat a","exit_code":0}}"#),
-            Some(Parsed::Tool { name: "command".into(), detail: "cat a".into() })
+            parse_line(
+                r#"{"type":"item.completed","item":{"type":"command_execution","command":"cat a","exit_code":0}}"#
+            ),
+            Some(Parsed::Tool {
+                name: "command".into(),
+                detail: "cat a".into()
+            })
         );
         assert_eq!(
-            parse_line(r#"{"type":"item.completed","item":{"type":"mcp_tool_call","server":"s","tool":"t"}}"#),
-            Some(Parsed::Tool { name: "mcp".into(), detail: "s/t".into() })
+            parse_line(
+                r#"{"type":"item.completed","item":{"type":"mcp_tool_call","server":"s","tool":"t"}}"#
+            ),
+            Some(Parsed::Tool {
+                name: "mcp".into(),
+                detail: "s/t".into()
+            })
         );
         assert_eq!(
-            parse_line(r#"{"type":"item.completed","item":{"type":"file_change","changes":[{"path":"a.rs","kind":"update"},{"path":"b.rs","kind":"add"}]}}"#),
-            Some(Parsed::Tool { name: "file".into(), detail: "a.rs, b.rs".into() })
+            parse_line(
+                r#"{"type":"item.completed","item":{"type":"file_change","changes":[{"path":"a.rs","kind":"update"},{"path":"b.rs","kind":"add"}]}}"#
+            ),
+            Some(Parsed::Tool {
+                name: "file".into(),
+                detail: "a.rs, b.rs".into()
+            })
         );
-        assert_eq!(parse_line(r#"{"type":"item.completed","item":{"type":"reasoning","text":"x"}}"#), None);
+        assert_eq!(
+            parse_line(r#"{"type":"item.completed","item":{"type":"reasoning","text":"x"}}"#),
+            None
+        );
     }
 
     #[test]
     fn parses_turn_completed_usage() {
         assert_eq!(
-            parse_line(r#"{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":10,"output_tokens":20}}"#),
+            parse_line(
+                r#"{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":10,"output_tokens":20}}"#
+            ),
             Some(Parsed::Usage(Usage {
                 input: Some(100),
                 output: Some(20),
@@ -716,7 +805,9 @@ mod tests {
         let at = parse_try_again(msg, utc_now(), &TimeZone::UTC);
         assert_eq!(at, Some("2026-12-10T21:20:00Z".parse().unwrap()));
         match failure_event(msg) {
-            EngineEvent::Error { kind, retryable, .. } => {
+            EngineEvent::Error {
+                kind, retryable, ..
+            } => {
                 assert_eq!(kind, ErrorKind::Limit);
                 assert!(retryable);
             }
@@ -744,9 +835,14 @@ mod tests {
     fn limit_with_unparseable_time_still_limit() {
         let msg = "usage limit reached, try again at some point";
         assert_eq!(parse_try_again(msg, utc_now(), &TimeZone::UTC), None);
-        assert_eq!(parse_try_again("usage limit", utc_now(), &TimeZone::UTC), None);
+        assert_eq!(
+            parse_try_again("usage limit", utc_now(), &TimeZone::UTC),
+            None
+        );
         match failure_event(msg) {
-            EngineEvent::Error { kind, resets_at, .. } => {
+            EngineEvent::Error {
+                kind, resets_at, ..
+            } => {
                 assert_eq!(kind, ErrorKind::Limit);
                 assert_eq!(resets_at, None);
             }
