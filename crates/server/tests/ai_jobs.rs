@@ -713,6 +713,19 @@ async fn retry_failed_and_cancelled_only() {
     hx.ai.cancel(retried.id).await.unwrap();
 }
 
+/// Portable (Linux and macOS) liveness check: a missing pid or a zombie
+/// awaiting reaping counts as gone.
+fn pid_alive(pid: u32) -> bool {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    out.status.success()
+        && !String::from_utf8_lossy(&out.stdout)
+            .trim_start()
+            .starts_with('Z')
+}
+
 #[tokio::test]
 async fn cancel_kills_the_process_group() {
     let hx = Hx::new("slow", "slow").await;
@@ -730,22 +743,19 @@ async fn cancel_kills_the_process_group() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let pid = pid.expect("the fake started a child");
-    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    assert!(pid_alive(pid));
     // The context exists while the run is on.
     assert!(hx.run_dir(id).join("ctx/pr/diff.patch").exists());
 
     hx.ai.cancel(id).await.unwrap();
     hx.wait_state(id, RunState::Cancelled).await;
     for _ in 0..100 {
-        if !Path::new(&format!("/proc/{pid}")).exists() {
+        if !pid_alive(pid) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(
-        !Path::new(&format!("/proc/{pid}")).exists(),
-        "child {pid} outlived the cancel"
-    );
+    assert!(!pid_alive(pid), "child {pid} outlived the cancel");
     assert!(!hx.run_dir(id).exists());
     let run = hx.db.get_run(id).await.unwrap().unwrap();
     assert_eq!(run.error_kind, Some(ErrorKind::Cancelled));
@@ -924,16 +934,16 @@ async fn handed_over_run_keeps_its_token_and_slot() {
         .trim()
         .parse()
         .unwrap();
-    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    assert!(pid_alive(pid));
     hx.ai.cancel(id).await.unwrap();
     hx.wait_state(id, RunState::Cancelled).await;
     for _ in 0..100 {
-        if !Path::new(&format!("/proc/{pid}")).exists() {
+        if !pid_alive(pid) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(!Path::new(&format!("/proc/{pid}")).exists());
+    assert!(!pid_alive(pid));
     hx.wait_running(EngineId::Codex, 0).await;
 }
 

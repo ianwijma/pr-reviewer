@@ -358,7 +358,7 @@ fn slow_sleeps_until_group_kill_and_child_dies_too() {
         child.try_wait().unwrap().is_none(),
         "slow must keep running"
     );
-    assert!(std::path::Path::new(&format!("/proc/{grandchild}")).exists());
+    assert!(pid_alive(grandchild));
 
     let killed = Command::new("kill")
         .args(["-KILL", "--", &format!("-{}", child.id())])
@@ -368,11 +368,24 @@ fn slow_sleeps_until_group_kill_and_child_dies_too() {
     child.wait().unwrap();
 
     let start = Instant::now();
-    while std::path::Path::new(&format!("/proc/{grandchild}")).exists() {
+    while pid_alive(grandchild) {
         assert!(
             start.elapsed() < Duration::from_secs(5),
             "grandchild survived the group kill"
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// Portable (Linux and macOS) liveness check: a missing pid or a zombie
+/// awaiting reaping counts as gone.
+fn pid_alive(pid: u32) -> bool {
+    let out = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    out.status.success()
+        && !String::from_utf8_lossy(&out.stdout)
+            .trim_start()
+            .starts_with('Z')
 }
