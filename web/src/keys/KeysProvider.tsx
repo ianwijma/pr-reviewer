@@ -26,7 +26,7 @@ interface KeysApi {
 const KeysContext = createContext<KeysApi | null>(null);
 
 /** tinykeys needs the Shift modifier marked optional for keys that are typed with Shift. */
-const bindingFor = (keys: string) => (keys === "?" ? "[Shift]+?" : keys);
+const bindingFor = (keys: string) => (keys === "?" ? "[Shift]+?" : keys === "Shift+." ? "Shift+Period" : keys);
 
 /**
  * One tinykeys listener for the whole registry. Whether a key fires is decided when it is

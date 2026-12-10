@@ -3,6 +3,7 @@ import { useDeleteDraft, useDiscardDrafts, useDrafts, useUpdateDraft } from "../
 import { useAppState } from "../../api/hooks";
 import type { Draft } from "../../generated/Draft";
 import { useComposerOpen } from "./context";
+import { DraftOutdatedNote } from "./FindingCard";
 import { draftLocation, firstLine, isFailed, noteText, STALE_REASON } from "./writeModel";
 
 const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -49,7 +50,7 @@ function Row({ prKey, d, note }: { prKey: string; d: Draft; note: string }) {
       <div className="top" data-prr="review.drafts.row.top">
         <span className="mono" style={{ fontSize: 12 }} data-prr="review.drafts.row.location">{draftLocation(d)}</span>
         {d.origin === "ai" ? (
-          <span className="chip ai" data-ui="chip" data-tone="ai" data-prr="review.drafts.row.source">AI</span>
+          <span className="chip ai" data-ui="chip" data-tone="ai" data-prr="review.drafts.row.source">AI-accepted</span>
         ) : (
           <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="review.drafts.row.source">me</span>
         )}
@@ -107,6 +108,7 @@ function Row({ prKey, d, note }: { prKey: string; d: Draft; note: string }) {
       ) : (
         <div className="body" data-prr="review.drafts.row.text">{d.body}</div>
       )}
+      <DraftOutdatedNote prKey={prKey} draft={d} prr="review.drafts.row.outdated" />
       <div className="disclosure" data-text="tertiary" style={{ fontSize: 11.5, fontStyle: "italic" }} data-prr="review.drafts.row.disclosure">{note}</div>
       {isFailed(d) && d.error && (
         <div role="alert" style={{ fontSize: 12, padding: "4px 8px" }} data-ui="notice" data-tone="bad" data-prr="review.drafts.row.failure">{d.error}</div>

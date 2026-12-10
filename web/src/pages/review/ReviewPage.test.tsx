@@ -33,6 +33,7 @@ vi.mock("../../diff/DiffView", () => ({
     useImperativeHandle(props.ref, () => ({
       scrollToHunk: (i: number) => void scrolled.push(`hunk:${i}`),
       scrollToFile: (p: string) => void scrolled.push(`file:${p}`),
+      scrollToLine: (p: string, _side: "left" | "right", line: number) => void scrolled.push(`line:${p}:${line}`),
       hunkCount: () => 2,
     }));
     return (

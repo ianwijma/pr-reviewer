@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useImperativeHandle, useMemo, useState, type KeyboardEvent, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { useCreateDraft, useDrafts } from "../../api/drafts";
 import { fetchFileSides, useFileSides, useReloadPr, type FileSidesRequest } from "../../api/hooks";
 import { DiffView, type DiffAnnotationInput, type DiffFile, type DiffLineRange, type DiffViewHandle } from "../../diff/DiffView";
@@ -11,9 +11,16 @@ import type { PrDetail } from "../../generated/PrDetail";
 import type { Thread } from "../../generated/Thread";
 import { newSideLines, rangeTarget, targetLabel, type CommentTarget } from "./compose";
 import { Composer } from "./Composer";
+import { useOpenChat, useReportChatSelection } from "./chatContext";
 import { useReviewWrite } from "./context";
 import { DraftBox } from "./DraftBox";
 import { FileTree } from "./FileTree";
+import { FindingAnnotation } from "../../diff/FindingAnnotation";
+import { useFindings } from "../../api/ai";
+import type { FindingItem } from "../../generated/FindingItem";
+import { DEFAULT_FILTERS, filterFindings, placeFindings, sortFindings, type FindingFilters } from "./findingsModel";
+import { FindingsRail, useRailOpen } from "./FindingsRail";
+import { registerAskCurrentFinding, useFindingActions } from "./useFindingActions";
 import { forgeName } from "../inbox/ForgeLogo";
 import {
   fileNotice,
@@ -148,13 +155,29 @@ export interface FilesTabProps {
   /** Hunk ranges of the PR diff (base..head) per file: the only lines GitHub takes a comment on. */
   prRanges: ReadonlyMap<string, HunkRanges>;
   now: number;
+  /**
+   * Ask the AI about a finding (the Ask button and `Shift+.` with a finding current). Default: open the chat
+   * drawer on that finding (`useOpenChat`).
+   */
+  onAsk?: (finding: FindingItem) => void;
 }
 
-/** Comment keys of the files tab (`c`, Shift+C, `s`), called by the review page. */
+/** Comment keys of the files tab (`c`, Shift+C, `s`) and the finding keys, called by the review page. */
 export interface FilesActions {
   comment(): void;
   commentFile(): void;
   suggest(): void;
+  /** `]` and `[`: the next or previous finding of the rail. */
+  findingNext(): void;
+  findingPrev(): void;
+  /** Enter: accept the current finding to a draft. */
+  findingAccept(): void;
+  /** `d`: open the dismiss menu of the current finding. */
+  findingDismiss(): void;
+  /** `e`: accept the current finding and open its draft editor. Returns false when no finding is current. */
+  findingEdit(): boolean;
+  /** `Shift+.`: ask about the current finding. Returns false when no finding is current. */
+  findingAsk(): boolean;
 }
 
 interface ComposerState {
@@ -178,7 +201,6 @@ function threadCounts(threads: Thread[]): Record<string, number> {
 }
 
 export function FilesTab(p: FilesTabProps) {
-  const [railOpen, setRailOpen] = useState(true);
   const qc = useQueryClient();
   const cur = p.current;
   const forge = p.detail.summary.ref.forge;
@@ -244,6 +266,71 @@ export function FilesTab(p: FilesTabProps) {
   const reloadPr = useReloadPr(prKey);
   const [composer, setComposer] = useState<ComposerState | null>(null);
   const [selection, setSelection] = useState<DiffLineRange | null>(null);
+  // The chat drawer asks about this selection (`Shift+.`); it is cleared when the Files tab goes away.
+  const reportChatSelection = useReportChatSelection();
+  useEffect(() => () => reportChatSelection(null), [reportChatSelection]);
+
+  // ---- AI findings (M5): rail, in-diff annotations, keys -------------------------------------
+  const findingsQ = useFindings(prKey);
+  const allFindings = useMemo(() => (Array.isArray(findingsQ.data) ? findingsQ.data : []), [findingsQ.data]);
+  const [filters, setFilters] = useState<FindingFilters>(DEFAULT_FILTERS);
+  const [railOpen, toggleRail] = useRailOpen();
+  const fileOrder = useMemo(() => p.prepared.map((f) => f.file.path), [p.prepared]);
+  const shownFindings = useMemo(() => sortFindings(filterFindings(allFindings, filters), fileOrder), [allFindings, filters, fileOrder]);
+  const [curFindingId, setCurFindingId] = useState<number | null>(null);
+  const curFinding = shownFindings.find((f) => f.id === curFindingId) ?? null;
+  const openChat = useOpenChat();
+  const askFinding = p.onAsk ?? ((f: FindingItem) => openChat({ finding: f }));
+  const findingActions = useFindingActions(prKey, askFinding);
+  const localDiff = useRef<DiffViewHandle | null>(null);
+  const setDiffRef = useCallback(
+    (h: DiffViewHandle | null) => {
+      localDiff.current = h;
+      const r = p.diffRef;
+      if (typeof r === "function") r(h);
+      else if (r) (r as { current: DiffViewHandle | null }).current = h;
+    },
+    [p.diffRef],
+  );
+  // Show a finding: select its file, then scroll to its line once that file is the current one.
+  const [scrollToId, setScrollToId] = useState<number | null>(null);
+  const goToFinding = (f: FindingItem) => {
+    setCurFindingId(f.id);
+    if (f.path !== curPath) p.onSelect(f.path);
+    setScrollToId(f.id);
+  };
+  useEffect(() => {
+    if (scrollToId == null) return;
+    const f = allFindings.find((x) => x.id === scrollToId);
+    if (!f) return setScrollToId(null);
+    if (f.path !== curPath) return;
+    setScrollToId(null);
+    if (f.anchor === "line" && f.inDiff && f.endLine != null) {
+      const line = f.endLine;
+      const t = setTimeout(() => localDiff.current?.scrollToLine(f.path, f.side, line), 0);
+      return () => clearTimeout(t);
+    }
+  }, [scrollToId, curPath, allFindings]);
+  const stepFinding = (dir: 1 | -1) => {
+    if (shownFindings.length === 0) return;
+    const i = curFinding ? shownFindings.indexOf(curFinding) : -1;
+    const next = i < 0 ? (dir === 1 ? 0 : shownFindings.length - 1) : (i + dir + shownFindings.length) % shownFindings.length;
+    const target = shownFindings[next];
+    if (target) goToFinding(target);
+  };
+  const latestFinding = useRef({ curFinding, findingActions });
+  latestFinding.current = { curFinding, findingActions };
+  useEffect(
+    () =>
+      registerAskCurrentFinding(() => {
+        const { curFinding: f, findingActions: a } = latestFinding.current;
+        if (!f) return false;
+        a.ask(f);
+        return true;
+      }),
+    [],
+  );
+  const placed = useMemo(() => placeFindings(shownFindings), [shownFindings]);
   const patchOf = useCallback((path: string) => p.visible.find((f) => f.file.path === path)?.patch ?? "", [p.visible]);
 
   const open = (target: CommentTarget, suggest = false) => {
@@ -283,6 +370,25 @@ export function FilesTab(p: FilesTabProps) {
         const r = keyRange();
         // Also without caps.suggestions: the server posts the block as a labelled code block (spec 7.3).
         if (r && rangeTarget(r).side === "right" && (rangeTarget(r).startSide ?? "right") === "right") openRange(r, true);
+      },
+      findingNext: () => stepFinding(1),
+      findingPrev: () => stepFinding(-1),
+      findingAccept() {
+        if (curFinding) findingActions.accept(curFinding);
+      },
+      findingDismiss() {
+        if (curFinding && curFinding.status === "open") findingActions.openMenu(curFinding, railOpen ? "rail" : "diff");
+      },
+      findingEdit() {
+        if (!curFinding) return false;
+        goToFinding(curFinding);
+        findingActions.edit(curFinding);
+        return true;
+      },
+      findingAsk() {
+        if (!curFinding) return false;
+        findingActions.ask(curFinding);
+        return true;
       },
     }),
   );
@@ -329,15 +435,31 @@ export function FilesTab(p: FilesTabProps) {
       .map((t) => ({ path: t.path, side: t.side, line: t.line ?? 0, node: <ThreadBox thread={t} now={p.now} /> }));
     for (const d of drafts) {
       if (d.subject === "line" && d.line != null && inDiff(d.path)) {
-        out.push({ path: d.path, side: d.side ?? "right", line: d.line, node: <DraftBox draft={d} prKey={prKey} /> });
+        out.push({
+          path: d.path,
+          side: d.side ?? "right",
+          line: d.line,
+          node: <DraftBox draft={d} prKey={prKey} autoEdit={d.id === findingActions.editDraftId} onEditEnd={findingActions.clearEdit} />,
+        });
       }
+    }
+    // AI findings inside the diff, at their end line (the library mounts them only near the viewport).
+    for (const x of placed.inline) {
+      if (!inDiff(x.path)) continue;
+      out.push({
+        path: x.path,
+        side: x.side,
+        line: x.line,
+        node: <FindingAnnotation f={x.finding} actions={findingActions} current={x.finding.id === curFindingId} onAsk={askFinding} />,
+      });
     }
     if (composer && composer.target.subject === "line" && composer.target.line != null && inDiff(composer.target.path)) {
       out.push({ path: composer.target.path, side: composer.target.side ?? "right", line: composer.target.line, node: composerNode(composer) });
     }
     return out;
     // composerNode closes over rw, createDraft and patchOf; they are stable or change with these deps.
-  },[p.threads, diffFiles, p.now, drafts, composer, rw, prKey, patchOf]);
+  },[p.threads, diffFiles, p.now, drafts, composer, rw, prKey, patchOf, placed, findingActions, curFindingId, p.onAsk, openChat]);
+  const topFindings = cur ? (placed.top.get(cur.file.path) ?? []) : [];
   const fileDrafts = cur ? drafts.filter((d) => d.subject === "file" && d.path === cur.file.path) : [];
   const fileComposer = composer && cur && composer.target.subject === "file" && composer.target.path === cur.file.path ? composer : null;
   const notice = cur ? fileNotice(cur.file) : null;
@@ -419,7 +541,7 @@ export function FilesTab(p: FilesTabProps) {
   } else {
     body = (
       <DiffView
-        ref={p.diffRef}
+        ref={setDiffRef}
         files={diffFiles}
         layout={p.layout}
         loadFiles={loadFiles}
@@ -431,7 +553,10 @@ export function FilesTab(p: FilesTabProps) {
         commentableRange={commentableSpan}
         onVisibleFileChange={p.onVisibleFileChange}
         onComment={(r) => openRange(r)}
-        onSelectionChange={setSelection}
+        onSelectionChange={(r) => {
+          setSelection(r);
+          reportChatSelection(r);
+        }}
       />
     );
   }
@@ -559,10 +684,18 @@ export function FilesTab(p: FilesTabProps) {
             </div>
           )}
 
+          {topFindings.length > 0 && (
+            <div className="filec" data-prr="review.viewer.file-findings">
+              {topFindings.map((f) => (
+                <FindingAnnotation key={f.id} f={f} actions={findingActions} current={f.id === curFindingId} onAsk={askFinding} placement="top" />
+              ))}
+            </div>
+          )}
+
           {(fileComposer || fileDrafts.length > 0) && (
             <div className="filec" data-prr="review.viewer.file-comments">
               {fileDrafts.map((d) => (
-                <DraftBox key={d.id} draft={d} prKey={prKey} />
+                <DraftBox key={d.id} draft={d} prKey={prKey} autoEdit={d.id === findingActions.editDraftId} onEditEnd={findingActions.clearEdit} />
               ))}
               {fileComposer && composerNode(fileComposer)}
             </div>
@@ -581,39 +714,20 @@ export function FilesTab(p: FilesTabProps) {
           </div>
         </div>
 
-        <aside className="pane rail" aria-label="AI findings" data-surface="panel" data-collapsed={railOpen ? undefined : ""} data-prr="review.findings">
-          <div className="pane-h" data-ui="panel-header" data-prr="review.findings.header">
-            AI findings <span className="chip ai" data-ui="chip" data-tone="ai" data-prr="review.findings.header.count">0</span>
-            <span className="spacer" data-prr="review.findings.header.spacer" />
-            <button
-              type="button"
-              className="btn sm ghost"
-              data-ui="button"
-              data-variant="ghost"
-              data-size="sm"
-              aria-expanded={railOpen}
-              aria-label={railOpen ? "Collapse AI findings" : "Expand AI findings"}
-              onClick={() => setRailOpen(!railOpen)}
-              data-prr="review.findings.header.toggle"
-            >
-              {railOpen ? "▾" : "▸"}
-            </button>
-          </div>
-          {railOpen && (
-            <>
-              <div style={{ display: "flex", gap: 6, alignItems: "center", padding: "6px 8px", borderBottom: "1px solid var(--border)" }} data-ui="subbar" data-prr="review.findings.engine-row">
-                <span className="spacer" style={{ flex: 1 }} data-prr="review.findings.engine-row.spacer" />
-                <LaterButton prr="review.findings.engine-row.start" variant="ai" keyHint="⇧I">Start AI review…</LaterButton>
-              </div>
-              <div className="list" data-ui="scroll" data-prr="review.findings.list">
-                <div className="emp" data-ui="empty" data-prr="review.findings.empty">
-                  <b data-prr="review.findings.empty.title">AI review comes in a later version</b>
-                  <span data-text="secondary" data-prr="review.findings.empty.hint">Findings will appear here. AI only runs when you start it.</span>
-                </div>
-              </div>
-            </>
-          )}
-        </aside>
+        <FindingsRail
+          all={allFindings}
+          shown={shownFindings}
+          filters={filters}
+          onFilters={setFilters}
+          currentId={curFinding?.id ?? null}
+          onSelect={goToFinding}
+          actions={findingActions}
+          onAsk={askFinding}
+          state={findingsQ.isError ? "error" : findingsQ.isPending ? "loading" : "ready"}
+          open={railOpen}
+          onToggle={toggleRail}
+          startSlot={<LaterButton prr="review.findings.engine-row.start" variant="ai" keyHint="⇧I">Start AI review…</LaterButton>}
+        />
       </div>
     </>
   );

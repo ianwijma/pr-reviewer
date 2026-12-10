@@ -1,3 +1,5 @@
+import { useReviewSummary } from "../../api/ai";
+import { ENGINE_LABEL } from "../../api/aiChoice";
 import type { PrDetail } from "../../generated/PrDetail";
 import { relativeAgo } from "../../shell/time";
 import { Markdown } from "./Markdown";
@@ -17,7 +19,43 @@ function LaterCard({ prr, title, ai }: { prr: string; title: string; ai?: boolea
   );
 }
 
-export function OverviewTab({ detail, now }: { detail: PrDetail; now: number }) {
+/** The AI card (decision 112): the summary of the latest finished review, marked when the PR has a newer head. */
+export function SummaryCard({ prKey, now }: { prKey: string; now: number }) {
+  const prr = "review.overview.summary";
+  const data = useReviewSummary(prKey).data;
+  const text = data?.summary?.trim();
+  const run = data?.run;
+  const ranAt = run?.finishedAt ?? run?.queuedAt;
+  return (
+    <div className="card" data-ui="card" data-surface="panel" data-prr={prr}>
+      <div className="ch" data-ui="card-header" data-prr={`${prr}.header`}>
+        <span className="chip ai" data-ui="chip" data-tone="ai" data-prr={`${prr}.header.badge`}>AI</span>
+        <h2 data-prr={`${prr}.header.title`}>What changed, by concern</h2>
+        <span className="spacer flex-1" data-prr={`${prr}.header.spacer`} />
+        {text && data?.outdated && (
+          <span className="chip warn" data-ui="chip" data-tone="warn" title="The PR has a newer commit than this review" data-prr={`${prr}.header.outdated`}>outdated</span>
+        )}
+        {text && run && (
+          <span data-text="secondary" style={{ fontSize: 12 }} data-prr={`${prr}.header.run`}>
+            {ENGINE_LABEL[run.engine]}
+            {ranAt ? ` · ${relativeAgo(Date.parse(ranAt), now)}` : ""}
+          </span>
+        )}
+      </div>
+      <div className="cb" data-author="ai" data-prr={`${prr}.body`}>
+        {text ? (
+          <div className="md" data-prr={`${prr}.markdown`}>
+            <Markdown text={text} prr={`${prr}.markdown`} />
+          </div>
+        ) : (
+          <span data-text="secondary" data-prr={`${prr}.body.empty`}>No AI review yet. Start one to get a summary here.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function OverviewTab({ detail, now, prKey }: { detail: PrDetail; now: number; prKey: string }) {
   const s = detail.summary;
   return (
     <div className="grid ov" data-prr="review.grid">
@@ -40,7 +78,7 @@ export function OverviewTab({ detail, now }: { detail: PrDetail; now: number }) 
             )}
           </div>
         </div>
-        <LaterCard prr="review.overview.summary" title="What changed, by concern" ai />
+        <SummaryCard prKey={prKey} now={now} />
       </div>
       <div className="stack" data-prr="review.overview.column">
         <LaterCard prr="review.overview.intent" title="Intent check" ai />

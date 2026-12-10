@@ -693,6 +693,16 @@ async fn findings_accept_dismiss_reopen_summary() {
     assert_eq!(v["outdated"], true);
     assert_eq!(v["draft"]["headSha"], "head-2");
     assert_eq!(v["draft"]["origin"], "ai");
+    // Not in the diff: a file draft (GitHub rejects line comments there) that keeps the lines in the body.
+    assert_eq!(v["draft"]["subject"], "file");
+    assert!(v["draft"]["line"].is_null());
+    assert!(
+        v["draft"]["body"]
+            .as_str()
+            .unwrap()
+            .starts_with("Lines 200-201:\n\n**Caller ignores the new error**"),
+        "{v}"
+    );
 }
 
 #[tokio::test]

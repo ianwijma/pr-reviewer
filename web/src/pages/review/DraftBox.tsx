@@ -3,6 +3,7 @@ import { useDeleteDraft, useUpdateDraft } from "../../api/drafts";
 import type { Draft } from "../../generated/Draft";
 import { Composer } from "./Composer";
 import { useFocusTarget, useReviewWrite } from "./context";
+import { DraftOutdatedNote } from "./FindingCard";
 import { Markdown } from "./Markdown";
 import { isFailed } from "./writeModel";
 
@@ -12,11 +13,27 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : "Unknown err
  * A draft comment shown in the diff where it will land. Local only: nothing here reaches the forge until
  * the review is submitted. Edit (e) and Delete act on the local draft at once.
  */
-export function DraftBox({ draft, prKey }: { draft: Draft; prKey: string }) {
+export function DraftBox({
+  draft,
+  prKey,
+  autoEdit = false,
+  onEditEnd,
+}: {
+  draft: Draft;
+  prKey: string;
+  /** Open the editor at once (the Edit button of an AI finding: accept, then edit). */
+  autoEdit?: boolean;
+  /** The editor closed (saved or cancelled). */
+  onEditEnd?: () => void;
+}) {
   const rw = useReviewWrite();
   const update = useUpdateDraft(prKey);
   const remove = useDeleteDraft(prKey);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditingState] = useState(autoEdit);
+  const setEditing = (on: boolean) => {
+    setEditingState(on);
+    if (!on) onEditEnd?.();
+  };
   const [error, setError] = useState<string | null>(null);
   const focus = useFocusTarget(`draft:${draft.id}`, { edit: () => setEditing(true) });
   const prr = "review.viewer.draft";
@@ -45,9 +62,10 @@ export function DraftBox({ draft, prKey }: { draft: Draft; prKey: string }) {
     >
       <div className="h" data-prr={`${prr}.header`}>
         <span className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${prr}.badge`}>Draft</span>
-        {draft.origin === "ai" && <span className="chip ai" data-ui="chip" data-tone="ai" data-prr={`${prr}.origin`}>AI</span>}
+        {draft.origin === "ai" && <span className="chip ai" data-ui="chip" data-tone="ai" data-prr={`${prr}.origin`}>AI-accepted</span>}
         <span data-text="secondary" style={{ fontSize: 12 }} data-prr={`${prr}.note`}>Not posted yet</span>
       </div>
+      <DraftOutdatedNote prKey={prKey} draft={draft} prr={`${prr}.outdated`} />
       {editing && rw ? (
         <div className="b" data-prr={`${prr}.editor`}>
           <Composer

@@ -300,13 +300,26 @@ async fn accept(
     }
     let cx = context(&st, &f.pr_key).await?;
     let head = live_meta(&st, &cx, &f.pr_key).await?.head_sha;
-    let text = match req.body.as_deref().map(str::trim) {
+    let mut text = match req.body.as_deref().map(str::trim) {
         Some(b) if !b.is_empty() => b.to_owned(),
         _ => default_draft_body(&f),
     };
+    // GitHub rejects a line comment outside the diff: such a finding becomes a file draft
+    // and the body keeps the line reference.
+    let line_anchor = match (f.anchor, f.start_line, f.end_line) {
+        (Anchor::Line, start, Some(end)) if f.in_diff => Some((start, end)),
+        (Anchor::Line, start, Some(end)) => {
+            text = match start.filter(|s| *s != end) {
+                Some(s) => format!("Lines {s}-{end}:\n\n{text}"),
+                None => format!("Line {end}:\n\n{text}"),
+            };
+            None
+        }
+        _ => None,
+    };
     check_summary(&text)?;
-    let (subject, side, line, start_line, start_side) = match (f.anchor, f.start_line, f.end_line) {
-        (Anchor::Line, start, Some(end)) => (
+    let (subject, side, line, start_line, start_side) = match line_anchor {
+        Some((start, end)) => (
             DraftSubject::Line,
             Some(f.side),
             Some(end),

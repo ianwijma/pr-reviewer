@@ -35,8 +35,12 @@ import {
 import { useLazyPatches } from "./lazyPatches";
 import { TasksTab, type TaskRequest, type TasksActions } from "./TasksTab";
 import { OverviewTab } from "./OverviewTab";
+import { SecretsWarning } from "./SecretsWarning";
 import { DraftTray } from "./DraftTray";
+import { ChatProvider } from "./chatContext";
+import { ChatDrawer } from "./ChatDrawer";
 import { StaleDrafts } from "./StaleDrafts";
+import { StartAiDialog } from "../ai/StartAiDialog";
 import { MergeDialog } from "./MergeDialog";
 import { SubmitDialog } from "./SubmitDialog";
 import { viewerIsAuthor } from "./writeModel";
@@ -272,7 +276,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     setRange(rangeKind === "all" ? "sinceReview" : "all");
   };
   // Submit and merge dialogs (M3). They open only from a key or a click; nothing is sent until their own button.
-  const [dialog, setDialog] = useState<{ kind: "submit"; verdict?: ReviewVerdict } | { kind: "merge" } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "submit"; verdict?: ReviewVerdict } | { kind: "merge" } | { kind: "ai" } | null>(null);
   const isOpen = detail.summary.state === "open";
   const own = viewerIsAuthor(detail);
   const openSubmit = (verdict?: ReviewVerdict) => isOpen && setDialog({ kind: "submit", verdict });
@@ -284,6 +288,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     "review.approve": () => openVerdict("approve"),
     "review.request-changes": () => openVerdict("requestChanges"),
     "review.merge": openMerge,
+    "review.ai-review": () => isOpen && setDialog({ kind: "ai" }),
     "review.hunk-next": () => moveHunk(1),
     "review.hunk-prev": () => moveHunk(-1),
     "review.file-next": () => moveFile(1),
@@ -308,7 +313,13 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
     "review.suggest": () => inFiles && filesActions.current?.suggest(),
     "review.reply": () => runFocusOp("reply"),
     "review.resolve": () => (inTasks ? tasksActions.current?.toggle() : runFocusOp("resolve")),
-    "review.edit": () => (inTasks ? tasksActions.current?.edit() : runFocusOp("edit")),
+    // `e`: the focused draft or task first; else the current AI finding (accept, then edit the draft).
+    "review.edit": () => (inTasks ? tasksActions.current?.edit() : currentTarget("edit") || !inFiles ? runFocusOp("edit") : filesActions.current?.findingEdit()),
+    // AI findings (M5, C6): the keys act on the findings rail of the Files tab.
+    "review.finding-next": () => inFiles && filesActions.current?.findingNext(),
+    "review.finding-prev": () => inFiles && filesActions.current?.findingPrev(),
+    "review.accept": () => inFiles && filesActions.current?.findingAccept(),
+    "review.dismiss": () => inFiles && filesActions.current?.findingDismiss(),
   });
 
   const filesState = active.isError && !resp ? "error" : !resp ? "loading" : "ready";
@@ -316,6 +327,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
 
   return (
     <ReviewWriteContext.Provider value={writeCtx}>
+    <ChatProvider>
       <Header
         detail={detail}
         prKey={prKey}
@@ -329,7 +341,8 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
         onRequestChanges={() => openVerdict("requestChanges")}
         onMerge={openMerge}
       />
-      {tab === "overview" && <OverviewTab detail={detail} now={now} />}
+      <SecretsWarning prKey={prKey} />
+      {tab === "overview" && <OverviewTab detail={detail} now={now} prKey={prKey} />}
       {tab === "conversation" && <ConversationTab detail={detail} now={now} onTab={setTab} focusToken={prCommentToken} />}
       {tab === "tasks" && (
         <TasksTab detail={detail} prKey={prKey} now={now} onTab={setTab} request={taskRequest} onRequestHandled={clearTaskRequest} actionsRef={tasksActions} />
@@ -391,6 +404,9 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
       <DraftTray prKey={prKey} onSubmit={() => openSubmit()} />
       {dialog?.kind === "submit" && <SubmitDialog prKey={prKey} detail={detail} initialVerdict={dialog.verdict} onClose={closeDialog} />}
       {dialog?.kind === "merge" && <MergeDialog prKey={prKey} detail={detail} onClose={closeDialog} />}
+      {dialog?.kind === "ai" && <StartAiDialog prs={[detail.summary]} origin="pr" onClose={closeDialog} />}
+      <ChatDrawer prKey={prKey} />
+    </ChatProvider>
     </ReviewWriteContext.Provider>
   );
 }
