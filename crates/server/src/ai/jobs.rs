@@ -1,0 +1,1791 @@
+//! AI job service (M5 spec section 8): `AiCtx`, the run pipeline, cancel, retry,
+//! pause, limit and hand-over, banners, SSE events and the in-memory log ring.
+//!
+//! Lifecycle of a review run: `start_reviews` inserts a `queued` row and puts it in
+//! the in-memory [`Queue`]; the scheduler starts it when the caps and pauses allow;
+//! the pipeline builds the context, streams the engine, validates and stores the
+//! findings, and always deletes the context dir. Chat jobs come in through
+//! [`AiCtx::enqueue_chat`]; their context dir belongs to the caller (spec 10).
+//!
+//! Events go out through an [`EventSink`] (in the server: `SyncCtx::emit`).
+//! AI banners are emitted as events and also kept in [`AiCtx::banners`], because
+//! the sync scheduler owns the single replayed banner slot and clears it every cycle.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use futures_util::StreamExt;
+use jiff::{Timestamp, Zoned};
+use prr_ai::claude::ClaudeEngine;
+use prr_ai::codex::CodexEngine;
+use prr_ai::schema::{PromptMeta, ReviewOutput, fix_json_message, review_prompt, review_schema};
+use prr_ai::validate::{self, PrFile, PrFiles};
+use prr_ai::{Detect, Engine, EngineEvent, EngineJob, JobKind, ModelOption, Usage};
+use prr_core::ai::{
+    AiJobSummary, AiRun, Anchor, Category, EngineId, ErrorKind, NewFinding, NewRun, RunDone,
+    RunFailure, RunKind, RunState, RunUsage, Severity,
+};
+use prr_core::db::Db;
+use prr_core::model::{BannerKind, PrDetail, PrRef, ServerEvent};
+use prr_core::review::{DiffSide, FileStatus};
+use prr_core::secrets::SecretStore;
+use prr_core::settings::{AiSettings, Settings};
+use prr_forge::ForgeAdapter;
+use serde::Serialize;
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+use super::context::{self, ContextPr, ContextPrFiles};
+use super::queue::{
+    Entry, PRIORITY_CHAT, PRIORITY_LIST, PRIORITY_OPEN_PR, PRIORITY_PREVIEW, Pause, PauseReason,
+    Pauses, Queue,
+};
+use super::secrets;
+use crate::factory::Adapters;
+use crate::review::parse_pr_key;
+
+/// Lines kept per run in memory (spec 8).
+pub const LOG_RING_LINES: usize = 500;
+/// Runs whose log is kept in memory; older ones are evicted.
+const LOG_RUNS_KEPT: usize = 200;
+/// `AiJobLog` events per second per job.
+const LOG_EVENTS_PER_SECOND: u32 = 10;
+/// Longest error line stored on a run.
+const ERROR_LINE_MAX: usize = 300;
+
+/// Where server events go.
+pub type EventSink = Arc<dyn Fn(ServerEvent) + Send + Sync>;
+
+// ---- errors ----
+
+#[derive(Debug)]
+pub enum AiError {
+    /// No such job or pull request.
+    NotFound(String),
+    /// The request cannot be done in the current state.
+    Invalid(String),
+    Internal(String),
+}
+
+impl std::fmt::Display for AiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AiError::NotFound(m) | AiError::Invalid(m) | AiError::Internal(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for AiError {}
+
+fn internal(e: impl std::fmt::Display) -> AiError {
+    AiError::Internal(e.to_string())
+}
+
+// ---- loading a pull request ----
+
+/// A pull request and the adapter to read its files through.
+pub struct LoadedPr {
+    pub adapter: Arc<dyn ForgeAdapter>,
+    pub detail: PrDetail,
+}
+
+/// Resolves a PR key to its adapter and current detail. Replaced in tests.
+#[async_trait]
+pub trait PrLoader: Send + Sync {
+    async fn load(&self, pr_key: &str) -> Result<LoadedPr, AiError>;
+}
+
+/// The production loader: the account of the PR's forge, its shared adapter, `get_pr`.
+pub struct ForgeLoader {
+    db: Db,
+    secrets: Arc<dyn SecretStore>,
+    adapters: Arc<Adapters>,
+}
+
+impl ForgeLoader {
+    pub fn new(db: Db, secrets: Arc<dyn SecretStore>, adapters: Arc<Adapters>) -> Self {
+        Self {
+            db,
+            secrets,
+            adapters,
+        }
+    }
+}
+
+#[async_trait]
+impl PrLoader for ForgeLoader {
+    async fn load(&self, pr_key: &str) -> Result<LoadedPr, AiError> {
+        let pr =
+            parse_pr_key(pr_key).ok_or_else(|| AiError::NotFound("no such pull request".into()))?;
+        let account = self
+            .db
+            .list_accounts()
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .find(|a| a.forge == pr.forge.as_str() && a.host == pr.host)
+            .ok_or_else(|| AiError::NotFound("no account for this pull request".into()))?;
+        let adapter = self
+            .adapters
+            .for_account(self.secrets.as_ref(), &account)
+            .map_err(|e| AiError::Invalid(e.to_string()))?;
+        let detail = adapter
+            .get_pr(&pr)
+            .await
+            .map_err(|e| AiError::Invalid(e.to_string()))?;
+        Ok(LoadedPr { adapter, detail })
+    }
+}
+
+/// Key of the per-repo rules setting: `<forge>:<owner>/<repo>`, like the connect screen's selection key.
+pub fn repo_key(pr: &PrRef) -> String {
+    format!("{}:{}/{}", pr.forge, pr.owner, pr.repo)
+}
+
+// ---- public request and answer types ----
+
+/// Where a review was started; sets the priority (spec 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Origin {
+    /// From the open PR screen: priority 1.
+    Pr,
+    /// Preview or next PR: priority 2.
+    Preview,
+    /// Started from the inbox list: priority 3.
+    List,
+}
+
+impl Origin {
+    pub fn priority(self) -> i64 {
+        match self {
+            Origin::Pr => PRIORITY_OPEN_PR,
+            Origin::Preview => PRIORITY_PREVIEW,
+            Origin::List => PRIORITY_LIST,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SkipReason {
+    /// A review is queued or running at this head.
+    Queued,
+    /// A finished review exists at this head and the PR is not in `rerun`.
+    AlreadyReviewed,
+    /// The PR could not be loaded; see `message`.
+    LoadFailed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Skipped {
+    pub pr_key: String,
+    pub reason: SkipReason,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedJob {
+    pub pr_key: String,
+    pub id: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartResult {
+    pub queued: Vec<QueuedJob>,
+    pub skipped: Vec<Skipped>,
+}
+
+/// One chat turn to run (spec 10). The caller built the context with
+/// [`context::build`] and keeps its lifetime; the job service never deletes it.
+#[derive(Debug, Clone)]
+pub struct ChatJobSpec {
+    pub pr_key: String,
+    /// Head the context was built from.
+    pub head_sha: String,
+    pub engine: EngineId,
+    pub model: Option<String>,
+    pub chat_session_id: i64,
+    /// Full prompt (`prr_ai::schema::chat_prompt` for the first turn, the question after).
+    pub prompt: String,
+    /// Canonical context dir (`ContextReport::ctx_dir`).
+    pub workdir: PathBuf,
+    /// The context's private dir (`ContextReport::private_dir`).
+    pub private_dir: PathBuf,
+    /// Engine session id of the earlier turns, to resume.
+    pub resume_session: Option<String>,
+    /// Claude's running total of the session so far; the turn's cost is the difference.
+    pub cost_baseline: Option<f64>,
+}
+
+/// How a chat turn ended. Sent once on the handle's channel.
+#[derive(Debug, Clone)]
+pub enum ChatOutcome {
+    Done {
+        text: String,
+        /// Store it on the chat session; the next turn resumes it.
+        session_id: Option<String>,
+        /// Claude's running total after this turn: the new `cost_baseline`.
+        total_cost_usd: Option<f64>,
+        /// Cost of this turn alone (stored on the run).
+        turn_cost_usd: Option<f64>,
+        usage: RunUsage,
+    },
+    Failed {
+        kind: ErrorKind,
+        message: String,
+    },
+    Cancelled,
+}
+
+/// Returned by [`AiCtx::enqueue_chat`]. `done` yields the outcome once; a dropped
+/// sender (prr restarted) shows as a receive error and counts as failed.
+pub struct ChatHandle {
+    pub run_id: i64,
+    pub done: oneshot::Receiver<ChatOutcome>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineStatus {
+    pub engine: EngineId,
+    pub detect: Detect,
+    pub models: Vec<ModelOption>,
+    /// No new jobs start (own pause or the whole queue paused).
+    pub paused: bool,
+    pub paused_until: Option<Timestamp>,
+    /// `user` or `limit`.
+    pub pause_reason: Option<PauseReason>,
+    pub running: u32,
+    pub queued: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnginesStatus {
+    pub engines: Vec<EngineStatus>,
+    pub paused_all: bool,
+    /// Runs queued since local midnight (decision 111).
+    pub runs_today: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobDetail {
+    /// The row, with `contextFiles`.
+    pub run: AiRun,
+    /// Secrets masked in the context (from the files list, so it survives a restart).
+    pub masked_secrets: i64,
+    /// Findings dropped by validation; `None` after a restart (not stored).
+    pub dropped_findings: Option<i64>,
+    /// Live log ring, empty after a restart (decision 125).
+    pub log: Vec<String>,
+}
+
+// ---- internals ----
+
+#[derive(Default)]
+struct RunLog {
+    lines: VecDeque<String>,
+    masked: i64,
+    dropped: Option<i64>,
+    window: Option<Instant>,
+    in_window: u32,
+}
+
+impl RunLog {
+    /// Adds a line; returns whether an SSE event may go out (10 per second).
+    fn push(&mut self, line: String) -> bool {
+        if self.lines.len() >= LOG_RING_LINES {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(line);
+        let now = Instant::now();
+        if self
+            .window
+            .is_none_or(|w| now.duration_since(w) >= Duration::from_secs(1))
+        {
+            self.window = Some(now);
+            self.in_window = 0;
+        }
+        if self.in_window < LOG_EVENTS_PER_SECOND {
+            self.in_window += 1;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+struct ChatEntry {
+    spec: ChatJobSpec,
+    done: Option<oneshot::Sender<ChatOutcome>>,
+}
+
+struct AiBanner {
+    kind: BannerKind,
+    engine: EngineId,
+    message: String,
+}
+
+#[derive(Default)]
+struct State {
+    queue: Queue,
+    pauses: Pauses,
+    tokens: HashMap<i64, CancellationToken>,
+    chats: HashMap<i64, ChatEntry>,
+    logs: HashMap<i64, RunLog>,
+    log_order: VecDeque<i64>,
+    banners: Vec<AiBanner>,
+}
+
+impl State {
+    fn log_mut(&mut self, id: i64) -> &mut RunLog {
+        if !self.logs.contains_key(&id) {
+            self.log_order.push_back(id);
+            while self.log_order.len() > LOG_RUNS_KEPT {
+                if let Some(old) = self.log_order.pop_front() {
+                    self.logs.remove(&old);
+                }
+            }
+            self.logs.insert(id, RunLog::default());
+        }
+        self.logs.entry(id).or_default()
+    }
+}
+
+/// How the pipeline of one run ended, before it is written to the row.
+enum Outcome {
+    Done {
+        usage: RunUsage,
+        session_id: Option<String>,
+        summary: Option<String>,
+        chat: Option<ChatOutcome>,
+    },
+    Failed(Failure),
+    Cancelled,
+    /// The job went back to the queue on the other engine.
+    HandedOver,
+}
+
+struct Failure {
+    kind: ErrorKind,
+    message: String,
+    usage: RunUsage,
+    session_id: Option<String>,
+    resets_at: Option<Timestamp>,
+}
+
+impl Failure {
+    fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            usage: RunUsage::default(),
+            session_id: None,
+            resets_at: None,
+        }
+    }
+}
+
+/// End of one engine stream.
+enum StreamEnd {
+    Result {
+        output: Option<serde_json::Value>,
+        text: String,
+        session_id: Option<String>,
+        usage: Option<Usage>,
+        cost_usd: Option<f64>,
+    },
+    Error {
+        kind: prr_ai::ErrorKind,
+        message: String,
+        resets_at: Option<Timestamp>,
+    },
+}
+
+fn core_kind(k: prr_ai::ErrorKind) -> ErrorKind {
+    match k {
+        prr_ai::ErrorKind::Limit => ErrorKind::Limit,
+        prr_ai::ErrorKind::Auth => ErrorKind::Auth,
+        prr_ai::ErrorKind::Missing => ErrorKind::Missing,
+        prr_ai::ErrorKind::Timeout => ErrorKind::Timeout,
+        prr_ai::ErrorKind::InvalidOutput => ErrorKind::InvalidOutput,
+        prr_ai::ErrorKind::Process => ErrorKind::Process,
+        prr_ai::ErrorKind::Cancelled => ErrorKind::Cancelled,
+        prr_ai::ErrorKind::Restarted => ErrorKind::Restarted,
+    }
+}
+
+fn engine_label(e: EngineId) -> &'static str {
+    match e {
+        EngineId::ClaudeCode => "Claude Code",
+        EngineId::Codex => "Codex",
+    }
+}
+
+fn other_engine(e: EngineId) -> EngineId {
+    match e {
+        EngineId::ClaudeCode => EngineId::Codex,
+        EngineId::Codex => EngineId::ClaudeCode,
+    }
+}
+
+fn default_model(ai: &AiSettings, e: EngineId) -> Option<String> {
+    match e {
+        EngineId::ClaudeCode => ai.models.claude_code.clone(),
+        EngineId::Codex => ai.models.codex.clone(),
+    }
+}
+
+fn run_usage(u: Option<&Usage>, cost: Option<f64>) -> RunUsage {
+    RunUsage {
+        input_tokens: u.and_then(|u| u.input),
+        output_tokens: u.and_then(|u| u.output),
+        cache_read_tokens: u.and_then(|u| u.cache_read),
+        cache_write_tokens: u.and_then(|u| u.cache_write),
+        cost_usd: cost,
+    }
+}
+
+fn add_opt(a: &mut Option<i64>, b: Option<i64>) {
+    if let Some(b) = b {
+        *a = Some(a.unwrap_or(0) + b);
+    }
+}
+
+/// Adds the token counts of a second call (the schema retry) to the first.
+fn add_usage(total: &mut RunUsage, more: &RunUsage) {
+    add_opt(&mut total.input_tokens, more.input_tokens);
+    add_opt(&mut total.output_tokens, more.output_tokens);
+    add_opt(&mut total.cache_read_tokens, more.cache_read_tokens);
+    add_opt(&mut total.cache_write_tokens, more.cache_write_tokens);
+    // Claude's cost on a resumed session is the conversation total: keep the latest.
+    if more.cost_usd.is_some() {
+        total.cost_usd = more.cost_usd;
+    }
+}
+
+/// One redacted line for the run row: secrets masked, first line, cut.
+fn one_line(text: &str) -> String {
+    let (masked, _) = secrets::mask(text);
+    let line = masked
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("")
+        .to_owned();
+    line.chars().take(ERROR_LINE_MAX).collect()
+}
+
+fn clip(text: &str) -> String {
+    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let cut: String = line.chars().take(200).collect();
+    if cut.len() < line.len() {
+        format!("{cut}...")
+    } else {
+        cut
+    }
+}
+
+/// What the validator needs from the context builder's file facts.
+fn pr_files(report: &ContextPrFiles) -> PrFiles {
+    // Unknown line counts (file skipped or not fetched) must not turn a finding into a file finding.
+    const UNKNOWN: i64 = i64::MAX;
+    let ranges = |v: &[(u32, u32)]| -> Vec<(i64, i64)> {
+        v.iter()
+            .map(|&(s, e)| (i64::from(s), i64::from(e)))
+            .collect()
+    };
+    let files = report
+        .0
+        .iter()
+        .map(|(path, f)| {
+            let status = match f.status {
+                FileStatus::Added => validate::FileStatus::Added,
+                FileStatus::Removed => validate::FileStatus::Deleted,
+                _ => validate::FileStatus::Modified,
+            };
+            let head_lines = match (f.head_lines, status) {
+                (Some(n), _) => i64::from(n),
+                (None, validate::FileStatus::Deleted) => 0,
+                (None, _) => UNKNOWN,
+            };
+            let base_lines = match (f.base_lines, status) {
+                (Some(n), _) => i64::from(n),
+                (None, validate::FileStatus::Added) => 0,
+                (None, _) => UNKNOWN,
+            };
+            (
+                path.clone(),
+                PrFile {
+                    status,
+                    head_lines,
+                    base_lines,
+                    right_hunks: ranges(&f.right_hunks),
+                    left_hunks: ranges(&f.left_hunks),
+                },
+            )
+        })
+        .collect();
+    PrFiles { files }
+}
+
+fn new_findings(run: &AiRun, v: &validate::Validated, now: Timestamp) -> Vec<NewFinding> {
+    use prr_ai::schema::{RawCategory, RawSeverity, RawSide};
+    v.findings
+        .iter()
+        .map(|f| NewFinding {
+            run_id: run.id,
+            pr_key: run.pr_key.clone(),
+            path: f.finding.path.clone(),
+            side: match f.finding.side {
+                RawSide::Right => DiffSide::Right,
+                RawSide::Left => DiffSide::Left,
+            },
+            anchor: match f.anchor {
+                validate::Anchor::Line => Anchor::Line,
+                validate::Anchor::File => Anchor::File,
+            },
+            start_line: f.start_line,
+            end_line: f.end_line,
+            severity: match f.finding.severity {
+                RawSeverity::High => Severity::High,
+                RawSeverity::Medium => Severity::Medium,
+                RawSeverity::Low => Severity::Low,
+            },
+            category: match f.finding.category {
+                RawCategory::Security => Category::Security,
+                RawCategory::Correctness => Category::Correctness,
+                RawCategory::Concurrency => Category::Concurrency,
+                RawCategory::Performance => Category::Performance,
+                RawCategory::ErrorHandling => Category::ErrorHandling,
+                RawCategory::Tests => Category::Tests,
+                RawCategory::Maintainability => Category::Maintainability,
+                RawCategory::Docs => Category::Docs,
+            },
+            title: f.finding.title.clone(),
+            body: f.finding.body.clone(),
+            evidence: f.finding.evidence.clone(),
+            confidence: f.finding.confidence.clamp(0.0, 1.0),
+            in_diff: f.in_diff,
+            now,
+        })
+        .collect()
+}
+
+fn make_engines() -> HashMap<EngineId, Arc<dyn Engine>> {
+    let mut m: HashMap<EngineId, Arc<dyn Engine>> = HashMap::new();
+    m.insert(EngineId::ClaudeCode, Arc::new(ClaudeEngine::new()));
+    m.insert(EngineId::Codex, Arc::new(CodexEngine::new()));
+    m
+}
+
+// ---- AiCtx ----
+
+/// The AI job service. Lives in `AppState::ai`.
+pub struct AiCtx {
+    db: Db,
+    runs_root: PathBuf,
+    loader: Arc<dyn PrLoader>,
+    events: EventSink,
+    engines: Mutex<HashMap<EngineId, Arc<dyn Engine>>>,
+    state: Mutex<State>,
+}
+
+impl AiCtx {
+    /// `cache_dir` is the user cache dir; runs live under `<cache>/prr/ai/runs`.
+    pub fn new(
+        db: Db,
+        cache_dir: &Path,
+        loader: Arc<dyn PrLoader>,
+        events: EventSink,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            db,
+            runs_root: context::runs_root(cache_dir),
+            loader,
+            events,
+            engines: Mutex::new(make_engines()),
+            state: Mutex::new(State::default()),
+        })
+    }
+
+    /// Call once at server start: queued and running rows from the last run become
+    /// `cancelled` with `error_kind = restarted` (decision 124). Returns how many.
+    pub async fn start(&self) -> Result<usize, AiError> {
+        self.db
+            .sweep_restarted_runs(Timestamp::now())
+            .await
+            .map_err(internal)
+    }
+
+    /// `<cache>/prr/ai/runs`, for callers that build a chat context.
+    pub fn runs_root(&self) -> &Path {
+        &self.runs_root
+    }
+
+    /// Emits a server event.
+    pub fn emit(&self, ev: ServerEvent) {
+        (self.events)(ev);
+    }
+
+    /// AI banners that are active now (kind and message), for a client that connects late.
+    pub fn banners(&self) -> Vec<(BannerKind, String)> {
+        self.st()
+            .banners
+            .iter()
+            .map(|b| (b.kind, b.message.clone()))
+            .collect()
+    }
+
+    fn st(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn engine(&self, id: EngineId) -> Arc<dyn Engine> {
+        let g = self.engines.lock().unwrap_or_else(PoisonError::into_inner);
+        g.get(&id).cloned().unwrap_or_else(|| {
+            // `make_engines` fills both ids; this is unreachable.
+            Arc::new(ClaudeEngine::new())
+        })
+    }
+
+    async fn settings(&self) -> AiSettings {
+        Settings::load(&self.db)
+            .await
+            .map(|s| s.ai)
+            .unwrap_or_default()
+    }
+
+    // ---- log and events ----
+
+    fn log(&self, run_id: i64, line: impl Into<String>) {
+        let line = line.into();
+        let emit = self.st().log_mut(run_id).push(line.clone());
+        if emit {
+            self.emit(ServerEvent::AiJobLog { id: run_id, line });
+        }
+    }
+
+    async fn emit_job(&self, run_id: i64) {
+        if let Ok(Some(run)) = self.db.get_run(run_id).await {
+            self.emit(ServerEvent::AiJob {
+                job: Box::new(AiJobSummary::from(&run)),
+            });
+        }
+    }
+
+    // ---- banners ----
+
+    fn set_banner(&self, kind: BannerKind, engine: EngineId, message: String) {
+        let changed = {
+            let mut s = self.st();
+            match s
+                .banners
+                .iter_mut()
+                .find(|b| b.kind == kind && b.engine == engine)
+            {
+                Some(b) if b.message == message => false,
+                Some(b) => {
+                    b.message.clone_from(&message);
+                    true
+                }
+                None => {
+                    s.banners.push(AiBanner {
+                        kind,
+                        engine,
+                        message: message.clone(),
+                    });
+                    true
+                }
+            }
+        };
+        if changed {
+            self.emit(ServerEvent::Banner {
+                kind,
+                message,
+                url: None,
+            });
+        }
+    }
+
+    fn clear_banner(&self, kind: BannerKind, engine: EngineId) {
+        let next = {
+            let mut s = self.st();
+            let before = s.banners.len();
+            s.banners
+                .retain(|b| !(b.kind == kind && b.engine == engine));
+            if s.banners.len() == before {
+                return;
+            }
+            s.banners.last().map(|b| (b.kind, b.message.clone()))
+        };
+        match next {
+            Some((kind, message)) => self.emit(ServerEvent::Banner {
+                kind,
+                message,
+                url: None,
+            }),
+            None => self.emit(ServerEvent::BannerCleared),
+        }
+    }
+
+    // ---- scheduling ----
+
+    /// Starts whatever may start now, in the background.
+    fn kick(self: &Arc<Self>) {
+        let ai = self.clone();
+        tokio::spawn(async move { ai.schedule().await });
+    }
+
+    async fn schedule(self: &Arc<Self>) {
+        let cap = self.settings().await.max_concurrent.max(1) as usize;
+        let now = Timestamp::now();
+        let (started, expired) = {
+            let mut s = self.st();
+            let State {
+                queue,
+                pauses,
+                tokens,
+                ..
+            } = &mut *s;
+            let expired = pauses.expire(now);
+            let started: Vec<(Entry, CancellationToken)> = queue
+                .start_ready(cap, |e| pauses.is_paused(e, now))
+                .into_iter()
+                .map(|e| {
+                    let t = CancellationToken::new();
+                    tokens.insert(e.run_id, t.clone());
+                    (e, t)
+                })
+                .collect();
+            (started, expired)
+        };
+        for (engine, reason) in &expired {
+            if *reason == PauseReason::Limit {
+                self.clear_banner(BannerKind::AiLimit, *engine);
+            }
+        }
+        if !expired.is_empty() || !started.is_empty() {
+            self.emit(ServerEvent::AiEngines);
+        }
+        for (entry, token) in started {
+            let ai = self.clone();
+            tokio::spawn(async move { ai.execute(entry, token).await });
+        }
+    }
+
+    // ---- API: start, cancel, retry, pause ----
+
+    /// Queues one review per PR (spec 8). Per PR: skipped `queued` when a review is
+    /// queued or running at the head, skipped `already-reviewed` when a finished one exists
+    /// and the PR is not in `rerun`, else one `queued` run.
+    pub async fn start_reviews(
+        self: &Arc<Self>,
+        pr_keys: Vec<String>,
+        engine: EngineId,
+        model: Option<String>,
+        origin: Origin,
+        rerun: Vec<String>,
+    ) -> Result<StartResult, AiError> {
+        let mut out = StartResult::default();
+        let mut seen = HashSet::new();
+        for key in pr_keys {
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            let head = match self.loader.load(&key).await {
+                Ok(l) => l.detail.head_sha,
+                Err(e) => {
+                    out.skipped.push(Skipped {
+                        pr_key: key,
+                        reason: SkipReason::LoadFailed,
+                        message: Some(e.to_string()),
+                    });
+                    continue;
+                }
+            };
+            let skip = |reason| Skipped {
+                pr_key: key.clone(),
+                reason,
+                message: None,
+            };
+            if self
+                .db
+                .active_review_exists(&key, &head)
+                .await
+                .map_err(internal)?
+            {
+                out.skipped.push(skip(SkipReason::Queued));
+                continue;
+            }
+            if !rerun.contains(&key)
+                && self
+                    .db
+                    .latest_done_review(&key, &head)
+                    .await
+                    .map_err(internal)?
+                    .is_some()
+            {
+                out.skipped.push(skip(SkipReason::AlreadyReviewed));
+                continue;
+            }
+            let new = NewRun {
+                pr_key: key.clone(),
+                head_sha: head.clone(),
+                engine,
+                model: model.clone(),
+                kind: RunKind::Review,
+                priority: origin.priority(),
+                chat_session_id: None,
+                retry_of: None,
+                handed_over_from: None,
+                now: Timestamp::now(),
+            };
+            match self.db.insert_run(new).await {
+                Ok(run) => {
+                    self.admit(&run);
+                    out.queued.push(QueuedJob {
+                        pr_key: key,
+                        id: run.id,
+                    });
+                }
+                // The unique index lost a race with another start: the same as "queued".
+                Err(e) => {
+                    if self
+                        .db
+                        .active_review_exists(&key, &head)
+                        .await
+                        .map_err(internal)?
+                    {
+                        out.skipped.push(skip(SkipReason::Queued));
+                    } else {
+                        return Err(internal(e));
+                    }
+                }
+            }
+        }
+        if !out.queued.is_empty() {
+            self.emit(ServerEvent::AiEngines);
+            self.kick();
+        }
+        Ok(out)
+    }
+
+    /// Puts a fresh `queued` row in the line and tells the UI.
+    fn admit(&self, run: &AiRun) {
+        self.st().queue.push(run.id, run.engine, run.priority);
+        self.emit(ServerEvent::AiJob {
+            job: Box::new(AiJobSummary::from(run)),
+        });
+    }
+
+    /// Cancels a queued or running job. A running one is killed (process group) and
+    /// becomes `cancelled` when the engine has stopped.
+    pub async fn cancel(self: &Arc<Self>, id: i64) -> Result<(), AiError> {
+        let run = self
+            .db
+            .get_run(id)
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| AiError::NotFound("no such job".into()))?;
+        match run.state {
+            RunState::Queued => {
+                let chat = {
+                    let mut s = self.st();
+                    s.queue.remove(id);
+                    s.chats.remove(&id)
+                };
+                self.db
+                    .set_run_cancelled(
+                        id,
+                        Some(ErrorKind::Cancelled),
+                        Some("cancelled".into()),
+                        Timestamp::now(),
+                    )
+                    .await
+                    .map_err(internal)?;
+                if let Some(ChatEntry { done: Some(tx), .. }) = chat {
+                    let _ = tx.send(ChatOutcome::Cancelled);
+                }
+                self.emit_job(id).await;
+                self.emit(ServerEvent::AiEngines);
+                Ok(())
+            }
+            RunState::Running => {
+                let token = self.st().tokens.get(&id).cloned();
+                match token {
+                    Some(t) => t.cancel(),
+                    None => {
+                        self.db
+                            .set_run_cancelled(
+                                id,
+                                Some(ErrorKind::Cancelled),
+                                Some("cancelled".into()),
+                                Timestamp::now(),
+                            )
+                            .await
+                            .map_err(internal)?;
+                        self.emit_job(id).await;
+                    }
+                }
+                Ok(())
+            }
+            _ => Err(AiError::Invalid("the job has already finished".into())),
+        }
+    }
+
+    /// Retries a failed or cancelled review: a new run with the same PR, engine and
+    /// model, `retry_of` set, at the PR's current head.
+    pub async fn retry(self: &Arc<Self>, id: i64) -> Result<AiRun, AiError> {
+        let old = self
+            .db
+            .get_run(id)
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| AiError::NotFound("no such job".into()))?;
+        if !matches!(old.state, RunState::Failed | RunState::Cancelled) {
+            return Err(AiError::Invalid(
+                "only failed or cancelled jobs can be retried".into(),
+            ));
+        }
+        if old.kind != RunKind::Review {
+            return Err(AiError::Invalid(
+                "a chat turn is retried by sending the message again".into(),
+            ));
+        }
+        let head = match self.loader.load(&old.pr_key).await {
+            Ok(l) => l.detail.head_sha,
+            Err(_) => old.head_sha.clone(),
+        };
+        let new = NewRun {
+            pr_key: old.pr_key.clone(),
+            head_sha: head.clone(),
+            engine: old.engine,
+            model: old.model.clone(),
+            kind: RunKind::Review,
+            priority: old.priority,
+            chat_session_id: None,
+            retry_of: Some(old.id),
+            handed_over_from: None,
+            now: Timestamp::now(),
+        };
+        match self.db.insert_run(new).await {
+            Ok(run) => {
+                self.admit(&run);
+                self.emit(ServerEvent::AiEngines);
+                self.kick();
+                Ok(run)
+            }
+            Err(e) => {
+                if self
+                    .db
+                    .active_review_exists(&old.pr_key, &head)
+                    .await
+                    .map_err(internal)?
+                {
+                    Err(AiError::Invalid(
+                        "a review of this pull request is already queued or running".into(),
+                    ))
+                } else {
+                    Err(internal(e))
+                }
+            }
+        }
+    }
+
+    /// Pauses one engine, or the whole queue with `None`. Running jobs finish.
+    pub fn pause(self: &Arc<Self>, engine: Option<EngineId>) {
+        {
+            let mut s = self.st();
+            match engine {
+                Some(e) => s.pauses.pause(
+                    e,
+                    Pause {
+                        until: None,
+                        reason: PauseReason::User,
+                    },
+                ),
+                None => s.pauses.pause_all(),
+            }
+        }
+        self.emit(ServerEvent::AiEngines);
+    }
+
+    /// Resumes one engine, or everything with `None` (also ends limit pauses).
+    pub fn resume(self: &Arc<Self>, engine: Option<EngineId>) {
+        let engines: Vec<EngineId> = match engine {
+            Some(e) => vec![e],
+            None => vec![EngineId::ClaudeCode, EngineId::Codex],
+        };
+        self.st().pauses.resume(engine);
+        for e in engines {
+            self.clear_banner(BannerKind::AiLimit, e);
+        }
+        self.emit(ServerEvent::AiEngines);
+        self.kick();
+    }
+
+    // ---- API: status and detail ----
+
+    pub async fn engines_status(&self) -> EnginesStatus {
+        let now = Timestamp::now();
+        let mut engines = Vec::new();
+        for id in [EngineId::ClaudeCode, EngineId::Codex] {
+            let engine = self.engine(id);
+            let (detect, models) = (engine.detect().await, engine.models().await);
+            let (paused, pause, running, queued) = {
+                let s = self.st();
+                (
+                    s.pauses.is_paused(id, now),
+                    s.pauses.of(id, now),
+                    s.queue.running_count(id),
+                    s.queue.queued_count(id),
+                )
+            };
+            engines.push(EngineStatus {
+                engine: id,
+                detect,
+                models,
+                paused,
+                paused_until: pause.and_then(|p| p.until),
+                pause_reason: pause.map(|p| p.reason),
+                running: u32::try_from(running).unwrap_or(u32::MAX),
+                queued: u32::try_from(queued).unwrap_or(u32::MAX),
+            });
+        }
+        let runs_today = self.runs_today().await;
+        let paused_all = self.st().pauses.all();
+        EnginesStatus {
+            engines,
+            paused_all,
+            runs_today,
+        }
+    }
+
+    /// Re-detects both engines now (drops the 60 s caches) and clears the
+    /// "engine missing" banner of an engine that works again.
+    pub async fn refresh_engines(&self) -> EnginesStatus {
+        *self.engines.lock().unwrap_or_else(PoisonError::into_inner) = make_engines();
+        let status = self.engines_status().await;
+        for e in &status.engines {
+            if e.detect.installed && e.detect.logged_in {
+                self.clear_banner(BannerKind::AiEngineMissing, e.engine);
+            }
+        }
+        self.emit(ServerEvent::AiEngines);
+        status
+    }
+
+    async fn runs_today(&self) -> i64 {
+        let since = Zoned::now()
+            .start_of_day()
+            .map_or_else(|_| Timestamp::now(), |z| z.timestamp());
+        self.db.count_runs_since(since).await.unwrap_or(0)
+    }
+
+    /// The row, context files, counts and the live log ring. `None` for an unknown id.
+    pub async fn job_detail(&self, id: i64) -> Result<Option<JobDetail>, AiError> {
+        let Some(run) = self.db.get_run(id).await.map_err(internal)? else {
+            return Ok(None);
+        };
+        let (log, masked, dropped) = {
+            let s = self.st();
+            match s.logs.get(&id) {
+                Some(l) => (l.lines.iter().cloned().collect(), l.masked, l.dropped),
+                None => (Vec::new(), 0, None),
+            }
+        };
+        let from_files: i64 = run
+            .context_files
+            .as_ref()
+            .map_or(0, |f| f.iter().map(|c| c.masked).sum());
+        Ok(Some(JobDetail {
+            masked_secrets: masked.max(from_files),
+            dropped_findings: dropped,
+            log,
+            run,
+        }))
+    }
+
+    // ---- API: chat ----
+
+    /// Queues a chat turn at priority 0 and returns at once. The run row is created
+    /// here; when the turn ends the outcome arrives on `ChatHandle::done` and the
+    /// caller stores the message, the engine session id and the cost baseline.
+    /// Text and tool lines stream to the UI as `AiChatDelta` meanwhile.
+    pub async fn enqueue_chat(self: &Arc<Self>, spec: ChatJobSpec) -> Result<ChatHandle, AiError> {
+        let run = self
+            .db
+            .insert_run(NewRun {
+                pr_key: spec.pr_key.clone(),
+                head_sha: spec.head_sha.clone(),
+                engine: spec.engine,
+                model: spec.model.clone(),
+                kind: RunKind::Chat,
+                priority: PRIORITY_CHAT,
+                chat_session_id: Some(spec.chat_session_id),
+                retry_of: None,
+                handed_over_from: None,
+                now: Timestamp::now(),
+            })
+            .await
+            .map_err(internal)?;
+        let (tx, rx) = oneshot::channel();
+        self.st().chats.insert(
+            run.id,
+            ChatEntry {
+                spec,
+                done: Some(tx),
+            },
+        );
+        self.admit(&run);
+        self.emit(ServerEvent::AiEngines);
+        self.kick();
+        Ok(ChatHandle {
+            run_id: run.id,
+            done: rx,
+        })
+    }
+
+    // ---- pipeline ----
+
+    async fn execute(self: Arc<Self>, entry: Entry, token: CancellationToken) {
+        let id = entry.run_id;
+        let run = match self.db.get_run(id).await {
+            Ok(Some(r)) if r.state == RunState::Queued => r,
+            _ => {
+                self.release(id);
+                self.kick();
+                return;
+            }
+        };
+        if !matches!(
+            self.db.set_run_running(id, Timestamp::now()).await,
+            Ok(true)
+        ) {
+            self.release(id);
+            self.kick();
+            return;
+        }
+        self.log(
+            id,
+            format!(
+                "started on {}{}",
+                engine_label(run.engine),
+                run.model
+                    .as_deref()
+                    .map(|m| format!(" ({m})"))
+                    .unwrap_or_default()
+            ),
+        );
+        self.emit_job(id).await;
+        let outcome = match run.kind {
+            RunKind::Review => self.run_review(&run, &token).await,
+            RunKind::Chat => self.run_chat(&run, &token).await,
+        };
+        if run.kind == RunKind::Review {
+            // The context is for this run only (spec 6).
+            let _ = context::delete(&context::run_dir(&self.runs_root, id));
+        }
+        self.finalize(&run, outcome).await;
+    }
+
+    /// Forget a job that is no longer running.
+    fn release(&self, id: i64) {
+        let mut s = self.st();
+        s.queue.finish(id);
+        s.tokens.remove(&id);
+    }
+
+    async fn finalize(self: &Arc<Self>, run: &AiRun, outcome: Outcome) {
+        let id = run.id;
+        let now = Timestamp::now();
+        let chat_tx = if run.kind == RunKind::Chat && !matches!(outcome, Outcome::HandedOver) {
+            self.st().chats.remove(&id).and_then(|c| c.done)
+        } else {
+            None
+        };
+        match outcome {
+            Outcome::Done {
+                usage,
+                session_id,
+                summary,
+                chat,
+            } => {
+                let _ = self
+                    .db
+                    .set_run_done(
+                        id,
+                        RunDone {
+                            usage,
+                            session_id,
+                            summary,
+                            now,
+                        },
+                    )
+                    .await;
+                self.clear_banner(BannerKind::AiEngineMissing, run.engine);
+                if let (Some(tx), Some(c)) = (chat_tx, chat) {
+                    let _ = tx.send(c);
+                }
+                self.log(id, "done");
+            }
+            Outcome::Failed(f) => {
+                if matches!(f.kind, ErrorKind::Auth | ErrorKind::Missing) {
+                    let why = if f.kind == ErrorKind::Missing {
+                        "is not installed"
+                    } else {
+                        "is not logged in"
+                    };
+                    self.set_banner(
+                        BannerKind::AiEngineMissing,
+                        run.engine,
+                        format!("{} {why}", engine_label(run.engine)),
+                    );
+                }
+                let line = one_line(&f.message);
+                self.log(id, format!("failed ({:?}): {line}", f.kind));
+                let _ = self
+                    .db
+                    .set_run_failed(
+                        id,
+                        RunFailure {
+                            kind: f.kind,
+                            error: line.clone(),
+                            usage: f.usage,
+                            session_id: f.session_id,
+                            now,
+                        },
+                    )
+                    .await;
+                if let Some(tx) = chat_tx {
+                    let _ = tx.send(ChatOutcome::Failed {
+                        kind: f.kind,
+                        message: line,
+                    });
+                }
+            }
+            Outcome::Cancelled => {
+                let _ = self
+                    .db
+                    .set_run_cancelled(
+                        id,
+                        Some(ErrorKind::Cancelled),
+                        Some("cancelled".into()),
+                        now,
+                    )
+                    .await;
+                self.log(id, "cancelled");
+                if let Some(tx) = chat_tx {
+                    let _ = tx.send(ChatOutcome::Cancelled);
+                }
+            }
+            Outcome::HandedOver => {}
+        }
+        {
+            // A handed-over job is back in line; anything else is over.
+            let mut s = self.st();
+            s.tokens.remove(&id);
+            if !s.queue.is_queued(id) {
+                s.queue.finish(id);
+            }
+        }
+        self.emit_job(id).await;
+        if run.kind == RunKind::Review {
+            self.emit(ServerEvent::AiFindings {
+                pr_key: run.pr_key.clone(),
+            });
+        }
+        self.emit(ServerEvent::AiEngines);
+        self.kick();
+    }
+
+    /// Runs one engine job and returns how it ended. Logs and streams on the way.
+    async fn stream(
+        &self,
+        run_id: i64,
+        engine: &Arc<dyn Engine>,
+        job: EngineJob,
+        token: &CancellationToken,
+        chat_session: Option<i64>,
+    ) -> StreamEnd {
+        let mut stream = engine.run(job, token.clone());
+        let mut limit_reset: Option<Timestamp> = None;
+        while let Some(ev) = stream.next().await {
+            match ev {
+                EngineEvent::Text { delta } => {
+                    self.log(run_id, format!("text: {}", clip(&delta)));
+                    if let Some(session_id) = chat_session {
+                        self.emit(ServerEvent::AiChatDelta {
+                            session_id,
+                            delta,
+                            tool: None,
+                        });
+                    }
+                }
+                EngineEvent::Tool { name, detail } => {
+                    let line = format!("{name} {detail}");
+                    self.log(run_id, format!("tool: {line}"));
+                    if let Some(session_id) = chat_session {
+                        self.emit(ServerEvent::AiChatDelta {
+                            session_id,
+                            delta: String::new(),
+                            tool: Some(line),
+                        });
+                    }
+                }
+                EngineEvent::Denied { tool, message } => {
+                    self.log(run_id, format!("denied: {tool}: {}", clip(&message)));
+                }
+                EngineEvent::RateInfo {
+                    status,
+                    resets_at,
+                    utilization,
+                } => {
+                    if status != "allowed" {
+                        limit_reset = resets_at.or(limit_reset);
+                    }
+                    self.log(
+                        run_id,
+                        format!(
+                            "rate limit: {status}{}",
+                            utilization
+                                .map(|u| format!(", {:.0}% used", u * 100.0))
+                                .unwrap_or_default()
+                        ),
+                    );
+                }
+                EngineEvent::Result {
+                    output,
+                    text,
+                    session_id,
+                    usage,
+                    cost_usd,
+                } => {
+                    return StreamEnd::Result {
+                        output,
+                        text,
+                        session_id,
+                        usage,
+                        cost_usd,
+                    };
+                }
+                EngineEvent::Error {
+                    kind,
+                    message,
+                    resets_at,
+                    ..
+                } => {
+                    return StreamEnd::Error {
+                        kind,
+                        message,
+                        resets_at: resets_at.or(limit_reset),
+                    };
+                }
+            }
+        }
+        StreamEnd::Error {
+            kind: if token.is_cancelled() {
+                prr_ai::ErrorKind::Cancelled
+            } else {
+                prr_ai::ErrorKind::Process
+            },
+            message: "the engine ended without a result".into(),
+            resets_at: None,
+        }
+    }
+
+    /// An engine error as the pipeline's outcome. A limit may hand the job over.
+    async fn engine_error(
+        self: &Arc<Self>,
+        run: &AiRun,
+        kind: prr_ai::ErrorKind,
+        message: String,
+        resets_at: Option<Timestamp>,
+        usage: RunUsage,
+        session_id: Option<String>,
+    ) -> Outcome {
+        if kind == prr_ai::ErrorKind::Cancelled {
+            return Outcome::Cancelled;
+        }
+        let failure = Failure {
+            kind: core_kind(kind),
+            message,
+            usage,
+            session_id,
+            resets_at,
+        };
+        if failure.kind == ErrorKind::Limit && self.on_limit(run, &failure).await {
+            return Outcome::HandedOver;
+        }
+        Outcome::Failed(failure)
+    }
+
+    /// A usage limit: pause the engine, raise the banner, and hand over when the switch
+    /// is on and the other engine is usable. True when the job was handed over.
+    async fn on_limit(self: &Arc<Self>, run: &AiRun, f: &Failure) -> bool {
+        let engine = run.engine;
+        let now = Timestamp::now();
+        // A reset time that has already passed still pauses for a minute, so the same limit is not hit at once.
+        let until = f.resets_at.map(|u| {
+            if u > now {
+                u
+            } else {
+                Timestamp::from_second(now.as_second() + 60).unwrap_or(now)
+            }
+        });
+        self.st().pauses.pause(
+            engine,
+            Pause {
+                until,
+                reason: PauseReason::Limit,
+            },
+        );
+        let when = until.map_or_else(
+            || "until you resume it".to_owned(),
+            |u| {
+                format!(
+                    "until {}",
+                    u.to_zoned(jiff::tz::TimeZone::system()).strftime("%H:%M")
+                )
+            },
+        );
+        self.set_banner(
+            BannerKind::AiLimit,
+            engine,
+            format!(
+                "{} reached its usage limit, paused {when}",
+                engine_label(engine)
+            ),
+        );
+        if let Some(u) = until {
+            // At most a day: a far reset time is re-checked then, the pause stays.
+            let secs =
+                (u64::try_from(u.as_second() - now.as_second()).unwrap_or(0) + 1).min(86_400);
+            let ai = self.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(secs)).await;
+                ai.kick();
+            });
+        }
+        self.emit(ServerEvent::AiEngines);
+
+        let settings = self.settings().await;
+        if !settings.hand_over || run.kind != RunKind::Review {
+            return false;
+        }
+        let other = other_engine(engine);
+        let usable = {
+            let d = self.engine(other).detect().await;
+            d.installed && d.logged_in && !self.st().pauses.is_paused(other, Timestamp::now())
+        };
+        if !usable {
+            self.log(
+                run.id,
+                format!("hand-over: {} is not usable", engine_label(other)),
+            );
+            return false;
+        }
+        let model = default_model(&settings, other);
+        // Queued reviews of the limited engine move too; chat sessions stay on theirs.
+        let queued: Vec<i64> = {
+            let s = self.st();
+            s.queue
+                .queued_of(engine)
+                .into_iter()
+                .filter(|id| !s.chats.contains_key(id))
+                .collect()
+        };
+        if !matches!(
+            self.db
+                .hand_over_run(run.id, other, engine, model.clone())
+                .await,
+            Ok(true)
+        ) {
+            return false;
+        }
+        self.log(
+            run.id,
+            format!(
+                "handed over from {} to {}",
+                engine_label(engine),
+                engine_label(other)
+            ),
+        );
+        {
+            let mut s = self.st();
+            s.queue.finish(run.id);
+            s.queue.push(run.id, other, run.priority);
+        }
+        for id in queued {
+            if matches!(
+                self.db
+                    .hand_over_run(id, other, engine, model.clone())
+                    .await,
+                Ok(true)
+            ) {
+                self.st().queue.retarget(id, other);
+                self.log(
+                    id,
+                    format!(
+                        "handed over from {} to {}",
+                        engine_label(engine),
+                        engine_label(other)
+                    ),
+                );
+                self.emit_job(id).await;
+            }
+        }
+        true
+    }
+
+    // ---- review ----
+
+    async fn run_review(self: &Arc<Self>, run: &AiRun, token: &CancellationToken) -> Outcome {
+        let id = run.id;
+        let settings = self.settings().await;
+        let loaded = match self.loader.load(&run.pr_key).await {
+            Ok(l) => l,
+            Err(e) => {
+                return Outcome::Failed(Failure::new(
+                    ErrorKind::Process,
+                    format!("could not load the pull request: {e}"),
+                ));
+            }
+        };
+        if loaded.detail.head_sha != run.head_sha {
+            return Outcome::Failed(Failure::new(
+                ErrorKind::Process,
+                "the pull request head changed since this job was queued; run it again",
+            ));
+        }
+        let pr = ContextPr::from(&loaded.detail);
+        let rules = settings
+            .rules
+            .get(&repo_key(&pr.pr))
+            .cloned()
+            .unwrap_or_default();
+        self.log(id, "building context");
+        let report =
+            match context::build(loaded.adapter.as_ref(), &self.runs_root, id, &pr, &rules).await {
+                Ok(r) => r,
+                Err(e) => {
+                    return Outcome::Failed(Failure::new(
+                        ErrorKind::Process,
+                        format!("could not build the context: {e:#}"),
+                    ));
+                }
+            };
+        for note in &report.notes {
+            self.log(id, note.clone());
+        }
+        self.log(
+            id,
+            format!(
+                "context: {} files, {} secret(s) masked, {} forge call(s)",
+                report.files.len(),
+                report.masked_total,
+                report.forge_calls
+            ),
+        );
+        self.st().log_mut(id).masked = report.masked_total;
+        let _ = self
+            .db
+            .set_run_context_files(id, report.files.clone())
+            .await;
+        if token.is_cancelled() {
+            return Outcome::Cancelled;
+        }
+
+        let (title, author, description) = (
+            secrets::mask(&pr.title).0,
+            secrets::mask(&pr.author).0,
+            secrets::mask(&pr.body).0,
+        );
+        let prompt = review_prompt(&PromptMeta {
+            title,
+            author,
+            base_branch: pr.base_ref.clone(),
+            head_branch: pr.head_ref.clone(),
+            description,
+            labels: pr.labels.clone(),
+        });
+        let job = EngineJob {
+            kind: JobKind::Review,
+            workdir: report.ctx_dir.clone(),
+            private_dir: report.private_dir.clone(),
+            prompt,
+            output_schema: Some(review_schema()),
+            model: run.model.clone(),
+            max_turns: settings.limits.review_turns,
+            timeout: Duration::from_secs(u64::from(settings.limits.review_minutes) * 60),
+            strict_mcp: settings.claude_strict_mcp,
+            resume_session: None,
+        };
+        let engine = self.engine(run.engine);
+        let mut usage = RunUsage::default();
+        let mut session: Option<String> = None;
+        let mut retried = false;
+        let mut next = job.clone();
+        let output = loop {
+            match self.stream(id, &engine, next.clone(), token, None).await {
+                StreamEnd::Error {
+                    kind,
+                    message,
+                    resets_at,
+                } => {
+                    return self
+                        .engine_error(run, kind, message, resets_at, usage, session)
+                        .await;
+                }
+                StreamEnd::Result {
+                    output,
+                    session_id,
+                    usage: u,
+                    cost_usd,
+                    ..
+                } => {
+                    add_usage(&mut usage, &run_usage(u.as_ref(), cost_usd));
+                    session = session_id.or(session);
+                    let parsed = match output {
+                        Some(v) => {
+                            serde_json::from_value::<ReviewOutput>(v).map_err(|e| e.to_string())
+                        }
+                        None => Err("no structured output".to_owned()),
+                    };
+                    match parsed {
+                        Ok(o) => break o,
+                        Err(err) => {
+                            if retried || session.is_none() {
+                                return Outcome::Failed(Failure {
+                                    kind: ErrorKind::InvalidOutput,
+                                    message: format!("output did not match the schema: {err}"),
+                                    usage,
+                                    session_id: session,
+                                    resets_at: None,
+                                });
+                            }
+                            retried = true;
+                            self.log(id, format!("invalid output ({err}); asking once to fix it"));
+                            next = EngineJob {
+                                prompt: fix_json_message(&err),
+                                resume_session: session.clone(),
+                                ..job.clone()
+                            };
+                        }
+                    }
+                }
+            }
+        };
+        if token.is_cancelled() {
+            return Outcome::Cancelled;
+        }
+
+        let validated = validate::validate(output, &pr_files(&report.pr_files));
+        let dropped =
+            validated.dropped_unrelated + validated.dropped_unknown_path + validated.capped;
+        self.st().log_mut(id).dropped = Some(i64::try_from(dropped).unwrap_or(i64::MAX));
+        self.log(
+            id,
+            format!(
+                "{} finding(s) kept; dropped {} unrelated, {} unknown path, {} over the cap",
+                validated.findings.len(),
+                validated.dropped_unrelated,
+                validated.dropped_unknown_path,
+                validated.capped
+            ),
+        );
+        let findings = new_findings(run, &validated, Timestamp::now());
+        if !findings.is_empty()
+            && let Err(e) = self.db.insert_findings(findings).await
+        {
+            return Outcome::Failed(Failure {
+                kind: ErrorKind::Process,
+                message: format!("could not store the findings: {e}"),
+                usage,
+                session_id: session,
+                resets_at: None,
+            });
+        }
+        Outcome::Done {
+            usage,
+            session_id: session,
+            summary: Some(validated.summary),
+            chat: None,
+        }
+    }
+
+    // ---- chat ----
+
+    async fn run_chat(self: &Arc<Self>, run: &AiRun, token: &CancellationToken) -> Outcome {
+        let id = run.id;
+        let Some(spec) = self.st().chats.get(&id).map(|c| c.spec.clone()) else {
+            return Outcome::Failed(Failure::new(ErrorKind::Process, "the chat turn was lost"));
+        };
+        let settings = self.settings().await;
+        let job = EngineJob {
+            kind: JobKind::Chat,
+            workdir: spec.workdir.clone(),
+            private_dir: spec.private_dir.clone(),
+            prompt: spec.prompt.clone(),
+            output_schema: None,
+            model: spec.model.clone(),
+            max_turns: settings.limits.chat_turns,
+            timeout: Duration::from_secs(u64::from(settings.limits.chat_minutes) * 60),
+            strict_mcp: settings.claude_strict_mcp,
+            resume_session: spec.resume_session.clone(),
+        };
+        let engine = self.engine(run.engine);
+        match self
+            .stream(id, &engine, job, token, Some(spec.chat_session_id))
+            .await
+        {
+            StreamEnd::Error {
+                kind,
+                message,
+                resets_at,
+            } => {
+                self.engine_error(
+                    run,
+                    kind,
+                    message,
+                    resets_at,
+                    RunUsage::default(),
+                    spec.resume_session,
+                )
+                .await
+            }
+            StreamEnd::Result {
+                text,
+                session_id,
+                usage,
+                cost_usd,
+                ..
+            } => {
+                let turn = cost_usd.map(|t| (t - spec.cost_baseline.unwrap_or(0.0)).max(0.0));
+                let usage = run_usage(usage.as_ref(), turn);
+                Outcome::Done {
+                    usage: usage.clone(),
+                    session_id: session_id.clone(),
+                    summary: None,
+                    chat: Some(ChatOutcome::Done {
+                        text,
+                        session_id,
+                        total_cost_usd: cost_usd,
+                        turn_cost_usd: turn,
+                        usage,
+                    }),
+                }
+            }
+        }
+    }
+}

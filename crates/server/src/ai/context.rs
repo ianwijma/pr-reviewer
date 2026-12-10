@@ -176,9 +176,11 @@ pub async fn build(
             continue;
         }
         if fd.too_large {
-            b.notes.push(format!("diff of {} too large for the forge", fd.path));
+            b.notes
+                .push(format!("diff of {} too large for the forge", fd.path));
         } else if fd.truncated {
-            b.notes.push(format!("diff of {} was cut by the forge", fd.path));
+            b.notes
+                .push(format!("diff of {} was cut by the forge", fd.path));
         }
         if let Some(p) = &fd.patch {
             diff.push_str(&diff_header(&fd));
@@ -257,7 +259,8 @@ impl Builder {
         let got = match adapter.get_file(pr, sha, fetch_path).await {
             Ok(g) => g,
             Err(e) => {
-                self.notes.push(format!("could not read {side} of {path}: {e}"));
+                self.notes
+                    .push(format!("could not read {side} of {path}: {e}"));
                 return None;
             }
         };
@@ -269,7 +272,8 @@ impl Builder {
             } else {
                 "missing"
             };
-            self.notes.push(format!("no {side} version of {path}: {why}"));
+            self.notes
+                .push(format!("no {side} version of {path}: {why}"));
             return None;
         };
         let lines = text.lines().count() as u32;
@@ -351,15 +355,17 @@ impl Builder {
             return Ok(());
         }
         if !is_safe_rel(path) {
-            self.notes
-                .push(format!("rules path {path:?} is not a relative path inside the repo"));
+            self.notes.push(format!(
+                "rules path {path:?} is not a relative path inside the repo"
+            ));
             return Ok(());
         }
         self.calls += 1;
         let got = match adapter.get_file(&pr.pr, &pr.base_sha, path).await {
             Ok(g) => g,
             Err(e) => {
-                self.notes.push(format!("could not read rules file {path}: {e}"));
+                self.notes
+                    .push(format!("could not read rules file {path}: {e}"));
                 return Ok(());
             }
         };
@@ -445,13 +451,18 @@ fn is_safe_rel(path: &str) -> bool {
 fn is_ai_config(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or("");
     matches!(name, "CLAUDE.md" | "AGENTS.md" | ".mcp.json")
-        || path.split('/').any(|part| matches!(part, ".claude" | ".codex"))
+        || path
+            .split('/')
+            .any(|part| matches!(part, ".claude" | ".codex"))
 }
 
 #[cfg(unix)]
 fn make_dir(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(path)
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
 }
 
 #[cfg(not(unix))]
@@ -617,7 +628,10 @@ mod tests {
             None
         }
         async fn get_file(&self, _pr: &PrRef, sha: &str, path: &str) -> ForgeResult<FileContent> {
-            self.calls.lock().unwrap().push(format!("get_file {sha} {path}"));
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("get_file {sha} {path}"));
             let text = self
                 .contents
                 .iter()
@@ -638,7 +652,10 @@ mod tests {
             _base: &str,
             path: &str,
         ) -> ForgeResult<FileDiff> {
-            self.calls.lock().unwrap().push(format!("file_patch {path}"));
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("file_patch {path}"));
             let patch = self
                 .lazy_patches
                 .iter()
@@ -667,7 +684,11 @@ mod tests {
             files: vec![
                 fd("src/a.rs", FileStatus::Modified, Some(PATCH)),
                 fd("new.txt", FileStatus::Added, Some("@@ -0,0 +1,1 @@\n+x\n")),
-                fd("gone.txt", FileStatus::Removed, Some("@@ -1,1 +0,0 @@\n-y\n")),
+                fd(
+                    "gone.txt",
+                    FileStatus::Removed,
+                    Some("@@ -1,1 +0,0 @@\n-y\n"),
+                ),
             ],
             ..Default::default()
         }
@@ -689,7 +710,9 @@ mod tests {
         assert!(!r.ctx_dir.join("rules.md").exists());
 
         let diff = read(&r, "pr/diff.patch");
-        assert!(diff.contains("diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,2 +1,3 @@"));
+        assert!(diff.contains(
+            "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,2 +1,3 @@"
+        ));
         assert!(diff.contains("--- /dev/null\n+++ b/new.txt"));
         assert!(diff.contains("--- a/gone.txt\n+++ /dev/null"));
 
@@ -702,8 +725,15 @@ mod tests {
         let paths: Vec<&str> = r.files.iter().map(|f| f.path.as_str()).collect();
         assert!(paths.contains(&"files/head/src/a.rs"));
         assert!(paths.contains(&"pr/meta.json") && paths.contains(&"pr/diff.patch"));
-        let head = r.files.iter().find(|f| f.path == "files/head/src/a.rs").unwrap();
-        assert_eq!((head.bytes, head.side.as_str(), head.masked), (6, "head", 0));
+        let head = r
+            .files
+            .iter()
+            .find(|f| f.path == "files/head/src/a.rs")
+            .unwrap();
+        assert_eq!(
+            (head.bytes, head.side.as_str(), head.masked),
+            (6, "head", 0)
+        );
         assert_eq!(r.masked_total, 0);
 
         let a = &r.pr_files.0["src/a.rs"];
@@ -741,7 +771,13 @@ mod tests {
         assert!(!run.join("ctx/evil.txt").exists());
         assert!(!Path::new("/abs.txt").exists());
         assert!(r.files.iter().all(|f| !f.path.starts_with("files/")));
-        assert!(r.notes.iter().filter(|n| n.starts_with("skipped head of")).count() >= evil.len());
+        assert!(
+            r.notes
+                .iter()
+                .filter(|n| n.starts_with("skipped head of"))
+                .count()
+                >= evil.len()
+        );
     }
 
     #[test]
@@ -770,7 +806,8 @@ mod tests {
 
     #[tokio::test]
     async fn symlink_binary_and_noise_are_skipped() {
-        let link_patch = "new file mode 120000\n--- /dev/null\n+++ b/link\n@@ -0,0 +1 @@\n+target\n";
+        let link_patch =
+            "new file mode 120000\n--- /dev/null\n+++ b/link\n@@ -0,0 +1 @@\n+target\n";
         let mut bin = fd("img.png", FileStatus::Added, None);
         bin.binary = true;
         let mut lock = fd("Cargo.lock", FileStatus::Modified, Some(PATCH));
@@ -789,34 +826,60 @@ mod tests {
         let (_tmp, r) = run(&fake, &AiRepoRules::default()).await;
         for p in ["link", "img.png", "Cargo.lock"] {
             assert!(!r.ctx_dir.join("files/head").join(p).exists(), "{p}");
-            assert!(r.notes.iter().any(|n| n.starts_with(&format!("skipped {p}:"))), "{p}");
+            assert!(
+                r.notes
+                    .iter()
+                    .any(|n| n.starts_with(&format!("skipped {p}:"))),
+                "{p}"
+            );
         }
         assert!(r.ctx_dir.join("files/head/ok.txt").is_file());
         assert!(!read(&r, "pr/diff.patch").contains("Cargo.lock"));
         assert!(!read(&r, "pr/diff.patch").contains("120000"));
         let calls = fake.calls.lock().unwrap();
-        assert!(!calls.iter().any(|c| c.contains("link") || c.contains("Cargo.lock")));
+        assert!(
+            !calls
+                .iter()
+                .any(|c| c.contains("link") || c.contains("Cargo.lock"))
+        );
     }
 
     #[tokio::test]
     async fn ai_config_files_are_written_and_listed() {
-        let paths = ["CLAUDE.md", "deep/AGENTS.md", ".mcp.json", ".claude/x.md", "a/.codex/c.toml"];
+        let paths = [
+            "CLAUDE.md",
+            "deep/AGENTS.md",
+            ".mcp.json",
+            ".claude/x.md",
+            "a/.codex/c.toml",
+        ];
         let mut fake = Fake::default();
         for p in paths {
-            fake.files.push(fd(p, FileStatus::Added, Some("@@ -0,0 +1 @@\n+z\n")));
+            fake.files
+                .push(fd(p, FileStatus::Added, Some("@@ -0,0 +1 @@\n+z\n")));
             fake = fake.put("aaaa", p, "z\n");
         }
-        fake.files.push(fd("docs/CLAUDE.md.bak", FileStatus::Added, Some("@@ -0,0 +1 @@\n+z\n")));
+        fake.files.push(fd(
+            "docs/CLAUDE.md.bak",
+            FileStatus::Added,
+            Some("@@ -0,0 +1 @@\n+z\n"),
+        ));
         let fake = fake.put("aaaa", "docs/CLAUDE.md.bak", "z\n");
         let (_tmp, r) = run(&fake, &AiRepoRules::default()).await;
         for p in paths {
             assert!(r.ctx_dir.join("files/head").join(p).is_file(), "{p}");
             assert!(
-                r.notes.iter().any(|n| n.starts_with(&format!("files/head/{p} is an AI config"))),
+                r.notes
+                    .iter()
+                    .any(|n| n.starts_with(&format!("files/head/{p} is an AI config"))),
                 "{p}"
             );
         }
-        assert!(!r.notes.iter().any(|n| n.contains("CLAUDE.md.bak is an AI config")));
+        assert!(
+            !r.notes
+                .iter()
+                .any(|n| n.contains("CLAUDE.md.bak is an AI config"))
+        );
     }
 
     #[tokio::test]
@@ -852,8 +915,18 @@ mod tests {
         };
         let (_t, r) = run(&fake, &on).await;
         assert_eq!(read(&r, "rules.md"), "Be strict.\n");
-        assert!(r.files.iter().any(|f| f.path == "rules.md" && f.side == "rules"));
-        assert!(fake.calls.lock().unwrap().iter().any(|c| c == "get_file bbbb .prr/rules.md"));
+        assert!(
+            r.files
+                .iter()
+                .any(|f| f.path == "rules.md" && f.side == "rules")
+        );
+        assert!(
+            fake.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c == "get_file bbbb .prr/rules.md")
+        );
 
         let off = AiRepoRules {
             enabled: false,
@@ -862,7 +935,14 @@ mod tests {
         let fake2 = Fake::default().put("bbbb", ".prr/rules.md", "x");
         let (_t, r) = run(&fake2, &off).await;
         assert!(!r.ctx_dir.join("rules.md").exists());
-        assert!(!fake2.calls.lock().unwrap().iter().any(|c| c.starts_with("get_file")));
+        assert!(
+            !fake2
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.starts_with("get_file"))
+        );
     }
 
     #[tokio::test]
@@ -873,7 +953,11 @@ mod tests {
         };
         let (_t, r) = run(&Fake::default(), &on).await;
         assert!(!r.ctx_dir.join("rules.md").exists());
-        assert!(r.notes.iter().any(|n| n.contains("RULES.md not found on base branch main")));
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.contains("RULES.md not found on base branch main"))
+        );
 
         let empty = AiRepoRules {
             enabled: true,
@@ -889,7 +973,14 @@ mod tests {
         let fake = Fake::default().put("bbbb", "../up.md", "x");
         let (_t, r) = run(&fake, &bad).await;
         assert!(!r.ctx_dir.join("rules.md").exists());
-        assert!(!fake.calls.lock().unwrap().iter().any(|c| c.starts_with("get_file")));
+        assert!(
+            !fake
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.starts_with("get_file"))
+        );
     }
 
     #[tokio::test]
@@ -912,9 +1003,16 @@ mod tests {
             enabled: true,
             path: "RULES.md".into(),
         };
-        let r = build(&fake, &runs_root(tmp.path()), 1, &pr, &rules).await.unwrap();
+        let r = build(&fake, &runs_root(tmp.path()), 1, &pr, &rules)
+            .await
+            .unwrap();
 
-        for rel in ["pr/diff.patch", "pr/meta.json", "files/head/s.env", "rules.md"] {
+        for rel in [
+            "pr/diff.patch",
+            "pr/meta.json",
+            "files/head/s.env",
+            "rules.md",
+        ] {
             let text = read(&r, rel);
             assert!(!text.contains(&token), "{rel}");
             assert!(!text.contains("MIIEfake"), "{rel}");
@@ -923,11 +1021,19 @@ mod tests {
         let head_out = read(&r, "files/head/s.env");
         assert_eq!(head_out.lines().count(), head.lines().count());
         assert!(serde_json::from_str::<serde_json::Value>(&read(&r, "pr/meta.json")).is_ok());
-        let f = r.files.iter().find(|f| f.path == "files/head/s.env").unwrap();
+        let f = r
+            .files
+            .iter()
+            .find(|f| f.path == "files/head/s.env")
+            .unwrap();
         assert_eq!(f.masked, 2);
         // diff 1, meta 1, head 2, rules 1.
         assert_eq!(r.masked_total, 5);
-        assert!(r.notes.iter().any(|n| n == "masked 2 secret(s) in files/head/s.env"));
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n == "masked 2 secret(s) in files/head/s.env")
+        );
         // Notes never carry the value.
         assert!(r.notes.iter().all(|n| !n.contains(&token)));
     }
@@ -1009,8 +1115,14 @@ mod tests {
             }
         }
         let tmp = tempfile::tempdir().unwrap();
-        let err = build(&Failing, &runs_root(tmp.path()), 1, &ctx_pr(), &AiRepoRules::default())
-            .await;
+        let err = build(
+            &Failing,
+            &runs_root(tmp.path()),
+            1,
+            &ctx_pr(),
+            &AiRepoRules::default(),
+        )
+        .await;
         assert!(err.is_err());
     }
 }

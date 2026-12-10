@@ -1,0 +1,1035 @@
+//! M5 WP8: AI job service against the fake CLIs (`fake-claude`, `fake-codex`) and a
+//! fake forge adapter. Build the fakes first: `cargo build -p prr-testkit`.
+//!
+//! The engines read `PRR_CLAUDE_BIN` / `PRR_CODEX_BIN` from the process env, so the
+//! tests serialize on one lock. The scenario of each engine is baked into a tiny
+//! wrapper script, which lets one test run Claude as `limit` and Codex as `findings`.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use jiff::Timestamp;
+use prr_core::ai::{Anchor, EngineId, ErrorKind, FindingStatus, RunKind, RunState};
+use prr_core::db::Db;
+use prr_core::model::{
+    Author, BannerKind, CiState, FileDiff, FileStatus, Forge, Mergeable, MyState, PrDetail, PrRef,
+    PrState, PrSummary, RateBudget, ReviewDecision, Section, ServerEvent, TokenTestResult,
+    ViewedState,
+};
+use prr_core::settings::{AiSettings, Settings};
+use prr_forge::{
+    Caps, FileContent, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, Viewer,
+};
+use prr_server::ai::jobs::{
+    AiCtx, AiError, ChatJobSpec, ChatOutcome, LoadedPr, Origin, PrLoader, SkipReason,
+};
+use serde_json::{Value, json};
+use tokio::sync::{Mutex as AsyncMutex, MutexGuard};
+
+static LOCK: AsyncMutex<()> = AsyncMutex::const_new(());
+
+const CLAUDE_SESSION: &str = "11111111-1111-4111-8111-111111111111";
+
+fn key(n: u32) -> String {
+    format!("github:github.com/o/r#{n}")
+}
+
+fn head(n: u32) -> String {
+    format!("head-{n}")
+}
+
+// ---- fake forge ----
+
+const PATCH: &str = "@@ -10,3 +10,3 @@\n a\n-b\n+c\n d\n";
+
+/// 250 lines, an AWS key id on line 5.
+fn file_text() -> String {
+    (1..=250)
+        .map(|i| {
+            if i == 5 {
+                "let k = \"AKIAIOSFODNN7EXAMPLE\";\n".to_owned()
+            } else {
+                format!("line {i}\n")
+            }
+        })
+        .collect()
+}
+
+struct FakeAdapter;
+
+#[async_trait]
+impl ForgeAdapter for FakeAdapter {
+    fn forge(&self) -> Forge {
+        Forge::Github
+    }
+    fn caps(&self) -> Caps {
+        Caps::default()
+    }
+    async fn viewer(&self) -> ForgeResult<Viewer> {
+        Err(ForgeError::Offline)
+    }
+    async fn test_token(&self) -> ForgeResult<TokenTestResult> {
+        Err(ForgeError::Offline)
+    }
+    async fn list_repos(&self) -> ForgeResult<Vec<prr_core::model::RepoGroup>> {
+        Ok(vec![])
+    }
+    async fn list_inbox(&self, _q: InboxQuery) -> ForgeResult<InboxPage> {
+        Err(ForgeError::Offline)
+    }
+    async fn get_pr(&self, _pr: &PrRef) -> ForgeResult<PrDetail> {
+        Err(ForgeError::Offline)
+    }
+    async fn list_files(&self, _pr: &PrRef, _head: &str) -> ForgeResult<Vec<FileDiff>> {
+        Ok(vec![FileDiff {
+            path: "src/lib.rs".into(),
+            old_path: None,
+            status: FileStatus::Modified,
+            additions: 1,
+            deletions: 1,
+            patch: Some(PATCH.into()),
+            binary: false,
+            truncated: false,
+            noise: None,
+            is_test: false,
+            viewed: ViewedState::Unviewed,
+            blob_sha: None,
+            lazy: false,
+            too_large: false,
+        }])
+    }
+    async fn compare(
+        &self,
+        _pr: &PrRef,
+        _from: &str,
+        _to: &str,
+    ) -> ForgeResult<(Vec<FileDiff>, String)> {
+        Err(ForgeError::Offline)
+    }
+    async fn set_viewed(
+        &self,
+        _pr: &PrRef,
+        _node: &str,
+        _path: &str,
+        _viewed: bool,
+    ) -> ForgeResult<ViewedState> {
+        Err(ForgeError::Offline)
+    }
+    fn budget(&self) -> Option<RateBudget> {
+        None
+    }
+    async fn get_file(&self, _pr: &PrRef, sha: &str, path: &str) -> ForgeResult<FileContent> {
+        Ok(FileContent {
+            path: path.into(),
+            sha: sha.into(),
+            text: Some(file_text()),
+            binary: false,
+            too_large: false,
+        })
+    }
+}
+
+struct FakeLoader;
+
+#[async_trait]
+impl PrLoader for FakeLoader {
+    async fn load(&self, pr_key: &str) -> Result<LoadedPr, AiError> {
+        let n: u32 = pr_key
+            .rsplit('#')
+            .next()
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| AiError::NotFound("no such pull request".into()))?;
+        if n >= 900 {
+            return Err(AiError::NotFound("no such pull request".into()));
+        }
+        let pr_ref = PrRef {
+            forge: Forge::Github,
+            host: "github.com".into(),
+            owner: "o".into(),
+            repo: "r".into(),
+            number: n,
+        };
+        let now: Timestamp = "2026-12-01T10:00:00Z".parse().unwrap();
+        let summary = PrSummary {
+            pr_key: pr_ref.pr_key(),
+            pr_ref,
+            id: n.to_string(),
+            url: format!("https://github.com/o/r/pull/{n}"),
+            repo: "o/r".into(),
+            title: format!("PR {n}"),
+            author: Author {
+                login: "ann".into(),
+                is_bot: false,
+                avatar_url: None,
+                display_name: None,
+                id: None,
+            },
+            state: PrState::Open,
+            draft: false,
+            created_at: now,
+            updated_at: now,
+            head_sha: head(n),
+            base_sha: "base".into(),
+            additions: 1,
+            deletions: 1,
+            files_count: 1,
+            comments_count: 0,
+            ci_state: CiState::None,
+            review_decision: ReviewDecision::None,
+            my_state: MyState::New,
+            labels: vec![],
+            sections: vec![Section::Watched],
+            local_tags: vec![],
+            done_until_sha: None,
+            snoozed_until: None,
+            snooze_until_update_at: None,
+        };
+        let detail = PrDetail {
+            node_id: n.to_string(),
+            body: "A description.".into(),
+            head_ref: "feature".into(),
+            base_ref: "main".into(),
+            head_sha: head(n),
+            base_sha: "base".into(),
+            mergeable: Mergeable::Unknown,
+            merge_state: "unknown".into(),
+            review_decision: None,
+            reviewers: vec![],
+            commits: vec![],
+            reviews: vec![],
+            comments: vec![],
+            threads: vec![],
+            checks: vec![],
+            linked_issues: vec![],
+            my_last_review_sha: None,
+            changed_files: 1,
+            url: summary.url.clone(),
+            viewer: "me".into(),
+            can_dismiss: false,
+            caps: Caps::default(),
+            task_count: 0,
+            tasks: vec![],
+            local_tags: vec![],
+            summary,
+        };
+        Ok(LoadedPr {
+            adapter: Arc::new(FakeAdapter),
+            detail,
+        })
+    }
+}
+
+// ---- harness ----
+
+/// `target/<profile>/<name>`, found above the test binary.
+fn fake_bin(name: &str) -> PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    exe.ancestors()
+        .skip(1)
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| {
+            panic!("{name} not found above {exe:?}: run `cargo build -p prr-testkit`")
+        })
+}
+
+#[derive(Default)]
+struct Opts {
+    findings_file: Option<PathBuf>,
+    logged_out: bool,
+}
+
+/// A shell wrapper that runs `real` with the scenario (and the recording) baked in.
+fn wrapper(dir: &Path, name: &str, real: &Path, scenario: &str, opts: &Opts) -> PathBuf {
+    let mut env = format!(
+        "PRR_FAKE_AI_SCENARIO='{scenario}' PRR_FAKE_AI_RECORD='{}' PRR_FAKE_AI_CHILD_PID_FILE='{}'",
+        dir.join(format!("{name}.jsonl")).display(),
+        dir.join(format!("{name}.pid")).display(),
+    );
+    if let Some(f) = &opts.findings_file {
+        env.push_str(&format!(" PRR_FAKE_AI_FINDINGS_FILE='{}'", f.display()));
+    }
+    if opts.logged_out {
+        env.push_str(" PRR_FAKE_AI_LOGGED_IN=false");
+    }
+    let path = dir.join(name);
+    std::fs::write(
+        &path,
+        format!("#!/bin/sh\n{env} exec '{}' \"$@\"\n", real.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+struct Hx {
+    ai: Arc<AiCtx>,
+    db: Db,
+    events: Arc<Mutex<Vec<ServerEvent>>>,
+    dir: tempfile::TempDir,
+    _guard: MutexGuard<'static, ()>,
+}
+
+impl Hx {
+    async fn new(claude: &str, codex: &str) -> Hx {
+        Hx::with(claude, codex, Opts::default()).await
+    }
+
+    async fn with(claude: &str, codex: &str, opts: Opts) -> Hx {
+        let guard = LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let c = wrapper(&bin, "claude", &fake_bin("fake-claude"), claude, &opts);
+        let x = wrapper(&bin, "codex", &fake_bin("fake-codex"), codex, &opts);
+        // SAFETY: every test holds LOCK while it touches the env, and the engines
+        // read it only from tasks this test started.
+        unsafe {
+            std::env::set_var("PRR_CLAUDE_BIN", c);
+            std::env::set_var("PRR_CODEX_BIN", x);
+            // Names the child must never see.
+            std::env::set_var("GITHUB_TOKEN", "ghp_ai_jobs_test");
+            std::env::set_var("PRR_GITHUB_TOKEN", "ghp_ai_jobs_test");
+            std::env::set_var("BITBUCKET_TOKEN", "bb_ai_jobs_test");
+        }
+        let db = Db::open_in_memory().await.unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let events = events.clone();
+            Arc::new(move |ev| events.lock().unwrap().push(ev))
+        };
+        let ai = AiCtx::new(
+            db.clone(),
+            &dir.path().join("cache"),
+            Arc::new(FakeLoader),
+            sink,
+        );
+        Hx {
+            ai,
+            db,
+            events,
+            dir,
+            _guard: guard,
+        }
+    }
+
+    async fn settings(&self, f: impl FnOnce(&mut AiSettings)) {
+        let mut ai = Settings::load(&self.db).await.unwrap().ai;
+        f(&mut ai);
+        Settings::set_ai(&self.db, &ai).await.unwrap();
+    }
+
+    async fn start(&self, n: u32, engine: EngineId, origin: Origin) -> i64 {
+        let r = self
+            .ai
+            .start_reviews(vec![key(n)], engine, None, origin, vec![])
+            .await
+            .unwrap();
+        assert!(r.skipped.is_empty(), "skipped: {:?}", r.skipped);
+        r.queued[0].id
+    }
+
+    async fn state(&self, id: i64) -> RunState {
+        self.db.get_run(id).await.unwrap().unwrap().state
+    }
+
+    async fn wait_state(&self, id: i64, want: RunState) {
+        for _ in 0..400 {
+            if self.state(id).await == want {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("run {id} is {:?}, wanted {want:?}", self.state(id).await);
+    }
+
+    /// Settles, then checks the run did not move.
+    async fn stays(&self, id: i64, want: RunState) {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(self.state(id).await, want, "run {id}");
+    }
+
+    async fn cancel_all(&self) {
+        for run in self.db.list_runs(Default::default(), 100, 0).await.unwrap() {
+            if matches!(run.state, RunState::Queued | RunState::Running) {
+                let _ = self.ai.cancel(run.id).await;
+            }
+        }
+        for run in self.db.list_runs(Default::default(), 100, 0).await.unwrap() {
+            if matches!(run.state, RunState::Queued | RunState::Running) {
+                self.wait_state(run.id, RunState::Cancelled).await;
+            }
+        }
+    }
+
+    fn records(&self, engine: &str) -> Vec<Value> {
+        let text =
+            std::fs::read_to_string(self.dir.path().join("bin").join(format!("{engine}.jsonl")))
+                .unwrap_or_default();
+        text.lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    fn events(&self) -> Vec<ServerEvent> {
+        self.events.lock().unwrap().clone()
+    }
+
+    fn run_dir(&self, id: i64) -> PathBuf {
+        self.ai.runs_root().join(id.to_string())
+    }
+
+    async fn running(&self, engine: EngineId) -> u32 {
+        let s = self.ai.engines_status().await;
+        s.engines
+            .iter()
+            .find(|e| e.engine == engine)
+            .unwrap()
+            .running
+    }
+
+    async fn wait_running(&self, engine: EngineId, n: u32) {
+        for _ in 0..400 {
+            if self.running(engine).await == n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{engine:?} never had {n} running");
+    }
+}
+
+fn finding(path: &str, start: Option<i64>, end: Option<i64>, related: &[(i64, i64)]) -> Value {
+    json!({
+        "path": path, "side": "RIGHT", "start_line": start, "end_line": end,
+        "severity": "medium", "category": "correctness",
+        "title": format!("t {path} {start:?}"), "body": "b", "evidence": "e", "confidence": 0.5,
+        "related": related.iter().map(|(s, e)| json!({"start_line": s, "end_line": e})).collect::<Vec<_>>(),
+    })
+}
+
+// ---- tests ----
+
+#[tokio::test]
+async fn caps_and_priority() {
+    let hx = Hx::new("slow", "slow").await;
+    hx.settings(|a| a.max_concurrent = 3).await;
+    let (k1, _k2, k3) = (
+        hx.start(1, EngineId::ClaudeCode, Origin::List).await,
+        hx.start(2, EngineId::ClaudeCode, Origin::List).await,
+        hx.start(3, EngineId::ClaudeCode, Origin::List).await,
+    );
+    // Per-engine cap 2: two Claude jobs run, the third waits.
+    hx.wait_running(EngineId::ClaudeCode, 2).await;
+    hx.stays(k3, RunState::Queued).await;
+    // The third global slot goes to Codex; the next Codex job waits (global cap 3).
+    let c4 = hx.start(4, EngineId::Codex, Origin::List).await;
+    hx.wait_state(c4, RunState::Running).await;
+    let c5 = hx.start(5, EngineId::Codex, Origin::List).await;
+    // A job from the open PR screen is queued after k3 and c5 but ranks above them.
+    let k6 = hx.start(6, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.stays(c5, RunState::Queued).await;
+    assert_eq!(hx.state(k6).await, RunState::Queued);
+    assert_eq!(hx.ai.engines_status().await.engines[0].queued, 2);
+
+    hx.ai.cancel(k1).await.unwrap();
+    hx.wait_state(k1, RunState::Cancelled).await;
+    hx.wait_state(k6, RunState::Running).await;
+    hx.stays(k3, RunState::Queued).await;
+    assert_eq!(hx.state(c5).await, RunState::Queued);
+    hx.cancel_all().await;
+}
+
+#[tokio::test]
+async fn one_active_review_per_head() {
+    let hx = Hx::new("slow", "slow").await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    // Same head again, with and without rerun: skipped as queued.
+    for rerun in [vec![], vec![key(1)]] {
+        let r = hx
+            .ai
+            .start_reviews(vec![key(1)], EngineId::Codex, None, Origin::Pr, rerun)
+            .await
+            .unwrap();
+        assert!(r.queued.is_empty());
+        assert_eq!(r.skipped.len(), 1);
+        assert_eq!(r.skipped[0].reason, SkipReason::Queued);
+    }
+    // Unknown PR: skipped, load failed.
+    let r = hx
+        .ai
+        .start_reviews(vec![key(999)], EngineId::Codex, None, Origin::Pr, vec![])
+        .await
+        .unwrap();
+    assert_eq!(r.skipped[0].reason, SkipReason::LoadFailed);
+    assert_eq!(
+        hx.db
+            .list_runs(Default::default(), 10, 0)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    hx.ai.cancel(id).await.unwrap();
+    hx.wait_state(id, RunState::Cancelled).await;
+}
+
+#[tokio::test]
+async fn skip_already_reviewed_and_rerun() {
+    let hx = Hx::new("findings", "findings").await;
+    let first = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(first, RunState::Done).await;
+
+    let r = hx
+        .ai
+        .start_reviews(
+            vec![key(1), key(2)],
+            EngineId::ClaudeCode,
+            None,
+            Origin::List,
+            vec![],
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.skipped.len(), 1);
+    assert_eq!(r.skipped[0].pr_key, key(1));
+    assert_eq!(r.skipped[0].reason, SkipReason::AlreadyReviewed);
+    assert_eq!(r.queued.len(), 1);
+    assert_eq!(r.queued[0].pr_key, key(2));
+    hx.wait_state(r.queued[0].id, RunState::Done).await;
+
+    // Run again at the same head, after the confirm: an extra done run.
+    let r = hx
+        .ai
+        .start_reviews(
+            vec![key(1)],
+            EngineId::Codex,
+            None,
+            Origin::Pr,
+            vec![key(1)],
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.queued.len(), 1);
+    hx.wait_state(r.queued[0].id, RunState::Done).await;
+    let run = hx.db.get_run(r.queued[0].id).await.unwrap().unwrap();
+    assert_eq!(run.engine, EngineId::Codex);
+    assert_eq!(run.priority, 1);
+    let status = hx.ai.engines_status().await;
+    assert_eq!(status.runs_today, 3);
+}
+
+#[tokio::test]
+async fn findings_summary_usage_and_context_cleanup() {
+    let hx = Hx::new("findings", "findings").await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+
+    let run = hx.db.get_run(id).await.unwrap().unwrap();
+    assert!(run.summary.as_deref().unwrap().starts_with("Fake review"));
+    assert_eq!(run.session_id.as_deref(), Some(CLAUDE_SESSION));
+    assert!(run.usage.cost_usd.is_some());
+    assert!(run.usage.input_tokens.is_some());
+    let files = run.context_files.as_ref().unwrap();
+    assert!(files.iter().any(|f| f.path == "pr/diff.patch"));
+    assert!(files.iter().any(|f| f.path == "files/head/src/lib.rs"));
+
+    let found = hx.db.list_findings(&key(1)).await.unwrap();
+    assert_eq!(found.len(), 3);
+    let line = found.iter().find(|f| f.start_line == Some(10)).unwrap();
+    assert_eq!(
+        (line.end_line, line.anchor, line.in_diff),
+        (Some(12), Anchor::Line, true)
+    );
+    let outside = found.iter().find(|f| f.start_line == Some(200)).unwrap();
+    assert_eq!(
+        (outside.end_line, outside.anchor, outside.in_diff),
+        (Some(201), Anchor::Line, false)
+    );
+    let file = found.iter().find(|f| f.anchor == Anchor::File).unwrap();
+    assert_eq!(
+        (file.start_line, file.end_line, file.in_diff),
+        (None, None, true)
+    );
+    assert!(
+        found
+            .iter()
+            .all(|f| f.status == FindingStatus::Open && f.run_id == id)
+    );
+
+    // The context dir is gone after the run (spec 6).
+    assert!(!hx.run_dir(id).exists());
+    // Masked secrets and the log ring.
+    let detail = hx.ai.job_detail(id).await.unwrap().unwrap();
+    assert!(detail.masked_secrets >= 1, "{}", detail.masked_secrets);
+    assert_eq!(detail.dropped_findings, Some(0));
+    assert!(detail.log.iter().any(|l| l.contains("3 finding(s) kept")));
+    assert!(detail.log.len() <= 500);
+    assert!(hx.ai.job_detail(9999).await.unwrap().is_none());
+
+    let ev = hx.events();
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, ServerEvent::AiFindings { pr_key } if *pr_key == key(1)))
+    );
+    assert!(ev.iter().any(
+        |e| matches!(e, ServerEvent::AiJob { job } if job.id == id && job.state == RunState::Done)
+    ));
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, ServerEvent::AiJobLog { id: i, .. } if *i == id))
+    );
+}
+
+#[tokio::test]
+async fn out_of_diff_kept_or_dropped_and_unknown_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("findings.json");
+    let body = json!({
+        "summary": "custom",
+        "findings": [
+            finding("src/lib.rs", Some(10), Some(11), &[]),
+            // Out of the diff and not related to it: dropped.
+            finding("src/lib.rs", Some(200), Some(201), &[]),
+            // Not a file of the PR: dropped.
+            finding("nope.rs", Some(1), Some(1), &[]),
+            // Out of the diff but related to the changed lines: kept, marked not in diff.
+            finding("src/lib.rs", Some(100), Some(100), &[(10, 12)]),
+            // Lines beyond the file: a file finding.
+            finding("src/lib.rs", Some(900), Some(901), &[]),
+        ],
+    });
+    std::fs::write(&file, body.to_string()).unwrap();
+    let hx = Hx::with(
+        "findings",
+        "findings",
+        Opts {
+            findings_file: Some(file),
+            ..Opts::default()
+        },
+    )
+    .await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+    let found = hx.db.list_findings(&key(1)).await.unwrap();
+    assert_eq!(found.len(), 3);
+    assert!(found.iter().any(|f| f.start_line == Some(10) && f.in_diff));
+    assert!(
+        found
+            .iter()
+            .any(|f| f.start_line == Some(100) && !f.in_diff)
+    );
+    assert!(
+        found
+            .iter()
+            .any(|f| f.anchor == Anchor::File && f.start_line.is_none())
+    );
+    assert!(!found.iter().any(|f| f.start_line == Some(200)));
+    let detail = hx.ai.job_detail(id).await.unwrap().unwrap();
+    assert_eq!(detail.dropped_findings, Some(2));
+    assert!(
+        detail
+            .log
+            .iter()
+            .any(|l| l.contains("1 unrelated, 1 unknown path"))
+    );
+}
+
+#[tokio::test]
+async fn invalid_output_resumes_once() {
+    let hx = Hx::new("invalid-then-fixed", "invalid-twice").await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+    let rec = hx.records("claude");
+    let runs: Vec<&Value> = rec
+        .iter()
+        .filter(|r| r["stdin"].as_str().is_some_and(|s| !s.is_empty()))
+        .collect();
+    assert_eq!(runs.len(), 2);
+    let argv: Vec<&str> = runs[1]["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    assert!(argv.contains(&"--resume"));
+    assert!(
+        runs[1]["stdin"]
+            .as_str()
+            .unwrap()
+            .contains("did not match the schema")
+    );
+    assert_eq!(hx.db.list_findings(&key(1)).await.unwrap().len(), 3);
+
+    // Invalid twice: failed with `invalid_output`, no findings.
+    let id = hx.start(2, EngineId::Codex, Origin::Pr).await;
+    hx.wait_state(id, RunState::Failed).await;
+    let run = hx.db.get_run(id).await.unwrap().unwrap();
+    assert_eq!(run.error_kind, Some(ErrorKind::InvalidOutput));
+    assert!(hx.db.list_findings(&key(2)).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn retry_failed_and_cancelled_only() {
+    let hx = Hx::new("crash", "crash").await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Failed).await;
+    let run = hx.db.get_run(id).await.unwrap().unwrap();
+    assert_eq!(run.error_kind, Some(ErrorKind::Process));
+    assert!(run.error.is_some());
+    assert!(!hx.run_dir(id).exists());
+
+    let again = hx.ai.retry(id).await.unwrap();
+    assert_eq!(again.retry_of, Some(id));
+    assert_eq!(
+        (again.pr_key.as_str(), again.engine, again.kind),
+        (key(1).as_str(), EngineId::ClaudeCode, RunKind::Review)
+    );
+    hx.wait_state(again.id, RunState::Failed).await;
+
+    // Queued or running or done jobs are not retried; unknown ids are not found.
+    hx.ai.pause(None);
+    let q = hx.start(2, EngineId::ClaudeCode, Origin::Pr).await;
+    assert!(matches!(hx.ai.retry(q).await, Err(AiError::Invalid(_))));
+    assert!(matches!(hx.ai.retry(777).await, Err(AiError::NotFound(_))));
+
+    // Cancel a queued job: no process ever started for it.
+    hx.ai.cancel(q).await.unwrap();
+    let run = hx.db.get_run(q).await.unwrap().unwrap();
+    assert_eq!(
+        (run.state, run.error_kind),
+        (RunState::Cancelled, Some(ErrorKind::Cancelled))
+    );
+    assert!(matches!(hx.ai.cancel(q).await, Err(AiError::Invalid(_))));
+    let retried = hx.ai.retry(q).await.unwrap();
+    assert_eq!(retried.retry_of, Some(q));
+    // Still paused: it waits.
+    hx.stays(retried.id, RunState::Queued).await;
+    hx.ai.cancel(retried.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn cancel_kills_the_process_group() {
+    let hx = Hx::new("slow", "slow").await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Running).await;
+    let pid_file = hx.dir.path().join("bin/claude.pid");
+    let mut pid = None;
+    for _ in 0..100 {
+        if let Ok(s) = std::fs::read_to_string(&pid_file)
+            && let Ok(p) = s.trim().parse::<u32>()
+        {
+            pid = Some(p);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let pid = pid.expect("the fake started a child");
+    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    // The context exists while the run is on.
+    assert!(hx.run_dir(id).join("ctx/pr/diff.patch").exists());
+
+    hx.ai.cancel(id).await.unwrap();
+    hx.wait_state(id, RunState::Cancelled).await;
+    for _ in 0..100 {
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        !Path::new(&format!("/proc/{pid}")).exists(),
+        "child {pid} outlived the cancel"
+    );
+    assert!(!hx.run_dir(id).exists());
+    let run = hx.db.get_run(id).await.unwrap().unwrap();
+    assert_eq!(run.error_kind, Some(ErrorKind::Cancelled));
+    assert!(run.finished_at.is_some());
+}
+
+#[tokio::test]
+async fn restart_cancels_queued_and_running() {
+    let hx = Hx::new("ok", "ok").await;
+    let new = |n: u32| prr_core::ai::NewRun {
+        pr_key: key(n),
+        head_sha: head(n),
+        engine: EngineId::ClaudeCode,
+        model: None,
+        kind: RunKind::Review,
+        priority: 1,
+        chat_session_id: None,
+        retry_of: None,
+        handed_over_from: None,
+        now: Timestamp::now(),
+    };
+    let queued = hx.db.insert_run(new(1)).await.unwrap();
+    let running = hx.db.insert_run(new(2)).await.unwrap();
+    hx.db
+        .set_run_running(running.id, Timestamp::now())
+        .await
+        .unwrap();
+    let done = hx.db.insert_run(new(3)).await.unwrap();
+    hx.db
+        .set_run_running(done.id, Timestamp::now())
+        .await
+        .unwrap();
+    hx.db
+        .set_run_done(
+            done.id,
+            prr_core::ai::RunDone {
+                usage: Default::default(),
+                session_id: None,
+                summary: None,
+                now: Timestamp::now(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(hx.ai.start().await.unwrap(), 2);
+    for id in [queued.id, running.id] {
+        let r = hx.db.get_run(id).await.unwrap().unwrap();
+        assert_eq!(r.state, RunState::Cancelled);
+        assert_eq!(r.error_kind, Some(ErrorKind::Restarted));
+        assert_eq!(r.error.as_deref(), Some("prr restarted"));
+    }
+    assert_eq!(hx.state(done.id).await, RunState::Done);
+    // Nothing restarts by itself.
+    hx.stays(queued.id, RunState::Cancelled).await;
+    // Retry works after a restart.
+    let again = hx.ai.retry(queued.id).await.unwrap();
+    assert_eq!(again.retry_of, Some(queued.id));
+    hx.wait_state(again.id, RunState::Failed).await;
+}
+
+#[tokio::test]
+async fn limit_pauses_engine_and_raises_banner() {
+    let hx = Hx::new("limit", "findings").await;
+    hx.settings(|a| a.max_concurrent = 1).await;
+    let k1 = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    let k2 = hx.start(2, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(k1, RunState::Failed).await;
+    let run = hx.db.get_run(k1).await.unwrap().unwrap();
+    assert_eq!(run.error_kind, Some(ErrorKind::Limit));
+
+    let status = hx.ai.engines_status().await;
+    let claude = &status.engines[0];
+    assert!(claude.paused);
+    assert!(claude.paused_until.is_some());
+    assert!(!status.engines[1].paused);
+    assert!(hx.events().iter().any(|e| matches!(
+        e,
+        ServerEvent::Banner {
+            kind: BannerKind::AiLimit,
+            ..
+        }
+    )));
+    assert_eq!(hx.ai.banners().len(), 1);
+    // Hand-over is off: the queued job waits on the paused engine.
+    hx.stays(k2, RunState::Queued).await;
+    assert_eq!(
+        hx.db.get_run(k2).await.unwrap().unwrap().engine,
+        EngineId::ClaudeCode
+    );
+    // The other engine is not paused and still works.
+    let x = hx.start(3, EngineId::Codex, Origin::Pr).await;
+    hx.wait_state(x, RunState::Done).await;
+
+    hx.ai.cancel(k2).await.unwrap();
+    hx.ai.resume(Some(EngineId::ClaudeCode));
+    assert!(hx.ai.banners().is_empty());
+    assert!(
+        hx.events()
+            .iter()
+            .any(|e| matches!(e, ServerEvent::BannerCleared))
+    );
+    assert!(!hx.ai.engines_status().await.engines[0].paused);
+}
+
+#[tokio::test]
+async fn limit_hands_over_when_switched_on() {
+    let hx = Hx::new("limit", "findings").await;
+    hx.settings(|a| {
+        a.max_concurrent = 1;
+        a.hand_over = true;
+        a.models.codex = Some("gpt-6.2-sol".into());
+    })
+    .await;
+    let k1 = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    let k2 = hx.start(2, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(k1, RunState::Done).await;
+    hx.wait_state(k2, RunState::Done).await;
+    for id in [k1, k2] {
+        let r = hx.db.get_run(id).await.unwrap().unwrap();
+        assert_eq!(r.engine, EngineId::Codex, "run {id}");
+        assert_eq!(r.handed_over_from, Some(EngineId::ClaudeCode));
+        assert_eq!(r.model.as_deref(), Some("gpt-6.2-sol"));
+        assert_eq!(r.error_kind, None);
+    }
+    assert!(
+        hx.ai
+            .job_detail(k1)
+            .await
+            .unwrap()
+            .unwrap()
+            .log
+            .iter()
+            .any(|l| l.contains("handed over"))
+    );
+    // Claude stays paused and the banner says so.
+    assert!(hx.ai.engines_status().await.engines[0].paused);
+    assert!(
+        hx.ai
+            .banners()
+            .iter()
+            .any(|(k, _)| *k == BannerKind::AiLimit)
+    );
+    assert_eq!(hx.db.list_findings(&key(1)).await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn logged_out_engine_raises_missing_banner() {
+    let hx = Hx::with(
+        "auth",
+        "ok",
+        Opts {
+            logged_out: true,
+            ..Opts::default()
+        },
+    )
+    .await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Failed).await;
+    let run = hx.db.get_run(id).await.unwrap().unwrap();
+    assert_eq!(run.error_kind, Some(ErrorKind::Auth));
+    assert!(
+        hx.ai
+            .banners()
+            .iter()
+            .any(|(k, _)| *k == BannerKind::AiEngineMissing)
+    );
+    let status = hx.ai.engines_status().await;
+    assert!(status.engines[0].detect.installed && !status.engines[0].detect.logged_in);
+    // Re-detect still logged out: the banner stays.
+    hx.ai.refresh_engines().await;
+    assert!(!hx.ai.banners().is_empty());
+}
+
+#[tokio::test]
+async fn engine_never_sees_forge_tokens() {
+    let hx = Hx::new("findings", "findings").await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+    let rec = hx.records("claude");
+    assert!(!rec.is_empty());
+    for r in &rec {
+        let names: Vec<&str> = r["env_names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_str().unwrap())
+            .collect();
+        for bad in [
+            "GITHUB_TOKEN",
+            "PRR_GITHUB_TOKEN",
+            "BITBUCKET_TOKEN",
+            "CLAUDECODE",
+        ] {
+            assert!(!names.contains(&bad), "{bad} reached the engine");
+        }
+    }
+    // The prompt carries the PR text fenced as untrusted data, and runs in the context dir.
+    let run = rec
+        .iter()
+        .find(|r| r["stdin"].as_str().is_some_and(|s| !s.is_empty()))
+        .unwrap();
+    assert!(run["stdin"].as_str().unwrap().contains("PR_UNTRUSTED_DATA"));
+    assert!(run["cwd"].as_str().unwrap().ends_with(&format!("{id}/ctx")));
+}
+
+#[tokio::test]
+async fn chat_turn_streams_and_reports() {
+    let hx = Hx::new("ok", "ok").await;
+    let work = hx.dir.path().join("chat/ctx");
+    let private = hx.dir.path().join("chat/private");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(&private).unwrap();
+    let session = hx
+        .db
+        .create_chat_session(
+            &key(1),
+            EngineId::ClaudeCode,
+            None,
+            &head(1),
+            Timestamp::now(),
+        )
+        .await
+        .unwrap()
+        .id;
+    let handle = hx
+        .ai
+        .enqueue_chat(ChatJobSpec {
+            pr_key: key(1),
+            head_sha: head(1),
+            engine: EngineId::ClaudeCode,
+            model: None,
+            chat_session_id: session,
+            prompt: "what does this do?".into(),
+            workdir: work.canonicalize().unwrap(),
+            private_dir: private.canonicalize().unwrap(),
+            resume_session: Some("earlier-session".into()),
+            cost_baseline: Some(0.004),
+        })
+        .await
+        .unwrap();
+    let run = hx.db.get_run(handle.run_id).await.unwrap().unwrap();
+    assert_eq!(
+        (run.kind, run.priority, run.chat_session_id),
+        (RunKind::Chat, 0, Some(session))
+    );
+    match handle.done.await.unwrap() {
+        ChatOutcome::Done {
+            text,
+            total_cost_usd,
+            turn_cost_usd,
+            ..
+        } => {
+            assert_eq!(text, "Fake answer from fake-claude.");
+            assert_eq!(total_cost_usd, Some(0.01));
+            assert!((turn_cost_usd.unwrap() - 0.006).abs() < 1e-9);
+        }
+        other => panic!("{other:?}"),
+    }
+    let run = hx.db.get_run(handle.run_id).await.unwrap().unwrap();
+    assert!((run.usage.cost_usd.unwrap() - 0.006).abs() < 1e-9);
+    // The caller owns the chat context: it is still there.
+    assert!(work.exists());
+    let ev = hx.events();
+    assert!(ev.iter().any(|e| matches!(e, ServerEvent::AiChatDelta { session_id: s, tool: None, delta } if *s == session && delta.contains("Fake answer"))));
+    assert!(ev.iter().any(|e| matches!(e, ServerEvent::AiChatDelta { session_id: s, tool: Some(_), .. } if *s == session)));
+    let argv = hx.records("claude");
+    let last = argv.last().unwrap()["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert!(
+        last.windows(2)
+            .any(|w| w[0] == "--resume" && w[1] == "earlier-session")
+    );
+}
+
+#[tokio::test]
+async fn pause_all_keeps_jobs_queued_until_resume() {
+    let hx = Hx::new("findings", "findings").await;
+    hx.ai.pause(None);
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.stays(id, RunState::Queued).await;
+    assert!(hx.ai.engines_status().await.paused_all);
+    hx.ai.resume(None);
+    hx.wait_state(id, RunState::Done).await;
+}

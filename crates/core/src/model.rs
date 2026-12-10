@@ -349,6 +349,10 @@ pub enum BannerKind {
     RateLimited,
     Offline,
     SsoRequired,
+    /// An AI engine is not installed or not logged in (M5).
+    AiEngineMissing,
+    /// An AI engine hit its usage limit and is paused (M5).
+    AiLimit,
 }
 
 /// Server-sent events on `GET /api/events`; `type` is the SSE discriminator.
@@ -377,6 +381,34 @@ pub enum ServerEvent {
     PrChanged {
         key: String,
     },
+    /// An AI job changed state or was queued (M5).
+    AiJob {
+        job: Box<crate::ai::AiJobSummary>,
+    },
+    /// One line of an AI job's log, throttled to 10 per second per job.
+    AiJobLog {
+        #[ts(type = "number")]
+        id: i64,
+        line: String,
+    },
+    /// New findings were stored for this PR; the UI refetches them.
+    AiFindings {
+        #[serde(rename = "prKey")]
+        #[ts(rename = "prKey")]
+        pr_key: String,
+    },
+    /// Streamed chat text, or a tool line when `tool` is set.
+    AiChatDelta {
+        #[serde(rename = "sessionId")]
+        #[ts(rename = "sessionId", type = "number")]
+        session_id: i64,
+        delta: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        tool: Option<String>,
+    },
+    /// Engine state changed (detect, pause, running counts); refetch `/api/ai/engines`.
+    AiEngines,
 }
 
 /// Alias used by the sync layer.

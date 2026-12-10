@@ -94,7 +94,10 @@ impl Scanner {
 }
 
 fn run_len(b: &[u8], from: usize, pred: impl Fn(u8) -> bool) -> usize {
-    b[from.min(b.len())..].iter().take_while(|c| pred(**c)).count()
+    b[from.min(b.len())..]
+        .iter()
+        .take_while(|c| pred(**c))
+        .count()
 }
 
 fn before_ok(b: &[u8], i: usize) -> bool {
@@ -312,7 +315,13 @@ mod tests {
         ["xo", "xb-", "1234567890-abcdefghij"].concat()
     }
     fn hook() -> String {
-        ["https://hooks.", "slack.com/services/", "T0000000/B0000000/", "abcdefghijkl"].concat()
+        [
+            "https://hooks.",
+            "slack.com/services/",
+            "T0000000/B0000000/",
+            "abcdefghijkl",
+        ]
+        .concat()
     }
     fn aws_secret() -> String {
         "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".to_owned()
@@ -368,7 +377,13 @@ mod tests {
     fn masks_key_block_and_keeps_line_count() {
         let text = format!("before\n{}after\n", pem());
         let (out, hits) = mask(&text);
-        assert_eq!(hits, vec![Hit { kind: PRIVATE_KEY, line: 2 }]);
+        assert_eq!(
+            hits,
+            vec![Hit {
+                kind: PRIVATE_KEY,
+                line: 2
+            }]
+        );
         assert_eq!(out.lines().count(), text.lines().count());
         assert!(!out.contains("MIIEfake"));
         assert!(out.starts_with("before\n"));
@@ -419,8 +434,16 @@ mod tests {
         assert_eq!(
             hits,
             vec![
-                AddedHit { path: "a.env".into(), line: 2, kind: GITHUB_TOKEN },
-                AddedHit { path: "k.pem".into(), line: 1, kind: PRIVATE_KEY },
+                AddedHit {
+                    path: "a.env".into(),
+                    line: 2,
+                    kind: GITHUB_TOKEN
+                },
+                AddedHit {
+                    path: "k.pem".into(),
+                    line: 1,
+                    kind: PRIVATE_KEY
+                },
             ]
         );
     }

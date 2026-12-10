@@ -216,6 +216,65 @@ pub struct AiRun {
     pub context_files: Option<Vec<ContextFile>>,
 }
 
+/// A run without its summary and context file list: what the `AiJob` SSE event
+/// and the jobs table carry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AiJobSummary {
+    #[ts(type = "number")]
+    pub id: i64,
+    pub pr_key: String,
+    pub head_sha: String,
+    pub engine: EngineId,
+    #[ts(optional)]
+    pub model: Option<String>,
+    pub kind: RunKind,
+    #[ts(type = "number")]
+    pub priority: i64,
+    pub state: RunState,
+    #[ts(type = "number", optional)]
+    pub chat_session_id: Option<i64>,
+    #[ts(type = "number", optional)]
+    pub retry_of: Option<i64>,
+    #[ts(optional)]
+    pub handed_over_from: Option<EngineId>,
+    pub queued_at: Timestamp,
+    #[ts(optional)]
+    pub started_at: Option<Timestamp>,
+    #[ts(optional)]
+    pub finished_at: Option<Timestamp>,
+    pub usage: RunUsage,
+    #[ts(optional)]
+    pub error_kind: Option<ErrorKind>,
+    #[ts(optional)]
+    pub error: Option<String>,
+}
+
+impl From<&AiRun> for AiJobSummary {
+    fn from(r: &AiRun) -> Self {
+        Self {
+            id: r.id,
+            pr_key: r.pr_key.clone(),
+            head_sha: r.head_sha.clone(),
+            engine: r.engine,
+            model: r.model.clone(),
+            kind: r.kind,
+            priority: r.priority,
+            state: r.state,
+            chat_session_id: r.chat_session_id,
+            retry_of: r.retry_of,
+            handed_over_from: r.handed_over_from,
+            queued_at: r.queued_at,
+            started_at: r.started_at,
+            finished_at: r.finished_at,
+            usage: r.usage.clone(),
+            error_kind: r.error_kind,
+            error: r.error.clone(),
+        }
+    }
+}
+
 /// Result of a run that finished well.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunDone {
@@ -753,6 +812,27 @@ impl Db {
                 "UPDATE ai_run SET state = 'cancelled', finished_at = ?2, error_kind = ?3, \
                  error = ?4 WHERE id = ?1 AND state IN ('queued', 'running')",
                 params![id, now.to_string(), kind.as_ref().map(enum_text), error],
+            )
+            .map(|n| n > 0)
+        })
+        .await
+    }
+
+    /// Hand-over (decision 120): put a `queued` or `running` run back in the queue
+    /// on `to`, remembering the engine it came from. Returns whether it moved.
+    pub async fn hand_over_run(
+        &self,
+        id: i64,
+        to: EngineId,
+        from: EngineId,
+        model: Option<String>,
+    ) -> DbResult<bool> {
+        self.write(move |c| {
+            c.execute(
+                "UPDATE ai_run SET state = 'queued', started_at = NULL, engine = ?2, \
+                 handed_over_from = ?3, model = ?4 \
+                 WHERE id = ?1 AND state IN ('queued', 'running')",
+                params![id, enum_text(&to), enum_text(&from), model],
             )
             .map(|n| n > 0)
         })
