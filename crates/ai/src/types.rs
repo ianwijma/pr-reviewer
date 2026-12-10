@@ -35,12 +35,13 @@ impl EngineId {
     }
 }
 
-/// M6+: Verify, Summary, ClusterSummary, DraftText.
+/// Later: Summary, ClusterSummary, DraftText.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JobKind {
     Review,
     Chat,
+    Verify,
 }
 
 /// Why a job failed. Stored as text, checked in Rust (decision 109).

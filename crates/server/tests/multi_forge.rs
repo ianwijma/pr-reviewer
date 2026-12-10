@@ -131,6 +131,7 @@ impl Fake {
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,
+            risk: None,
         }
     }
 

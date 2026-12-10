@@ -160,6 +160,7 @@ fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
         done_until_sha: None,
         snoozed_until: None,
         snooze_until_update_at: None,
+        risk: None,
     };
     PrDetail {
         node_id: "1".into(),
@@ -187,6 +188,7 @@ fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
         task_count: 0,
         tasks: vec![],
         local_tags: vec![],
+        risk: prr_core::risk::assess_summary(&summary),
         summary,
     }
 }

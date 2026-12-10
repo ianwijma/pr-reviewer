@@ -6,9 +6,14 @@ import type { DismissReason } from "./DismissReason";
 import type { EngineId } from "./EngineId";
 import type { FindingStatus } from "./FindingStatus";
 import type { Severity } from "./Severity";
+import type { Verdict } from "./Verdict";
 
 /**
  * A finding as the rail shows it: the row with the run's engine, model and head, and
  * whether the PR has a newer head than that run (computed, decision 118).
  */
-export type FindingItem = { outdated: boolean, id: number, runId: number, prKey: string, path: string, side: DiffSide, anchor: Anchor, startLine?: number, endLine?: number, severity: Severity, category: Category, title: string, body: string, evidence: string, confidence: number, inDiff: boolean, status: FindingStatus, dismissReason?: DismissReason, dismissNote?: string, draftId?: number, createdAt: string, updatedAt: string, runEngine: EngineId, runModel?: string, runHeadSha: string, };
+export type FindingItem = { outdated: boolean, id: number, runId: number, prKey: string, path: string, side: DiffSide, anchor: Anchor, startLine?: number, endLine?: number, severity: Severity, category: Category, title: string, body: string, evidence: string, confidence: number, inDiff: boolean, 
+/**
+ * Verify pass verdict; `None` until a verify run answered for it.
+ */
+verified?: Verdict, status: FindingStatus, dismissReason?: DismissReason, dismissNote?: string, draftId?: number, createdAt: string, updatedAt: string, runEngine: EngineId, runModel?: string, runHeadSha: string, };

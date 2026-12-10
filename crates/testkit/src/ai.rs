@@ -11,6 +11,9 @@
 //! - `PRR_FAKE_AI_SCENARIO_FILE`: file holding a scenario name, read on every
 //!   run; wins over `PRR_FAKE_AI_SCENARIO` when it exists and is not empty.
 //! - `PRR_FAKE_AI_FINDINGS_FILE`: JSON file replacing the canned findings.
+//! - `PRR_FAKE_AI_VERIFY_FILE`: JSON file replacing the canned verify output. A run whose
+//!   working directory has `findings.json` is a verify run: the findings placeholders
+//!   then render `{ results: [...] }` for the ids in that file (M6).
 //! - `PRR_FAKE_AI_RECORD`: append one JSON line per invocation.
 //! - `PRR_FAKE_AI_LOGGED_IN`: `false` makes the status commands fail.
 //! - `PRR_FAKE_AI_CHILD_PID_FILE`: `slow` writes its child's pid here.
@@ -63,8 +66,50 @@ fn env_flag_false(name: &str) -> bool {
     matches!(std::env::var(name).as_deref(), Ok("false" | "0"))
 }
 
+/// The verify output, compact. A verify run is recognised by `findings.json` in the
+/// working directory (only the verify context has one at its root). Canned verdicts:
+/// first finding `valid`, second `invalid`, the others `unsure`.
+/// `PRR_FAKE_AI_VERIFY_FILE` replaces them with its JSON (e.g. to send unknown ids).
+fn verify_json(findings: &str) -> Result<String, String> {
+    let text = match std::env::var("PRR_FAKE_AI_VERIFY_FILE") {
+        Ok(p) if !p.is_empty() => {
+            std::fs::read_to_string(&p).map_err(|e| format!("verify file {p}: {e}"))?
+        }
+        _ => {
+            let list: Value =
+                serde_json::from_str(findings).map_err(|e| format!("findings.json: {e}"))?;
+            let results: Vec<Value> = list
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    let verdict = match i {
+                        0 => "valid",
+                        1 => "invalid",
+                        _ => "unsure",
+                    };
+                    json!({
+                        "id": f["id"],
+                        "verdict": verdict,
+                        "evidence": format!("fake evidence for finding {}", f["id"]),
+                    })
+                })
+                .collect();
+            json!({ "results": results }).to_string()
+        }
+    };
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("verify json: {e}"))?;
+    Ok(v.to_string())
+}
+
 /// The findings JSON, compact. `PRR_FAKE_AI_FINDINGS_FILE` replaces the canned one.
+/// In a verify context it is the verify output instead, see [`verify_json`].
 fn findings_json() -> Result<String, String> {
+    if let Ok(list) = std::fs::read_to_string("findings.json") {
+        return verify_json(&list);
+    }
     let text = match std::env::var("PRR_FAKE_AI_FINDINGS_FILE") {
         Ok(p) if !p.is_empty() => {
             std::fs::read_to_string(&p).map_err(|e| format!("findings file {p}: {e}"))?

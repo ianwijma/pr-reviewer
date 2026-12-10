@@ -186,6 +186,7 @@ impl PrLoader for FakeLoader {
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,
+            risk: None,
         };
         let detail = PrDetail {
             node_id: n.to_string(),
@@ -213,6 +214,7 @@ impl PrLoader for FakeLoader {
             task_count: 0,
             tasks: vec![],
             local_tags: vec![],
+            risk: prr_core::risk::assess_summary(&summary),
             summary,
         };
         Ok(LoadedPr {
@@ -239,6 +241,10 @@ fn fake_bin(name: &str) -> PathBuf {
 #[derive(Default)]
 struct Opts {
     findings_file: Option<PathBuf>,
+    /// Replaces the canned verify output (`PRR_FAKE_AI_VERIFY_FILE`).
+    verify_file: Option<PathBuf>,
+    /// Leave the verify pass switched on (the harness turns it off otherwise).
+    verify: bool,
     logged_out: bool,
 }
 
@@ -251,6 +257,9 @@ fn wrapper(dir: &Path, name: &str, real: &Path, scenario: &str, opts: &Opts) -> 
     );
     if let Some(f) = &opts.findings_file {
         env.push_str(&format!(" PRR_FAKE_AI_FINDINGS_FILE='{}'", f.display()));
+    }
+    if let Some(f) = &opts.verify_file {
+        env.push_str(&format!(" PRR_FAKE_AI_VERIFY_FILE='{}'", f.display()));
     }
     if opts.logged_out {
         env.push_str(" PRR_FAKE_AI_LOGGED_IN=false");
@@ -296,6 +305,12 @@ impl Hx {
             std::env::set_var("BITBUCKET_TOKEN", "bb_ai_jobs_test");
         }
         let db = Db::open_in_memory().await.unwrap();
+        if !opts.verify {
+            // The default is on; the older tests count runs, so they start with it off.
+            let mut ai = Settings::load(&db).await.unwrap().ai;
+            ai.verify = false;
+            Settings::set_ai(&db, &ai).await.unwrap();
+        }
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink = {
             let events = events.clone();
@@ -330,6 +345,23 @@ impl Hx {
             .unwrap();
         assert!(r.skipped.is_empty(), "skipped: {:?}", r.skipped);
         r.queued[0].id
+    }
+
+    async fn verify_runs(&self) -> Vec<prr_core::ai::AiRun> {
+        let mut runs = self.db.list_runs(Default::default(), 100, 0).await.unwrap();
+        runs.retain(|r| r.kind == RunKind::Verify);
+        runs
+    }
+
+    /// Waits for the chained verify run to appear, then returns its id.
+    async fn wait_verify_run(&self) -> i64 {
+        for _ in 0..400 {
+            if let Some(r) = self.verify_runs().await.first() {
+                return r.id;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("no verify run was queued");
     }
 
     async fn state(&self, id: i64) -> RunState {
@@ -1089,4 +1121,201 @@ async fn pause_all_keeps_jobs_queued_until_resume() {
     assert!(hx.ai.engines_status().await.paused_all);
     hx.ai.resume(None);
     hx.wait_state(id, RunState::Done).await;
+}
+
+// ---- verify pass (M6) ----
+
+fn verify_on() -> Opts {
+    Opts {
+        verify: true,
+        ..Opts::default()
+    }
+}
+
+#[tokio::test]
+async fn verify_chains_after_review_and_writes_verdicts() {
+    use prr_core::ai::Verdict;
+    let hx = Hx::with("findings", "findings", verify_on()).await;
+    let review = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(review, RunState::Done).await;
+    let vid = hx.wait_verify_run().await;
+    hx.wait_state(vid, RunState::Done).await;
+
+    let v = hx.db.get_run(vid).await.unwrap().unwrap();
+    let r = hx.db.get_run(review).await.unwrap().unwrap();
+    assert_eq!(
+        (&v.pr_key, &v.head_sha, v.engine, v.priority),
+        (&r.pr_key, &r.head_sha, r.engine, r.priority)
+    );
+    assert!(
+        v.context_files
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|f| f.path == "findings.json")
+    );
+    // No further chaining, and the context dir is gone.
+    assert_eq!(hx.verify_runs().await.len(), 1);
+    assert!(!hx.run_dir(vid).exists());
+
+    let found = hx.db.list_findings(&key(1)).await.unwrap();
+    let verdicts: Vec<Option<Verdict>> = found.iter().map(|f| f.verified).collect();
+    assert_eq!(
+        verdicts,
+        vec![
+            Some(Verdict::Valid),
+            Some(Verdict::Invalid),
+            Some(Verdict::Unsure)
+        ]
+    );
+    // Evidence stays in the job log only.
+    let detail = hx.ai.job_detail(vid).await.unwrap().unwrap();
+    assert!(detail.log.iter().any(|l| l.contains("fake evidence")));
+    assert!(
+        hx.events()
+            .iter()
+            .any(|e| matches!(e, ServerEvent::AiFindings { pr_key } if *pr_key == key(1)))
+    );
+}
+
+#[tokio::test]
+async fn verify_off_or_no_findings_queues_nothing() {
+    // Switched off: the harness default.
+    let hx = Hx::new("findings", "findings").await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(hx.verify_runs().await.is_empty());
+    drop(hx);
+
+    // On, but the review stored no finding.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("none.json");
+    std::fs::write(
+        &file,
+        json!({ "summary": "none", "concerns": [], "findings": [] }).to_string(),
+    )
+    .unwrap();
+    let hx = Hx::with(
+        "findings",
+        "findings",
+        Opts {
+            findings_file: Some(file),
+            verify: true,
+            ..Opts::default()
+        },
+    )
+    .await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(hx.verify_runs().await.is_empty());
+}
+
+#[tokio::test]
+async fn verify_ignores_unknown_ids_and_keeps_missing_null() {
+    use prr_core::ai::Verdict;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("verify.json");
+    std::fs::write(
+        &file,
+        json!({ "results": [
+            { "id": 1, "verdict": "invalid", "evidence": "a" },
+            { "id": 9999, "verdict": "valid", "evidence": "b" },
+        ] })
+        .to_string(),
+    )
+    .unwrap();
+    let hx = Hx::with(
+        "findings",
+        "findings",
+        Opts {
+            verify_file: Some(file),
+            verify: true,
+            ..Opts::default()
+        },
+    )
+    .await;
+    let review = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(review, RunState::Done).await;
+    let vid = hx.wait_verify_run().await;
+    hx.wait_state(vid, RunState::Done).await;
+    let found = hx.db.list_findings(&key(1)).await.unwrap();
+    assert_eq!(found.len(), 3);
+    assert_eq!(found[0].verified, Some(Verdict::Invalid));
+    assert_eq!(found[1].verified, None);
+    assert_eq!(found[2].verified, None);
+    assert_eq!(hx.db.get_finding(9999).await.unwrap(), None);
+    let detail = hx.ai.job_detail(vid).await.unwrap().unwrap();
+    assert!(
+        detail
+            .log
+            .iter()
+            .any(|l| l.contains("unknown finding 9999"))
+    );
+}
+
+#[tokio::test]
+async fn verify_invalid_output_resumes_once() {
+    use prr_core::ai::Verdict;
+    let hx = Hx::with("invalid-then-fixed", "invalid-twice", verify_on()).await;
+    let review = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(review, RunState::Done).await;
+    let vid = hx.wait_verify_run().await;
+    hx.wait_state(vid, RunState::Done).await;
+    // Two review invocations, two verify invocations (the second resumes the session).
+    let rec = hx.records("claude");
+    let runs: Vec<&Value> = rec
+        .iter()
+        .filter(|r| r["stdin"].as_str().is_some_and(|s| !s.is_empty()))
+        .collect();
+    assert_eq!(runs.len(), 4);
+    assert!(
+        runs[3]["stdin"]
+            .as_str()
+            .unwrap()
+            .contains("did not match the schema")
+    );
+    let found = hx.db.list_findings(&key(1)).await.unwrap();
+    assert_eq!(found[0].verified, Some(Verdict::Valid));
+}
+
+#[tokio::test]
+async fn verify_retry_keeps_its_kind() {
+    let hx = Hx::with("findings", "findings", verify_on()).await;
+    let review = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(review, RunState::Done).await;
+    let vid = hx.wait_verify_run().await;
+    hx.wait_state(vid, RunState::Done).await;
+    // A finished verify run cannot be retried; a cancelled one can.
+    assert!(hx.ai.retry(vid).await.is_err());
+    hx.ai.pause(None);
+    let again = {
+        // A queued verify run (paused queue) is cancelled, then retried as a verify run.
+        let id = hx
+            .db
+            .insert_run(prr_core::ai::NewRun {
+                pr_key: key(1),
+                head_sha: head(1),
+                engine: EngineId::ClaudeCode,
+                model: None,
+                kind: RunKind::Verify,
+                priority: 1,
+                chat_session_id: None,
+                retry_of: None,
+                handed_over_from: None,
+                now: Timestamp::now(),
+            })
+            .await
+            .unwrap()
+            .id;
+        hx.db
+            .set_run_cancelled(id, Some(ErrorKind::Cancelled), None, Timestamp::now())
+            .await
+            .unwrap();
+        hx.ai.retry(id).await.unwrap()
+    };
+    assert_eq!(again.kind, RunKind::Verify);
+    hx.ai.resume(None);
+    hx.wait_state(again.id, RunState::Done).await;
 }

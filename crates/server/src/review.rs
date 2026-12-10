@@ -10,8 +10,10 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use jiff::Timestamp;
 use prr_core::model::{
-    DiffRange, DiffRangeKind, FileDiff, FilesResponse, Forge, PrDetail, PrRef, ViewedState,
+    DiffRange, DiffRangeKind, FileDiff, FilesResponse, Forge, PrDetail, PrRef, PrSummary, Risk,
+    ViewedState,
 };
+use prr_core::risk::{self, RiskInput};
 use prr_forge::{ForgeAdapter, ForgeError};
 use serde::{Deserialize, Serialize};
 
@@ -185,6 +187,15 @@ impl ReviewCache {
         Some(e.1.clone())
     }
 
+    /// Changed paths of the PR at `head_sha` when its full file list is cached (inbox risk).
+    /// Does not touch the LRU order: an inbox read must not keep entries alive.
+    pub(crate) fn known_paths(&self, pr_key: &str, head_sha: &str) -> Option<Vec<String>> {
+        let g = self.lock();
+        let key: FilesKey = (pr_key.to_owned(), head_sha.to_owned(), DiffRangeKind::All);
+        let (_, resp) = g.files.get(&key)?;
+        Some(resp.files.iter().map(|f| f.path.clone()).collect())
+    }
+
     /// Whether the PR was loaded before by the bound account (it may have left the inbox since).
     fn knows(&self, pr_key: &str) -> bool {
         self.lock().meta.contains_key(pr_key)
@@ -335,6 +346,18 @@ pub(crate) async fn context(st: &AppState, key: &str) -> ApiResult<Ctx> {
     })
 }
 
+/// Risk of a PR with the default sensitive paths; `paths` is the changed file list when known.
+pub(crate) fn risk_of(s: &PrSummary, paths: Option<&[String]>) -> Risk {
+    risk::assess(&RiskInput {
+        additions: u64::from(s.additions),
+        deletions: u64::from(s.deletions),
+        files_count: u64::from(s.files_count),
+        ci_state: s.ci_state,
+        paths,
+        sensitive: &risk::default_sensitive(),
+    })
+}
+
 fn meta_of(d: &PrDetail) -> PrMeta {
     PrMeta {
         head_sha: d.head_sha.clone(),
@@ -398,9 +421,16 @@ pub(crate) async fn live_meta(st: &AppState, cx: &Ctx, key: &str) -> ApiResult<P
 
 async fn get_pr(State(st): State<AppState>, Path(key): Path<String>) -> ApiResult<Json<PrDetail>> {
     let cx = context(&st, &key).await?;
-    let detail = detail_of(&st, &cx, &key).await?;
-    st.review.put_meta(cx.account_id, &key, meta_of(&detail));
+    let mut detail = detail_of(&st, &cx, &key).await?;
+    let m = meta_of(&detail);
+    st.review.put_meta(cx.account_id, &key, m.clone());
     st.db.touch_last_opened(&key, Timestamp::now()).await?;
+    // Risk with the full file list (cached for the files route that follows). A failed
+    // list keeps the adapter's risk without path factors.
+    if let Ok(files) = load_files(&st, &cx, &key, &m, DiffRangeKind::All).await {
+        let paths: Vec<String> = files.files.iter().map(|f| f.path.clone()).collect();
+        detail.risk = risk_of(&detail.summary, Some(&paths));
+    }
     Ok(Json(detail))
 }
 

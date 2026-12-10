@@ -15,7 +15,11 @@ handOver: boolean,
 /**
  * Claude runs with `--strict-mcp-config` (decision 130).
  */
-claudeStrictMcp: boolean, limits: AiLimits, 
+claudeStrictMcp: boolean, 
+/**
+ * Run a verify pass after a review that found something (M6 spec section 6).
+ */
+verify: boolean, limits: AiLimits, 
 /**
  * Repo key to rules file switch.
  */

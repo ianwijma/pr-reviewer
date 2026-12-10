@@ -21,12 +21,15 @@ use futures_util::StreamExt;
 use jiff::{Timestamp, Zoned};
 use prr_ai::claude::ClaudeEngine;
 use prr_ai::codex::CodexEngine;
-use prr_ai::schema::{PromptMeta, ReviewOutput, fix_json_message, review_prompt, review_schema};
+use prr_ai::schema::{
+    PromptMeta, RawVerdict, ReviewOutput, VerifyOutput, fix_json_message, review_prompt,
+    review_schema, verify_prompt, verify_schema,
+};
 use prr_ai::validate::{self, PrFile, PrFiles};
 use prr_ai::{Detect, Engine, EngineEvent, EngineJob, JobKind, ModelOption, Usage};
 use prr_core::ai::{
-    AiJobSummary, AiRun, Anchor, Category, EngineId, ErrorKind, NewFinding, NewRun, RunDone,
-    RunFailure, RunKind, RunState, RunUsage, Severity,
+    AiFinding, AiJobSummary, AiRun, Anchor, Category, EngineId, ErrorKind, NewFinding, NewRun,
+    RunDone, RunFailure, RunKind, RunState, RunUsage, Severity, Verdict,
 };
 use prr_core::db::Db;
 use prr_core::model::{BannerKind, PrDetail, PrRef, ServerEvent};
@@ -498,6 +501,19 @@ fn one_line(text: &str) -> String {
         .unwrap_or("")
         .to_owned();
     line.chars().take(ERROR_LINE_MAX).collect()
+}
+
+/// PR text for a review or verify prompt, secrets masked.
+fn prompt_meta(pr: &ContextPr, rules_changed: bool) -> PromptMeta {
+    PromptMeta {
+        title: secrets::mask(&pr.title).0,
+        author: secrets::mask(&pr.author).0,
+        base_branch: pr.base_ref.clone(),
+        head_branch: pr.head_ref.clone(),
+        description: secrets::mask(&pr.body).0,
+        labels: pr.labels.clone(),
+        rules_changed,
+    }
 }
 
 fn clip(text: &str) -> String {
@@ -975,7 +991,7 @@ impl AiCtx {
                 "only failed or cancelled jobs can be retried".into(),
             ));
         }
-        if old.kind != RunKind::Review {
+        if old.kind == RunKind::Chat {
             return Err(AiError::Invalid(
                 "a chat turn is retried by sending the message again".into(),
             ));
@@ -989,7 +1005,7 @@ impl AiCtx {
             head_sha: head.clone(),
             engine: old.engine,
             model: old.model.clone(),
-            kind: RunKind::Review,
+            kind: old.kind,
             priority: old.priority,
             chat_session_id: None,
             retry_of: Some(old.id),
@@ -1209,8 +1225,9 @@ impl AiCtx {
         let outcome = match run.kind {
             RunKind::Review => self.run_review(&run, &token).await,
             RunKind::Chat => self.run_chat(&run, &token).await,
+            RunKind::Verify => self.run_verify(&run, &token).await,
         };
-        if run.kind == RunKind::Review {
+        if matches!(run.kind, RunKind::Review | RunKind::Verify) {
             // The context is for this run only (spec 6).
             let _ = context::delete(&context::run_dir(&self.runs_root, id));
         }
@@ -1260,6 +1277,9 @@ impl AiCtx {
                     let _ = tx.send(c);
                 }
                 self.log(id, "done");
+                if run.kind == RunKind::Review {
+                    self.chain_verify(run).await;
+                }
             }
             Outcome::Failed(f) => {
                 if matches!(f.kind, ErrorKind::Auth | ErrorKind::Missing) {
@@ -1326,7 +1346,7 @@ impl AiCtx {
             }
         }
         self.emit_job(id).await;
-        if run.kind == RunKind::Review {
+        if matches!(run.kind, RunKind::Review | RunKind::Verify) {
             self.emit(ServerEvent::AiFindings {
                 pr_key: run.pr_key.clone(),
             });
@@ -1509,7 +1529,7 @@ impl AiCtx {
         self.emit(ServerEvent::AiEngines);
 
         let settings = self.settings().await;
-        if !settings.hand_over || run.kind != RunKind::Review {
+        if !settings.hand_over || run.kind == RunKind::Chat {
             return None;
         }
         let other = other_engine(engine);
@@ -1574,23 +1594,29 @@ impl AiCtx {
 
     // ---- review ----
 
-    async fn run_review(self: &Arc<Self>, run: &AiRun, token: &CancellationToken) -> Outcome {
+    /// Loads the PR and builds the context dir of a review or verify run.
+    /// The `Err` is the run's final outcome, returned as is.
+    #[allow(clippy::result_large_err)]
+    async fn prepare_context(
+        &self,
+        run: &AiRun,
+        settings: &AiSettings,
+    ) -> Result<(ContextPr, context::ContextReport), Outcome> {
         let id = run.id;
-        let settings = self.settings().await;
         let loaded = match self.loader.load(&run.pr_key).await {
             Ok(l) => l,
             Err(e) => {
-                return Outcome::Failed(Failure::new(
+                return Err(Outcome::Failed(Failure::new(
                     ErrorKind::Process,
                     format!("could not load the pull request: {e}"),
-                ));
+                )));
             }
         };
         if loaded.detail.head_sha != run.head_sha {
-            return Outcome::Failed(Failure::new(
+            return Err(Outcome::Failed(Failure::new(
                 ErrorKind::Process,
                 "the pull request head changed since this job was queued; run it again",
-            ));
+            )));
         }
         let pr = ContextPr::from(&loaded.detail);
         let rules = settings
@@ -1603,10 +1629,10 @@ impl AiCtx {
             match context::build(loaded.adapter.as_ref(), &self.runs_root, id, &pr, &rules).await {
                 Ok(r) => r,
                 Err(e) => {
-                    return Outcome::Failed(Failure::new(
+                    return Err(Outcome::Failed(Failure::new(
                         ErrorKind::Process,
                         format!("could not build the context: {e:#}"),
-                    ));
+                    )));
                 }
             };
         for note in &report.notes {
@@ -1626,24 +1652,87 @@ impl AiCtx {
             .db
             .set_run_context_files(id, report.files.clone())
             .await;
+        Ok((pr, report))
+    }
+
+    /// Runs an engine job whose output must parse as `T`, with one "fix your JSON"
+    /// retry on the same session. Returns the value with the usage and session id.
+    /// The `Err` is the run's final outcome, returned as is.
+    #[allow(clippy::result_large_err)]
+    async fn structured<T: serde::de::DeserializeOwned>(
+        self: &Arc<Self>,
+        run: &AiRun,
+        engine: &Arc<dyn Engine>,
+        job: EngineJob,
+        token: &CancellationToken,
+    ) -> Result<(T, RunUsage, Option<String>), Outcome> {
+        let id = run.id;
+        let mut usage = RunUsage::default();
+        let mut session: Option<String> = None;
+        let mut retried = false;
+        let mut next = job.clone();
+        loop {
+            match self.stream(id, engine, next.clone(), token, None).await {
+                StreamEnd::Error {
+                    kind,
+                    message,
+                    resets_at,
+                } => {
+                    return Err(self
+                        .engine_error(run, kind, message, resets_at, usage, session)
+                        .await);
+                }
+                StreamEnd::Result {
+                    output,
+                    session_id,
+                    usage: u,
+                    cost_usd,
+                    ..
+                } => {
+                    add_usage(&mut usage, &run_usage(u.as_ref(), cost_usd));
+                    session = session_id.or(session);
+                    let parsed = match output {
+                        Some(v) => serde_json::from_value::<T>(v).map_err(|e| e.to_string()),
+                        None => Err("no structured output".to_owned()),
+                    };
+                    match parsed {
+                        Ok(o) => return Ok((o, usage, session)),
+                        Err(err) => {
+                            if retried || session.is_none() {
+                                return Err(Outcome::Failed(Failure {
+                                    kind: ErrorKind::InvalidOutput,
+                                    message: format!("output did not match the schema: {err}"),
+                                    usage,
+                                    session_id: session,
+                                    resets_at: None,
+                                }));
+                            }
+                            retried = true;
+                            self.log(id, format!("invalid output ({err}); asking once to fix it"));
+                            next = EngineJob {
+                                prompt: fix_json_message(&err),
+                                resume_session: session.clone(),
+                                ..job.clone()
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    async fn run_review(self: &Arc<Self>, run: &AiRun, token: &CancellationToken) -> Outcome {
+        let id = run.id;
+        let settings = self.settings().await;
+        let (pr, report) = match self.prepare_context(run, &settings).await {
+            Ok(p) => p,
+            Err(o) => return o,
+        };
         if token.is_cancelled() {
             return Outcome::Cancelled;
         }
 
-        let (title, author, description) = (
-            secrets::mask(&pr.title).0,
-            secrets::mask(&pr.author).0,
-            secrets::mask(&pr.body).0,
-        );
-        let prompt = review_prompt(&PromptMeta {
-            title,
-            author,
-            base_branch: pr.base_ref.clone(),
-            head_branch: pr.head_ref.clone(),
-            description,
-            labels: pr.labels.clone(),
-            rules_changed: report.rules_changed,
-        });
+        let prompt = review_prompt(&prompt_meta(&pr, report.rules_changed));
         let job = EngineJob {
             kind: JobKind::Review,
             workdir: report.ctx_dir.clone(),
@@ -1657,59 +1746,12 @@ impl AiCtx {
             resume_session: None,
         };
         let engine = self.engine(run.engine);
-        let mut usage = RunUsage::default();
-        let mut session: Option<String> = None;
-        let mut retried = false;
-        let mut next = job.clone();
-        let output = loop {
-            match self.stream(id, &engine, next.clone(), token, None).await {
-                StreamEnd::Error {
-                    kind,
-                    message,
-                    resets_at,
-                } => {
-                    return self
-                        .engine_error(run, kind, message, resets_at, usage, session)
-                        .await;
-                }
-                StreamEnd::Result {
-                    output,
-                    session_id,
-                    usage: u,
-                    cost_usd,
-                    ..
-                } => {
-                    add_usage(&mut usage, &run_usage(u.as_ref(), cost_usd));
-                    session = session_id.or(session);
-                    let parsed = match output {
-                        Some(v) => {
-                            serde_json::from_value::<ReviewOutput>(v).map_err(|e| e.to_string())
-                        }
-                        None => Err("no structured output".to_owned()),
-                    };
-                    match parsed {
-                        Ok(o) => break o,
-                        Err(err) => {
-                            if retried || session.is_none() {
-                                return Outcome::Failed(Failure {
-                                    kind: ErrorKind::InvalidOutput,
-                                    message: format!("output did not match the schema: {err}"),
-                                    usage,
-                                    session_id: session,
-                                    resets_at: None,
-                                });
-                            }
-                            retried = true;
-                            self.log(id, format!("invalid output ({err}); asking once to fix it"));
-                            next = EngineJob {
-                                prompt: fix_json_message(&err),
-                                resume_session: session.clone(),
-                                ..job.clone()
-                            };
-                        }
-                    }
-                }
-            }
+        let (output, usage, session) = match self
+            .structured::<ReviewOutput>(run, &engine, job, token)
+            .await
+        {
+            Ok(r) => r,
+            Err(o) => return o,
         };
         if token.is_cancelled() {
             return Outcome::Cancelled;
@@ -1749,6 +1791,157 @@ impl AiCtx {
                 &validated.concerns,
             )),
             chat: None,
+        }
+    }
+
+    // ---- verify ----
+
+    /// Second pass over the findings of the newest finished review at this head.
+    /// Verdicts go to `ai_finding.verified`, evidence to the job log only.
+    async fn run_verify(self: &Arc<Self>, run: &AiRun, token: &CancellationToken) -> Outcome {
+        let id = run.id;
+        let settings = self.settings().await;
+        let fail = |m: String| Outcome::Failed(Failure::new(ErrorKind::Process, m));
+        let review = match self.db.latest_done_review(&run.pr_key, &run.head_sha).await {
+            Ok(Some(r)) => r,
+            Ok(None) => return fail("no finished review at this head to verify".into()),
+            Err(e) => return fail(format!("could not read the review: {e}")),
+        };
+        let findings: Vec<AiFinding> = match self.db.list_findings(&run.pr_key).await {
+            Ok(all) => all.into_iter().filter(|f| f.run_id == review.id).collect(),
+            Err(e) => return fail(format!("could not read the findings: {e}")),
+        };
+        if findings.is_empty() {
+            self.log(id, "no findings to verify");
+            return Outcome::Done {
+                usage: RunUsage::default(),
+                session_id: None,
+                summary: None,
+                chat: None,
+            };
+        }
+        let (pr, report) = match self.prepare_context(run, &settings).await {
+            Ok(p) => p,
+            Err(o) => return o,
+        };
+        let mut files = report.files.clone();
+        match context::write_findings(&report.ctx_dir, &findings) {
+            Ok(f) => {
+                self.st().log_mut(id).masked += f.masked;
+                files.push(f);
+                let _ = self.db.set_run_context_files(id, files).await;
+            }
+            Err(e) => return fail(format!("could not write findings.json: {e:#}")),
+        }
+        if token.is_cancelled() {
+            return Outcome::Cancelled;
+        }
+
+        let job = EngineJob {
+            kind: JobKind::Verify,
+            workdir: report.ctx_dir.clone(),
+            private_dir: report.private_dir.clone(),
+            prompt: verify_prompt(&prompt_meta(&pr, report.rules_changed)),
+            output_schema: Some(verify_schema()),
+            model: run.model.clone(),
+            max_turns: settings.limits.review_turns,
+            timeout: Duration::from_secs(u64::from(settings.limits.review_minutes) * 60),
+            strict_mcp: settings.claude_strict_mcp,
+            resume_session: None,
+        };
+        let engine = self.engine(run.engine);
+        let (output, usage, session) = match self
+            .structured::<VerifyOutput>(run, &engine, job, token)
+            .await
+        {
+            Ok(r) => r,
+            Err(o) => return o,
+        };
+        if token.is_cancelled() {
+            return Outcome::Cancelled;
+        }
+
+        let known: HashSet<i64> = findings.iter().map(|f| f.id).collect();
+        let mut seen = HashSet::new();
+        let mut counts = [0_usize; 3];
+        for r in output.results {
+            if !known.contains(&r.id) || !seen.insert(r.id) {
+                self.log(id, format!("ignored result for unknown finding {}", r.id));
+                continue;
+            }
+            let (verdict, slot) = match r.verdict {
+                RawVerdict::Valid => (Verdict::Valid, 0),
+                RawVerdict::Invalid => (Verdict::Invalid, 1),
+                RawVerdict::Unsure => (Verdict::Unsure, 2),
+            };
+            if let Err(e) = self.db.update_verified(r.id, verdict).await {
+                return Outcome::Failed(Failure {
+                    kind: ErrorKind::Process,
+                    message: format!("could not store the verdicts: {e}"),
+                    usage,
+                    session_id: session,
+                    resets_at: None,
+                });
+            }
+            counts[slot] += 1;
+            self.log(
+                id,
+                format!(
+                    "finding {}: {:?}: {}",
+                    r.id,
+                    verdict,
+                    clip(&secrets::mask(&r.evidence).0)
+                ),
+            );
+        }
+        self.log(
+            id,
+            format!(
+                "verdicts: {} valid, {} invalid, {} unsure, {} without result",
+                counts[0],
+                counts[1],
+                counts[2],
+                findings.len() - seen.len().min(findings.len())
+            ),
+        );
+        Outcome::Done {
+            usage,
+            session_id: session,
+            summary: None,
+            chat: None,
+        }
+    }
+
+    /// Queues the verify run after a review that stored findings (M6 spec section 6).
+    async fn chain_verify(self: &Arc<Self>, review: &AiRun) {
+        if !self.settings().await.verify {
+            return;
+        }
+        let stored = match self.db.list_findings(&review.pr_key).await {
+            Ok(all) => all.iter().any(|f| f.run_id == review.id),
+            Err(_) => false,
+        };
+        if !stored {
+            return;
+        }
+        let new = NewRun {
+            pr_key: review.pr_key.clone(),
+            head_sha: review.head_sha.clone(),
+            engine: review.engine,
+            model: review.model.clone(),
+            kind: RunKind::Verify,
+            priority: review.priority,
+            chat_session_id: None,
+            retry_of: None,
+            handed_over_from: None,
+            now: Timestamp::now(),
+        };
+        match self.db.insert_run(new).await {
+            Ok(run) => {
+                self.log(review.id, format!("verify queued as job {}", run.id));
+                self.admit(&run);
+            }
+            Err(e) => self.log(review.id, format!("could not queue the verify run: {e}")),
         }
     }
 

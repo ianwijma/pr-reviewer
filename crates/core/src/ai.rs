@@ -31,6 +31,18 @@ pub enum EngineId {
 pub enum RunKind {
     Review,
     Chat,
+    /// Second pass over a review's findings (M6 spec section 6).
+    Verify,
+}
+
+/// Verify pass verdict on one finding. Stored in `ai_finding.verified`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Verdict {
+    Valid,
+    Invalid,
+    Unsure,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -442,6 +454,9 @@ pub struct AiFinding {
     pub evidence: String,
     pub confidence: f64,
     pub in_diff: bool,
+    /// Verify pass verdict; `None` until a verify run answered for it.
+    #[ts(optional)]
+    pub verified: Option<Verdict>,
     pub status: FindingStatus,
     #[ts(optional)]
     pub dismiss_reason: Option<DismissReason>,
@@ -460,7 +475,7 @@ pub struct AiFinding {
 const FINDING_SELECT: &str = "SELECT f.id, f.run_id, f.pr_key, f.path, f.side, f.anchor, \
      f.start_line, f.end_line, f.severity, f.category, f.title, f.body, f.evidence, \
      f.confidence, f.in_diff, f.status, f.dismiss_reason, f.dismiss_note, f.draft_id, \
-     f.created_at, f.updated_at, r.engine, r.model, r.head_sha \
+     f.created_at, f.updated_at, r.engine, r.model, r.head_sha, f.verified \
      FROM ai_finding f JOIN ai_run r ON r.id = f.run_id";
 
 fn finding_row(r: &Row<'_>) -> rusqlite::Result<AiFinding> {
@@ -496,6 +511,7 @@ fn finding_row(r: &Row<'_>) -> rusqlite::Result<AiFinding> {
         run_engine: enum_col(r, 21)?,
         run_model: r.get(22)?,
         run_head_sha: r.get(23)?,
+        verified: enum_opt(r, 24)?,
     })
 }
 
@@ -979,6 +995,18 @@ impl Db {
                 finding_row,
             )
             .optional()
+        })
+        .await
+    }
+
+    /// Store a verify verdict. Returns whether the finding exists.
+    pub async fn update_verified(&self, finding_id: i64, verdict: Verdict) -> DbResult<bool> {
+        self.write(move |c| {
+            c.execute(
+                "UPDATE ai_finding SET verified = ?2 WHERE id = ?1",
+                params![finding_id, enum_text(&verdict)],
+            )
+            .map(|n| n > 0)
         })
         .await
     }
@@ -1934,5 +1962,33 @@ mod tests {
             .unwrap();
         assert_eq!(stale.iter().map(|s| s.id).collect::<Vec<_>>(), [old.id]);
         assert!(!stale.iter().any(|s| s.id == cleared.id));
+    }
+
+    #[tokio::test]
+    async fn update_verified_sets_verdict() {
+        let db = Db::open_in_memory().await.unwrap();
+        let run = db
+            .insert_run(new_run("gh:o/r#1", "h1", RunKind::Review))
+            .await
+            .unwrap();
+        let ids = db
+            .insert_findings(vec![new_finding(run.id, "gh:o/r#1")])
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_finding(ids[0]).await.unwrap().unwrap().verified,
+            None
+        );
+        assert!(db.update_verified(ids[0], Verdict::Unsure).await.unwrap());
+        assert_eq!(
+            db.get_finding(ids[0]).await.unwrap().unwrap().verified,
+            Some(Verdict::Unsure)
+        );
+        assert!(!db.update_verified(999, Verdict::Valid).await.unwrap());
+        let v = db
+            .insert_run(new_run("gh:o/r#1", "h1", RunKind::Verify))
+            .await
+            .unwrap();
+        assert_eq!(v.kind, RunKind::Verify);
     }
 }

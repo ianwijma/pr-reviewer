@@ -656,11 +656,16 @@ fn merge_failed(
 
 fn cache_row(pr: &PrSummary, account_id: i64, fetched_at: Timestamp) -> ForgeResult<PrCacheRow> {
     let json = |e: serde_json::Error| ForgeError::Decode(e.to_string());
+    // Risk is computed at read time and never stored.
+    let stored = PrSummary {
+        risk: None,
+        ..pr.clone()
+    };
     Ok(PrCacheRow {
         pr_key: pr.pr_key.clone(),
         account_id,
         head_sha: pr.head_sha.clone(),
-        summary_json: serde_json::to_string(pr).map_err(json)?,
+        summary_json: serde_json::to_string(&stored).map_err(json)?,
         sections_json: serde_json::to_string(&pr.sections).map_err(json)?,
         fetched_at,
     })
@@ -767,6 +772,7 @@ mod tests {
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,
+            risk: None,
         }
     }
 

@@ -124,6 +124,7 @@ impl Fake {
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,
+            risk: None,
         }
     }
 
@@ -252,6 +253,7 @@ impl ForgeAdapter for Fake {
             task_count: u32::try_from(tasks.len()).unwrap(),
             tasks,
             local_tags: vec![],
+            risk: prr_core::risk::assess_summary(&summary),
             summary,
         })
     }

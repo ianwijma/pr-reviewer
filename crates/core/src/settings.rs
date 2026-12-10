@@ -34,6 +34,7 @@ pub enum ThemeMode {
 #[serde(rename_all = "lowercase")]
 pub enum InboxSort {
     #[default]
+    Risk,
     Newest,
     Oldest,
     Size,
@@ -94,6 +95,8 @@ pub struct AiSettings {
     pub hand_over: bool,
     /// Claude runs with `--strict-mcp-config` (decision 130).
     pub claude_strict_mcp: bool,
+    /// Run a verify pass after a review that found something (M6 spec section 6).
+    pub verify: bool,
     pub limits: AiLimits,
     /// Repo key to rules file switch.
     pub rules: BTreeMap<String, AiRepoRules>,
@@ -107,6 +110,7 @@ impl Default for AiSettings {
             max_concurrent: 2,
             hand_over: false,
             claude_strict_mcp: true,
+            verify: true,
             limits: AiLimits::default(),
             rules: BTreeMap::new(),
         }
@@ -219,7 +223,7 @@ mod tests {
         assert_eq!(s.theme, "raycast");
         assert!(s.modes.is_empty());
         assert_eq!(s.mode_for("raycast"), ThemeMode::System);
-        assert_eq!(s.inbox_sort, InboxSort::Newest);
+        assert_eq!(s.inbox_sort, InboxSort::Risk);
     }
 
     #[tokio::test]
@@ -265,7 +269,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             Settings::load(&db).await.unwrap().inbox_sort,
-            InboxSort::Newest
+            InboxSort::Risk
         );
     }
 
@@ -323,6 +327,8 @@ mod tests {
         assert_eq!(ai.limits.review_turns, 10);
         assert_eq!(ai.limits.review_minutes, 20);
         assert!(ai.claude_strict_mcp);
+        // an old saved value without `verify` keeps the default (on)
+        assert!(ai.verify);
         assert_eq!(ai.max_concurrent, 2);
         // an unknown engine falls back to the whole default
         db.set_setting("ai", &serde_json::json!({ "engine": "gpt" }))

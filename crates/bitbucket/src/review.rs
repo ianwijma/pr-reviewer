@@ -390,6 +390,7 @@ pub async fn get_pr(
         task_count: open_count(&tasks),
         tasks,
         local_tags: Vec::new(),
+        risk: prr_core::risk::assess_summary(&summary),
         summary,
     })
 }

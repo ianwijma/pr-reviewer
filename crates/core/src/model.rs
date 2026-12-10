@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 pub use crate::review::*;
+pub use crate::risk::{Risk, RiskReason, RiskReasonKind, RiskTier};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -200,6 +201,10 @@ pub struct PrSummary {
     pub snoozed_until: Option<Timestamp>,
     #[ts(optional)]
     pub snooze_until_update_at: Option<Timestamp>,
+    /// Risk of the PR, filled at read time by the server; never stored in the cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub risk: Option<Risk>,
 }
 
 // ---- Accounts, tokens, repos ----
@@ -429,6 +434,7 @@ pub enum ThemeMode {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum InboxSort {
+    Risk,
     NewestActivity,
     Oldest,
     Size,
@@ -624,6 +630,7 @@ mod tests {
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,
+            risk: None,
         }
     }
 

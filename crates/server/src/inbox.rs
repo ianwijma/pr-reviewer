@@ -1,11 +1,13 @@
 //! Inbox response: cached PRs merged with local done/snooze state (spec 5.2).
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use jiff::Timestamp;
 use prr_bitbucket::{apply_last_reviewed, same_sha};
 use prr_core::db::{PrCacheRow, PrLocal};
 use prr_core::model::{Forge, InboxResponse, PrSummary, Section};
+use prr_core::risk::{self, RiskInput};
 
 use crate::sync::SyncStatus;
 
@@ -60,13 +62,38 @@ pub fn apply_local(mut pr: PrSummary, local: Option<&PrLocal>, now: Timestamp) -
     pr
 }
 
-/// Newest activity first.
+/// Changed paths of a PR at a head, when known: `(pr_key, head_sha)`.
+pub type PathsFn<'a> = &'a dyn Fn(&str, &str) -> Option<Vec<String>>;
+
+/// Risk order: score high first, then older first (waiting longest), then newest activity.
+pub fn risk_order(a: &PrSummary, b: &PrSummary) -> Ordering {
+    let score = |p: &PrSummary| p.risk.as_ref().map_or(0, |r| r.score);
+    score(b)
+        .cmp(&score(a))
+        .then_with(|| a.created_at.cmp(&b.created_at))
+        .then_with(|| b.updated_at.cmp(&a.updated_at))
+        .then_with(|| a.pr_key.cmp(&b.pr_key))
+}
+
+/// Risk first (see [`risk_order`]); no changed paths known.
 pub fn build(
     rows: &[PrCacheRow],
     locals: &[PrLocal],
     status: &SyncStatus,
     now: Timestamp,
 ) -> InboxResponse {
+    build_with_paths(rows, locals, status, now, &|_, _| None)
+}
+
+/// Like [`build`], with the changed paths of the PRs whose file list is cached.
+pub fn build_with_paths(
+    rows: &[PrCacheRow],
+    locals: &[PrLocal],
+    status: &SyncStatus,
+    now: Timestamp,
+    paths_for: PathsFn<'_>,
+) -> InboxResponse {
+    let sensitive = risk::default_sensitive();
     let local_by_key: HashMap<&str, &PrLocal> =
         locals.iter().map(|l| (l.pr_key.as_str(), l)).collect();
     let mut prs: Vec<PrSummary> = rows
@@ -82,14 +109,20 @@ pub fn build(
         )
         .map(|pr| {
             let local = local_by_key.get(pr.pr_key.as_str()).copied();
-            apply_local(pr, local, now)
+            let mut pr = apply_local(pr, local, now);
+            let paths = paths_for(&pr.pr_key, &pr.head_sha);
+            pr.risk = Some(risk::assess(&RiskInput {
+                additions: u64::from(pr.additions),
+                deletions: u64::from(pr.deletions),
+                files_count: u64::from(pr.files_count),
+                ci_state: pr.ci_state,
+                paths: paths.as_deref(),
+                sensitive: &sensitive,
+            }));
+            pr
         })
         .collect();
-    prs.sort_by(|a, b| {
-        b.updated_at
-            .cmp(&a.updated_at)
-            .then_with(|| a.pr_key.cmp(&b.pr_key))
-    });
+    prs.sort_by(risk_order);
 
     let mut section_counts: HashMap<Section, u32> = ALL_SECTIONS.iter().map(|s| (*s, 0)).collect();
     let mut repo_counts: HashMap<String, u32> = HashMap::new();
@@ -169,6 +202,18 @@ mod tests {
             done_until_sha: None,
             snoozed_until: None,
             snooze_until_update_at: None,
+            risk: None,
+        }
+    }
+
+    fn row(p: &PrSummary) -> PrCacheRow {
+        PrCacheRow {
+            pr_key: p.pr_key.clone(),
+            account_id: 1,
+            head_sha: p.head_sha.clone(),
+            summary_json: serde_json::to_string(p).unwrap(),
+            sections_json: "[]".into(),
+            fetched_at: ts(NOW),
         }
     }
 
@@ -268,5 +313,45 @@ mod tests {
         assert_eq!(out.section_counts[&Section::Done], 1);
         assert_eq!(out.section_counts[&Section::Snoozed], 0);
         assert_eq!(out.repo_counts["o/r"], 2);
+    }
+
+    #[test]
+    fn risk_sorts_first_then_age_then_activity() {
+        let mut big = pr(1, "a", "2026-12-08T01:00:00Z", vec![Section::Mine]);
+        big.additions = 600;
+        // Same score 0, older creation first.
+        let mut old = pr(2, "b", "2026-12-08T02:00:00Z", vec![Section::Mine]);
+        old.created_at = ts("2026-11-01T00:00:00Z");
+        let new_busy = pr(3, "c", "2026-12-08T09:00:00Z", vec![Section::Mine]);
+        let new_idle = pr(4, "d", "2026-12-08T03:00:00Z", vec![Section::Mine]);
+        let rows: Vec<PrCacheRow> = [&new_idle, &new_busy, &old, &big].map(row).to_vec();
+        let out = build(&rows, &[], &SyncStatus::default(), ts(NOW));
+        let keys: Vec<u32> = out.prs.iter().map(|p| p.pr_ref.number).collect();
+        // big (score 3), old (older), then equal age by newest activity.
+        assert_eq!(keys, [1, 2, 3, 4]);
+        assert_eq!(out.prs[0].risk.as_ref().unwrap().score, 3);
+        assert!(!out.prs[0].risk.as_ref().unwrap().paths_known);
+    }
+
+    #[test]
+    fn cached_paths_feed_the_sensitive_factor() {
+        let p = pr(1, "a", "2026-12-08T01:00:00Z", vec![Section::Mine]);
+        let q = pr(2, "b", "2026-12-08T02:00:00Z", vec![Section::Mine]);
+        let rows = [row(&p), row(&q)];
+        let out = build_with_paths(&rows, &[], &SyncStatus::default(), ts(NOW), &|key, head| {
+            (key == p.pr_key && head == "a").then(|| vec!["src/auth/login.rs".to_owned()])
+        });
+        let first = &out.prs[0];
+        assert_eq!(first.pr_ref.number, 1);
+        let r = first.risk.as_ref().unwrap();
+        assert!(r.paths_known);
+        assert_eq!(r.score, 3);
+        assert!(!out.prs[1].risk.as_ref().unwrap().paths_known);
+    }
+
+    #[test]
+    fn risk_is_not_serialized_when_absent() {
+        let v = serde_json::to_value(pr(1, "a", "2026-12-08T01:00:00Z", vec![])).unwrap();
+        assert!(v.get("risk").is_none());
     }
 }

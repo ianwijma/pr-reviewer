@@ -270,6 +270,7 @@ pub fn map_summary(
         done_until_sha: None,
         snoozed_until: None,
         snooze_until_update_at: None,
+        risk: None,
         pr_ref,
     })
 }

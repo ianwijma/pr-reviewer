@@ -6,6 +6,7 @@ import type { MyState } from "./MyState";
 import type { PrRef } from "./PrRef";
 import type { PrState } from "./PrState";
 import type { ReviewDecision } from "./ReviewDecision";
+import type { Risk } from "./Risk";
 import type { Section } from "./Section";
 
 export type PrSummary = { 
@@ -24,4 +25,8 @@ repo: string, title: string, author: Author, state: PrState, draft: boolean, cre
 /**
  * Local tags (both forges), filled from `pr_tag` on every inbox read.
  */
-localTags: Array<string>, doneUntilSha?: string, snoozedUntil?: string, snoozeUntilUpdateAt?: string, };
+localTags: Array<string>, doneUntilSha?: string, snoozedUntil?: string, snoozeUntilUpdateAt?: string, 
+/**
+ * Risk of the PR, filled at read time by the server; never stored in the cache.
+ */
+risk?: Risk, };

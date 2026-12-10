@@ -54,6 +54,7 @@ pub(crate) fn to_wire(s: store::Settings) -> Settings {
             .map(|(k, m)| (k, mode_to_wire(m)))
             .collect::<HashMap<_, _>>(),
         sort: match s.inbox_sort {
+            store::InboxSort::Risk => InboxSort::Risk,
             store::InboxSort::Newest => InboxSort::NewestActivity,
             store::InboxSort::Oldest => InboxSort::Oldest,
             store::InboxSort::Size => InboxSort::Size,
@@ -122,6 +123,7 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
         return (StatusCode::BAD_REQUEST, "invalid AI settings\n").into_response();
     }
     let sort = match body.sort {
+        InboxSort::Risk => store::InboxSort::Risk,
         InboxSort::NewestActivity => store::InboxSort::Newest,
         InboxSort::Oldest => store::InboxSort::Oldest,
         InboxSort::Size => store::InboxSort::Size,

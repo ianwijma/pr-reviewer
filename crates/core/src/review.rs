@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::model::{Author, Caps, PrSummary, ReviewDecision};
+use crate::risk::Risk;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -240,6 +241,8 @@ pub struct PrDetail {
     pub task_count: u32,
     /// Local tags (table `pr_tag`), filled by the server.
     pub local_tags: Vec<String>,
+    /// Risk with the full file list when the server knows it; adapters fill it without paths.
+    pub risk: Risk,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

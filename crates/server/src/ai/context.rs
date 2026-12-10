@@ -22,8 +22,9 @@ use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use prr_core::ai::ContextFile;
+use prr_core::ai::{AiFinding, ContextFile};
 use prr_core::model::{FileDiff, FileStatus, PrDetail, PrRef};
+use prr_core::review::DiffSide;
 use prr_core::settings::AiRepoRules;
 use prr_forge::ForgeAdapter;
 use serde_json::json;
@@ -109,6 +110,46 @@ pub struct ContextReport {
     pub pr_files: ContextPrFiles,
     /// The PR itself changes the rules file (the rules switch is on and its path is a changed file).
     pub rules_changed: bool,
+}
+
+/// Adds `findings.json` to a built context (M6 spec section 6): the findings of the
+/// review a verify run checks. Their text is derived from untrusted PR content, so
+/// it goes through the secrets scanner like every other file. Returns the file entry.
+pub fn write_findings(ctx_dir: &Path, findings: &[AiFinding]) -> Result<ContextFile> {
+    let mut hits = 0_i64;
+    let mut m = |s: &str| {
+        let (out, h) = secrets::mask(s);
+        hits += i64::try_from(h.len()).unwrap_or(0);
+        out
+    };
+    let list: Vec<_> = findings
+        .iter()
+        .map(|f| {
+            json!({
+                "id": f.id,
+                "path": f.path,
+                "side": match f.side {
+                    DiffSide::Left => "LEFT",
+                    DiffSide::Right => "RIGHT",
+                },
+                "start_line": f.start_line,
+                "end_line": f.end_line,
+                "severity": f.severity,
+                "category": f.category,
+                "title": m(&f.title),
+                "body": m(&f.body),
+                "evidence": m(&f.evidence),
+            })
+        })
+        .collect();
+    let text = serde_json::to_string_pretty(&list)?;
+    write_file(ctx_dir, "findings.json", text.as_bytes())?;
+    Ok(ContextFile {
+        path: "findings.json".to_owned(),
+        bytes: i64::try_from(text.len()).unwrap_or(i64::MAX),
+        side: "findings".to_owned(),
+        masked: hits,
+    })
 }
 
 /// Marker in `private` that the PR changed the rules file, so later chat turns can tell the engine.
