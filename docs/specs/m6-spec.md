@@ -165,8 +165,21 @@ Draft with AI appends instead of overwriting (section 7) and Verify uses the rev
 | WP10 | 10.4 UI, 10.5 | `OverviewTab.tsx`, `FileTree.tsx`, `FilesTab.tsx`, `review/model.ts`, settings Review tab |
 | WP11 | full checks, after shots (+ guided tree, Settings > Repos) | - |
 
-### 10.8 Open items
-| # | Item | Recommendation |
+### 10.8 Decided items
+| # | Decision | Built as |
 | --- | --- | --- |
-| O1 | Inbox size without lockfile lines needs per-file line counts the inbox does not store (141 stores paths only) | Store `lockfile_lines: Option<u32>` in the summary JSON (same carry-forward and clearing as paths). Until decided, the inbox uses total lines; the review screen excludes lockfile lines |
-| O2 | Points for a first-time author (section 4 has none) | +1, label `First-time contributor`. Until decided: stored, not scored |
+| O1 | 147 | `PrSummary.lockfile_lines: Option<u32>` in the summary JSON (same carry-forward and clearing as paths; old rows load as `None`). Inbox size = lines − lockfile_lines when known, same as the review screen |
+| O2 | 148 | First-time contributor: +1 point, reason `First-time contributor` (kind `author`) |
+
+## 11. Fix round (review findings)
+
+| # | Fix | Regression test |
+| --- | --- | --- |
+| F1 | Bitbucket "reviewed at current head" (146) without a local row: compare the viewer participant's `participated_on` with the head commit date (`source.commit.date` or the PR `updated_on` if no commit date); verdict older than the head commit = `ChangedSinceReview`. If the API gives no usable date: QUESTION | mapping test: verdict before / after a push |
+| F2 | GitHub `page_more_paths`: on error keep the first page, mark the list truncated (no "No test changes"), never fail the inbox sync | adapter test with a failing second page |
+| F3 | Verify binds to the review run that queued it (source run id carried in the job, in memory or existing columns; no new column) instead of `latest_done_review` | two reviews at one head: verify reads the right findings |
+| F4 | Duplicate check: retry of a Verify run and `start_draft_text` refuse when a queued/running run of the same kind exists for the PR head (409) | double start returns 409 |
+| F5 | Glob matcher linear (iterative two-pointer / DP, no exponential recursion); `valid_risk` caps globs per repo and segments per glob | pathological `**/**/**…` pattern finishes fast; cap rejects |
+| F6 | "My PR" in next reviewable = author login equals the viewer login of that forge account, not the `mine` section | Done / Snoozed view case |
+| F7 | Prompt "never call a change safe" test covers `DRAFT_SUMMARY_PROMPT` | schema test |
+| F8 | UI: viewer line `File N of M · concern K: …` on one line with ellipsis; Settings > Repos "Reset to defaults" is a button aligned with the chips | after screenshots |
