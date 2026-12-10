@@ -129,6 +129,7 @@ impl Fake {
             first_time_author: None,
             lockfile_lines: None,
             reviewed_head: None,
+            reviewed_read_for: None,
         }
     }
 

@@ -948,7 +948,6 @@ impl AiCtx {
                     let mut s = self.st();
                     s.queue.remove(id);
                     s.draft_verdicts.remove(&id);
-                    s.verify_sources.remove(&id);
                     s.chats.remove(&id)
                 };
                 self.db
@@ -1046,9 +1045,13 @@ impl AiCtx {
         };
         match inserted {
             Ok(run) => {
-                if old.kind == RunKind::Verify && head == old.head_sha {
+                if old.kind == RunKind::Verify {
+                    // The retried run takes over the source (same head only); the old run's
+                    // entry is spent either way.
                     let mut s = self.st();
-                    if let Some(src) = s.verify_sources.get(&old.id).copied() {
+                    if let Some(src) = s.verify_sources.remove(&old.id)
+                        && head == old.head_sha
+                    {
                         s.verify_sources.insert(run.id, src);
                     }
                 }
@@ -1333,6 +1336,7 @@ impl AiCtx {
             Outcome::HandedOver(e) => Some(*e),
             _ => None,
         };
+        let finished_ok = matches!(outcome, Outcome::Done { .. });
         match outcome {
             Outcome::Done {
                 usage,
@@ -1420,7 +1424,10 @@ impl AiCtx {
             s.tokens.remove(&id);
             if handed_to.is_none() {
                 s.draft_verdicts.remove(&id);
-                // Final state (done, failed, cancelled): the source is not needed any more.
+            }
+            // Done: the source is not needed any more. A failed or cancelled run keeps it
+            // so a retry verifies the review that queued it, not the newest one at the head.
+            if finished_ok {
                 s.verify_sources.remove(&id);
             }
             if let Some(other) = handed_to {
@@ -2129,11 +2136,11 @@ impl AiCtx {
         match self.db.insert_run(new).await {
             Ok(run) => {
                 self.st().verify_sources.insert(run.id, review.id);
-                // A cancel that landed between the insert and the line above found no
-                // entry to drop: do not keep one for a run that is already over.
-                if !matches!(
+                // A run that is already done found no entry to drop: do not keep one for
+                // it. Failed and cancelled runs keep theirs, for a retry.
+                if matches!(
                     self.db.get_run(run.id).await,
-                    Ok(Some(r)) if matches!(r.state, RunState::Queued | RunState::Running)
+                    Ok(Some(r)) if r.state == RunState::Done
                 ) {
                     self.st().verify_sources.remove(&run.id);
                 }

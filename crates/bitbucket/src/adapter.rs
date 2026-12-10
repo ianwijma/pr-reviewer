@@ -288,6 +288,7 @@ impl ForgeAdapter for BitbucketAdapter {
             &plan.polled,
             &q.known_heads,
             &q.known_reviewed_heads,
+            &q.known_review_reads,
         )
         .await?;
         self.activity

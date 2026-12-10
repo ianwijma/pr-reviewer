@@ -8,7 +8,9 @@ use prr_core::model::{MyState, PrSummary, Section};
 use prr_forge::{ForgeError, ForgeResult};
 
 use crate::client::{BitbucketClient, pagelen};
-use crate::mapping::{Extras, is_author, is_reviewer, map_summary, my_verdict, same_sha, ts};
+use crate::mapping::{
+    Extras, is_author, is_reviewer, map_summary, my_verdict, my_verdict_on, same_sha, ts,
+};
 use crate::review::{list_files, pct, reviewed_head};
 use crate::wire::WirePr;
 
@@ -218,8 +220,36 @@ pub async fn fetch(
     polled: &[RepoKey],
     known_heads: &HashMap<String, String>,
     known_reviewed_heads: &HashMap<String, String>,
+    known_review_reads: &HashMap<String, String>,
+) -> ForgeResult<Fetched> {
+    fetch_limited(
+        client,
+        viewer_id,
+        workspaces,
+        polled,
+        known_heads,
+        known_reviewed_heads,
+        known_review_reads,
+        usize::MAX,
+    )
+    .await
+}
+
+/// [`fetch`] with the per-cycle allowance for diffstat and activity calls also capped at `limit`.
+#[allow(clippy::too_many_arguments)]
+async fn fetch_limited(
+    client: &BitbucketClient,
+    viewer_id: &str,
+    workspaces: &[String],
+    polled: &[RepoKey],
+    known_heads: &HashMap<String, String>,
+    known_reviewed_heads: &HashMap<String, String>,
+    known_review_reads: &HashMap<String, String>,
+    limit: usize,
 ) -> ForgeResult<Fetched> {
     let mut out = Fetched::default();
+    // The viewer's `participated_on` per PR with a verdict (part of what a feed read is for).
+    let mut verdict_on: HashMap<String, String> = HashMap::new();
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut rows: Vec<PrSummary> = Vec::new();
     let vid = Some(viewer_id);
@@ -235,6 +265,9 @@ pub async fn fetch(
                     if let Some(row) =
                         map_summary(w, Some((ws, repo)), vid, sections, Extras::default())
                     {
+                        if let Some(on) = my_verdict_on(w, vid) {
+                            verdict_on.insert(row.pr_key.clone(), on);
+                        }
                         merge_row(&mut rows, &mut index, row);
                     }
                 }
@@ -257,6 +290,9 @@ pub async fn fetch(
                     // The endpoint lists PRs the user authored.
                     let sections = row_sections(w, viewer_id, false, true);
                     if let Some(row) = map_summary(w, None, vid, sections, Extras::default()) {
+                        if let Some(on) = my_verdict_on(w, vid) {
+                            verdict_on.insert(row.pr_key.clone(), on);
+                        }
                         merge_row(&mut rows, &mut index, row);
                     }
                 }
@@ -278,7 +314,7 @@ pub async fn fetch(
 
     // Changed paths for the risk score (decision 141): one paged diffstat per PR whose head
     // changed since the cached row, at most `repo_cap` per cycle. The next cycle gets the rest.
-    let mut left = repo_cap(client.budget().remaining);
+    let mut left = repo_cap(client.budget().remaining).min(limit);
     for r in &mut rows {
         if known_heads
             .get(&r.pr_key)
@@ -308,9 +344,11 @@ pub async fn fetch(
     }
 
     // Reviewed head (decision 151): one activity read per PR with a verdict whose cached
-    // reviewed head is missing or not the current head (a new head or a new verdict). Each
-    // read takes a budget slot. A failed read never fails the sync: the cached value (if any)
-    // stays, the row is not settled, and the next sync reads the feed again.
+    // reviewed head is missing or not the current head, and only when the head or the viewer's
+    // `participated_on` changed since the last read (`reviewed_read_for`). Each read takes a
+    // slot of the same per-cycle allowance as the diffstat calls; with none left the cached
+    // value stays. A failed read never fails the sync: the cached value (if any) stays,
+    // nothing is stored for the row, and the next sync reads the feed again.
     for r in &mut rows {
         if r.my_state != MyState::Reviewed {
             continue;
@@ -320,13 +358,30 @@ pub async fn fetch(
             r.reviewed_head = Some(h.clone());
             continue;
         }
-        if repo_cap(client.budget().remaining) == 0 {
+        let stamp = format!(
+            "{}@{}",
+            r.head_sha,
+            verdict_on.get(&r.pr_key).map_or("", String::as_str)
+        );
+        let last = known_review_reads.get(&r.pr_key);
+        if last == Some(&stamp) {
+            // Nothing changed since the last read: its result (maybe "unknown") still holds.
+            r.reviewed_head = cached.cloned();
+            r.reviewed_read_for = Some(stamp);
+            apply_reviewed_head(r);
+            continue;
+        }
+        if left == 0 {
             r.reviewed_head = cached.cloned();
             apply_reviewed_head(r);
             continue;
         }
+        left -= 1;
         match reviewed_head(client, &r.pr_ref, viewer_id).await {
-            Ok(h) => r.reviewed_head = h,
+            Ok(h) => {
+                r.reviewed_head = h;
+                r.reviewed_read_for = Some(stamp);
+            }
             Err(e) if fatal(&e) => return Err(e),
             Err(e) => {
                 out.warnings
@@ -384,6 +439,69 @@ mod tests {
         assert_eq!(p.skipped, vec![w[1].clone()]);
         let p = plan_repos(&w, &a, now(), 4, 30);
         assert_eq!(p.polled.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn activity_read_needs_an_allowance_slot_and_keeps_the_cached_value() {
+        use crate::client::NoSleepClock;
+        use prr_testkit::FakeBitbucket;
+        use prr_testkit::bitbucket::{EMAIL, VALID_TOKEN, VIEWER_ACCOUNT_ID, WORKSPACE};
+        use std::sync::Arc;
+
+        const KEY: &str = "bitbucket:bitbucket.org/prr-sandbox/api#1";
+        let fake = FakeBitbucket::start().await;
+        let client = BitbucketClient::with_clock(
+            Some(&fake.base_url()),
+            EMAIL,
+            VALID_TOKEN,
+            Arc::new(NoSleepClock::default()),
+        )
+        .unwrap();
+        assert!(fake.approve_as_viewer("api", 1));
+        assert!(fake.push_commit("api", 1, "aabbccddeeff"));
+        let polled = vec![(WORKSPACE.to_owned(), "api".to_owned())];
+        let cached = HashMap::from([(KEY.to_owned(), "0123456789ab".to_owned())]);
+
+        // No allowance left: the cached reviewed head stays, no feed call is made.
+        let out = fetch_limited(
+            &client,
+            VIEWER_ACCOUNT_ID,
+            &[],
+            &polled,
+            &HashMap::new(),
+            &cached,
+            &HashMap::new(),
+            0,
+        )
+        .await
+        .unwrap();
+        let row = out.prs.iter().find(|p| p.pr_key == KEY).unwrap();
+        assert_eq!(row.reviewed_head.as_deref(), Some("0123456789ab"));
+        assert_eq!(row.my_state, MyState::ChangedSinceReview);
+        assert!(row.reviewed_read_for.is_none());
+        assert_eq!(fake.activity_calls(), 0);
+
+        // With an allowance the feed is read once and the read is stamped.
+        let heads: HashMap<String, String> = out
+            .prs
+            .iter()
+            .map(|p| (p.pr_key.clone(), p.head_sha.clone()))
+            .collect();
+        let out = fetch_limited(
+            &client,
+            VIEWER_ACCOUNT_ID,
+            &[],
+            &polled,
+            &heads,
+            &cached,
+            &HashMap::new(),
+            1,
+        )
+        .await
+        .unwrap();
+        assert_eq!(fake.activity_calls(), 1);
+        let row = out.prs.iter().find(|p| p.pr_key == KEY).unwrap();
+        assert!(row.reviewed_read_for.is_some());
     }
 
     #[test]

@@ -449,8 +449,11 @@ fn pr_route(
             if st.activity_fails {
                 return err(c, 500, "Internal Server Error");
             }
-            // Newest first, like Bitbucket.
-            let feed: Vec<Value> = st.prs[&key].activity.iter().rev().cloned().collect();
+            // Newest first, like Bitbucket (unless a test asks for the wrong order).
+            let mut feed: Vec<Value> = st.prs[&key].activity.clone();
+            if !st.activity_oldest_first {
+                feed.reverse();
+            }
             paged(c, feed, st.activity_pagelen, 100)
         }
         ("POST", ["approve"]) => {
@@ -598,13 +601,21 @@ pub(crate) fn set_my_state(d: &mut PrData, approved: bool, state: Option<&str>) 
     p["approved"] = json!(approved);
     p["state"] = state.map_or(Value::Null, |s| json!(s));
     p["participated_on"] = json!(NOW);
-    let p = p.clone();
     match state {
         Some("approved") => d.record_activity("approval", json!({ "user": viewer_ref() })),
         Some(other) => d.record_activity(other, json!({ "user": viewer_ref() })),
         None => {}
     }
-    p
+    // A new verdict moves `participated_on` to the time of its activity entry, as on Bitbucket.
+    if state.is_some()
+        && let Some(date) = d
+            .activity
+            .last()
+            .and_then(|e| e.as_object()?.values().next()?.get("date").cloned())
+    {
+        d.pr["participants"][idx]["participated_on"] = date;
+    }
+    d.pr["participants"][idx].clone()
 }
 
 fn post_comment(d: &mut PrData, c: &Ctx, pr_id: u64, body: &Value, file_comments: bool) -> Resp {

@@ -165,6 +165,7 @@ fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
         first_time_author: None,
         lockfile_lines: None,
         reviewed_head: None,
+        reviewed_read_for: None,
     };
     PrDetail {
         node_id: "1".into(),

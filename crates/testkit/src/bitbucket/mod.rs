@@ -173,6 +173,11 @@ impl FakeBitbucket {
         self.st().activity_calls
     }
 
+    /// Serve the activity feed oldest first instead of newest first.
+    pub fn set_activity_oldest_first(&self, on: bool) {
+        self.st().activity_oldest_first = on;
+    }
+
     /// Page size of the activity feed (default 10; a request `pagelen` wins).
     pub fn set_activity_pagelen(&self, n: usize) {
         self.st().activity_pagelen = n;

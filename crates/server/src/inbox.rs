@@ -124,6 +124,7 @@ pub fn build_with_paths(
             let stored = pr.paths.take();
             let first_time_author = pr.first_time_author.take();
             pr.reviewed_head = None;
+            pr.reviewed_read_for = None;
             // Lockfile lines do not count toward the size (decisions 145 and 147).
             let lockfile = u64::from(pr.lockfile_lines.take().unwrap_or(0));
             let additions = u64::from(pr.additions);
@@ -233,6 +234,7 @@ mod tests {
             first_time_author: None,
             lockfile_lines: None,
             reviewed_head: None,
+            reviewed_read_for: None,
         }
     }
 

@@ -191,6 +191,7 @@ impl PrLoader for FakeLoader {
             first_time_author: None,
             lockfile_lines: None,
             reviewed_head: None,
+            reviewed_read_for: None,
         };
         let detail = PrDetail {
             node_id: n.to_string(),
@@ -1482,7 +1483,7 @@ async fn verify_sources_are_dropped_at_a_final_state() {
 }
 
 #[tokio::test]
-async fn verify_source_is_dropped_when_the_run_is_cancelled() {
+async fn verify_source_is_kept_when_the_run_is_cancelled() {
     let hx = Hx::with("findings", "findings", verify_on()).await;
     hx.settings(|a| a.max_concurrent = 1).await;
     let review = hx.start(1, EngineId::ClaudeCode, Origin::List).await;
@@ -1499,8 +1500,8 @@ async fn verify_source_is_dropped_when_the_run_is_cancelled() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(hx.ai.verify_source_count(), 1);
-    // Queued (paused) or already started on a fast machine: either way it ends
-    // cancelled or done, and the source must be gone.
+    // Queued (paused) or already started on a fast machine: either way it ends cancelled
+    // or done. Cancelled keeps its source (for a retry); done drops it.
     let _ = hx.ai.cancel(vid).await;
     for _ in 0..100 {
         if !matches!(hx.state(vid).await, RunState::Queued | RunState::Running) {
@@ -1509,18 +1510,60 @@ async fn verify_source_is_dropped_when_the_run_is_cancelled() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     hx.ai.resume(None);
+    let want = usize::from(hx.state(vid).await == RunState::Cancelled);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(hx.ai.verify_source_count(), want);
     hx.cancel_all().await;
-    for _ in 0..100 {
-        if hx.ai.verify_source_count() == 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert_eq!(hx.ai.verify_source_count(), 0);
 }
 
 #[tokio::test]
-async fn verify_source_is_dropped_when_the_run_fails() {
+async fn retry_of_a_cancelled_verify_checks_the_review_that_queued_it() {
+    use prr_core::ai::Verdict;
+    let hx = Hx::with("findings", "findings", verify_on()).await;
+    hx.settings(|a| a.max_concurrent = 1).await;
+    // R1 finishes, its chained verify run stays queued (paused) and is cancelled.
+    let r1 = hx.start(1, EngineId::ClaudeCode, Origin::List).await;
+    hx.wait_running(EngineId::ClaudeCode, 1).await;
+    hx.ai.pause(None);
+    hx.wait_state(r1, RunState::Done).await;
+    let v1 = hx.wait_verify_run().await;
+    hx.ai.cancel(v1).await.unwrap();
+    hx.wait_state(v1, RunState::Cancelled).await;
+
+    // R2 at the same head is newer. No more chained verify runs.
+    hx.settings(|a| a.verify = false).await;
+    hx.ai.resume(None);
+    let r2 = hx
+        .ai
+        .start_reviews(
+            vec![key(1)],
+            EngineId::ClaudeCode,
+            None,
+            Origin::Pr,
+            vec![key(1)],
+        )
+        .await
+        .unwrap()
+        .queued[0]
+        .id;
+    hx.wait_state(r2, RunState::Done).await;
+    assert_eq!(hx.verify_runs().await.len(), 1);
+
+    // The retry verifies R1's findings, not the newest review's.
+    let retried = hx.ai.retry(v1).await.unwrap();
+    hx.wait_state(retried.id, RunState::Done).await;
+    let found = hx.db.list_findings(&key(1)).await.unwrap();
+    let of = |run: i64| -> Vec<_> { found.iter().filter(|f| f.run_id == run).collect() };
+    assert!(!of(r1).is_empty() && !of(r2).is_empty());
+    assert!(of(r1).iter().any(|f| f.verified == Some(Verdict::Valid)));
+    assert!(of(r2).iter().all(|f| f.verified.is_none()));
+    // The retried run is done: nothing is remembered any more.
+    assert_eq!(hx.ai.verify_source_count(), 0);
+    hx.cancel_all().await;
+}
+
+#[tokio::test]
+async fn verify_source_is_kept_when_the_run_fails() {
     // The verify output never matches the schema, so the verify run fails.
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("verify.json");
@@ -1539,7 +1582,8 @@ async fn verify_source_is_dropped_when_the_run_fails() {
     hx.wait_state(review, RunState::Done).await;
     let vid = hx.wait_verify_run().await;
     hx.wait_state(vid, RunState::Failed).await;
-    assert_eq!(hx.ai.verify_source_count(), 0);
+    // Kept for a retry.
+    assert_eq!(hx.ai.verify_source_count(), 1);
 }
 
 // ---- draft text (M6) ----

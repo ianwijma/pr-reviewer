@@ -241,6 +241,9 @@ fn known_of(p: &PrSummary) -> InboxQuery {
     if let Some(h) = &p.reviewed_head {
         q.known_reviewed_heads.insert(p.pr_key.clone(), h.clone());
     }
+    if let Some(s) = &p.reviewed_read_for {
+        q.known_review_reads.insert(p.pr_key.clone(), s.clone());
+    }
     q
 }
 
@@ -305,6 +308,47 @@ async fn same_head_stays_reviewed_and_the_feed_is_read_once() {
     assert_eq!(row.reviewed_head, first.reviewed_head);
     assert!(!row.sections.contains(&Section::ChangesSinceReview));
     assert!(!page.warnings.iter().any(|w| w.contains("api#1")));
+}
+
+#[tokio::test]
+async fn stale_pr_with_unchanged_head_and_verdict_is_not_read_again() {
+    let (f, a) = setup().await;
+    assert!(f.approve_as_viewer("api", 1));
+    assert!(f.push_commit("api", 1, "aabbccddeeff"));
+    let first = first_sync(&a).await;
+    assert_eq!(first.my_state, MyState::ChangedSinceReview);
+    assert!(first.reviewed_read_for.is_some());
+    let calls = f.activity_calls();
+    assert!(calls >= 1);
+
+    // Same head, same verdict, cached reviewed head is not the head: no feed call.
+    f.fail_activity_calls(true);
+    let page = a.list_inbox(known_of(&first)).await.unwrap();
+    assert_eq!(f.activity_calls(), calls);
+    let row = by_key(&page.prs, API1);
+    assert_eq!(row.my_state, MyState::ChangedSinceReview);
+    assert_eq!(row.reviewed_head, first.reviewed_head);
+    assert_eq!(row.reviewed_read_for, first.reviewed_read_for);
+    assert!(page.warnings.is_empty());
+
+    // A push moves the head: the feed is read again.
+    f.fail_activity_calls(false);
+    assert!(f.push_commit("api", 1, "112233445566"));
+    a.list_inbox(known_of(&first)).await.unwrap();
+    assert_eq!(f.activity_calls(), calls + 1);
+}
+
+#[tokio::test]
+async fn oldest_first_feed_never_gives_reviewed() {
+    let (f, a) = setup().await;
+    f.set_activity_oldest_first(true);
+    assert!(f.approve_as_viewer("api", 1));
+    // Feed oldest first: update (opening), approval, update (push): the push is newer than the
+    // approval and must not count as the head it applied to (that would make the stale
+    // approval look like a review of the current head). No qualifying entry: unknown.
+    assert!(f.push_commit("api", 1, "aabbccddeeff"));
+    let row = first_sync(&a).await;
+    assert!(row.reviewed_head.is_none());
 }
 
 #[tokio::test]

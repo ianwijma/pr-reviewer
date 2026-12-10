@@ -230,6 +230,12 @@ pub struct PrSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reviewed_head: Option<String>,
+    /// What the last activity read for `reviewed_head` was made for: the head sha and the
+    /// viewer's `participated_on` (Bitbucket only). Sync reads the feed again only when either
+    /// changed. Stored like `reviewed_head`; cleared from the inbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reviewed_read_for: Option<String>,
 }
 
 // ---- Accounts, tokens, repos ----
@@ -679,6 +685,7 @@ mod tests {
             first_time_author: None,
             lockfile_lines: None,
             reviewed_head: None,
+            reviewed_read_for: None,
         }
     }
 

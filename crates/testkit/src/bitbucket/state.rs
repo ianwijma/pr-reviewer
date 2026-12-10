@@ -249,6 +249,8 @@ pub(crate) struct State {
     pub activity_calls: u32,
     /// Page size of the activity feed when the request names none (default 10).
     pub activity_pagelen: usize,
+    /// Serve the activity feed oldest first (a wrong order, for tests).
+    pub activity_oldest_first: bool,
 }
 
 impl State {
@@ -285,6 +287,7 @@ impl State {
             activity_fails: false,
             activity_calls: 0,
             activity_pagelen: 10,
+            activity_oldest_first: false,
         }
     }
 }

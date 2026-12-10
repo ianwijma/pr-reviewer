@@ -49,4 +49,10 @@ lockfileLines?: number,
  * PR activity feed and stored like `paths`. A verdict on another head than the current one
  * no longer counts as reviewed. `None` = not known. Cleared from the inbox.
  */
-reviewedHead?: string, };
+reviewedHead?: string, 
+/**
+ * What the last activity read for `reviewed_head` was made for: the head sha and the
+ * viewer's `participated_on` (Bitbucket only). Sync reads the feed again only when either
+ * changed. Stored like `reviewed_head`; cleared from the inbox.
+ */
+reviewedReadFor?: string, };

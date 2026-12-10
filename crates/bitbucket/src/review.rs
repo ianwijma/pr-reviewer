@@ -170,34 +170,52 @@ const MAX_ACTIVITY_PAGES: usize = 20;
 
 /// The head commit the viewer's verdict applied to (decision 151): the viewer's latest
 /// `approval` / `changes_requested` entry of `GET .../pullrequests/{id}/activity`, then the
-/// latest `update` entry not newer than it; its `source.commit.hash`. The feed is newest first
-/// and paged via `next`; paging stops once both are found. `None` when the feed holds no such
-/// pair.
+/// latest `update` entry dated at or before it (`update.date <= verdict.date`); its
+/// `source.commit.hash`. The feed is expected newest first and paged via `next`; paging stops
+/// once both are found. `None` when the feed holds no such pair (a feed in another order
+/// finds no qualifying update).
 pub async fn reviewed_head(
     client: &BitbucketClient,
     pr: &PrRef,
     viewer_id: &str,
 ) -> ForgeResult<Option<String>> {
     let mut url = format!("{}/activity?pagelen={}", pr_path(pr)?, pagelen::ACTIVITY);
-    let mut verdict_seen = false;
+    // Date of the viewer's latest verdict entry, once seen.
+    let mut verdict_date: Option<Option<jiff::Timestamp>> = None;
     for _ in 0..MAX_ACTIVITY_PAGES {
         let page: Page<WireActivity> = client.get_page(&url).await?;
         for entry in page.values {
-            if !verdict_seen {
-                verdict_seen = [&entry.approval, &entry.changes_requested]
+            let Some(verdict_at) = verdict_date else {
+                verdict_date = [&entry.approval, &entry.changes_requested]
                     .into_iter()
                     .flatten()
-                    .any(|v| {
+                    .find(|v| {
                         v.user
                             .as_ref()
                             .and_then(|u| u.account_id.as_deref())
                             .is_some_and(|a| a == viewer_id)
-                    });
+                    })
+                    .map(|v| v.date.as_deref().and_then(|d| d.parse().ok()));
+                continue;
+            };
+            let Some(update) = entry.update else {
+                continue;
+            };
+            // An update newer than the verdict (or without a usable date) cannot be the head
+            // the verdict applied to: a feed in the wrong order must not give a head.
+            let update_at = update
+                .date
+                .as_deref()
+                .and_then(|d| d.parse::<jiff::Timestamp>().ok());
+            let older = match (update_at, verdict_at) {
+                (Some(u), Some(v)) => u <= v,
+                _ => false,
+            };
+            if !older {
                 continue;
             }
-            let hash = entry
-                .update
-                .and_then(|u| u.source)
+            let hash = update
+                .source
                 .and_then(|s| s.commit)
                 .and_then(|c| c.hash)
                 .filter(|h| !h.is_empty());

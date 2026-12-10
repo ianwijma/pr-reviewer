@@ -482,12 +482,17 @@ async fn fetch(
         .iter()
         .filter_map(|(k, c)| Some((k.clone(), c.reviewed_head.clone()?)))
         .collect();
+    let known_review_reads: HashMap<String, String> = cached
+        .iter()
+        .filter_map(|(k, c)| Some((k.clone(), c.reviewed_read_for.clone()?)))
+        .collect();
     let page = adapter
         .list_inbox(InboxQuery {
             watched,
             viewer_login: Some(account.login.clone()).filter(|l| !l.is_empty()),
             known_heads,
             known_reviewed_heads,
+            known_review_reads,
         })
         .await?;
     for w in &page.warnings {
@@ -567,6 +572,7 @@ struct CachedExtras {
     first_time_author: Option<bool>,
     lockfile_lines: Option<u32>,
     reviewed_head: Option<String>,
+    reviewed_read_for: Option<String>,
 }
 
 fn cached_paths(old: &[PrCacheRow]) -> HashMap<String, CachedExtras> {
@@ -581,6 +587,7 @@ fn cached_paths(old: &[PrCacheRow]) -> HashMap<String, CachedExtras> {
                     first_time_author: s.first_time_author,
                     lockfile_lines: s.lockfile_lines,
                     reviewed_head: s.reviewed_head,
+                    reviewed_read_for: s.reviewed_read_for,
                 },
             ))
         })
@@ -605,7 +612,7 @@ fn carry_forward(prs: &mut [PrSummary], cached: &HashMap<String, CachedExtras>) 
             pr.lockfile_lines = c.lockfile_lines;
         }
         // The reviewed head (Bitbucket) is carried by the adapter itself, from
-        // `InboxQuery::known_reviewed_heads`.
+        // `InboxQuery::known_reviewed_heads` and `known_review_reads`.
         if pr.first_time_author.is_none() {
             pr.first_time_author = c.first_time_author;
         }
@@ -842,6 +849,7 @@ mod tests {
             first_time_author: None,
             lockfile_lines: None,
             reviewed_head: None,
+            reviewed_read_for: None,
         }
     }
 
@@ -858,6 +866,7 @@ mod tests {
         old.first_time_author = Some(true);
         old.lockfile_lines = Some(40);
         old.reviewed_head = Some("abc123".into());
+        old.reviewed_read_for = Some("h@2026-12-09T12:00:00Z".into());
         let cached = cached_paths(&rows(&[old]));
         assert_eq!(cached["a"].paths.as_deref().map(<[String]>::len), Some(1));
 
@@ -868,6 +877,10 @@ mod tests {
         assert_eq!(same[0].first_time_author, Some(true));
         assert_eq!(same[0].lockfile_lines, Some(40));
         assert_eq!(cached["a"].reviewed_head.as_deref(), Some("abc123"));
+        assert_eq!(
+            cached["a"].reviewed_read_for.as_deref(),
+            Some("h@2026-12-09T12:00:00Z")
+        );
 
         // New head: nothing is copied, the fetched values stay.
         let mut moved = pr("a", 1, "o/r", vec![Section::Mine]);

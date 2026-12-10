@@ -212,6 +212,7 @@ fn map_node(
                 .fold(0, u32::saturating_add)
         }),
         reviewed_head: None,
+        reviewed_read_for: None,
     })
 }
 

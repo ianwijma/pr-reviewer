@@ -122,6 +122,9 @@ pub struct InboxQuery {
     /// Bitbucket, decision 151). Bitbucket reads the activity feed again for a PR whose entry
     /// is missing or differs from the current head.
     pub known_reviewed_heads: std::collections::HashMap<String, String>,
+    /// `pr_key` to what the cached reviewed head was read for (head sha and the viewer's
+    /// `participated_on`). The feed is read again only when that changed.
+    pub known_review_reads: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
