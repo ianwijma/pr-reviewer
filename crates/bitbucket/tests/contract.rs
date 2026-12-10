@@ -230,6 +230,105 @@ async fn inbox_fetches_paths_only_for_changed_heads() {
     assert!(web1.paths.is_some());
 }
 
+const API1: &str = "bitbucket:bitbucket.org/prr-sandbox/api#1";
+
+fn known_of(p: &PrSummary) -> InboxQuery {
+    let mut q = InboxQuery {
+        watched: watched(),
+        ..InboxQuery::default()
+    };
+    q.known_heads.insert(p.pr_key.clone(), p.head_sha.clone());
+    if let Some(d) = p.head_committed_at {
+        q.known_head_dates.insert(p.pr_key.clone(), d);
+    }
+    q
+}
+
+#[tokio::test]
+async fn verdict_given_outside_prr_is_reviewable_again_after_a_push() {
+    let (f, a) = setup().await;
+    // Approved in the Bitbucket UI (participated_on is the fake's "now"), commit is older.
+    assert!(f.approve_as_viewer("api", 1));
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched(),
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    let before = by_key(&page.prs, API1).clone();
+    assert_eq!(before.my_state, MyState::Reviewed);
+    assert!(before.head_committed_at.is_some());
+    assert!(!before.sections.contains(&Section::ChangesSinceReview));
+
+    // Someone pushes after the approval: the head moves, its commit is newer than the verdict.
+    assert!(f.push_commit("api", 1, "aabbccddeeff"));
+    f.set_commit_date("2026-12-10T08:00:00+00:00");
+    let page = a.list_inbox(known_of(&before)).await.unwrap();
+    let after = by_key(&page.prs, API1);
+    assert_eq!(after.my_state, MyState::ChangedSinceReview);
+    assert!(after.sections.contains(&Section::ChangesSinceReview));
+    assert_eq!(
+        after.head_committed_at,
+        Some("2026-12-10T08:00:00Z".parse().unwrap())
+    );
+
+    // Same head next cycle: the stored date is reused, the state stays.
+    let again = a.list_inbox(known_of(after)).await.unwrap();
+    let again = by_key(&again.prs, API1);
+    assert_eq!(again.my_state, MyState::ChangedSinceReview);
+    assert_eq!(again.head_committed_at, after.head_committed_at);
+
+    // Approving the new head afterwards counts as reviewed again.
+    f.set_commit_date("2026-12-01T09:00:00+00:00");
+    assert!(f.approve_as_viewer("api", 1));
+    f.push_commit("api", 1, "112233445566");
+    let page = a.list_inbox(known_of(again)).await.unwrap();
+    assert_eq!(by_key(&page.prs, API1).my_state, MyState::Reviewed);
+}
+
+#[tokio::test]
+async fn row_without_a_commit_date_keeps_todays_behaviour() {
+    let (f, a) = setup().await;
+    assert!(f.approve_as_viewer("api", 1));
+    f.set_commit_date("2026-12-10T08:00:00+00:00");
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched(),
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    let mut old = by_key(&page.prs, API1).clone();
+    // An old cached row: head known, no date stored.
+    old.head_committed_at = None;
+    let page = a.list_inbox(known_of(&old)).await.unwrap();
+    let row = by_key(&page.prs, API1);
+    assert_eq!(row.my_state, MyState::Reviewed);
+    assert!(row.head_committed_at.is_none());
+    assert!(!row.sections.contains(&Section::ChangesSinceReview));
+}
+
+#[tokio::test]
+async fn failed_commit_call_leaves_the_date_unknown_and_the_sync_ok() {
+    let (f, a) = setup().await;
+    assert!(f.approve_as_viewer("api", 1));
+    f.set_commit_date("2026-12-10T08:00:00+00:00");
+    f.fail_commit_calls(true);
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: watched(),
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    let row = by_key(&page.prs, API1);
+    assert!(row.head_committed_at.is_none());
+    assert_eq!(row.my_state, MyState::Reviewed);
+    assert!(row.paths.is_some());
+    assert!(page.warnings.iter().any(|w| w.contains("head commit date")));
+}
+
 #[tokio::test]
 async fn unwatched_repos_still_give_mine() {
     let (_f, a) = setup().await;

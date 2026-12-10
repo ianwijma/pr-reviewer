@@ -123,6 +123,7 @@ pub fn build_with_paths(
             let mut pr = apply_local(pr, local, now);
             let stored = pr.paths.take();
             let first_time_author = pr.first_time_author.take();
+            pr.head_committed_at = None;
             // Lockfile lines do not count toward the size (decisions 145 and 147).
             let lockfile = u64::from(pr.lockfile_lines.take().unwrap_or(0));
             let additions = u64::from(pr.additions);
@@ -231,6 +232,7 @@ mod tests {
             paths: None,
             first_time_author: None,
             lockfile_lines: None,
+            head_committed_at: None,
         }
     }
 
@@ -423,6 +425,32 @@ mod tests {
         let r = out.prs[0].risk.as_ref().unwrap();
         assert_eq!(r.score, 3);
         assert_eq!(r.reasons[0].label, "Touches db (sensitive path)");
+    }
+
+    #[test]
+    fn stored_changed_since_review_survives_without_a_local_row() {
+        // Bitbucket sync stores the state a verdict older than the head commit gives
+        // (decision 149); the inbox keeps it and drops the commit date.
+        let mut p = pr(
+            1,
+            "a",
+            "2026-12-08T01:00:00Z",
+            vec![Section::ChangesSinceReview],
+        );
+        p.pr_ref.forge = Forge::Bitbucket;
+        p.my_state = MyState::ChangedSinceReview;
+        p.head_committed_at = Some(ts("2026-12-08T00:00:00Z"));
+        let out = build_with_paths(
+            &[row(&p)],
+            &[],
+            &SyncStatus::default(),
+            ts(NOW),
+            &|_, _| None,
+            &RiskSettings::default(),
+        );
+        assert_eq!(out.prs[0].my_state, MyState::ChangedSinceReview);
+        assert_eq!(out.prs[0].sections, vec![Section::ChangesSinceReview]);
+        assert!(out.prs[0].head_committed_at.is_none());
     }
 
     #[test]

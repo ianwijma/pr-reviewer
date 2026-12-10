@@ -296,6 +296,7 @@ fn changes_since_review_compares_short_and_full_heads() {
         paths: None,
         first_time_author: None,
         lockfile_lines: None,
+        head_committed_at: None,
     };
     let local = |sha: &str| PrLocal {
         pr_key: r.pr_key(),

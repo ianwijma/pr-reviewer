@@ -263,10 +263,11 @@ fn repo_route(st: &mut State, c: &Ctx, m: &str, repo: &str, rest: &[&str], body:
         ("GET", ["pullrequests"]) => list_prs(st, c, Some(repo), None),
         ("GET", ["diffstat", spec]) => spec_diffstat(st, c, repo, spec),
         ("GET", ["diff", spec]) => spec_diff(st, c, repo, spec),
+        ("GET", ["commit", _]) if st.commit_fails => err(c, 500, "Internal Server Error"),
         ("GET", ["commit", hash]) => json_out(
             c,
             200,
-            &json!({ "type": "commit", "hash": expand_hash(hash) }),
+            &json!({ "type": "commit", "hash": expand_hash(hash), "date": st.commit_date }),
         ),
         ("GET", ["src", commit, file @ ..]) => {
             text_out(c, 200, &format!("// {} at {commit}\n", file.join("/")))
@@ -568,7 +569,7 @@ fn do_merge(d: &mut PrData, strategy: Option<&str>) {
 }
 
 /// Set the viewer's participant row (added as `PARTICIPANT` when missing) and return it.
-fn set_my_state(d: &mut PrData, approved: bool, state: Option<&str>) -> Value {
+pub(crate) fn set_my_state(d: &mut PrData, approved: bool, state: Option<&str>) -> Value {
     let list = d.pr["participants"]
         .as_array_mut()
         .expect("participants is an array");

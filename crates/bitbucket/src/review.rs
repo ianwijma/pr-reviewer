@@ -163,6 +163,20 @@ pub async fn changed_paths(
     Ok(paths)
 }
 
+/// Commit date of `hash` (`GET .../commit/{hash}`, field `date`); `None` when the answer has
+/// no usable date.
+pub async fn commit_date(
+    client: &BitbucketClient,
+    pr: &PrRef,
+    hash: &str,
+) -> ForgeResult<Option<jiff::Timestamp>> {
+    let v = client
+        .get_json(&format!("{}/commit/{hash}", repo_path(pr)?))
+        .await?;
+    let c: WireCommit = decode(v)?;
+    Ok(c.date.and_then(|d| d.parse().ok()))
+}
+
 /// Files of the PR (diffstat, paged). Patches are not fetched: `lazy`.
 pub async fn list_files(client: &BitbucketClient, pr: &PrRef) -> ForgeResult<Vec<FileDiff>> {
     let stat: Vec<WireDiffstat> = client

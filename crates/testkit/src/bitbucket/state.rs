@@ -48,6 +48,8 @@ const PATCHES: [(&str, &str); 5] = [
 
 /// Fixed clock of every write.
 pub(crate) const NOW: &str = "2026-12-09T12:00:00.000000+00:00";
+/// Commit date of every commit unless a test sets another one: before every fixture verdict.
+pub(crate) const DEFAULT_COMMIT_DATE: &str = "2026-12-01T09:00:00+00:00";
 
 fn parse(s: &str) -> Value {
     serde_json::from_str(s).expect("fixture is valid JSON")
@@ -219,6 +221,10 @@ pub(crate) struct State {
     pub merge_poll_status: Option<u16>,
     pub merge_tasks: HashMap<String, MergeTask>,
     pub next_merge_task: u64,
+    /// `date` every commit answers with.
+    pub commit_date: String,
+    /// Answer `GET .../commit/{hash}` with `500`.
+    pub commit_fails: bool,
 }
 
 impl State {
@@ -252,6 +258,8 @@ impl State {
             merge_poll_status: None,
             merge_tasks: HashMap::new(),
             next_merge_task: 1,
+            commit_date: DEFAULT_COMMIT_DATE.to_owned(),
+            commit_fails: false,
         }
     }
 }

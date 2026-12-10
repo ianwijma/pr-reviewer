@@ -164,6 +164,7 @@ fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
         paths: None,
         first_time_author: None,
         lockfile_lines: None,
+        head_committed_at: None,
     };
     PrDetail {
         node_id: "1".into(),

@@ -128,6 +128,7 @@ impl Fake {
             paths: None,
             first_time_author: None,
             lockfile_lines: None,
+            head_committed_at: None,
         }
     }
 

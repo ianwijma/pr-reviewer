@@ -478,11 +478,17 @@ async fn fetch(
         .filter(|(_, c)| c.paths.is_some())
         .map(|(k, c)| (k.clone(), c.head_sha.clone()))
         .collect();
+    let known_head_dates: HashMap<String, Timestamp> = cached
+        .iter()
+        .filter(|(k, _)| known_heads.contains_key(*k))
+        .filter_map(|(k, c)| Some((k.clone(), c.head_committed_at?)))
+        .collect();
     let page = adapter
         .list_inbox(InboxQuery {
             watched,
             viewer_login: Some(account.login.clone()).filter(|l| !l.is_empty()),
             known_heads,
+            known_head_dates,
         })
         .await?;
     for w in &page.warnings {
@@ -561,6 +567,7 @@ struct CachedExtras {
     paths: Option<Vec<String>>,
     first_time_author: Option<bool>,
     lockfile_lines: Option<u32>,
+    head_committed_at: Option<Timestamp>,
 }
 
 fn cached_paths(old: &[PrCacheRow]) -> HashMap<String, CachedExtras> {
@@ -574,6 +581,7 @@ fn cached_paths(old: &[PrCacheRow]) -> HashMap<String, CachedExtras> {
                     paths: s.paths,
                     first_time_author: s.first_time_author,
                     lockfile_lines: s.lockfile_lines,
+                    head_committed_at: s.head_committed_at,
                 },
             ))
         })
@@ -593,6 +601,9 @@ fn carry_forward(prs: &mut [PrSummary], cached: &HashMap<String, CachedExtras>) 
         if c.paths.is_some() {
             pr.paths.clone_from(&c.paths);
             pr.lockfile_lines = c.lockfile_lines;
+            if pr.head_committed_at.is_none() {
+                pr.head_committed_at = c.head_committed_at;
+            }
         }
         if pr.first_time_author.is_none() {
             pr.first_time_author = c.first_time_author;
@@ -829,6 +840,7 @@ mod tests {
             paths: None,
             first_time_author: None,
             lockfile_lines: None,
+            head_committed_at: None,
         }
     }
 
@@ -844,6 +856,7 @@ mod tests {
         old.paths = Some(vec!["src/a.rs".into()]);
         old.first_time_author = Some(true);
         old.lockfile_lines = Some(40);
+        old.head_committed_at = Some(ts("2026-12-08T09:00:00Z"));
         let cached = cached_paths(&rows(&[old]));
         assert_eq!(cached["a"].paths.as_deref().map(<[String]>::len), Some(1));
 
@@ -853,6 +866,7 @@ mod tests {
         assert_eq!(same[0].paths.as_deref(), Some(&["src/a.rs".to_owned()][..]));
         assert_eq!(same[0].first_time_author, Some(true));
         assert_eq!(same[0].lockfile_lines, Some(40));
+        assert_eq!(same[0].head_committed_at, Some(ts("2026-12-08T09:00:00Z")));
 
         // New head: nothing is copied, the fetched values stay.
         let mut moved = pr("a", 1, "o/r", vec![Section::Mine]);
@@ -862,6 +876,7 @@ mod tests {
         carry_forward(&mut moved, &cached);
         assert!(moved[0].paths.is_none());
         assert!(moved[0].lockfile_lines.is_none());
+        assert!(moved[0].head_committed_at.is_none());
         assert_eq!(moved[0].first_time_author, Some(false));
 
         // The cache row keeps both fields and drops the risk.

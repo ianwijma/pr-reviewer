@@ -43,4 +43,9 @@ firstTimeAuthor?: boolean,
  * Added plus removed lines in lockfiles, stored like `paths` (decision 147). The inbox
  * leaves them out of the risk size. `None` = not known.
  */
-lockfileLines?: number, };
+lockfileLines?: number, 
+/**
+ * Commit date of the head (Bitbucket only; decision 149), stored like `paths`. A verdict
+ * older than it no longer counts as reviewed. `None` = not known. Cleared from the inbox.
+ */
+headCommittedAt?: string, };

@@ -190,6 +190,7 @@ impl PrLoader for FakeLoader {
             paths: None,
             first_time_author: None,
             lockfile_lines: None,
+            head_committed_at: None,
         };
         let detail = PrDetail {
             node_id: n.to_string(),

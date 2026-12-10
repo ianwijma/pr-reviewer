@@ -156,6 +156,28 @@ impl FakeBitbucket {
         }
     }
 
+    /// The `date` every commit answers with (an RFC 3339 string).
+    pub fn set_commit_date(&self, date: &str) {
+        date.clone_into(&mut self.st().commit_date);
+    }
+
+    /// Answer `GET .../commit/{hash}` with `500` (or normally again).
+    pub fn fail_commit_calls(&self, on: bool) {
+        self.st().commit_fails = on;
+    }
+
+    /// Give the viewer an approval on a PR from outside prr, as if done in the Bitbucket UI:
+    /// `participated_on` is the fake's current time. Returns false for an unknown PR.
+    pub fn approve_as_viewer(&self, repo: &str, id: u64) -> bool {
+        match self.st().prs.get_mut(&(repo.to_owned(), id)) {
+            Some(d) => {
+                routes::set_my_state(d, true, Some("approved"));
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Answer every request `429` with a plain-text body, with `Retry-After` when given.
     pub fn rate_limit(&self, retry_after_secs: Option<u64>) {
         self.st().rate_limit = Some(retry_after_secs);
