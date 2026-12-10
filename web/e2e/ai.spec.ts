@@ -329,6 +329,9 @@ test.describe("shots", () => {
       await openPr(p, target, "overview");
       await expect(q(p, "review.overview.summary.markdown")).toContainText("The row change is small");
       await shot(p, `${scheme}-ai-overview-summary`);
+      // The PR header AI chip shows the real run state.
+      await expect(q(p, "review.header.ai-status")).toContainText("AI review done", { timeout: 15_000 });
+      await shot(p, `${scheme}-ai-header-chip`);
 
       // Secrets warning on the PR with the fake key.
       await openPr(p, PR5, "overview");
