@@ -194,6 +194,7 @@ describe("sidebar and sections", () => {
     await waitFor(() => expect(rowTitles()).toEqual(["Sleeping"]));
     press("5");
     await waitFor(() => expect(rowTitles()).toEqual(["Their PR"]));
+    expect(document.querySelector('[data-prr="inbox.list.row.title.watched"]')).toHaveAttribute("aria-label", "Platform: Ada");
     press("1");
     await waitFor(() => expect(rowTitles()).toEqual(["PR number 2", "PR number 1"]));
   });

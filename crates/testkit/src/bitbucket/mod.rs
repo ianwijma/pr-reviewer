@@ -205,6 +205,16 @@ impl FakeBitbucket {
         };
     }
 
+    /// Make only this person's per-author PR call answer `429` (with `Retry-After` when given);
+    /// every other request keeps working. `None` clears it.
+    pub fn rate_limit_author_calls(&self, id: &str, retry_after_secs: Option<Option<u64>>) {
+        let mut st = self.st();
+        match retry_after_secs {
+            Some(r) => st.author_rate_limits.insert(id.to_owned(), r),
+            None => st.author_rate_limits.remove(id),
+        };
+    }
+
     /// Ids (as decoded from the path) of the per-author PR calls so far, failed ones included.
     pub fn author_calls(&self) -> Vec<String> {
         self.st().author_calls.clone()

@@ -122,6 +122,7 @@ export function Row({
             data-ui="chip"
             data-tone="outline"
             title={pr.watchedBy.map((w) => `${w.group}: ${w.person}`).join("\n")}
+            aria-label={pr.watchedBy.map((w) => `${w.group}: ${w.person}`).join(", ")}
             data-prr="inbox.list.row.title.watched"
           >
             <span className="tx" data-prr="inbox.list.row.title.watched.text">{pr.watchedBy[0]?.group}</span>

@@ -254,6 +254,18 @@ fn dispatch(st: &mut State, c: &Ctx, m: &str, segs: &[&str], body: &Value) -> Re
             if let Some(status) = st.author_fails.get(&user) {
                 return err(c, *status, "Injected author failure");
             }
+            if let Some(retry) = st.author_rate_limits.get(&user) {
+                let extra: Vec<(&str, String)> = retry
+                    .map(|s| vec![("retry-after", s.to_string())])
+                    .unwrap_or_default();
+                return out(
+                    c,
+                    429,
+                    "text/plain",
+                    &extra,
+                    "Rate limit for this resource has been exceeded".to_owned(),
+                );
+            }
             // Like the real API (spike M6b): an unknown person is a 404, not an empty list.
             if !users()
                 .iter()

@@ -237,9 +237,11 @@ async fn a_person_cut_off_by_the_rate_limit_is_not_marked_as_polled() {
         people: vec![bob("Team A")],
         ..InboxQuery::default()
     };
-    fake.rate_limit(Some(1));
+    // Only Bob's own call is limited: the repo and viewer calls succeed, so `people::poll` runs.
+    fake.rate_limit_author_calls(BOB_UUID, Some(Some(1)));
     assert!(a.list_inbox(q()).await.is_err());
-    fake.clear_rate_limit();
+    assert_eq!(person_calls(&fake).len(), 1, "Bob was never called");
+    fake.rate_limit_author_calls(BOB_UUID, None);
     // Once the client's backoff is over (well inside ten minutes), he is polled at once.
     clock.advance(Duration::from_secs(6 * 60));
     let page = a.list_inbox(q()).await.unwrap();

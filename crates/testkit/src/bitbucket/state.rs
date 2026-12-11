@@ -276,6 +276,8 @@ pub(crate) struct State {
     /// Author ids (UUID or `account_id`) whose `/workspaces/{ws}/pullrequests/{id}` call answers
     /// this status.
     pub author_fails: HashMap<String, u16>,
+    /// Author ids whose per-author call answers `429` (with this `Retry-After`, when given).
+    pub author_rate_limits: HashMap<String, Option<u64>>,
     /// Ids of the `/workspaces/{ws}/pullrequests/{id}` calls so far (failed ones count).
     pub author_calls: Vec<String>,
     /// Workspace slug of each of those calls, in the same order.
@@ -322,6 +324,7 @@ impl State {
             activity_pagelen: 10,
             activity_oldest_first: false,
             author_fails: HashMap::new(),
+            author_rate_limits: HashMap::new(),
             author_calls: Vec::new(),
             author_call_workspaces: Vec::new(),
             author_page_cap: None,
