@@ -155,3 +155,17 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 149 | Adds to decision 146: for Bitbucket, sync fetches the head commit date once per new head (with the file list) and stores `head_committed_at` in `pr_cache.summary_json`, so a verdict given outside prr stops counting as reviewed after new commits (Ian, 2026-12-10). | `docs/specs/m6-spec.md`, code (M6) |
 | 150 | The M6 screens are accepted as built (Ian, 2026-12-10). | code (M6) |
 | 151 | Replaces the method in decision 149: the Bitbucket review status comes from Bitbucket itself, not from commit dates (the commit date is the author date). prr reads the PR activity feed and compares the head my verdict applied to with the current head. The cache JSON holds that reviewed head instead of `head_committed_at` (Ian, 2026-12-10: "we should be able to get the review status of a PR from Bitbucket"; the activity feed is the lead's reading of how). | `docs/specs/m6-spec.md`, code (M6) |
+| 152 | New feature "watched people": PRs raised by people in a group show in the inbox, also when Ian is not a reviewer. It is its own small step right after M6 (M6b) (Ian, 2026-12-10). | `docs/plan.md` |
+| 153 | Watched people are kept in named groups from the start. A group can be switched on and off; when on, all open PRs of its people show in the inbox (Ian, 2026-12-10). | `docs/plan.md` |
+| 154 | Groups belong to one forge account (Bitbucket or GitHub), not shared across forges (Ian, 2026-12-10). | `docs/plan.md` |
+| 155 | A group applies to all repos the account can reach. There is no per-repo setting on the group; the inbox gets a repo filter instead (Ian, 2026-12-10). | `docs/plan.md` |
+| 156 | Storage is own tables (a `watched_author` table plus a group table), not the settings table. Exact columns are confirmed with the M6b spec (Ian, 2026-12-10). | `docs/plan.md` |
+| 157 | Bitbucket: add a person by workspace member search, pasted ID, or "Watch author" on a PR (Ian, 2026-12-10). | `docs/plan.md` |
+| 158 | GitHub: add a person by typed login or "Watch author" on a PR (Ian, 2026-12-10). | `docs/plan.md` |
+| 159 | Inbox shows these PRs in an own "People" section, each row with a chip that says why it is there (Ian, 2026-12-10). | `docs/plan.md` |
+| 160 | A PR that is both review-requested and from a watched person is one row with both chips, listed in both sections (Ian, 2026-12-10). | `docs/plan.md` |
+| 161 | Bitbucket polls each watched person every 10 minutes, using at most 25% of the spare rate budget (Ian, 2026-12-10). | `docs/plan.md` |
+| 162 | Exception to decision 107: one live check with a real token of the Bitbucket per-author PR call is the first task of M6b. If it fails, fall back to a per-repo author filter (Ian, 2026-12-10). | `docs/plan.md` |
+| 163 | Draft PRs of watched people are included; the inbox gets a drafts filter (Ian, 2026-12-10). | `docs/plan.md` |
+| 164 | GitHub: PRs in archived repos are skipped (Ian, 2026-12-10). | `docs/plan.md` |
+| 165 | Bitbucket review requests in repos that are not watched stay out of M6b; noted as a follow-up (Ian, 2026-12-10). | `docs/plan.md` |
