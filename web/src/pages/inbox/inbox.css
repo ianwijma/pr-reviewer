@@ -23,6 +23,11 @@
 [data-screen="inbox"] .row .title .ttl { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-screen="inbox"] .row .title .chip { flex: none; white-space: nowrap; margin-left: 6px; }
 [data-screen="inbox"] .row .title .repo { margin-right: 6px; font-size: 12px; }
+/* Watched-person reason chip (the newcomer): it gives way first. Everything else in the cell shrinks exactly as before.
+   It shows the group name (the person is in the Author column), the full text is in the tooltip. */
+[data-screen="inbox"] .row .title .chip.watched { flex: 0 1000 auto; box-sizing: border-box; min-width: 66px; font-weight: var(--fw-regular, 400); color: var(--text-2); }
+[data-screen="inbox"] .row .title .chip.watched .tx { min-width: 0; max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-screen="inbox"] .row .title .chip.watched .more { flex: none; }
 /* Tag and label chips (M4): one group after the title text, the chips inside it sit 4px apart (tags.css). */
 [data-screen="inbox"] .row .title .tags { margin-left: 6px; }
 [data-screen="inbox"] .row .title .tags .chip { margin-left: 0; }

@@ -48,7 +48,10 @@ function AddPerson({ group, account, workspaces }: { group: WatchedGroup; accoun
   };
 
   return (
-    <div className="ph" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }} data-prr={`${P}.add`}>
+    <div className="ph padd" data-prr={`${P}.add`}>
+      <div className="pcap" data-text="secondary" data-prr={`${P}.add.caption`}>
+        Add a person to <b data-prr={`${P}.add.caption.group`}>{group.name}</b>
+      </div>
       {bitbucket && (
         <>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }} data-prr={`${P}.add.search`}>
@@ -58,7 +61,7 @@ function AddPerson({ group, account, workspaces }: { group: WatchedGroup; accoun
                 value={ws}
                 onChange={(e) => setWorkspace(e.target.value)}
                 data-ui="select"
-                className="inp"
+                className="inp pin"
                 data-prr={`${P}.add.workspace`}
               >
                 {workspaces.map((w) => (
@@ -74,7 +77,7 @@ function AddPerson({ group, account, workspaces }: { group: WatchedGroup; accoun
             )}
             {workspaces.length > 0 && (
               <input
-                className="inp"
+                className="inp pin"
                 data-ui="input"
                 aria-label={`Search members for ${group.name}`}
                 placeholder="Search members by name"
@@ -116,7 +119,7 @@ function AddPerson({ group, account, workspaces }: { group: WatchedGroup; accoun
         data-prr={`${P}.add.form`}
       >
         <input
-          className="inp"
+          className="inp pin"
           data-ui="input"
           aria-label={bitbucket ? `Paste an id for ${group.name}` : `GitHub login for ${group.name}`}
           placeholder={bitbucket ? "or paste an account id or {uuid}" : "GitHub login"}
@@ -153,9 +156,9 @@ function GroupBlock({ group, account, workspaces }: { group: WatchedGroup; accou
 
   return (
     <div data-forge={account.forge === "github" ? "gh" : "bb"} data-prr={`${P}.group`}>
-      <div className="ph" data-text="secondary" data-prr={`${P}.group.header`}>
+      <div className="ph pgh" data-prr={`${P}.group.header`}>
         <input
-          className="inp"
+          className="inp pin"
           data-ui="input"
           aria-label={`Name of group ${group.name}`}
           value={name}
@@ -167,7 +170,7 @@ function GroupBlock({ group, account, workspaces }: { group: WatchedGroup; accou
               commit();
             }
           }}
-          style={{ width: 220, fontWeight: 600 }}
+          style={{ width: 220, fontWeight: 600, flex: "none" }}
           data-prr={`${P}.group.name`}
         />
         <span className="chip" data-ui="chip" data-prr={`${P}.group.count`}>{group.people.length}</span>
@@ -212,6 +215,7 @@ function GroupBlock({ group, account, workspaces }: { group: WatchedGroup; accou
         )}
       </div>
       <Problem error={patch.error ?? del.error} fallback="Could not change the group." prr={`${P}.group.error`} />
+      <div className="pnest" data-prr={`${P}.group.members`}>
       {group.people.map((p, i) => (
         <div key={p.id} className="ph" data-alt={i % 2 === 1 ? "" : undefined} data-prr={`${P}.person`}>
           <span data-prr={`${P}.person.name`}>{p.displayName || p.login}</span>
@@ -235,6 +239,7 @@ function GroupBlock({ group, account, workspaces }: { group: WatchedGroup; accou
         <div className="ph" data-text="secondary" data-prr={`${P}.group.empty`}>No people in this group yet.</div>
       )}
       <AddPerson group={group} account={account} workspaces={workspaces} />
+      </div>
     </div>
   );
 }
@@ -247,7 +252,7 @@ function NewGroup({ account }: { account: AccountView }) {
     if (n) create.mutate({ accountId: account.id, name: n }, { onSuccess: () => setName("") });
   };
   return (
-    <div className="ph" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }} data-prr={`${P}.new`}>
+    <div className="ph padd pnew" data-prr={`${P}.new`}>
       <form
         style={{ display: "flex", gap: 6 }}
         onSubmit={(e) => {
@@ -257,7 +262,7 @@ function NewGroup({ account }: { account: AccountView }) {
         data-prr={`${P}.new.form`}
       >
         <input
-          className="inp"
+          className="inp pin"
           data-ui="input"
           aria-label={`New group for ${account.login}`}
           placeholder="New group name"
@@ -290,11 +295,11 @@ export function PeopleTab() {
   );
 
   return (
-    <div className="col" data-prr={`${P}.column`}>
+    <>
       {accounts.map((account) => {
         const mine = (groups.data ?? []).filter((g) => g.accountId === account.id);
         return (
-          <div key={account.id} className="card" data-ui="card" data-forge={account.forge === "github" ? "gh" : "bb"} data-prr={`${P}.account`}>
+          <div key={account.id} className="card wide people" data-ui="card" data-forge={account.forge === "github" ? "gh" : "bb"} data-prr={`${P}.account`}>
             <div className="ch" data-ui="card-header" data-prr={`${P}.account.header`}>
               <ForgeLogo forge={account.forge} prr={`${P}.account.header.logo`} />
               <h2 data-prr={`${P}.account.header.title`}>{forgeName(account.forge)} · {account.login}</h2>
@@ -316,12 +321,12 @@ export function PeopleTab() {
         );
       })}
       {accounts.length === 0 && (
-        <div className="card" data-ui="card" data-prr={`${P}.none`}>
+        <div className="card wide" data-ui="card" data-prr={`${P}.none`}>
           <div className="cb" data-prr={`${P}.none.body`}>
             <span data-text="secondary" data-prr={`${P}.none.text`}>Connect an account first (Accounts tab). Groups belong to one account.</span>
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

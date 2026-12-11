@@ -89,7 +89,7 @@ function renderApp(path: string, opts: { groups?: WatchedGroup[]; prs?: ReturnTy
 const press = (key: string) => fireEvent.keyDown(document.body, { key, code: /[a-z]/i.test(key) ? `Key${key.toUpperCase()}` : key });
 
 describe("inbox People section", () => {
-  it("shows a reason chip per watched person, and the review-requested PR in both sections", async () => {
+  it("shows one reason chip with the group name, and the review-requested PR in both sections", async () => {
     const both = makePr(2, {
       title: "Both",
       sections: ["reviewRequested", "watchedAuthor"],
@@ -103,27 +103,32 @@ describe("inbox People section", () => {
     await screen.findByText("Both");
     // In Review requested: the PR with both chips.
     const chips = () => Array.from(document.querySelectorAll('[data-prr="inbox.list.row.title.watched"]')).map((c) => c.textContent);
-    expect(chips()).toEqual(["Platform: Ada", "Friends: Ada"]);
+    // One chip per row: the first group, "+N" for more; the tooltip lists every group and person.
+    expect(chips()).toEqual(["Platform+1"]);
+    const first = document.querySelector('[data-prr="inbox.list.row.title.watched"]')!;
+    expect(first).toHaveAttribute("data-ui", "chip");
+    expect(first.getAttribute("title")).toBe("Platform: Ada\nFriends: Ada");
     press("5");
     await waitFor(() => expect(screen.getByText("Only people")).toBeInTheDocument());
-    expect(chips()).toContain("Platform: Grace");
+    expect(chips()).toContain("Platform");
+    expect(document.querySelector('[data-prr="inbox.list.row.title.watched"]')!.getAttribute("title")).toBe("Platform: Grace");
     expect(screen.getByText("Both")).toBeInTheDocument();
   });
 
   it("w opens the group picker and POSTs the author", async () => {
-    const { calls } = renderApp("/inbox", { groups: [group(), group({ id: 2, name: "Elsewhere", accountId: 9 })], prs: [makePr(1, { title: "Mine to watch" })] });
+    const { calls } = renderApp("/inbox", { groups: [group(), group({ id: 2, name: "Elsewhere", accountId: 9 })], prs: [makePr(1, { title: "Mine to watch", author: { login: "ada", isBot: false, avatarUrl: null } })] });
     await screen.findByText("Mine to watch");
     press("w");
     const pick = await screen.findByRole("button", { name: "Platform" });
     expect(screen.queryByRole("button", { name: "Elsewhere" })).toBeNull();
     fireEvent.click(pick);
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/people/groups/1/people")).toBe(true));
-    expect(calls.find((c) => c.method === "POST" && c.path.endsWith("/people"))!.body).toEqual({ login: "octo" });
+    expect(calls.find((c) => c.method === "POST" && c.path.endsWith("/people"))!.body).toEqual({ login: "ada" });
     expect(await screen.findByText("Added to Platform.")).toBeInTheDocument();
   });
 
   it("w shows the API error inline (duplicate)", async () => {
-    renderApp("/inbox", { groups: [group()], prs: [makePr(1, { title: "Dup" })], addError: { status: 409, message: "already in this group" } });
+    renderApp("/inbox", { groups: [group()], prs: [makePr(1, { title: "Dup", author: { login: "ada", isBot: false, avatarUrl: null } })], addError: { status: 409, message: "already in this group" } });
     await screen.findByText("Dup");
     press("w");
     fireEvent.click(await screen.findByRole("button", { name: "Platform" }));

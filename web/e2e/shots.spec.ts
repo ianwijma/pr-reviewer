@@ -71,7 +71,7 @@ test("@shots raycast light: people inbox section and settings tab", async ({ bro
   await expect(people).toBeVisible();
   await people.click();
   await expect(rows(page).first()).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('[data-prr="inbox.list.row.title.watched"]').first()).toContainText("Platform team: Ada Lovelace");
+  await expect(page.locator('[data-prr="inbox.list.row.title.watched"]').first()).toContainText("Platform team");
   await shot(page, "raycast-light-inbox-people");
 
   await page.goto("/settings/people");
@@ -79,6 +79,66 @@ test("@shots raycast light: people inbox section and settings tab", async ({ bro
   await expect(page.locator('[data-prr="settings.people.person"]').first()).toBeVisible();
   await shot(page, "raycast-light-settings-people");
 
+  expect(w.consoleErrors).toEqual([]);
+  await context.close();
+});
+
+// Screenshot-only tweak of the inbox answer (the fake GitHub has no draft PR): the first People row becomes a draft,
+// and the first review-requested row also gets watched chips (two groups). With `opts.realistic` the titles of those
+// two rows are long, like real PR titles; without it the rows keep the fixture titles (like-for-like with main).
+type Opts = { realistic: boolean };
+async function decorateInbox(page: Page, opts: Opts) {
+  await page.route("**/api/inbox*", async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as {
+      prs: { title: string; sections: string[]; draft: boolean; watchedBy: { group: string; person: string; personId: string }[] }[];
+    };
+    const people = body.prs.filter((p) => p.sections.includes("watchedAuthor"));
+    const both = body.prs.find((p) => p.sections.includes("reviewRequested") && !p.sections.includes("watchedAuthor"));
+    if (opts.realistic && people[0]) {
+      people[0].draft = true;
+      people[0].title = "Tune the diff cache for large monorepo checkouts";
+    }
+    if (both) {
+      both.watchedBy = [
+        { group: "Platform engineering", person: "Ada Lovelace", personId: "U_kgDOada" },
+        { group: "Friends", person: "Ada Lovelace", personId: "U_kgDOada" },
+      ];
+      if (opts.realistic) both.title = "Add widget cache invalidation when tags change";
+    }
+    await route.fulfill({ response: res, json: body });
+  });
+}
+
+async function peopleShots(page: Page, theme: "light" | "dark") {
+  const opts: Opts = { realistic: false };
+  await decorateInbox(page, opts);
+  await page.goto("/inbox");
+  await expect(rows(page).first()).toBeVisible();
+  await expect(page.locator('[data-prr="inbox.list.row.title.watched"]').first()).toBeVisible();
+  await shot(page, `raycast-${theme}-inbox-likeforlike`);
+  opts.realistic = true;
+  await page.goto("/inbox");
+  await expect(page.locator('[data-prr="inbox.list.row.title.watched"]').first()).toBeVisible();
+  await shot(page, `raycast-${theme}-inbox-both-chips`);
+  await page.locator('[data-prr="app.sidebar.item"]').filter({ hasText: "People" }).click();
+  await expect(page.locator('[data-prr="inbox.list.row.title.draft"]').first()).toBeVisible({ timeout: 20_000 });
+  await shot(page, `raycast-${theme}-inbox-people-draft`);
+  await page.goto("/settings/people");
+  await expect(page.locator('[data-prr="settings.people.person"]').first()).toBeVisible();
+  await shot(page, `raycast-${theme}-settings-people-polished`);
+}
+
+test("@shots raycast light: people draft row, both chips, long group name", async ({ browser }) => {
+  const { context, page, w } = await openApp(browser, "light");
+  await peopleShots(page, "light");
+  expect(w.consoleErrors).toEqual([]);
+  await context.close();
+});
+
+test("@shots raycast dark: people inbox section and settings tab", async ({ browser }) => {
+  const { context, page, w } = await openApp(browser, "dark");
+  await peopleShots(page, "dark");
   expect(w.consoleErrors).toEqual([]);
   await context.close();
 });
