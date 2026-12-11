@@ -49,6 +49,7 @@ const HINTS: Record<Section, string> = {
   changesSinceReview: "No PR changed since you reviewed it.",
   mine: "You have no open pull requests.",
   watched: "No other open pull requests in the watched repos.",
+  watchedAuthor: "No open pull requests from the people you watch.",
   done: "Nothing marked done.",
   snoozed: "Nothing snoozed.",
 };

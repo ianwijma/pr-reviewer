@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use jiff::Timestamp;
 use prr_core::model::{
-    Caps, CommentKind, FileDiff, Forge, PrDetail, PrRef, RateBudget, RepoGroup, RepoOption, Task,
-    TokenKind, TokenTestResult, ViewedState,
+    Caps, CommentKind, FileDiff, Forge, PersonCandidate, PrDetail, PrRef, RateBudget, RepoGroup,
+    RepoOption, Task, TokenKind, TokenTestResult, ViewedState,
 };
 use prr_forge::{
     FileContent, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, MergeOptions,
@@ -18,6 +18,7 @@ use prr_forge::{
 
 use crate::client::{BitbucketClient, Priority};
 use crate::inbox::{self, RepoKey, plan_repos, repo_cap};
+use crate::people::{self, PeopleCtx, PeopleState};
 use crate::review::{self, Caches, ViewerInfo};
 use crate::tasks;
 use crate::wire::{WirePr, WireRepo, WireUser, WireWorkspaceAccess};
@@ -44,6 +45,8 @@ pub struct BitbucketAdapter {
     cycle: Arc<AtomicU64>,
     /// Newest PR update per watched repo, from earlier cycles.
     activity: Arc<Mutex<HashMap<RepoKey, Timestamp>>>,
+    /// Last poll per watched person and the members cache (in memory, decision 166).
+    people: Arc<Mutex<PeopleState>>,
     /// Path-only `inline` was refused once: file comments go on line 1 (spec 7.2).
     file_fallback: Arc<AtomicBool>,
     /// How the merge task-status is polled.
@@ -62,6 +65,7 @@ impl BitbucketAdapter {
             file_comments: Arc::default(),
             cycle: Arc::default(),
             activity: Arc::default(),
+            people: Arc::default(),
         }
     }
 
@@ -281,6 +285,18 @@ impl ForgeAdapter for BitbucketAdapter {
         let cycle = self.cycle.fetch_add(1, Ordering::Relaxed) + 1;
         let activity = self.activity.lock().unwrap().clone();
         let plan = plan_repos(&q.watched, &activity, self.client.clock().now(), cycle, cap);
+        // People are polled in every workspace that holds a watched repo (decision 167).
+        let mut people_workspaces: Vec<String> = Vec::new();
+        for (ws, _) in &q.watched {
+            if !people_workspaces.contains(ws) {
+                people_workspaces.push(ws.clone());
+            }
+        }
+        let people = PeopleCtx {
+            people: q.people.clone(),
+            workspaces: people_workspaces,
+            state: self.people.clone(),
+        };
         let fetched = inbox::fetch(
             &p3,
             &viewer_id,
@@ -289,6 +305,7 @@ impl ForgeAdapter for BitbucketAdapter {
             &q.known_heads,
             &q.known_reviewed_heads,
             &q.known_review_reads,
+            &people,
         )
         .await?;
         self.activity
@@ -314,7 +331,22 @@ impl ForgeAdapter for BitbucketAdapter {
             warnings,
             failed_sections: fetched.failed_sections,
             failed_watched,
+            kept_people: fetched.kept_people,
         })
+    }
+
+    async fn search_people(&self, workspace: &str, q: &str) -> ForgeResult<Vec<PersonCandidate>> {
+        people::members(
+            &self.client.with_priority(Priority::P1),
+            &self.people,
+            workspace,
+            q,
+        )
+        .await
+    }
+
+    async fn resolve_person(&self, id_or_login: &str) -> ForgeResult<PersonCandidate> {
+        people::resolve(&self.client.with_priority(Priority::P1), id_or_login).await
     }
 
     async fn get_pr(&self, pr: &PrRef) -> ForgeResult<PrDetail> {

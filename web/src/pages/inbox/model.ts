@@ -7,12 +7,13 @@ import type { PrSummary } from "../../generated/PrSummary";
 import type { RiskTier } from "../../generated/RiskTier";
 import type { Section } from "../../generated/Section";
 
-/** Sidebar order; keys `1`-`6` jump to the same index (decision 71). */
+/** Sidebar order; keys `1`-`7` jump to the same index (decision 71). */
 export const SECTIONS: ReadonlyArray<{ id: Section; label: string }> = [
   { id: "reviewRequested", label: "Review requested" },
   { id: "changesSinceReview", label: "Changes since my review" },
   { id: "mine", label: "Mine" },
   { id: "watched", label: "Watched" },
+  { id: "watchedAuthor", label: "People" },
   { id: "done", label: "Done" },
   { id: "snoozed", label: "Snoozed" },
 ];
@@ -22,6 +23,7 @@ const SEARCH_LABEL: Record<string, string> = {
   authored: "Mine",
   reviewedBy: "Reviewed by me",
   watched: "Watched repos",
+  people: "People",
 };
 
 /** "The Review requested and Watched repos searches were" for InboxResponse.truncated. */

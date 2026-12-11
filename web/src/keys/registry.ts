@@ -50,6 +50,7 @@ const sections = [
   "Changes since my review",
   "Mine",
   "Watched",
+  "People",
   "Done",
   "Snoozed",
 ];

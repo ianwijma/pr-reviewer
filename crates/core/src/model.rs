@@ -12,6 +12,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub use crate::people::*;
 pub use crate::review::*;
 pub use crate::risk::{Risk, RiskReason, RiskReasonKind, RiskTier};
 
@@ -153,8 +154,23 @@ pub enum Section {
     ChangesSinceReview,
     Mine,
     Watched,
+    /// Open PRs of people in an enabled watched group (M6b, "People").
+    WatchedAuthor,
     Done,
     Snoozed,
+}
+
+/// Why a PR is in the People section: the group and the person (decision 159).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WatchedReason {
+    pub group: String,
+    /// Display name (login when the person has none).
+    pub person: String,
+    /// `watched_author.user_id`; lets sync keep the rows of a person it did not poll this cycle.
+    #[serde(default)]
+    pub person_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -196,6 +212,9 @@ pub struct PrSummary {
     pub my_state: MyState,
     pub labels: Vec<Label>,
     pub sections: Vec<Section>,
+    /// Groups and people that put the PR in the People section (decisions 159, 160).
+    #[serde(default)]
+    pub watched_by: Vec<WatchedReason>,
     /// Local tags (both forges), filled from `pr_tag` on every inbox read.
     #[serde(default)]
     pub local_tags: Vec<String>,
@@ -676,6 +695,7 @@ mod tests {
             my_state: MyState::ChangedSinceReview,
             labels: vec![],
             sections: vec![Section::ReviewRequested, Section::ChangesSinceReview],
+            watched_by: vec![],
             local_tags: vec![],
             done_until_sha: None,
             snoozed_until: None,

@@ -169,3 +169,6 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 163 | Draft PRs of watched people are included; the inbox gets a drafts filter (Ian, 2026-12-10). | `docs/plan.md` |
 | 164 | GitHub: PRs in archived repos are skipped (Ian, 2026-12-10). | `docs/plan.md` |
 | 165 | Bitbucket review requests in repos that are not watched stay out of M6b; noted as a follow-up (Ian, 2026-12-10). | `docs/plan.md` |
+| 166 | Watched people storage (confirms decision 156): two tables in migration V7. `watched_group` (account, name, enabled) and `watched_author` (group, user id, login, display name, avatar). Last-poll time and the Bitbucket members cache stay in memory (Ian, 2026-12-11). | `crates/core/migrations/V7__watched_people.sql` |
+| 167 | Bitbucket: each watched person is polled in every workspace that holds one of the account's watched repos. No workspace is stored per person (Ian, 2026-12-11). | `crates/bitbucket/src/inbox.rs` |
+| 168 | The M6b live check (decision 162) ran without a token on a public workspace; Ian declined to give a token on 2026-12-11. The call works; behaviour with a real token (repos the user cannot see, scopes) is not verified. A person who errors is skipped and never fails the inbox. | `docs/spikes/bitbucket-api.md` |

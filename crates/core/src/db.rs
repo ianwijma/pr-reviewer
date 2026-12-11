@@ -33,6 +33,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/V4__bitbucket.sql")),
         M::up(include_str!("../migrations/V5__ai.sql")),
         M::up(include_str!("../migrations/V6__verify_note.sql")),
+        M::up(include_str!("../migrations/V7__watched_people.sql")),
     ])
 }
 
@@ -116,18 +117,18 @@ pub struct StoredMetricEvent {
     pub at: Timestamp,
 }
 
-fn ts_text(ts: &Timestamp) -> String {
+pub(crate) fn ts_text(ts: &Timestamp) -> String {
     ts.to_string()
 }
 
-fn ts_col(row: &Row<'_>, idx: usize) -> rusqlite::Result<Timestamp> {
+pub(crate) fn ts_col(row: &Row<'_>, idx: usize) -> rusqlite::Result<Timestamp> {
     let s: String = row.get(idx)?;
     s.parse().map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
     })
 }
 
-fn ts_col_opt(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<Timestamp>> {
+pub(crate) fn ts_col_opt(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<Timestamp>> {
     let s: Option<String> = row.get(idx)?;
     s.map(|s| {
         s.parse().map_err(|e| {
@@ -695,7 +696,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         assert_eq!(mode, "wal");
         assert_eq!(fk, 1);
         assert_eq!(
@@ -716,6 +717,8 @@ mod tests {
                 "pr_tag",
                 "setting",
                 "submit_step",
+                "watched_author",
+                "watched_group",
                 "watched_repo"
             ]
         );
@@ -827,7 +830,7 @@ mod tests {
         );
         db.replace_pr_cache(a, vec![]).await.unwrap();
         assert!(db.list_pr_cache(a).await.unwrap().is_empty());
-        assert_eq!(db.schema_version().await.unwrap(), 6);
+        assert_eq!(db.schema_version().await.unwrap(), 7);
     }
 
     #[tokio::test]

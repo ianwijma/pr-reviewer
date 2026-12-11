@@ -288,6 +288,7 @@ fn changes_since_review_compares_short_and_full_heads() {
         my_state: MyState::New,
         labels: vec![],
         sections: vec![Section::Watched],
+        watched_by: vec![],
         local_tags: vec![],
         done_until_sha: None,
         snoozed_until: None,

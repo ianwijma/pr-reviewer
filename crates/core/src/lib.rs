@@ -7,6 +7,7 @@ pub mod disclosure;
 pub mod model;
 pub mod noise;
 pub mod paths;
+pub mod people;
 pub mod review;
 pub mod risk;
 pub mod secrets;

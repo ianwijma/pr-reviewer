@@ -7,8 +7,8 @@ use jiff::Timestamp;
 /// `Caps` moved to `prr-core` (M4); re-exported so existing imports keep working.
 pub use prr_core::model::{Caps, CommentKind};
 use prr_core::model::{
-    DiffSide, FileDiff, Forge, PrDetail, PrRef, PrSummary, RateBudget, RepoGroup, Section, Task,
-    TokenTestResult, ViewedState,
+    DiffSide, FileDiff, Forge, PersonCandidate, PrDetail, PrRef, PrSummary, RateBudget, RepoGroup,
+    Section, Task, TokenTestResult, ViewedState,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -109,10 +109,34 @@ pub struct Viewer {
     pub avatar_url: Option<String>,
 }
 
+/// A person of an enabled watched group, as an adapter needs it (M6b).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WatchedPersonRef {
+    /// Bitbucket UUID with braces; GitHub node id.
+    pub user_id: String,
+    /// Bitbucket `account_id`; GitHub login (used in `author:`).
+    pub login: String,
+    pub group: String,
+    /// Display name (login when there is none).
+    pub person: String,
+}
+
+impl WatchedPersonRef {
+    pub fn reason(&self) -> prr_core::model::WatchedReason {
+        prr_core::model::WatchedReason {
+            group: self.group.clone(),
+            person: self.person.clone(),
+            person_id: self.user_id.clone(),
+        }
+    }
+}
+
 /// Inbox query. `watched` is a list of `(owner, repo)`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InboxQuery {
     pub watched: Vec<(String, String)>,
+    /// People of the enabled groups of the account, one entry per (group, person).
+    pub people: Vec<WatchedPersonRef>,
     /// Login of the token's user, when the caller knows it. Saves a lookup.
     pub viewer_login: Option<String>,
     /// `pr_key` to head sha of the PRs whose cached row already holds the changed paths.
@@ -140,6 +164,10 @@ pub struct InboxPage {
     pub failed_sections: Vec<Section>,
     /// `(owner, repo)` of watched repos in a failed watched search chunk.
     pub failed_watched: Vec<(String, String)>,
+    /// `(workspace, user_id)` of watched people the adapter did not refresh this cycle (not due,
+    /// over the budget share, or an error for them). The caller keeps their previous rows in
+    /// that workspace (the PR's `repo` starts with `workspace/`).
+    pub kept_people: Vec<(String, String)>,
 }
 
 // ---- write types (M3) ----
@@ -390,6 +418,16 @@ pub trait ForgeAdapter: Send + Sync {
     /// Last known budget, if any request has run.
     fn budget(&self) -> Option<RateBudget>;
 
+    /// Members of a workspace whose name matches `q` (Bitbucket; cached for an hour).
+    async fn search_people(&self, _workspace: &str, _q: &str) -> ForgeResult<Vec<PersonCandidate>> {
+        Err(ForgeError::Unsupported)
+    }
+    /// The person behind a pasted id or login (Bitbucket UUID or `account_id`, GitHub login).
+    /// `NotFound` when the forge does not know them.
+    async fn resolve_person(&self, _id_or_login: &str) -> ForgeResult<PersonCandidate> {
+        Err(ForgeError::Unsupported)
+    }
+
     /// Posts one comment now (line, file or PR level).
     async fn post_comment(
         &self,
@@ -558,6 +596,7 @@ mod tests {
                 warnings: vec![],
                 failed_sections: vec![],
                 failed_watched: vec![],
+                kept_people: vec![],
             })
         }
         async fn get_pr(&self, _pr: &PrRef) -> ForgeResult<PrDetail> {

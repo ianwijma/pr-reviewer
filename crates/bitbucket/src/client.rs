@@ -26,6 +26,13 @@ const MAX_PAGES: usize = 500;
 const FALLBACK_PAGELEN: u32 = 50;
 /// Below this share of the bucket only P0 and P1 run.
 const RESERVE_FRACTION: f64 = 0.15;
+/// Tokens of `remaining` above the reserve that keeps P2 and P3 calls out (15 % of the bucket).
+/// Optional work (watched people, decision 161) takes its share of this spare part only.
+pub fn spare_budget(remaining: u32) -> u32 {
+    let reserve = (f64::from(BITBUCKET_BUDGET_CAPACITY) * RESERVE_FRACTION).round() as u32;
+    remaining.saturating_sub(reserve)
+}
+
 /// Tokens per millisecond: the whole bucket per rolling hour.
 const REFILL_PER_MS: f64 = BITBUCKET_BUDGET_CAPACITY as f64 / 3_600_000.0;
 const BACKOFF_START: Duration = Duration::from_secs(5 * 60);

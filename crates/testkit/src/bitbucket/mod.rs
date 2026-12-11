@@ -195,6 +195,26 @@ impl FakeBitbucket {
         }
     }
 
+    /// Make `GET /workspaces/{ws}/pullrequests/{id}` answer `status` for this person (UUID with
+    /// braces or `account_id`); `None` clears it. For the watched-people poll (M6b).
+    pub fn fail_author_calls(&self, id: &str, status: Option<u16>) {
+        let mut st = self.st();
+        match status {
+            Some(s) => st.author_fails.insert(id.to_owned(), s),
+            None => st.author_fails.remove(id),
+        };
+    }
+
+    /// Ids (as decoded from the path) of the per-author PR calls so far, failed ones included.
+    pub fn author_calls(&self) -> Vec<String> {
+        self.st().author_calls.clone()
+    }
+
+    /// Requests to `GET /workspaces/{ws}/members` so far.
+    pub fn members_calls(&self) -> u32 {
+        self.st().members_calls
+    }
+
     /// Answer every request `429` with a plain-text body, with `Retry-After` when given.
     pub fn rate_limit(&self, retry_after_secs: Option<u64>) {
         self.st().rate_limit = Some(retry_after_secs);

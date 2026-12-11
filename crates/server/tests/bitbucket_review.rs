@@ -120,6 +120,7 @@ impl Fake {
             my_state: MyState::New,
             labels: vec![],
             sections: vec![Section::Watched],
+            watched_by: vec![],
             local_tags: vec![],
             done_until_sha: None,
             snoozed_until: None,
@@ -227,6 +228,7 @@ impl ForgeAdapter for Fake {
             warnings: vec![],
             failed_sections: vec![],
             failed_watched: vec![],
+            kept_people: vec![],
         })
     }
     async fn get_pr(&self, pr: &PrRef) -> ForgeResult<PrDetail> {

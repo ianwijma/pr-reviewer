@@ -1,13 +1,16 @@
 //! Inbox GraphQL: aliased searches, repo chunking, paging, raw node types.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use jiff::Timestamp;
-use prr_forge::{ForgeError, ForgeResult};
+use prr_core::model::WatchedReason;
+use prr_forge::{ForgeError, ForgeResult, WatchedPersonRef};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::client::GitHubClient;
+use crate::mapping::SEARCH_PEOPLE_PREFIX;
 
 pub const PAGE_SIZE: usize = 50;
 /// GitHub returns at most this many search results.
@@ -267,6 +270,53 @@ pub fn chunk_repo_queries(repos: &[(String, String)]) -> Vec<String> {
     out
 }
 
+/// Search string for the open PRs of one person; archived repos are left out (decision 164).
+pub fn people_query(login: &str) -> String {
+    format!("is:pr is:open archived:false author:{login}")
+}
+
+/// One aliased search per watched person (one per login, however many groups hold them),
+/// and the reasons each alias stands for (decision 164: one request with the other searches).
+/// Logins that are not plain GitHub logins are skipped: they could change the search.
+pub fn people_searches(
+    people: &[WatchedPersonRef],
+) -> (Vec<Search>, HashMap<String, Vec<WatchedReason>>) {
+    let mut searches: Vec<Search> = Vec::new();
+    let mut reasons: HashMap<String, Vec<WatchedReason>> = HashMap::new();
+    let mut aliases: Vec<(String, String)> = Vec::new();
+    for p in people {
+        if !valid_login(&p.login) {
+            continue;
+        }
+        let key = p.login.to_ascii_lowercase();
+        let alias = match aliases.iter().find(|(k, _)| *k == key) {
+            Some((_, a)) => a.clone(),
+            None => {
+                let alias = format!("{SEARCH_PEOPLE_PREFIX}{}", aliases.len());
+                aliases.push((key, alias.clone()));
+                searches.push(Search {
+                    alias: alias.clone(),
+                    query: people_query(&p.login),
+                });
+                alias
+            }
+        };
+        let list = reasons.entry(alias).or_default();
+        let r = p.reason();
+        if !list.contains(&r) {
+            list.push(r);
+        }
+    }
+    (searches, reasons)
+}
+
+/// GitHub logins: letters, digits and single hyphens, at most 39 characters.
+pub fn valid_login(login: &str) -> bool {
+    !login.is_empty()
+        && login.len() <= 39
+        && login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 /// Build the inbox query for the given aliases. `paged` adds `$a<i>` cursors.
 pub fn build_query(op: &str, aliases: &[String], paged: bool) -> String {
     let mut vars = String::from("$viewerLogin: String!");
@@ -410,6 +460,40 @@ mod tests {
             );
         }
         assert!(chunk_repo_queries(&[]).is_empty());
+    }
+
+    fn person(user: &str, login: &str, group: &str) -> WatchedPersonRef {
+        WatchedPersonRef {
+            user_id: user.into(),
+            login: login.into(),
+            group: group.into(),
+            person: login.into(),
+        }
+    }
+
+    #[test]
+    fn people_get_one_alias_per_login_and_skip_archived_repos() {
+        let people = [
+            person("U1", "Octo-Cat", "A"),
+            person("U2", "bob", "A"),
+            // Same person in a second group: same alias, two reasons.
+            person("U1", "octo-cat", "B"),
+            // Not a login: left out.
+            person("U3", "x author:evil", "A"),
+        ];
+        let (searches, reasons) = people_searches(&people);
+        assert_eq!(searches.len(), 2);
+        assert_eq!(searches[0].alias, "people0");
+        assert_eq!(
+            searches[0].query,
+            "is:pr is:open archived:false author:Octo-Cat"
+        );
+        assert_eq!(searches[1].query, "is:pr is:open archived:false author:bob");
+        assert_eq!(reasons["people0"].len(), 2);
+        assert_eq!(reasons["people1"].len(), 1);
+        // The alias must not look like a watched-repo search.
+        assert!(!searches[0].alias.starts_with("watched"));
+        assert!(people_searches(&[]).0.is_empty());
     }
 
     #[test]

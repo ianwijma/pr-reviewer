@@ -276,6 +276,7 @@ pub fn map_summary(
         my_state,
         labels: Vec::new(),
         sections,
+        watched_by: Vec::new(),
         local_tags: Vec::new(),
         done_until_sha: None,
         snoozed_until: None,

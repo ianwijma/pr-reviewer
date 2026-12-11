@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::state::{
     DEFAULT_COMMIT_DATE, MergeTask, NOW, PrData, State, WriteRecord, expand_hash, patch_fixture,
-    repo_known, repos, since_view_diffstat, synthetic_patch, viewer, viewer_ref, workspaces,
+    repo_known, repos, since_view_diffstat, synthetic_patch, users, viewer, viewer_ref, workspaces,
 };
 use super::{HUGE_FILE, READ_ONLY_TOKEN, VALID_TOKEN, VIEWER_ACCOUNT_ID, WORKSPACE, auth_header};
 
@@ -248,7 +248,34 @@ fn dispatch(st: &mut State, c: &Ctx, m: &str, segs: &[&str], body: &Value) -> Re
         ("GET", ["user", "workspaces"]) => paged(c, workspaces(), 10, 100),
         ("GET", ["repositories", ws]) if *ws == WORKSPACE => paged(c, repos(), 10, 100),
         ("GET", ["workspaces", ws, "pullrequests", user]) if *ws == WORKSPACE => {
-            list_prs(st, c, None, Some(pct_decode(user)))
+            let user = pct_decode(user);
+            st.author_calls.push(user.clone());
+            if let Some(status) = st.author_fails.get(&user) {
+                return err(c, *status, "Injected author failure");
+            }
+            // Like the real API (spike M6b): an unknown person is a 404, not an empty list.
+            if !users()
+                .iter()
+                .any(|u| u["uuid"] == user.as_str() || u["account_id"] == user.as_str())
+            {
+                return err(c, 404, &format!("No user with username \"{user}\""));
+            }
+            list_prs(st, c, None, Some(user))
+        }
+        ("GET", ["users", id]) => {
+            let id = pct_decode(id);
+            match users()
+                .into_iter()
+                .find(|u| u["uuid"] == id.as_str() || u["account_id"] == id.as_str())
+            {
+                Some(u) => json_out(c, 200, &u),
+                None => not_found(c, "User"),
+            }
+        }
+        ("GET", ["workspaces", ws, "members"]) if *ws == WORKSPACE => {
+            st.members_calls += 1;
+            let members: Vec<Value> = users().into_iter().map(|u| json!({ "user": u })).collect();
+            paged(c, members, 10, 100)
         }
         (_, ["repositories", ws, repo, rest @ ..]) if *ws == WORKSPACE && repo_known(repo) => {
             repo_route(st, c, m, repo, rest, body)
