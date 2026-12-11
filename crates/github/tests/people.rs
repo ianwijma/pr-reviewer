@@ -124,6 +124,34 @@ async fn one_aliased_search_per_person_skips_archived_repos() {
 }
 
 #[tokio::test]
+async fn one_failed_person_search_skips_only_that_person() {
+    let server = MockServer::start_async().await;
+    let mut body = answer(json!({
+        "people0": Value::Null,
+        "people1": search(&["ianwijma/prr-sandbox#5"]),
+    }));
+    body["errors"] = json!([{"type": "NOT_FOUND", "message": "gone", "path": ["people0"]}]);
+    serve(&server, body).await;
+    let a = adapter(&server.base_url());
+    let page = a
+        .list_inbox(InboxQuery {
+            viewer_login: Some("ianwijma".into()),
+            people: vec![
+                person("U_old", "renamed-away", "Team"),
+                person("U_bob", "bob", "Team"),
+            ],
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    // The section is not failed (stale rows of the others go away); bob's row arrives.
+    assert!(page.failed_sections.is_empty());
+    assert_eq!(page.prs.len(), 1);
+    assert_eq!(page.prs[0].sections, vec![Section::WatchedAuthor]);
+    assert!(page.warnings.iter().any(|w| w.contains("people0")));
+}
+
+#[tokio::test]
 async fn a_person_pr_that_is_also_review_requested_is_one_row_in_both_sections() {
     let server = MockServer::start_async().await;
     serve(
@@ -152,7 +180,7 @@ async fn a_person_pr_that_is_also_review_requested_is_one_row_in_both_sections()
 }
 
 #[tokio::test]
-async fn a_failed_person_search_is_a_people_failure_not_a_watched_one() {
+async fn a_failed_person_search_is_not_a_section_or_watched_failure() {
     let server = MockServer::start_async().await;
     let mut body = answer(json!({ "people0": Value::Null }));
     body["errors"] = json!([{"type": "FORBIDDEN", "message": "nope"}]);
@@ -166,7 +194,7 @@ async fn a_failed_person_search_is_a_people_failure_not_a_watched_one() {
         })
         .await
         .unwrap();
-    assert_eq!(page.failed_sections, vec![Section::WatchedAuthor]);
+    assert!(page.failed_sections.is_empty());
     assert!(page.failed_watched.is_empty());
 }
 

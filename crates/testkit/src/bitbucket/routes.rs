@@ -247,9 +247,10 @@ fn dispatch(st: &mut State, c: &Ctx, m: &str, segs: &[&str], body: &Value) -> Re
         ("GET", ["user"]) => json_out(c, 200, &viewer()),
         ("GET", ["user", "workspaces"]) => paged(c, workspaces(), 10, 100),
         ("GET", ["repositories", ws]) if *ws == WORKSPACE => paged(c, repos(), 10, 100),
-        ("GET", ["workspaces", ws, "pullrequests", user]) if *ws == WORKSPACE => {
+        ("GET", ["workspaces", ws, "pullrequests", user]) => {
             let user = pct_decode(user);
             st.author_calls.push(user.clone());
+            st.author_call_workspaces.push((*ws).to_owned());
             if let Some(status) = st.author_fails.get(&user) {
                 return err(c, *status, "Injected author failure");
             }
@@ -259,6 +260,10 @@ fn dispatch(st: &mut State, c: &Ctx, m: &str, segs: &[&str], body: &Value) -> Re
                 .any(|u| u["uuid"] == user.as_str() || u["account_id"] == user.as_str())
             {
                 return err(c, 404, &format!("No user with username \"{user}\""));
+            }
+            if *ws != WORKSPACE {
+                // Another workspace: only its call is recorded; it has no PRs here.
+                return paged(c, Vec::new(), 10, 50);
             }
             list_prs(st, c, None, Some(user))
         }
@@ -714,6 +719,11 @@ fn paged(c: &Ctx, values: Vec<Value>, default_len: usize, max_len: usize) -> Res
             _ => return err(c, 400, "Invalid pagelen"),
         },
     };
+    paged_len(c, values, len)
+}
+
+/// One page of `values` with a fixed page size `len`.
+fn paged_len(c: &Ctx, values: Vec<Value>, len: usize) -> Resp {
     let page = c
         .query
         .get("page")
@@ -825,7 +835,10 @@ fn list_prs(st: &State, c: &Ctx, repo: Option<&str>, author: Option<String>) -> 
             }
         }
     }
-    paged(c, rows, 10, 50)
+    match (author.is_some(), st.author_page_cap) {
+        (true, Some(n)) => paged_len(c, rows, n),
+        _ => paged(c, rows, 10, 50),
+    }
 }
 
 /// The PR whose source commit appears in `spec`, and whether its destination does too.

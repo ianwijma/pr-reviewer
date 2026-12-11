@@ -483,6 +483,7 @@ async fn fetch(
             group: e.group,
         })
         .collect();
+    let allowed_reasons: Vec<WatchedReason> = people.iter().map(WatchedPersonRef::reason).collect();
     let total = watched.len();
     let cap_before = adapter
         .budget()
@@ -532,6 +533,7 @@ async fn fetch(
         keep_repo_rows(&old, &mut prs, &kept_repos);
     }
     keep_people_rows(&old, &mut prs, &page.kept_people);
+    prune_unwatched(&mut prs, &allowed_reasons);
     // "Bitbucket: 30 of 45 repos per cycle": the cap the adapter planned with.
     let repo_cap = (forge == Forge::Bitbucket && cap_before < total).then(|| RepoCap {
         forge,
@@ -726,6 +728,26 @@ fn keep_people_rows(old: &[PrCacheRow], prs: &mut Vec<PrSummary>, kept: &[(Strin
             prs.push(p);
         }
     }
+}
+
+/// Rows kept from repos or sections skipped this cycle still carry the reasons of people or
+/// groups that are no longer watched or enabled. Drop those reasons, then the People section
+/// of a row left with none, and the row itself when no section is left.
+fn prune_unwatched(prs: &mut Vec<PrSummary>, allowed: &[WatchedReason]) {
+    for pr in prs.iter_mut() {
+        if pr.watched_by.is_empty() && !pr.sections.contains(&Section::WatchedAuthor) {
+            continue;
+        }
+        pr.watched_by.retain(|r| {
+            allowed
+                .iter()
+                .any(|a| a.group == r.group && a.person_id == r.person_id)
+        });
+        if pr.watched_by.is_empty() {
+            pr.sections.retain(|s| *s != Section::WatchedAuthor);
+        }
+    }
+    prs.retain(|pr| !pr.sections.is_empty());
 }
 
 fn section_rank(s: Section) -> u8 {
@@ -1041,6 +1063,44 @@ mod tests {
         let mut none: Vec<PrSummary> = vec![];
         keep_people_rows(&old, &mut none, &[]);
         assert!(none.is_empty());
+    }
+
+    #[test]
+    fn reasons_of_groups_no_longer_watched_are_dropped_from_kept_rows() {
+        let why = |group: &str| WatchedReason {
+            group: group.into(),
+            person: "P".into(),
+            person_id: "U1".into(),
+        };
+        // `a`: two groups, one switched off. `b`: only the switched-off group, also Watched.
+        // `c`: only the switched-off group, People only.
+        let mut a = pr(
+            "a",
+            1,
+            "o/r",
+            vec![Section::Watched, Section::WatchedAuthor],
+        );
+        a.watched_by = vec![why("On"), why("Off")];
+        let mut b = pr(
+            "b",
+            2,
+            "o/r",
+            vec![Section::Watched, Section::WatchedAuthor],
+        );
+        b.watched_by = vec![why("Off")];
+        let mut c = pr("c", 3, "o/r", vec![Section::WatchedAuthor]);
+        c.watched_by = vec![why("Off")];
+        let mut prs = vec![a, b, c, pr("d", 4, "o/r", vec![Section::Mine])];
+        prune_unwatched(&mut prs, &[why("On")]);
+        let keys: Vec<&str> = prs.iter().map(|p| p.pr_key.as_str()).collect();
+        assert_eq!(keys, vec!["a", "b", "d"]);
+        assert_eq!(prs[0].watched_by, vec![why("On")]);
+        assert_eq!(
+            prs[0].sections,
+            vec![Section::Watched, Section::WatchedAuthor]
+        );
+        assert!(prs[1].watched_by.is_empty());
+        assert_eq!(prs[1].sections, vec![Section::Watched]);
     }
 
     #[test]

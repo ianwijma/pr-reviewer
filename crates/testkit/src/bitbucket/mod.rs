@@ -210,6 +210,16 @@ impl FakeBitbucket {
         self.st().author_calls.clone()
     }
 
+    /// Workspace of each per-author call so far, in call order.
+    pub fn author_call_workspaces(&self) -> Vec<String> {
+        self.st().author_call_workspaces.clone()
+    }
+
+    /// Serve per-author PR lists in pages of `n` (ignores `pagelen`); `None` restores it.
+    pub fn set_author_page_cap(&self, n: Option<usize>) {
+        self.st().author_page_cap = n;
+    }
+
     /// Requests to `GET /workspaces/{ws}/members` so far.
     pub fn members_calls(&self) -> u32 {
         self.st().members_calls

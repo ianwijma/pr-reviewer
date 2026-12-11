@@ -166,6 +166,112 @@ async fn a_person_is_polled_every_ten_minutes_and_keeps_rows_in_between() {
 }
 
 #[tokio::test]
+async fn a_person_is_followed_over_several_pages() {
+    let (fake, a, _) = setup().await;
+    // Alice has two open PRs; one per page makes two calls for her.
+    fake.set_author_page_cap(Some(1));
+    let page = a
+        .list_inbox(InboxQuery {
+            watched: repos(&["web"]),
+            people: vec![alice("Team A")],
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(people_rows(&page.prs), vec![API1, API2]);
+    assert_eq!(person_calls(&fake).len(), 2);
+}
+
+#[tokio::test]
+async fn every_workspace_with_a_watched_repo_is_polled() {
+    let (fake, a, _) = setup().await;
+    let mut watched = repos(&["web"]);
+    watched.push(("other-ws".to_owned(), "x".to_owned()));
+    let page = a
+        .list_inbox(InboxQuery {
+            watched,
+            people: vec![alice("Team A")],
+            ..InboxQuery::default()
+        })
+        .await
+        .unwrap();
+    let mut ws = fake.author_call_workspaces();
+    ws.sort();
+    // The viewer's own "my PRs" call also uses the author path, in the viewer's workspaces.
+    assert!(ws.contains(&"other-ws".to_owned()), "{ws:?}");
+    assert!(ws.contains(&WORKSPACE.to_owned()), "{ws:?}");
+    assert_eq!(people_rows(&page.prs), vec![API1, API2]);
+}
+
+#[tokio::test]
+async fn a_person_who_always_fails_waits_the_normal_ten_minutes() {
+    for status in [403, 404] {
+        let (fake, a, clock) = setup().await;
+        let q = || InboxQuery {
+            watched: repos(&["web"]),
+            people: vec![bob("Team A")],
+            ..InboxQuery::default()
+        };
+        fake.fail_author_calls(BOB_UUID, Some(status));
+        a.list_inbox(q()).await.unwrap();
+        assert_eq!(person_calls(&fake).len(), 1);
+        // A minute later: still marked as polled, no refetch (it would eat the hourly budget).
+        clock.advance(Duration::from_secs(60));
+        let page = a.list_inbox(q()).await.unwrap();
+        assert_eq!(person_calls(&fake).len(), 1, "status {status}");
+        assert_eq!(page.kept_people.len(), 1);
+        // After ten minutes he is tried again, and recovers.
+        fake.fail_author_calls(BOB_UUID, None);
+        clock.advance(Duration::from_secs(9 * 60));
+        let page = a.list_inbox(q()).await.unwrap();
+        assert_eq!(person_calls(&fake).len(), 2);
+        assert_eq!(people_rows(&page.prs), vec![API3]);
+    }
+}
+
+#[tokio::test]
+async fn a_person_cut_off_by_the_rate_limit_is_not_marked_as_polled() {
+    let (fake, a, clock) = setup().await;
+    let q = || InboxQuery {
+        watched: repos(&["web"]),
+        people: vec![bob("Team A")],
+        ..InboxQuery::default()
+    };
+    fake.rate_limit(Some(1));
+    assert!(a.list_inbox(q()).await.is_err());
+    fake.clear_rate_limit();
+    // Once the client's backoff is over (well inside ten minutes), he is polled at once.
+    clock.advance(Duration::from_secs(6 * 60));
+    let page = a.list_inbox(q()).await.unwrap();
+    assert_eq!(people_rows(&page.prs), vec![API3]);
+}
+
+#[tokio::test]
+async fn people_calls_stay_within_a_quarter_of_the_spare_budget_per_hour() {
+    let (fake, a, clock) = setup().await;
+    // Far more people than the share allows (900 bucket: 765 spare, a quarter is 191).
+    let people: Vec<WatchedPersonRef> = (0..400)
+        .map(|i| {
+            let id = format!("{{00000000-0000-4000-8000-{i:012}}}");
+            person(&id, &id, "Team A", "Nobody")
+        })
+        .collect();
+    let q = || InboxQuery {
+        watched: repos(&["web"]),
+        people: people.clone(),
+        ..InboxQuery::default()
+    };
+    // A cycle every minute for 50 minutes: the hour budget, not the cycle, is the limit.
+    for _ in 0..50 {
+        a.list_inbox(q()).await.unwrap();
+        clock.advance(Duration::from_secs(60));
+    }
+    let n = person_calls(&fake).len();
+    assert!(n > 100, "polled too little: {n}");
+    assert!(n <= 191, "over the hourly share: {n}");
+}
+
+#[tokio::test]
 async fn errors_for_one_person_skip_that_person_and_never_fail_the_inbox() {
     for status in [401, 403, 404] {
         let (fake, a, _) = setup().await;
@@ -240,6 +346,10 @@ async fn members_search_matches_names_and_is_cached() {
     clock.advance(Duration::from_secs(61 * 60));
     a.search_people(WORKSPACE, "ali").await.unwrap();
     assert_eq!(fake.members_calls(), 2);
+    // The nickname matches too (not only the display name).
+    let nick = a.search_people(WORKSPACE, "-checker").await.unwrap();
+    assert_eq!(nick.len(), 1);
+    assert_eq!(nick[0].display_name.as_deref(), Some("Carol Checker"));
 }
 
 #[tokio::test]

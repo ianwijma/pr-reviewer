@@ -278,6 +278,10 @@ pub(crate) struct State {
     pub author_fails: HashMap<String, u16>,
     /// Ids of the `/workspaces/{ws}/pullrequests/{id}` calls so far (failed ones count).
     pub author_calls: Vec<String>,
+    /// Workspace slug of each of those calls, in the same order.
+    pub author_call_workspaces: Vec<String>,
+    /// Page size forced on the per-author PR calls, whatever `pagelen` asks (for paging tests).
+    pub author_page_cap: Option<usize>,
     /// Requests to `GET /workspaces/{ws}/members` so far.
     pub members_calls: u32,
 }
@@ -319,6 +323,8 @@ impl State {
             activity_oldest_first: false,
             author_fails: HashMap::new(),
             author_calls: Vec::new(),
+            author_call_workspaces: Vec::new(),
+            author_page_cap: None,
             members_calls: 0,
         }
     }

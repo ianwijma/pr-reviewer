@@ -230,7 +230,10 @@ export function InboxPage() {
       setSnoozeOpen(true);
     },
     "inbox.watch-author": () => {
+      // Your own pull request: you cannot watch yourself (the PR screen's menu hides it too).
+      // Own = the author is the signed-in login of that PR's forge account.
       if (!focused) return;
+      if (accounts?.some((a) => a.forge === focused.ref.forge && a.host === focused.ref.host && a.login === focused.author.login)) return;
       const row = scrollRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused.prKey)}"] [data-prr="inbox.list.row.author"]`);
       watchAnchor.current = row ?? null;
       setWatchTarget(focused);

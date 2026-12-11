@@ -134,7 +134,7 @@ function Inner({ detail, prKey, onDone }: { detail: PrDetail; prKey: string; onD
   const [asking, setAsking] = useState<PrStateAction | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
   const [watching, setWatching] = useState(false);
-  const state =detail.summary.state;
+  const state = detail.summary.state;
   // A merged PR can be neither closed nor reopened.
   // Reopen only where the forge can (caps.reopen: Bitbucket cannot reopen a declined PR).
   const action: PrStateAction | null = state === "open" ? "close" : state === "closed" && detail.caps.reopen ? "reopen" : null;

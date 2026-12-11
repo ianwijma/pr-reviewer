@@ -8,7 +8,7 @@ use jiff::{SignedDuration, Timestamp};
 use prr_core::model::{PersonCandidate, PrSummary, Section, WatchedReason};
 use prr_forge::{ForgeError, ForgeResult, WatchedPersonRef};
 
-use crate::client::{BitbucketClient, pagelen, spare_budget};
+use crate::client::{BITBUCKET_BUDGET_CAPACITY, BitbucketClient, pagelen, spare_budget};
 use crate::inbox::{list_url, merge_row};
 use crate::mapping::{Extras, map_summary, my_verdict_on};
 use crate::review::pct;
@@ -27,7 +27,8 @@ const MEMBERS_MAX_PAGES: usize = 10;
 /// Candidates a search returns at most.
 const MAX_CANDIDATES: usize = 25;
 
-/// Calls the people polls may use in one cycle with `remaining` tokens left in the bucket.
+/// Calls the people polls may use with `remaining` tokens left in the bucket. The hourly total
+/// is capped the same way on the full bucket (see [`hourly_left`]).
 pub fn people_cap(remaining: u32) -> usize {
     (spare_budget(remaining) * BUDGET_SHARE_PERCENT / 100) as usize
 }
@@ -40,7 +41,10 @@ pub type PersonKey = (String, String);
 pub struct PeopleState {
     last: HashMap<PersonKey, Timestamp>,
     cursor: usize,
-    members: HashMap<String, (Timestamp, Vec<PersonCandidate>)>,
+    /// When each people call of the last hour was made (the hourly budget share).
+    spent: Vec<Timestamp>,
+    /// Per workspace: when read, and each member with the lowercase nickname.
+    members: HashMap<String, (Timestamp, Vec<(PersonCandidate, String)>)>,
 }
 
 /// The people part of one inbox fetch.
@@ -64,7 +68,8 @@ pub struct PeoplePoll {
 }
 
 /// Which `(workspace, person)` pairs a cycle polls: the due ones, round-robin from where the
-/// last cycle stopped, at most `cap`. Marks them as polled at `now`.
+/// last cycle stopped, at most `cap`. The caller marks each one with [`mark_polled`] after a
+/// successful fetch.
 pub fn plan_people(
     state: &mut PeopleState,
     pairs: &[PersonKey],
@@ -94,15 +99,31 @@ pub fn plan_people(
             state.cursor = (i + 1) % n;
         }
     }
-    for p in &polled {
-        state.last.insert(p.clone(), now);
-    }
     let kept = pairs
         .iter()
         .filter(|p| !polled.contains(p))
         .cloned()
         .collect();
     (polled, kept)
+}
+
+/// Remember a pair as polled at `now` (only after its fetch worked).
+pub fn mark_polled(state: &mut PeopleState, pair: &PersonKey, now: Timestamp) {
+    state.last.insert(pair.clone(), now);
+}
+
+/// Calls the people polls may still make in the rolling hour ending at `now` (decision 161).
+/// Forgets calls older than an hour.
+pub fn hourly_left(state: &mut PeopleState, now: Timestamp) -> usize {
+    let from = now
+        .checked_sub(SignedDuration::from_hours(1))
+        .unwrap_or(Timestamp::UNIX_EPOCH);
+    state.spent.retain(|t| *t > from);
+    people_cap(BITBUCKET_BUDGET_CAPACITY).saturating_sub(state.spent.len())
+}
+
+fn record_calls(state: &mut PeopleState, now: Timestamp, n: usize) {
+    state.spent.extend(std::iter::repeat_n(now, n));
 }
 
 fn same_id(a: &str, b: &str) -> bool {
@@ -200,15 +221,28 @@ pub async fn poll(
     if pairs.is_empty() {
         return Ok(out);
     }
-    let cap = people_cap(client.budget().remaining);
-    let (polled, kept) = {
+    let now = client.clock().now();
+    let (polled, kept, cap) = {
         let mut st = ctx.state.lock().unwrap_or_else(|e| e.into_inner());
-        plan_people(&mut st, &pairs, client.clock().now(), cap)
+        let cap = people_cap(client.budget().remaining).min(hourly_left(&mut st, now));
+        let (polled, kept) = plan_people(&mut st, &pairs, now, cap);
+        (polled, kept, cap)
     };
     out.kept = kept;
     let mut allowance = cap;
     for (ws, uid) in polled {
-        match fetch_person(client, &ws, &uid, &mut allowance).await {
+        let before = allowance;
+        let res = fetch_person(client, &ws, &uid, &mut allowance).await;
+        {
+            let mut st = ctx.state.lock().unwrap_or_else(|e| e.into_inner());
+            record_calls(&mut st, now, before - allowance);
+            // Only a cut-off attempt (budget, rate limit, offline) is retried at once; a person
+            // who fails for his own reasons (404, 403) waits the normal ten minutes.
+            if !matches!(&res, Ok(None)) && !res.as_ref().is_err_and(stops_cycle) {
+                mark_polled(&mut st, &(ws.clone(), uid.clone()), now);
+            }
+        }
+        match res {
             Ok(Some(list)) => {
                 let reasons: Vec<WatchedReason> = ctx
                     .people
@@ -285,15 +319,19 @@ pub async fn members(
     let all = match cached {
         Some(v) => v,
         None => {
-            let mut url = format!("/workspaces/{}/members?pagelen=100", pct(workspace));
-            let mut all: Vec<PersonCandidate> = Vec::new();
+            let mut url = format!(
+                "/workspaces/{}/members?pagelen={}",
+                pct(workspace),
+                pagelen::MEMBERS
+            );
+            let mut all: Vec<(PersonCandidate, String)> = Vec::new();
             for _ in 0..MEMBERS_MAX_PAGES {
                 let page = client.get_page::<WireMember>(&url).await?;
-                all.extend(
-                    page.values
-                        .iter()
-                        .filter_map(|m| m.user.as_ref().and_then(candidate)),
-                );
+                all.extend(page.values.iter().filter_map(|m| {
+                    let u = m.user.as_ref()?;
+                    let nick = u.nickname.clone().unwrap_or_default().to_lowercase();
+                    candidate(u).map(|c| (c, nick))
+                }));
                 match page.next {
                     Some(next) if client.is_own_url(&next) => url = next,
                     _ => break,
@@ -310,13 +348,15 @@ pub async fn members(
     let needle = q.trim().to_lowercase();
     Ok(all
         .into_iter()
-        .filter(|c| {
+        .filter(|(c, nick)| {
             needle.is_empty()
                 || c.display_name
                     .as_deref()
                     .is_some_and(|n| n.to_lowercase().contains(&needle))
+                || nick.contains(&needle)
                 || c.login.to_lowercase().contains(&needle)
         })
+        .map(|(c, _)| c)
         .take(MAX_CANDIDATES)
         .collect())
 }
@@ -346,6 +386,21 @@ mod tests {
     }
 
     #[test]
+    fn hourly_budget_is_counted_over_a_rolling_hour() {
+        let mut st = PeopleState::default();
+        let t0 = at("2026-12-11T10:00:00Z");
+        let full = people_cap(BITBUCKET_BUDGET_CAPACITY);
+        assert_eq!(hourly_left(&mut st, t0), full);
+        record_calls(&mut st, t0, full - 3);
+        // A minute later the cap still counts them: only 3 calls left.
+        assert_eq!(hourly_left(&mut st, at("2026-12-11T10:01:00Z")), 3);
+        record_calls(&mut st, at("2026-12-11T10:01:00Z"), 3);
+        assert_eq!(hourly_left(&mut st, at("2026-12-11T10:59:00Z")), 0);
+        // After an hour the first batch is forgotten.
+        assert_eq!(hourly_left(&mut st, at("2026-12-11T11:00:30Z")), full - 3);
+    }
+
+    #[test]
     fn budget_share_is_a_quarter_of_the_spare_part() {
         // 900 tokens, 135 of them reserve: 765 spare, a quarter is 191.
         assert_eq!(people_cap(900), 191);
@@ -363,10 +418,13 @@ mod tests {
         let (a, kept) = plan_people(&mut st, &p, t0, 2);
         assert_eq!(a, p[0..2].to_vec());
         assert_eq!(kept.len(), 3);
+        a.iter().for_each(|k| mark_polled(&mut st, k, t0));
         let (b, _) = plan_people(&mut st, &p, t0, 2);
         assert_eq!(b, p[2..4].to_vec());
+        b.iter().for_each(|k| mark_polled(&mut st, k, t0));
         let (c, _) = plan_people(&mut st, &p, t0, 2);
         assert_eq!(c, vec![p[4].clone()]);
+        c.iter().for_each(|k| mark_polled(&mut st, k, t0));
         // All polled a moment ago: none is due for 10 minutes.
         let (none, kept) = plan_people(&mut st, &p, at("2026-12-11T10:09:59Z"), 5);
         assert!(none.is_empty());

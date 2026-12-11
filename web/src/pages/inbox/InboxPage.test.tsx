@@ -342,6 +342,22 @@ describe("keyboard", () => {
     await waitFor(() => expect(focusedTitle()).toBe("Middle activity"));
   });
 
+  it("w opens Watch author on someone else's PR, not on your own", async () => {
+    // Own = the author is the signed-in login (`octo`), whatever section the row is in.
+    renderInbox({ prs: [makePr(1, { title: "Mine only" })] });
+    await screen.findByText("Mine only");
+    press("w");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.querySelector('[data-prr="inbox.watch"]')).toBeNull();
+  });
+
+  it("w opens Watch author on a PR by someone else", async () => {
+    renderInbox({ prs: byOthers(three()) });
+    await screen.findByText("Newest activity");
+    press("w");
+    await waitFor(() => expect(document.querySelector('[data-prr="inbox.watch"]')).not.toBeNull());
+  });
+
   const realKey = (n: number) => `github:github.com/acme/web#${n}`;
   const withKeys = () => three().map((p, i) => ({ ...p, prKey: realKey(i + 1) }));
 

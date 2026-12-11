@@ -308,7 +308,15 @@ impl ForgeAdapter for GitHubAdapter {
                 SEARCH_AUTHORED => Section::Mine,
                 SEARCH_REVIEWED_BY => Section::ChangesSinceReview,
                 SEARCH_WATCHED_PREFIX => Section::Watched,
-                SEARCH_PEOPLE_PREFIX => Section::WatchedAuthor,
+                SEARCH_PEOPLE_PREFIX => {
+                    // One person's search (e.g. a renamed or deleted login) only skips that
+                    // person; the People section as a whole still syncs.
+                    fetched.warnings.push(format!(
+                        "Search {} failed; person skipped this round",
+                        s.alias
+                    ));
+                    continue;
+                }
                 other => {
                     tracing::warn!(alias = other, "failed search with an unknown alias");
                     continue;
