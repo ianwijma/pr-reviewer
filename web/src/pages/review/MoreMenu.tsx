@@ -6,7 +6,8 @@ import type { PrDetail } from "../../generated/PrDetail";
 import type { PrStateAction } from "../../generated/PrStateAction";
 import { useScope } from "../../keys/KeysProvider";
 import { forgeName } from "../inbox/ForgeLogo";
-import { noteText, withdrawableReview, withdrawableVerdict } from "./writeModel";
+import { WatchAuthorList } from "../../people/WatchAuthor";
+import { noteText, viewerIsAuthor, withdrawableReview, withdrawableVerdict } from "./writeModel";
 import "./write.css";
 
 const WITHDRAW_LABEL = { approved: "Withdraw approval", changesRequested: "Withdraw change request" } as const;
@@ -132,6 +133,7 @@ function Inner({ detail, prKey, onDone }: { detail: PrDetail; prKey: string; onD
   const set = useSetPrState(prKey);
   const [asking, setAsking] = useState<PrStateAction | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [watching, setWatching] = useState(false);
   const state = detail.summary.state;
   // A merged PR can be neither closed nor reopened.
   // Reopen only where the forge can (caps.reopen: Bitbucket cannot reopen a declined PR).
@@ -191,6 +193,14 @@ function Inner({ detail, prKey, onDone }: { detail: PrDetail; prKey: string; onD
             </span>
           )}
         </div>
+      )}
+      {!asking && !withdrawing && !watching && !viewerIsAuthor(detail) && (
+        <button type="button" role="menuitem" className="mi" onClick={() => setWatching(true)} data-prr="review.header.more.menu.watch-author">
+          Watch author…
+        </button>
+      )}
+      {watching && (
+        <WatchAuthorList pr={detail.summary.ref} author={detail.summary.author} onDone={onDone} prr="review.header.more.menu" />
       )}
       <a
         role="menuitem"

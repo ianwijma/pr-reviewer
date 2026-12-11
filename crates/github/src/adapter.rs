@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use jiff::{SignedDuration, Timestamp};
 use prr_core::model::{
-    CommentKind, FileDiff, Forge, PrDetail, PrRef, RateBudget, RepoGroup, RepoOption, Section,
-    TokenKind, TokenTestResult, ViewedState,
+    CommentKind, FileDiff, Forge, PersonCandidate, PrDetail, PrRef, RateBudget, RepoGroup,
+    RepoOption, Section, TokenKind, TokenTestResult, ViewedState,
 };
 use prr_forge::{
     Caps, FileContent, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, MergeOptions,
@@ -18,8 +18,8 @@ use serde_json::{Value, json};
 use crate::client::GitHubClient;
 use crate::inbox::{self, RESULT_CAP, Search, chunk_repo_queries};
 use crate::mapping::{
-    SEARCH_AUTHORED, SEARCH_REVIEW_REQUESTED, SEARCH_REVIEWED_BY, SEARCH_WATCHED_PREFIX, map_inbox,
-    node_pr_key, search_name,
+    SEARCH_AUTHORED, SEARCH_PEOPLE_PREFIX, SEARCH_REVIEW_REQUESTED, SEARCH_REVIEWED_BY,
+    SEARCH_WATCHED_PREFIX, map_inbox_with_people, node_pr_key, search_name,
 };
 use crate::{review, write};
 
@@ -32,6 +32,8 @@ const PROBE_QUERY: &str = "query Probe {\n  viewer { login }\n  rateLimit { cost
 
 const VIEWER_QUERY: &str =
     "query ViewerLogin {\n  viewer { login }\n  rateLimit { cost remaining limit resetAt }\n}";
+
+const USER_QUERY: &str = "query PersonByLogin($login: String!) {\n  rateLimit { cost remaining limit resetAt }\n  user(login: $login) { id login name avatarUrl }\n}";
 
 #[derive(Debug, Clone)]
 pub struct GitHubAdapter {
@@ -277,6 +279,8 @@ impl ForgeAdapter for GitHubAdapter {
                 query,
             });
         }
+        let (people_searches, people_reasons) = inbox::people_searches(&q.people);
+        searches.extend(people_searches);
         let login = match q.viewer_login.clone() {
             Some(l) => l,
             None => self.viewer_login().await?,
@@ -289,15 +293,34 @@ impl ForgeAdapter for GitHubAdapter {
             q.known_heads.get(&key) == Some(&node.head_ref_oid)
         })
         .await?;
-        let prs = map_inbox(&fetched.viewer_login, HOST, &fetched.searches)?;
+        let prs = map_inbox_with_people(
+            &fetched.viewer_login,
+            HOST,
+            &fetched.searches,
+            &people_reasons,
+        )?;
         let mut failed_sections: Vec<Section> = Vec::new();
         let mut failed_watched: Vec<(String, String)> = Vec::new();
         for s in fetched.searches.iter().filter(|s| s.failed) {
+            // Every alias is named here; an unknown one is a bug, not "watched".
             let section = match search_name(&s.alias) {
                 SEARCH_REVIEW_REQUESTED => Section::ReviewRequested,
                 SEARCH_AUTHORED => Section::Mine,
                 SEARCH_REVIEWED_BY => Section::ChangesSinceReview,
-                _ => Section::Watched,
+                SEARCH_WATCHED_PREFIX => Section::Watched,
+                SEARCH_PEOPLE_PREFIX => {
+                    // One person's search (e.g. a renamed or deleted login) only skips that
+                    // person; the People section as a whole still syncs.
+                    fetched.warnings.push(format!(
+                        "Search {} failed; person skipped this round",
+                        s.alias
+                    ));
+                    continue;
+                }
+                other => {
+                    tracing::warn!(alias = other, "failed search with an unknown alias");
+                    continue;
+                }
             };
             if !failed_sections.contains(&section) {
                 failed_sections.push(section);
@@ -331,6 +354,37 @@ impl ForgeAdapter for GitHubAdapter {
             warnings: fetched.warnings,
             failed_sections,
             failed_watched,
+            kept_people: Vec::new(),
+        })
+    }
+
+    /// Add check for a typed login: `user(login:)`. An unknown login is `NotFound`.
+    async fn resolve_person(&self, id_or_login: &str) -> ForgeResult<PersonCandidate> {
+        let login = id_or_login.trim().trim_start_matches('@');
+        if !inbox::valid_login(login) {
+            return Err(ForgeError::NotFound);
+        }
+        let resp = self
+            .client
+            .graphql(USER_QUERY, json!({ "login": login }))
+            .await?;
+        let user = resp
+            .data
+            .as_ref()
+            .and_then(|d| d.get("user"))
+            .filter(|u| !u.is_null())
+            .ok_or(ForgeError::NotFound)?;
+        let text = |k: &str| {
+            user.get(k)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        };
+        Ok(PersonCandidate {
+            user_id: text("id").ok_or_else(|| ForgeError::Decode("user without id".into()))?,
+            login: text("login").unwrap_or_else(|| login.to_owned()),
+            display_name: text("name"),
+            avatar_url: text("avatarUrl"),
         })
     }
 

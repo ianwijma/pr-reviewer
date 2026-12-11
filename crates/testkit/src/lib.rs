@@ -70,6 +70,38 @@ fn search(keys: &[&str]) -> Value {
     })
 }
 
+/// The watched login the fake knows (see `query PersonByLogin`).
+pub const WATCHED_LOGIN: &str = "ada-l";
+
+/// A PR of the watched person: a copy of fixture `base` under a new number and title.
+/// Used only by the `people0` alias, so no other search shows it with another author.
+fn watched_pr(base: &str, number: u64, title: &str) -> Value {
+    let mut n = pr_node(base);
+    let repo = n["repository"]["nameWithOwner"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    n["id"] = json!(format!("PR_kwDOWatched{number:04}"));
+    n["number"] = json!(number);
+    n["url"] = json!(format!("https://github.com/{repo}/pull/{number}"));
+    n["title"] = json!(title);
+    n["author"] = json!({ "login": WATCHED_LOGIN, "__typename": "User", "avatarUrl": null });
+    n
+}
+
+/// Fake of GitHub's `author:LOGIN` search: only PRs whose author login is `login`.
+fn author_search(login: &str, candidates: Vec<Value>) -> Value {
+    let nodes: Vec<Value> = candidates
+        .into_iter()
+        .filter(|n| n["author"]["login"] == login)
+        .collect();
+    json!({
+        "issueCount": nodes.len(),
+        "pageInfo": { "hasNextPage": false, "endCursor": null },
+        "nodes": nodes,
+    })
+}
+
 /// Full GraphQL answer to the first inbox query (`query Inbox(`).
 ///
 /// - reviewRequested: sandbox #2 (viewer reviewed at an older commit), widgets #12
@@ -86,6 +118,16 @@ pub fn inbox_response() -> Value {
             "reviewRequested": search(&["ianwijma/prr-sandbox#2", "acme/widgets#12"]),
             "authored": search(&["ianwijma/prr-sandbox#1", "ianwijma/prr-sandbox#3"]),
             "reviewedBy": search(&["ianwijma/prr-sandbox#2", "ianwijma/prr-sandbox#4"]),
+            // Watched people (M6b): the first watched login's `author:` search.
+            // Only PRs authored by the watched person (`author:` filter).
+            "people0": author_search(
+                WATCHED_LOGIN,
+                vec![
+                    watched_pr("ianwijma/prr-sandbox#4", 6, "Tune the diff cache"),
+                    watched_pr("acme/widgets#12", 13, "Add widget tooltips"),
+                    pr_node("ianwijma/prr-sandbox#1"),
+                ],
+            ),
             "watched0": search(&[
                 "ianwijma/prr-sandbox#1",
                 "ianwijma/prr-sandbox#2",
@@ -261,6 +303,16 @@ impl FakeGitHub {
             ("query Suggested(", parse(SUGGESTED)),
             ("query Probe", parse(PROBE)),
             ("query ViewerLogin", viewer_login_response()),
+            // Add check for a typed login (M6b): every login exists and is "Ada Lovelace".
+            (
+                "query PersonByLogin",
+                json!({
+                    "data": {
+                        "rateLimit": { "cost": 1, "remaining": 4984, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
+                        "user": { "id": "U_kgDOada", "login": "ada-l", "name": "Ada Lovelace", "avatarUrl": null }
+                    }
+                }),
+            ),
         ] {
             server
                 .mock_async(|when, then| {

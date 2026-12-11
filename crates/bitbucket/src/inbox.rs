@@ -11,6 +11,7 @@ use crate::client::{BitbucketClient, pagelen};
 use crate::mapping::{
     Extras, is_author, is_reviewer, map_summary, my_verdict, my_verdict_on, same_sha, ts,
 };
+use crate::people::{self, PeopleCtx, author_reasons};
 use crate::review::{list_files, pct, reviewed_head};
 use crate::wire::WirePr;
 
@@ -95,8 +96,9 @@ fn section_rank(s: Section) -> u8 {
         Section::ChangesSinceReview => 1,
         Section::Mine => 2,
         Section::Watched => 3,
-        Section::Done => 4,
-        Section::Snoozed => 5,
+        Section::WatchedAuthor => 4,
+        Section::Done => 5,
+        Section::Snoozed => 6,
     }
 }
 
@@ -164,6 +166,8 @@ pub struct Fetched {
     pub warnings: Vec<String>,
     /// Newest PR update per polled repo (the epoch when it has no open PR).
     pub activity: HashMap<RepoKey, Timestamp>,
+    /// `(workspace, user_id)` of watched people not refreshed this cycle.
+    pub kept_people: Vec<(String, String)>,
 }
 
 /// An error that stops the whole cycle (the next call would fail the same way).
@@ -177,26 +181,42 @@ fn fatal(e: &ForgeError) -> bool {
     )
 }
 
-fn list_url(client: &BitbucketClient, path: &str) -> ForgeResult<String> {
+/// List URL of a PR collection. `pagelen` is added when given (`get_all` adds its own).
+pub(crate) fn list_url(
+    client: &BitbucketClient,
+    path: &str,
+    pagelen: Option<u32>,
+) -> ForgeResult<String> {
     let base = format!("{}{path}", client.base_url());
-    reqwest::Url::parse_with_params(
-        &base,
-        [
-            ("state", "OPEN"),
-            ("sort", "-updated_on"),
-            ("fields", LIST_FIELDS),
-        ],
-    )
-    .map(String::from)
-    .map_err(|_| ForgeError::Decode("bad list url".into()))
+    let len = pagelen.map(|n| n.to_string());
+    let mut params = vec![
+        ("state", "OPEN"),
+        ("sort", "-updated_on"),
+        ("fields", LIST_FIELDS),
+    ];
+    if let Some(len) = &len {
+        params.push(("pagelen", len));
+    }
+    reqwest::Url::parse_with_params(&base, params)
+        .map(String::from)
+        .map_err(|_| ForgeError::Decode("bad list url".into()))
 }
 
-fn merge_row(rows: &mut Vec<PrSummary>, index: &mut HashMap<String, usize>, row: PrSummary) {
+pub(crate) fn merge_row(
+    rows: &mut Vec<PrSummary>,
+    index: &mut HashMap<String, usize>,
+    row: PrSummary,
+) {
     match index.get(&row.pr_key) {
         Some(&i) => {
             for s in row.sections {
                 if !rows[i].sections.contains(&s) {
                     rows[i].sections.push(s);
+                }
+            }
+            for r in row.watched_by {
+                if !rows[i].watched_by.contains(&r) {
+                    rows[i].watched_by.push(r);
                 }
             }
             if row.my_state == MyState::Reviewed {
@@ -213,6 +233,7 @@ fn merge_row(rows: &mut Vec<PrSummary>, index: &mut HashMap<String, usize>, row:
 /// Watched repos (`polled`) and per-workspace "my PRs" (`workspaces`).
 /// `client` should run at P3. Rate limit, bad token and offline stop the
 /// fan-out; any other failure marks that repo or section as failed.
+#[allow(clippy::too_many_arguments)]
 pub async fn fetch(
     client: &BitbucketClient,
     viewer_id: &str,
@@ -221,6 +242,7 @@ pub async fn fetch(
     known_heads: &HashMap<String, String>,
     known_reviewed_heads: &HashMap<String, String>,
     known_review_reads: &HashMap<String, String>,
+    people: &PeopleCtx,
 ) -> ForgeResult<Fetched> {
     fetch_limited(
         client,
@@ -230,6 +252,7 @@ pub async fn fetch(
         known_heads,
         known_reviewed_heads,
         known_review_reads,
+        people,
         usize::MAX,
     )
     .await
@@ -245,6 +268,7 @@ async fn fetch_limited(
     known_heads: &HashMap<String, String>,
     known_reviewed_heads: &HashMap<String, String>,
     known_review_reads: &HashMap<String, String>,
+    people: &PeopleCtx,
     limit: usize,
 ) -> ForgeResult<Fetched> {
     let mut out = Fetched::default();
@@ -255,16 +279,26 @@ async fn fetch_limited(
     let vid = Some(viewer_id);
 
     for (ws, repo) in polled {
-        let url = list_url(client, &format!("/repositories/{ws}/{repo}/pullrequests"))?;
+        let url = list_url(
+            client,
+            &format!("/repositories/{ws}/{repo}/pullrequests"),
+            None,
+        )?;
         match client.get_all::<WirePr>(&url, pagelen::PR_LIST).await {
             Ok(list) => {
                 let mut newest = Timestamp::UNIX_EPOCH;
                 for w in &list {
                     newest = newest.max(ts(w.updated_on.as_deref()));
-                    let sections = row_sections(w, viewer_id, true, false);
-                    if let Some(row) =
+                    let mut sections = row_sections(w, viewer_id, true, false);
+                    // Free match: the author is a watched person, no extra call needed.
+                    let reasons = author_reasons(&people.people, w);
+                    if !reasons.is_empty() {
+                        sections.push(Section::WatchedAuthor);
+                    }
+                    if let Some(mut row) =
                         map_summary(w, Some((ws, repo)), vid, sections, Extras::default())
                     {
+                        row.watched_by = reasons;
                         if let Some(on) = my_verdict_on(w, vid) {
                             verdict_on.insert(row.pr_key.clone(), on);
                         }
@@ -283,13 +317,18 @@ async fn fetch_limited(
 
     for ws in workspaces {
         let path = format!("/workspaces/{ws}/pullrequests/{}", pct(viewer_id));
-        let url = list_url(client, &path)?;
+        let url = list_url(client, &path, None)?;
         match client.get_all::<WirePr>(&url, pagelen::PR_LIST).await {
             Ok(list) => {
                 for w in &list {
                     // The endpoint lists PRs the user authored.
-                    let sections = row_sections(w, viewer_id, false, true);
-                    if let Some(row) = map_summary(w, None, vid, sections, Extras::default()) {
+                    let mut sections = row_sections(w, viewer_id, false, true);
+                    let reasons = author_reasons(&people.people, w);
+                    if !reasons.is_empty() {
+                        sections.push(Section::WatchedAuthor);
+                    }
+                    if let Some(mut row) = map_summary(w, None, vid, sections, Extras::default()) {
+                        row.watched_by = reasons;
                         if let Some(on) = my_verdict_on(w, vid) {
                             verdict_on.insert(row.pr_key.clone(), on);
                         }
@@ -304,6 +343,18 @@ async fn fetch_limited(
                     out.failed_sections.push(Section::Mine);
                 }
             }
+        }
+    }
+
+    // Watched people (decisions 161, 167, 168): one call per person and workspace, within the
+    // budget share. A person who errors or is not due keeps their previous rows.
+    let polled_people = people::poll(client, people, viewer_id).await?;
+    out.warnings.extend(polled_people.warnings);
+    out.kept_people = polled_people.kept;
+    verdict_on.extend(polled_people.verdicts);
+    for (_, list) in polled_people.rows {
+        for row in list {
+            merge_row(&mut rows, &mut index, row);
         }
     }
 
@@ -471,6 +522,7 @@ mod tests {
             &HashMap::new(),
             &cached,
             &HashMap::new(),
+            &PeopleCtx::default(),
             0,
         )
         .await
@@ -495,6 +547,7 @@ mod tests {
             &heads,
             &cached,
             &HashMap::new(),
+            &PeopleCtx::default(),
             1,
         )
         .await

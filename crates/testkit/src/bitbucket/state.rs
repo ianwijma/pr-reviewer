@@ -77,6 +77,28 @@ pub(crate) fn viewer_ref() -> Value {
     })
 }
 
+/// The people of the fixtures: the viewer and the PR authors (`alice`, `bob`, `carol`).
+pub(crate) fn users() -> Vec<Value> {
+    [
+        ("0001", "prr-tester", "Prr Tester"),
+        ("0002", "alice-author", "Alice Author"),
+        ("0003", "bob-builder", "Bob Builder"),
+        ("0004", "carol-checker", "Carol Checker"),
+    ]
+    .iter()
+    .map(|(n, nick, name)| {
+        json!({
+            "type": "user",
+            "uuid": format!("{{11111111-aaaa-4bbb-8ccc-00000000{n}}}"),
+            "account_id": format!("712020:11111111-aaaa-4bbb-8ccc-00000000{n}"),
+            "nickname": nick,
+            "display_name": name,
+            "links": { "avatar": { "href": format!("https://avatar.invalid/{nick}.png") } },
+        })
+    })
+    .collect()
+}
+
 pub(crate) fn workspaces() -> Vec<Value> {
     list(WORKSPACES)
 }
@@ -251,6 +273,19 @@ pub(crate) struct State {
     pub activity_pagelen: usize,
     /// Serve the activity feed oldest first (a wrong order, for tests).
     pub activity_oldest_first: bool,
+    /// Author ids (UUID or `account_id`) whose `/workspaces/{ws}/pullrequests/{id}` call answers
+    /// this status.
+    pub author_fails: HashMap<String, u16>,
+    /// Author ids whose per-author call answers `429` (with this `Retry-After`, when given).
+    pub author_rate_limits: HashMap<String, Option<u64>>,
+    /// Ids of the `/workspaces/{ws}/pullrequests/{id}` calls so far (failed ones count).
+    pub author_calls: Vec<String>,
+    /// Workspace slug of each of those calls, in the same order.
+    pub author_call_workspaces: Vec<String>,
+    /// Page size forced on the per-author PR calls, whatever `pagelen` asks (for paging tests).
+    pub author_page_cap: Option<usize>,
+    /// Requests to `GET /workspaces/{ws}/members` so far.
+    pub members_calls: u32,
 }
 
 impl State {
@@ -288,6 +323,12 @@ impl State {
             activity_calls: 0,
             activity_pagelen: 10,
             activity_oldest_first: false,
+            author_fails: HashMap::new(),
+            author_rate_limits: HashMap::new(),
+            author_calls: Vec::new(),
+            author_call_workspaces: Vec::new(),
+            author_page_cap: None,
+            members_calls: 0,
         }
     }
 }

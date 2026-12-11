@@ -5,6 +5,7 @@ mod adapter;
 mod client;
 pub mod inbox;
 pub mod mapping;
+pub mod people;
 pub mod review;
 pub mod tasks;
 pub mod wire;
@@ -19,4 +20,5 @@ pub use inbox::{
     MAX_REPOS_PER_CYCLE, RepoKey, RepoPlan, apply_last_reviewed, plan_repos, repo_cap,
 };
 pub use mapping::same_sha;
+pub use people::{PeopleCtx, PeopleState, people_cap};
 pub use write::MergePoll;

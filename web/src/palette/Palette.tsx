@@ -35,7 +35,7 @@ interface Entry {
   run: () => void;
 }
 
-const SECTION_IDS: Section[] = ["reviewRequested", "changesSinceReview", "mine", "watched", "done", "snoozed"];
+const SECTION_IDS: Section[] = ["reviewRequested", "changesSinceReview", "mine", "watched", "watchedAuthor", "done", "snoozed"];
 /** Registry entries that are not palette actions (the palette itself, Esc, the inbox search focus). */
 const NOT_ACTIONS = new Set(["palette.open", "overlay.close", "search.focus"]);
 const LATER_ACTIONS = ["inbox.approve", "inbox.request-changes", "inbox.merge"];

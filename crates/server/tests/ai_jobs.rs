@@ -182,6 +182,7 @@ impl PrLoader for FakeLoader {
             my_state: MyState::New,
             labels: vec![],
             sections: vec![Section::Watched],
+            watched_by: vec![],
             local_tags: vec![],
             done_until_sha: None,
             snoozed_until: None,

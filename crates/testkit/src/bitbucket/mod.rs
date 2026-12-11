@@ -195,6 +195,46 @@ impl FakeBitbucket {
         }
     }
 
+    /// Make `GET /workspaces/{ws}/pullrequests/{id}` answer `status` for this person (UUID with
+    /// braces or `account_id`); `None` clears it. For the watched-people poll (M6b).
+    pub fn fail_author_calls(&self, id: &str, status: Option<u16>) {
+        let mut st = self.st();
+        match status {
+            Some(s) => st.author_fails.insert(id.to_owned(), s),
+            None => st.author_fails.remove(id),
+        };
+    }
+
+    /// Make only this person's per-author PR call answer `429` (with `Retry-After` when given);
+    /// every other request keeps working. `None` clears it.
+    pub fn rate_limit_author_calls(&self, id: &str, retry_after_secs: Option<Option<u64>>) {
+        let mut st = self.st();
+        match retry_after_secs {
+            Some(r) => st.author_rate_limits.insert(id.to_owned(), r),
+            None => st.author_rate_limits.remove(id),
+        };
+    }
+
+    /// Ids (as decoded from the path) of the per-author PR calls so far, failed ones included.
+    pub fn author_calls(&self) -> Vec<String> {
+        self.st().author_calls.clone()
+    }
+
+    /// Workspace of each per-author call so far, in call order.
+    pub fn author_call_workspaces(&self) -> Vec<String> {
+        self.st().author_call_workspaces.clone()
+    }
+
+    /// Serve per-author PR lists in pages of `n` (ignores `pagelen`); `None` restores it.
+    pub fn set_author_page_cap(&self, n: Option<usize>) {
+        self.st().author_page_cap = n;
+    }
+
+    /// Requests to `GET /workspaces/{ws}/members` so far.
+    pub fn members_calls(&self) -> u32 {
+        self.st().members_calls
+    }
+
     /// Answer every request `429` with a plain-text body, with `Retry-After` when given.
     pub fn rate_limit(&self, retry_after_secs: Option<u64>) {
         self.st().rate_limit = Some(retry_after_secs);

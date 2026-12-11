@@ -355,3 +355,32 @@ Second run: a token with `read:*` only (no `write:pullrequest`) to settle the co
 - Updated caps for `fileComments`, `pendingReview`, `outdated`, `resolveThread`, `reopen`, `updateBranch`.
 - Max `pagelen` table (B7) and the diffstat max (B6).
 - Whether any expiry source exists (B1).
+
+---
+
+## M6b live check: per-author PR call (2026-12-11, anonymous)
+
+Task 1 of M6b (decision 162). Run **without a token** (no Bitbucket credentials on the machine; a token was not given). Workspace `atlassian`, public repos with real open PRs. Call: `GET /2.0/workspaces/atlassian/pullrequests/{author}?state=OPEN&pagelen=50`.
+
+| Author form | Result |
+| --- | --- |
+| UUID with braces, URL-encoded (`%7B...%7D`) | 200, size 8 (Simon H.), size 513 (Renovate bot) |
+| UUID without braces | 404 `No user with username "..."` |
+| `account_id` new style (`712020:...`, raw or `%3A`-encoded) | 200, same result as UUID |
+| `account_id` old style (`5d5355e8...`) | 200, same as UUID |
+| `nickname` without spaces (`psre-renovate-bot`) | 200, same as UUID |
+| `nickname` with a space / display name | 404 |
+| unknown UUID or id | 404 `No user with username` (not an empty 200) |
+| unknown workspace | 404 |
+
+- Pagination: standard `{pagelen, size, page, next, values}`. `pagelen=50` is the max (`pagelen=100` gives 400 `Invalid pagelen`).
+- Only `state=OPEN` returned with the filter; default without `state` also gave only OPEN. `q=draft=true` works on this call.
+- **Drafts are included by default** (6 of 8 PRs of one author had `draft: true`).
+- PRs come from many repos: `destination.repository.full_name` per PR (21 repos for the bot).
+- Fields per PR by default: `id, title, state, draft, author{uuid, account_id, nickname, display_name}, created_on, updated_on, source, destination, comment_count, task_count, links, ...`. **No `reviewers` or `participants`** by default; they come back when asked with `fields=values.reviewers.account_id,values.participants.role`.
+- Use UUID with braces (URL-encoded) or `account_id` as the path id; never display name.
+
+**Not verified (needs a real token, after all milestones, decision 107):**
+- Whether PRs in repos the token user cannot see are left out, or the call returns 403 for the whole author.
+- Which token scopes the call needs (expected `read:pullrequest:bitbucket`), and 401/403 shapes.
+- The code must treat a 401/403/404 for one person as "skip this person this round" and never fail the inbox; drop PRs whose repo is not readable.

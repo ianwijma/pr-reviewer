@@ -33,7 +33,7 @@ async function open(
 }
 
 describe("settings", () => {
-  it("has all eight tabs with number keys", async () => {
+  it("has all nine tabs with number keys", async () => {
     await open("accounts");
     const items = Array.from(document.querySelectorAll('[data-prr="app.sidebar.item"]')).map((e) => e.textContent?.replace(/\s+/g, " ").trim());
     expect(items).toEqual(SETTINGS_TABS.map((t, i) => `${t.label} ${i + 1}`));

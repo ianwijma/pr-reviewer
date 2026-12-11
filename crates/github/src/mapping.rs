@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use prr_core::model::{
     Author, CiState, Forge, Label, MyState, PrRef, PrState, PrSummary, ReviewDecision, Section,
+    WatchedReason,
 };
 use prr_forge::{ForgeError, ForgeResult};
 
@@ -13,13 +14,29 @@ pub const SEARCH_REVIEW_REQUESTED: &str = "reviewRequested";
 pub const SEARCH_AUTHORED: &str = "authored";
 pub const SEARCH_REVIEWED_BY: &str = "reviewedBy";
 pub const SEARCH_WATCHED_PREFIX: &str = "watched";
+/// One search per watched person (`people0`, `people1`, ...). Must not start with
+/// [`SEARCH_WATCHED_PREFIX`]: that prefix means the watched-repo searches.
+pub const SEARCH_PEOPLE_PREFIX: &str = "people";
 
-/// Truncation name for an alias (`watched3` and `watched0` are one search).
+/// Truncation name for an alias (`watched3` and `watched0` are one search, so are `people*`).
 pub fn search_name(alias: &str) -> &str {
     if alias.starts_with(SEARCH_WATCHED_PREFIX) {
         SEARCH_WATCHED_PREFIX
+    } else if alias.starts_with(SEARCH_PEOPLE_PREFIX) {
+        SEARCH_PEOPLE_PREFIX
     } else {
         alias
+    }
+}
+
+/// The section a search feeds, `None` for the reviewed-by search (it only sets `my_state`).
+pub fn search_section(alias: &str) -> Option<Section> {
+    match search_name(alias) {
+        SEARCH_REVIEW_REQUESTED => Some(Section::ReviewRequested),
+        SEARCH_AUTHORED => Some(Section::Mine),
+        SEARCH_WATCHED_PREFIX => Some(Section::Watched),
+        SEARCH_PEOPLE_PREFIX => Some(Section::WatchedAuthor),
+        _ => None,
     }
 }
 
@@ -52,8 +69,9 @@ fn section_rank(s: Section) -> u8 {
         Section::ChangesSinceReview => 1,
         Section::Mine => 2,
         Section::Watched => 3,
-        Section::Done => 4,
-        Section::Snoozed => 5,
+        Section::WatchedAuthor => 4,
+        Section::Done => 5,
+        Section::Snoozed => 6,
     }
 }
 
@@ -190,6 +208,7 @@ fn map_node(
             })
             .unwrap_or_default(),
         sections,
+        watched_by: vec![],
         local_tags: vec![],
         done_until_sha: None,
         snoozed_until: None,
@@ -224,44 +243,62 @@ pub(crate) fn map_summary(node: &PrNode, host: &str, viewer: &str) -> ForgeResul
 
 /// Merge all searches: one `PrSummary` per PR with the union of its sections.
 /// PRs without any section (reviewed, unchanged, not mine, not watched) are dropped.
+#[cfg(test)]
 pub fn map_inbox(
     viewer: &str,
     host: &str,
     searches: &[SearchOutcome],
 ) -> ForgeResult<Vec<PrSummary>> {
+    map_inbox_with_people(viewer, host, searches, &HashMap::new())
+}
+
+/// [`map_inbox`] with the reasons of the people searches: `reasons` maps the alias of a people
+/// search to the groups and person it stands for.
+pub fn map_inbox_with_people(
+    viewer: &str,
+    host: &str,
+    searches: &[SearchOutcome],
+    reasons: &HashMap<String, Vec<WatchedReason>>,
+) -> ForgeResult<Vec<PrSummary>> {
     struct Acc<'a> {
         node: &'a PrNode,
         sections: Vec<Section>,
         reviewed_by: bool,
+        watched_by: Vec<WatchedReason>,
     }
     let mut order: Vec<Acc> = Vec::new();
     let mut index: HashMap<&str, usize> = HashMap::new();
     for s in searches {
-        let section = match search_name(&s.alias) {
-            SEARCH_REVIEW_REQUESTED => Some(Section::ReviewRequested),
-            SEARCH_AUTHORED => Some(Section::Mine),
-            SEARCH_WATCHED_PREFIX => Some(Section::Watched),
-            _ => None,
-        };
+        let section = search_section(&s.alias);
         let reviewed_by = search_name(&s.alias) == SEARCH_REVIEWED_BY;
+        let why = reasons.get(&s.alias);
         for node in &s.nodes {
             let i = *index.entry(node.id.as_str()).or_insert_with(|| {
                 order.push(Acc {
                     node,
                     sections: Vec::new(),
                     reviewed_by: false,
+                    watched_by: Vec::new(),
                 });
                 order.len() - 1
             });
             if let Some(sec) = section {
                 order[i].sections.push(sec);
             }
+            if section == Some(Section::WatchedAuthor) {
+                for r in why.into_iter().flatten() {
+                    if !order[i].watched_by.contains(r) {
+                        order[i].watched_by.push(r.clone());
+                    }
+                }
+            }
             order[i].reviewed_by |= reviewed_by;
         }
     }
     let mut out = Vec::new();
     for acc in order {
-        let pr = map_node(acc.node, host, viewer, acc.sections, acc.reviewed_by)?;
+        let mut pr = map_node(acc.node, host, viewer, acc.sections, acc.reviewed_by)?;
+        pr.watched_by = acc.watched_by;
         if !pr.sections.is_empty() {
             out.push(pr);
         }
@@ -444,6 +481,45 @@ mod tests {
         assert!(out[0].author.is_bot);
         assert_eq!(out[0].ci_state, CiState::Failure);
         assert_eq!(out[0].review_decision, ReviewDecision::ChangesRequested);
+    }
+
+    #[test]
+    fn people_alias_maps_to_the_people_section_not_watched() {
+        let why = |g: &str| WatchedReason {
+            group: g.into(),
+            person: "Alice".into(),
+            person_id: "U1".into(),
+        };
+        let reasons = HashMap::from([("people0".to_owned(), vec![why("A"), why("B")])]);
+        let n = node("A", 1, "h", json!({}));
+        let out = map_inbox_with_people(
+            "me",
+            "github.com",
+            &[search("people0", vec![n.clone()])],
+            &reasons,
+        )
+        .unwrap();
+        assert_eq!(out[0].sections, vec![Section::WatchedAuthor]);
+        assert_eq!(out[0].watched_by, vec![why("A"), why("B")]);
+        // The same PR in a review-requested search: one row, both sections, reasons kept.
+        let out = map_inbox_with_people(
+            "me",
+            "github.com",
+            &[
+                search(SEARCH_REVIEW_REQUESTED, vec![n.clone()]),
+                search("people0", vec![n]),
+            ],
+            &reasons,
+        )
+        .unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(
+            out[0].sections,
+            vec![Section::ReviewRequested, Section::WatchedAuthor]
+        );
+        assert_eq!(out[0].watched_by.len(), 2);
+        assert_eq!(search_name("people3"), SEARCH_PEOPLE_PREFIX);
+        assert_eq!(search_name("watched3"), SEARCH_WATCHED_PREFIX);
     }
 
     #[test]

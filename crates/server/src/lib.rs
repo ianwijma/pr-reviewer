@@ -9,6 +9,7 @@ pub mod factory;
 mod hunks;
 pub mod inbox;
 pub mod metrics;
+pub mod people;
 pub mod review;
 pub mod security;
 pub mod state;
@@ -116,6 +117,7 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(review::routes())
         .merge(write::routes())
         .merge(tags::routes())
+        .merge(people::routes())
         .merge(audit::routes())
         .merge(metrics::routes())
         .merge(ai::routes::routes())

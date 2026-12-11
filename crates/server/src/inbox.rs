@@ -12,11 +12,12 @@ use prr_core::settings::RiskSettings;
 
 use crate::sync::SyncStatus;
 
-const ALL_SECTIONS: [Section; 6] = [
+const ALL_SECTIONS: [Section; 7] = [
     Section::ReviewRequested,
     Section::ChangesSinceReview,
     Section::Mine,
     Section::Watched,
+    Section::WatchedAuthor,
     Section::Done,
     Section::Snoozed,
 ];
@@ -225,6 +226,7 @@ mod tests {
             my_state: MyState::New,
             labels: vec![],
             sections,
+            watched_by: vec![],
             local_tags: vec![],
             done_until_sha: None,
             snoozed_until: None,

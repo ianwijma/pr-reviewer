@@ -14,9 +14,10 @@ use prr_bitbucket::same_sha;
 use prr_core::db::{Db, PrCacheRow};
 use prr_core::model::{
     BannerKind, BudgetLevel, Forge, PrSummary, RateBudget, RepoCap, Section, ServerEvent,
+    WatchedReason,
 };
 use prr_core::secrets::SecretStore;
-use prr_forge::{ForgeError, ForgeResult, InboxQuery, forge_name};
+use prr_forge::{ForgeError, ForgeResult, InboxQuery, WatchedPersonRef, forge_name};
 use tokio::sync::{Notify, broadcast};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -466,6 +467,23 @@ async fn fetch(
         .filter(|w| w.enabled)
         .map(|w| (w.owner, w.repo))
         .collect();
+    let people: Vec<WatchedPersonRef> = db
+        .list_enabled_people(account.id)
+        .await
+        .map_err(|e| ForgeError::Decode(format!("database: {e}")))?
+        .into_iter()
+        .map(|e| WatchedPersonRef {
+            user_id: e.person.user_id,
+            person: e
+                .person
+                .display_name
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| e.person.login.clone()),
+            login: e.person.login,
+            group: e.group,
+        })
+        .collect();
+    let allowed_reasons: Vec<WatchedReason> = people.iter().map(WatchedPersonRef::reason).collect();
     let total = watched.len();
     let cap_before = adapter
         .budget()
@@ -489,6 +507,7 @@ async fn fetch(
     let page = adapter
         .list_inbox(InboxQuery {
             watched,
+            people,
             viewer_login: Some(account.login.clone()).filter(|l| !l.is_empty()),
             known_heads,
             known_reviewed_heads,
@@ -513,6 +532,8 @@ async fn fetch(
         }
         keep_repo_rows(&old, &mut prs, &kept_repos);
     }
+    keep_people_rows(&old, &mut prs, &page.kept_people);
+    prune_unwatched(&mut prs, &allowed_reasons);
     // "Bitbucket: 30 of 45 repos per cycle": the cap the adapter planned with.
     let repo_cap = (forge == Forge::Bitbucket && cap_before < total).then(|| RepoCap {
         forge,
@@ -659,14 +680,85 @@ fn keep_repo_rows(old: &[PrCacheRow], prs: &mut Vec<PrSummary>, repos: &[(String
     }
 }
 
+/// People the forge did not poll this cycle (`kept`): keep the People section and the reasons
+/// of their previous rows. A person who left a group or whose group is off is not in `kept`,
+/// so those rows go away with the next sync.
+fn keep_people_rows(old: &[PrCacheRow], prs: &mut Vec<PrSummary>, kept: &[(String, String)]) {
+    if kept.is_empty() {
+        return;
+    }
+    for row in old {
+        let Ok(prev) = serde_json::from_str::<PrSummary>(&row.summary_json) else {
+            continue;
+        };
+        if !prev.sections.contains(&Section::WatchedAuthor) {
+            continue;
+        }
+        let reasons: Vec<WatchedReason> = prev
+            .watched_by
+            .iter()
+            .filter(|r| {
+                kept.iter().any(|(ws, id)| {
+                    *id == r.person_id
+                        && prev
+                            .repo
+                            .split_once('/')
+                            .is_some_and(|(o, _)| o.eq_ignore_ascii_case(ws))
+                })
+            })
+            .cloned()
+            .collect();
+        if reasons.is_empty() {
+            continue;
+        }
+        if let Some(cur) = prs.iter_mut().find(|p| p.pr_key == prev.pr_key) {
+            if !cur.sections.contains(&Section::WatchedAuthor) {
+                cur.sections.push(Section::WatchedAuthor);
+                cur.sections.sort_by_key(|s| section_rank(*s));
+            }
+            for r in reasons {
+                if !cur.watched_by.contains(&r) {
+                    cur.watched_by.push(r);
+                }
+            }
+        } else {
+            let mut p = prev;
+            p.sections = vec![Section::WatchedAuthor];
+            p.watched_by = reasons;
+            prs.push(p);
+        }
+    }
+}
+
+/// Rows kept from repos or sections skipped this cycle still carry the reasons of people or
+/// groups that are no longer watched or enabled. Drop those reasons, then the People section
+/// of a row left with none, and the row itself when no section is left.
+fn prune_unwatched(prs: &mut Vec<PrSummary>, allowed: &[WatchedReason]) {
+    for pr in prs.iter_mut() {
+        if pr.watched_by.is_empty() && !pr.sections.contains(&Section::WatchedAuthor) {
+            continue;
+        }
+        pr.watched_by.retain(|r| {
+            allowed
+                .iter()
+                .any(|a| a.group == r.group && a.person_id == r.person_id)
+        });
+        if pr.watched_by.is_empty() {
+            pr.sections.retain(|s| *s != Section::WatchedAuthor);
+        }
+    }
+    prs.retain(|pr| !pr.sections.is_empty());
+}
+
 fn section_rank(s: Section) -> u8 {
     match s {
         Section::ReviewRequested => 0,
         Section::ChangesSinceReview => 1,
         Section::Mine => 2,
         Section::Watched => 3,
-        Section::Done => 4,
-        Section::Snoozed => 5,
+        Section::WatchedAuthor => 4,
+        Section::Done => 5,
+        Section::Snoozed => 6,
     }
 }
 
@@ -840,6 +932,7 @@ mod tests {
             my_state: prr_core::model::MyState::New,
             labels: vec![],
             sections,
+            watched_by: vec![],
             local_tags: vec![],
             done_until_sha: None,
             snoozed_until: None,
@@ -938,6 +1031,79 @@ mod tests {
     }
 
     #[test]
+    fn people_not_refreshed_keep_their_rows_and_reasons() {
+        let why = |id: &str| WatchedReason {
+            group: "G".into(),
+            person: id.into(),
+            person_id: id.into(),
+        };
+        let mut a = pr("a", 1, "ws/r", vec![Section::WatchedAuthor]);
+        a.watched_by = vec![why("U1")];
+        let mut b = pr("b", 2, "ws/r", vec![Section::WatchedAuthor]);
+        b.watched_by = vec![why("U2")];
+        let mut c = pr("c", 3, "other/r", vec![Section::WatchedAuthor]);
+        c.watched_by = vec![why("U1")];
+        let old = rows(&[a, b, c, pr("d", 4, "ws/r", vec![Section::Mine])]);
+        // This cycle brought `b` fresh (as Watched) and nothing else.
+        let mut prs = vec![pr("b", 2, "ws/r", vec![Section::Watched])];
+        // U1 was not refreshed in `ws`: `a` comes back, `c` (another workspace) does not.
+        keep_people_rows(&old, &mut prs, &[("ws".into(), "U1".into())]);
+        let keys: Vec<&str> = prs.iter().map(|p| p.pr_key.as_str()).collect();
+        assert_eq!(keys, vec!["b", "a"]);
+        assert_eq!(prs[1].sections, vec![Section::WatchedAuthor]);
+        assert_eq!(prs[1].watched_by, vec![why("U1")]);
+        // U2 not refreshed: `b` is already there, it gets People and the reason added.
+        keep_people_rows(&old, &mut prs, &[("ws".into(), "U2".into())]);
+        assert_eq!(
+            prs[0].sections,
+            vec![Section::Watched, Section::WatchedAuthor]
+        );
+        assert_eq!(prs[0].watched_by, vec![why("U2")]);
+        // Nothing kept: nothing added.
+        let mut none: Vec<PrSummary> = vec![];
+        keep_people_rows(&old, &mut none, &[]);
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn reasons_of_groups_no_longer_watched_are_dropped_from_kept_rows() {
+        let why = |group: &str| WatchedReason {
+            group: group.into(),
+            person: "P".into(),
+            person_id: "U1".into(),
+        };
+        // `a`: two groups, one switched off. `b`: only the switched-off group, also Watched.
+        // `c`: only the switched-off group, People only.
+        let mut a = pr(
+            "a",
+            1,
+            "o/r",
+            vec![Section::Watched, Section::WatchedAuthor],
+        );
+        a.watched_by = vec![why("On"), why("Off")];
+        let mut b = pr(
+            "b",
+            2,
+            "o/r",
+            vec![Section::Watched, Section::WatchedAuthor],
+        );
+        b.watched_by = vec![why("Off")];
+        let mut c = pr("c", 3, "o/r", vec![Section::WatchedAuthor]);
+        c.watched_by = vec![why("Off")];
+        let mut prs = vec![a, b, c, pr("d", 4, "o/r", vec![Section::Mine])];
+        prune_unwatched(&mut prs, &[why("On")]);
+        let keys: Vec<&str> = prs.iter().map(|p| p.pr_key.as_str()).collect();
+        assert_eq!(keys, vec!["a", "b", "d"]);
+        assert_eq!(prs[0].watched_by, vec![why("On")]);
+        assert_eq!(
+            prs[0].sections,
+            vec![Section::Watched, Section::WatchedAuthor]
+        );
+        assert!(prs[1].watched_by.is_empty());
+        assert_eq!(prs[1].sections, vec![Section::Watched]);
+    }
+
+    #[test]
     fn failed_sections_keep_previous_rows() {
         let old = rows(&[
             pr("a", 1, "o/r", vec![Section::Mine]),
@@ -1013,6 +1179,7 @@ mod tests {
                 warnings: vec![],
                 failed_sections: if first { vec![] } else { vec![Section::Mine] },
                 failed_watched: vec![],
+                kept_people: vec![],
             })
         }
         async fn get_pr(
