@@ -154,9 +154,14 @@ describe("sidebar and sections", () => {
     makePr(3, { section: "mine", title: "My own", repo: "acme/web" }),
     makePr(4, { section: "done", title: "Finished" }),
     makePr(5, { section: "snoozed", title: "Sleeping" }),
+    makePr(6, {
+      section: "watchedAuthor",
+      title: "Their PR",
+      watchedBy: [{ group: "Platform", person: "Ada", personId: "{u1}" }],
+    }),
   ];
 
-  it("shows six sections with counts and the repo list with counts", async () => {
+  it("shows seven sections with counts and the repo list with counts", async () => {
     const prs = mixed();
     renderInbox({ prs });
     await screen.findByText("PR number 1");
@@ -166,6 +171,7 @@ describe("sidebar and sections", () => {
       ["Changes since my review", 0],
       ["Mine", 1],
       ["Watched", 0],
+      ["People", 1],
       ["Done", 1],
       ["Snoozed", 1],
     ] as const) {
@@ -176,16 +182,18 @@ describe("sidebar and sections", () => {
     expect(sidebarItem("No repos yet")).toHaveAttribute("data-disabled");
   });
 
-  it("keys 1-6 jump to the sections", async () => {
+  it("keys 1-7 jump to the sections", async () => {
     renderInbox({ prs: mixed() });
     await screen.findByText("PR number 1");
     press("3");
     await waitFor(() => expect(rowTitles()).toEqual(["My own"]));
     expect(sidebarItem("Mine")).toHaveAttribute("aria-current", "true");
-    press("5");
-    await waitFor(() => expect(rowTitles()).toEqual(["Finished"]));
     press("6");
+    await waitFor(() => expect(rowTitles()).toEqual(["Finished"]));
+    press("7");
     await waitFor(() => expect(rowTitles()).toEqual(["Sleeping"]));
+    press("5");
+    await waitFor(() => expect(rowTitles()).toEqual(["Their PR"]));
     press("1");
     await waitFor(() => expect(rowTitles()).toEqual(["PR number 2", "PR number 1"]));
   });
@@ -404,14 +412,14 @@ describe("done and snooze", () => {
     expect(put?.path).toBe(`/api/prs/${encodeURIComponent(prs[1]!.prKey)}/local`);
     expect(put?.body).toEqual({ done: true });
     expect(sidebarItem("Done").querySelector('[data-prr="app.sidebar.item.count"]')?.textContent).toBe("1");
-    press("5");
+    press("6");
     await waitFor(() => expect(rowTitles()).toEqual(["Newest activity"]));
   });
 
   it("e in Done marks the PR undone", async () => {
     const { calls } = renderInbox({ prs: [makePr(1, { section: "done", title: "Finished" })] });
     await screen.findByText("Inbox zero");
-    press("5");
+    press("6");
     await screen.findByText("Finished");
     press("e");
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && JSON.stringify(c.body) === '{"done":false}')).toBe(true));
@@ -435,7 +443,7 @@ describe("done and snooze", () => {
     const put = calls.find((c) => c.method === "PUT" && c.path.endsWith("/local"));
     expect(put?.body).toEqual({ snooze: { untilUpdate: true } });
     await waitFor(() => expect(screen.queryByLabelText("Snooze")).toBeNull());
-    press("6");
+    press("7");
     await waitFor(() => expect(rowTitles()).toEqual(["Newest activity"]));
   });
 
@@ -461,7 +469,7 @@ describe("done and snooze", () => {
   it("in Snoozed the picker offers Unsnooze", async () => {
     const { calls } = renderInbox({ prs: [makePr(1, { section: "snoozed", title: "Sleeping" })] });
     await waitFor(() => expect(sidebarItem("Snoozed").querySelector('[data-prr="app.sidebar.item.count"]')?.textContent).toBe("1"));
-    press("6");
+    press("7");
     await screen.findByText("Sleeping");
     press("s");
     const picker = await screen.findByLabelText("Snooze");

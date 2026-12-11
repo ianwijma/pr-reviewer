@@ -116,6 +116,18 @@ export function Row({
         </span>
         <RowTags tags={pr.localTags} labels={pr.labels} />
         {pr.draft &&<span className="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.draft">Draft</span>}
+        {pr.watchedBy.map((w) => (
+          <span
+            key={`${w.group}:${w.personId}`}
+            className="chip acc"
+            data-ui="chip"
+            data-tone="accent"
+            title={`${w.person} is in your watched group ${w.group}`}
+            data-prr="inbox.list.row.title.watched"
+          >
+            {w.group}: {w.person}
+          </span>
+        ))}
         {review && <span className={`chip ${REVIEW_TONE[pr.reviewDecision].cls}`} data-ui="chip" data-tone={REVIEW_TONE[pr.reviewDecision].tone} data-prr="inbox.list.row.title.review">{review}</span>}
       </div>
       <div className="who" data-prr="inbox.list.row.author">

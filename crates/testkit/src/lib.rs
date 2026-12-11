@@ -86,6 +86,8 @@ pub fn inbox_response() -> Value {
             "reviewRequested": search(&["ianwijma/prr-sandbox#2", "acme/widgets#12"]),
             "authored": search(&["ianwijma/prr-sandbox#1", "ianwijma/prr-sandbox#3"]),
             "reviewedBy": search(&["ianwijma/prr-sandbox#2", "ianwijma/prr-sandbox#4"]),
+            // Watched people (M6b): the first watched login's `author:` search.
+            "people0": search(&["ianwijma/prr-sandbox#4", "acme/widgets#12"]),
             "watched0": search(&[
                 "ianwijma/prr-sandbox#1",
                 "ianwijma/prr-sandbox#2",
@@ -261,6 +263,16 @@ impl FakeGitHub {
             ("query Suggested(", parse(SUGGESTED)),
             ("query Probe", parse(PROBE)),
             ("query ViewerLogin", viewer_login_response()),
+            // Add check for a typed login (M6b): every login exists and is "Ada Lovelace".
+            (
+                "query PersonByLogin",
+                json!({
+                    "data": {
+                        "rateLimit": { "cost": 1, "remaining": 4984, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
+                        "user": { "id": "U_kgDOada", "login": "ada-l", "name": "Ada Lovelace", "avatarUrl": null }
+                    }
+                }),
+            ),
         ] {
             server
                 .mock_async(|when, then| {

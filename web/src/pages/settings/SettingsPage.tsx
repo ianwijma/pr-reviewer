@@ -7,6 +7,7 @@ import { AiTab } from "./AiTab";
 import { AppearanceTab } from "./AppearanceTab";
 import { KeyboardTab } from "./KeyboardTab";
 import { LaterTab } from "./LaterTab";
+import { PeopleTab } from "./PeopleTab";
 import { ReposTab } from "./ReposTab";
 import { ReviewTab } from "./ReviewTab";
 import { SETTINGS_TABS } from "./tabs";
@@ -26,6 +27,8 @@ function Tab({ slug }: { slug: string }) {
       return <AppearanceTab />;
     case "keyboard":
       return <KeyboardTab />;
+    case "people":
+      return <PeopleTab />;
     default: {
       const tab = SETTINGS_TABS.find((t) => t.slug === slug);
       return <LaterTab slug={tab?.slug ?? slug} title={tab?.label ?? slug} />;
@@ -33,7 +36,7 @@ function Tab({ slug }: { slug: string }) {
   }
 }
 
-/** Settings: sidebar with the eight tabs (keys 1 to 8) and the tab content. `tab` is the `$tab` route param. */
+/** Settings: sidebar with the nine tabs (keys 1 to 9) and the tab content. `tab` is the `$tab` route param. */
 export function SettingsPage({ tab }: { tab: string }) {
   const navigate = useNavigate();
   const ui = useUiStore();

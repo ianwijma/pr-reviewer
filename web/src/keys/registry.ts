@@ -75,6 +75,7 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   { id: "inbox.prev", keys: "k", label: "Previous PR", scope: "inbox", group: INBOX_GROUP },
   { id: "inbox.done", keys: "e", label: "Mark done / undone", scope: "inbox", group: INBOX_GROUP },
   { id: "inbox.snooze", keys: "s", label: "Snooze", scope: "inbox", group: INBOX_GROUP },
+  { id: "inbox.watch-author", keys: "w", label: "Watch the author (add to a people group)", scope: "inbox", group: INBOX_GROUP },
   { id: "inbox.filters", keys: "f", label: "Open on GitHub", scope: "inbox", group: INBOX_GROUP },
   // Local tags (M4, decision 101): `l` opens the tag popover on the current row (or the selection).
   { id: "inbox.tag", keys: "l", label: "Tag the PR (local tags)", scope: "inbox", group: INBOX_GROUP },

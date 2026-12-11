@@ -15,6 +15,7 @@ import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
 import { useUi, useUiStore } from "../../keys/ui";
 import { saveQueue } from "../../queue/queue";
 import { useNow } from "../../shell/time";
+import { WatchAuthorList } from "../../people/WatchAuthor";
 import { TagPopover, type TagTarget } from "../../tags/TagPopover";
 import { StartAiDialog } from "../ai/StartAiDialog";
 import "./inbox.css";
@@ -97,6 +98,12 @@ export function InboxPage() {
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [snoozeTarget, setSnoozeTarget] = useState<PrSummary | null>(null);
   useScope("overlay", snoozeOpen);
+
+  // "Watch author" (decision 157/158): pick a people group for the author of the current row.
+  const [watchOpen, setWatchOpen] = useState(false);
+  const [watchTarget, setWatchTarget] = useState<PrSummary | null>(null);
+  const watchAnchor = useRef<{ getBoundingClientRect(): DOMRect } | null>(null);
+  useScope("overlay", watchOpen);
 
   // Tag popover (decision 101): on the current row; a selection would pass several targets (none exists yet).
   const [tagOpen, setTagOpen] = useState(false);
@@ -221,6 +228,13 @@ export function InboxPage() {
       if (!focused) return;
       setSnoozeTarget(focused);
       setSnoozeOpen(true);
+    },
+    "inbox.watch-author": () => {
+      if (!focused) return;
+      const row = scrollRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused.prKey)}"] [data-prr="inbox.list.row.author"]`);
+      watchAnchor.current = row ?? null;
+      setWatchTarget(focused);
+      setWatchOpen(true);
     },
     "inbox.filters": () => {
       if (focused) window.open(focused.url, "_blank", "noopener,noreferrer");
@@ -414,6 +428,17 @@ export function InboxPage() {
                     {c.label}
                   </button>
                 ))}
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+
+          <Popover.Root open={watchOpen} onOpenChange={setWatchOpen}>
+            <Popover.Anchor virtualRef={watchAnchor} />
+            <Popover.Portal>
+              <Popover.Content align="start" sideOffset={4} className="z-50 p-2 min-w-56" data-ui="card" data-surface="raised" aria-label="Watch author" data-prr="inbox.watch">
+                {watchTarget && (
+                  <WatchAuthorList pr={watchTarget.ref} author={watchTarget.author} onDone={() => setWatchOpen(false)} prr="inbox" />
+                )}
               </Popover.Content>
             </Popover.Portal>
           </Popover.Root>

@@ -135,12 +135,23 @@ describe("sections", () => {
       changesSinceReview: 0,
       mine: 1,
       watched: 0,
+      watchedAuthor: 0,
       done: 1,
       snoozed: 1,
     });
   });
   it("visible list is the section only", () => {
     expect(keys(visiblePrs(prs, "done", NO_FILTERS, "newestActivity", NOW))).toEqual([3]);
+  });
+  it("repo and drafts filters work in the People section", () => {
+    const people = [
+      makePr(10, { section: "watchedAuthor", repo: "acme/web" }),
+      makePr(11, { section: "watchedAuthor", repo: "acme/api", draft: true }),
+      makePr(12, { section: "mine", repo: "acme/api" }),
+    ];
+    expect(keys(visiblePrs(people, "watchedAuthor", NO_FILTERS, "newestActivity", NOW)).sort()).toEqual([10, 11]);
+    expect(keys(visiblePrs(people, "watchedAuthor", { ...NO_FILTERS, repo: "acme/api" }, "newestActivity", NOW))).toEqual([11]);
+    expect(keys(visiblePrs(people, "watchedAuthor", { ...NO_FILTERS, draft: "hide" }, "newestActivity", NOW))).toEqual([10]);
   });
   it("repo counts", () => {
     expect(repoCounts(prs)).toEqual([

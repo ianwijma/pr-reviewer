@@ -56,6 +56,33 @@ test("@shots raycast light: connect, inbox, settings, palette theme step, shortc
   await context.close();
 });
 
+// M6b: a group with one watched person; the fake GitHub answers the `author:` search with two PRs.
+test("@shots raycast light: people inbox section and settings tab", async ({ browser }) => {
+  const { context, page, w } = await openApp(browser, "light");
+  const state = (await (await page.request.get(`${origin()}/api/state`)).json()) as { accounts: { id: number; forge: string }[] };
+  const accountId = state.accounts.find((a) => a.forge === "github")!.id;
+  const made = await api(page, "POST", "/api/people/groups", { accountId, name: "Platform team" });
+  expect(made.ok()).toBe(true);
+  const group = (await made.json()) as { id: number };
+  expect((await api(page, "POST", `/api/people/groups/${group.id}/people`, { login: "ada-l" })).ok()).toBe(true);
+
+  await page.goto("/inbox");
+  const people = page.locator('[data-prr="app.sidebar.item"]').filter({ hasText: "People" });
+  await expect(people).toBeVisible();
+  await people.click();
+  await expect(rows(page).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-prr="inbox.list.row.title.watched"]').first()).toContainText("Platform team: Ada Lovelace");
+  await shot(page, "raycast-light-inbox-people");
+
+  await page.goto("/settings/people");
+  await expect(page.locator('[data-prr="settings.people.group"]').first()).toBeVisible();
+  await expect(page.locator('[data-prr="settings.people.person"]').first()).toBeVisible();
+  await shot(page, "raycast-light-settings-people");
+
+  expect(w.consoleErrors).toEqual([]);
+  await context.close();
+});
+
 test("@shots raycast dark: inbox", async ({ browser }) => {
   const { context, page } = await openApp(browser, "dark");
   await page.goto("/inbox");
