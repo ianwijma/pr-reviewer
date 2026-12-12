@@ -289,13 +289,13 @@ describe("safety checks and group actions", () => {
     expect(q("bulk.confirm.actions").map((e) => e.textContent).join(" ")).not.toMatch(/Merge/);
   });
 
-  it("Approve opens the confirm with the eligible PRs and the cluster", async () => {
+  it("Approve opens the confirm with every member, so held ones show as left out", async () => {
     const { calls } = renderClusters({ detail: detail() });
     await ready();
     fireEvent.click(one("bulk.confirm.action.approve"));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/bulk/preview")).toBe(true));
     const preview = calls.find((c) => c.path === "/api/bulk/preview")!;
-    expect(preview.body).toMatchObject({ action: "approve", clusterId: 5, prKeys: [memberKey(1), memberKey(2)] });
+    expect(preview.body).toMatchObject({ action: "approve", clusterId: 5, prKeys: [memberKey(1), memberKey(2), memberKey(3)] });
   });
 
   it("Mark done posts a local bulk for the selection", async () => {
@@ -341,7 +341,7 @@ describe("keys", () => {
   });
 
   it.each([
-    ["A", "approve", [memberKey(1), memberKey(2)]],
+    ["A", "approve", [memberKey(1), memberKey(2), memberKey(3)]],
     ["R", "request_changes", [memberKey(1), memberKey(2), memberKey(3)]],
     ["C", "comment", [memberKey(1), memberKey(2), memberKey(3)]],
   ])("Shift+%s opens the bulk dialog for %s with the cluster", async (key, action, prKeys) => {

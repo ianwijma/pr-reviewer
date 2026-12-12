@@ -75,7 +75,8 @@ export function ClusterDetail({ id }: { id: number }) {
   };
   // Request changes and comment go to the selection, or to everyone in the cluster.
   const groupKeys = (chosen.length > 0 ? chosen : members).map((m) => m.prKey);
-  const approve = () => eligible.length > 0 && setAsk({ action: "approve", prKeys: eligible.map((m) => m.prKey) });
+  // Approve also sends the held members: the server re-checks each one and lists them as left out. Nothing is forced in.
+  const approve = () => eligible.length > 0 && setAsk({ action: "approve", prKeys: groupKeys });
   const group = (action: BulkForgeAction) => groupKeys.length > 0 && setAsk({ action, prKeys: groupKeys });
 
   // Page keys (spec 10). Written out here, not in the registry, so the inbox worker's file stays alone.
