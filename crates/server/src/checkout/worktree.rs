@@ -204,6 +204,28 @@ impl WorktreeManager {
         self.find(pr_key).is_some_and(|e| e.dir.is_dir())
     }
 
+    /// The existing worktree of this PR is a sparse one (read from its `.used` marker).
+    pub fn is_sparse(&self, pr_key: &str) -> bool {
+        self.find(pr_key)
+            .filter(|e| e.dir.is_dir())
+            .and_then(|e| std::fs::read_to_string(e.used).ok())
+            .is_some_and(|s| s.starts_with("sparse"))
+    }
+
+    /// Some existing worktree of the repo (`<forge>:<host>/<owner>/<repo>`) is sparse.
+    pub fn any_sparse(&self, repo_key: &str) -> bool {
+        let prefix = format!("{repo_key}#");
+        self.entries()
+            .into_iter()
+            .filter(|e| e.pr_key.starts_with(&prefix))
+            .any(|e| std::fs::read_to_string(e.used).is_ok_and(|s| s.starts_with("sparse")))
+    }
+
+    /// The git runner (the routes use the same timeouts as the runs).
+    pub fn git(&self) -> &Git {
+        &self.inner.git
+    }
+
     /// Path of the worktree of this PR, when one exists.
     pub fn dir_of(&self, pr_key: &str) -> Option<PathBuf> {
         self.find(pr_key).map(|e| e.dir).filter(|d| d.is_dir())

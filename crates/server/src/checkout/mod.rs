@@ -2,6 +2,7 @@
 
 pub mod git;
 pub mod remote;
+pub mod routes;
 pub mod wiring;
 pub mod worktree;
 
