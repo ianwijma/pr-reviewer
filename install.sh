@@ -135,6 +135,7 @@ add_to_path() {
   # Only the "$HOME/" prefix (or HOME itself) becomes $HOME; /home/ian2/bin must stay as it is when HOME=/home/ian.
   shown="$d"
   if [[ -n "${HOME:-}" && "$HOME" != "/" ]]; then
+    # shellcheck disable=SC2016 # the literal text $HOME is wanted, it is shown to the user
     if [[ "$d" == "$HOME" ]]; then shown='$HOME'
     elif [[ "$d" == "${HOME%/}/"* ]]; then shown="\$HOME/${d#"${HOME%/}"/}"; fi
   fi

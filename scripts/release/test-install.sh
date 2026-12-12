@@ -232,6 +232,7 @@ else
 fi
 rm -rf "$work/h"; mkdir -p "$work/h"
 HOME="$work/h" SHELL=/bin/bash PRR_RELEASE_BASE_URL="$url" bash "$root/install.sh" --dir "$work/h/bin" > "$work/out" 2>&1 || true
+# shellcheck disable=SC2016 # the file must hold the literal text $HOME, not its value
 if grep -qF 'export PATH="$HOME/bin:$PATH"' "$work/h/.bashrc" "$work/h/.profile" 2>/dev/null; then
   ok "a directory under HOME is written as \$HOME/..."
 else

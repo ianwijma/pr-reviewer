@@ -96,6 +96,7 @@ if [[ "$last_tag" == none ]]; then range=HEAD; else range="${last_tag}..HEAD"; f
   fi
   echo
   echo "### Changes since \`${last_tag}\`"
+  # shellcheck disable=SC2016 # backticks are markdown for the summary, not a command substitution
   git log --no-merges -n 50 --format='- %s (`%h`)' "$range"
 } >> "$summary"
 

@@ -5,6 +5,7 @@
 #
 # Linux is static musl. If the first real release shows that `keyring` or another dependency does not build or run on
 # musl, switch both Linux entries here, in the matrix and in install.sh (`os=unknown-linux-musl`) to `-gnu`.
+# shellcheck disable=SC2034 # this file is sourced, the scripts that source it use TARGETS
 TARGETS=(
   x86_64-unknown-linux-musl
   aarch64-unknown-linux-musl

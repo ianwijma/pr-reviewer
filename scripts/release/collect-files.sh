@@ -21,7 +21,7 @@ for t in "${TARGETS[@]}"; do expected+=("$(asset_name "$VERSION" "$t")"); done
 missing=()
 for f in "${expected[@]}"; do [[ -f "$f" ]] || missing+=("$f"); done
 if ((${#missing[@]})); then
-  echo "::error::Missing in dist/: ${missing[*]} (found: $(ls -A | tr '\n' ' '))"
+  echo "::error::Missing in dist/: ${missing[*]} (found: $(find . -mindepth 1 -maxdepth 1 -printf '%f '))"
   exit 1
 fi
 
