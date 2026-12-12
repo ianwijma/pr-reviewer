@@ -600,6 +600,39 @@ async fn check_gives_same_and_deviates_with_reason_and_sends_progress() {
     assert_eq!(m["stale"], true);
 }
 
+fn no_patch_file(path: &str, sha: &str) -> FileDiff {
+    let mut f = file(path, "", ViewedState::Unviewed);
+    f.patch = None;
+    f.truncated = true;
+    f.blob_sha = Some(sha.into());
+    f
+}
+
+#[tokio::test]
+async fn check_compares_files_without_a_patch_by_sha() {
+    let files = vec![
+        (key(1), vec![no_patch_file("package-lock.json", "aaa")]),
+        (key(2), vec![no_patch_file("package-lock.json", "aaa")]),
+        (key(3), vec![no_patch_file("package-lock.json", "bbb")]),
+    ];
+    let mut prs: Vec<PrSummary> = (1..=3).map(|n| pr(n, BUMP)).collect();
+    for p in &mut prs[1..] {
+        p.additions = 3;
+    }
+    let env = start(prs, files).await;
+    let id = env.cluster_id("bot_bump").await;
+    let (s, d) = env
+        .post(&format!("/api/clusters/{id}/check"), &json!({}))
+        .await;
+    assert_eq!(s, 200, "{d}");
+    assert_eq!(member(&d, &key(2))["equivalence"], "same");
+    assert_eq!(member(&d, &key(3))["equivalence"], "deviates");
+    assert_eq!(
+        member(&d, &key(3))["reason"],
+        "too large to compare: package-lock.json"
+    );
+}
+
 #[tokio::test]
 async fn sample_size_picks_and_repick_keep_the_size() {
     let files = files_for(&[1, 2, 3, 4, 5], &viewed_bump());

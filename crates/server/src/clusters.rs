@@ -925,10 +925,7 @@ impl Drop for CheckGuard {
 async fn fetch_patches(st: &AppState, pr: &PrSummary) -> Result<Vec<FilePatch>, String> {
     let too_large = || {
         Ok(vec![
-            FilePatch {
-                path: String::new(),
-                patch: String::new(),
-            };
+            FilePatch::text(String::new(), String::new());
             MAX_FILES + 1
         ])
     };
@@ -948,8 +945,9 @@ async fn fetch_patches(st: &AppState, pr: &PrSummary) -> Result<Vec<FilePatch>, 
     }
     let mut out = Vec::with_capacity(resp.files.len());
     for f in &resp.files {
+        let mut binary = f.binary;
         let patch = match &f.patch {
-            Some(p) => p.clone(),
+            Some(p) => Some(p.clone()),
             None if f.lazy => {
                 match review::patch_of(
                     st,
@@ -962,16 +960,26 @@ async fn fetch_patches(st: &AppState, pr: &PrSummary) -> Result<Vec<FilePatch>, 
                 )
                 .await
                 {
-                    Ok(d) => d.patch.unwrap_or_default(),
+                    Ok(d) => {
+                        binary |= d.binary;
+                        d.patch
+                    }
                     Err(prr_forge::ForgeError::DiffTooLarge) => return too_large(),
                     Err(e) => return Err(e.to_string()),
                 }
             }
-            None => String::new(),
+            None => None,
         };
+        // No patch text for a file with changes (binary, truncated, too large): the file is
+        // compared by its blob sha instead of passing as empty text (decision 180).
+        let changed = f.additions > 0 || f.deletions > 0;
+        let no_patch = patch.is_none() && (changed || binary || f.truncated || f.lazy);
         out.push(FilePatch {
             path: f.path.clone(),
-            patch,
+            patch: patch.unwrap_or_default(),
+            no_patch,
+            binary,
+            sha: f.blob_sha.clone(),
         });
     }
     Ok(out)

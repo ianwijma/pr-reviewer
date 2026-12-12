@@ -27,6 +27,26 @@ pub enum Equivalence {
 pub struct FilePatch {
     pub path: String,
     pub patch: String,
+    /// The forge gave no patch text for a changed file (binary, too large): `patch` is empty and
+    /// the file is compared by `sha`.
+    pub no_patch: bool,
+    /// Binary file (only meaningful with `no_patch`).
+    pub binary: bool,
+    /// Blob sha of the head version.
+    pub sha: Option<String>,
+}
+
+impl FilePatch {
+    /// A file with a patch text.
+    pub fn text(path: impl Into<String>, patch: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            patch: patch.into(),
+            no_patch: false,
+            binary: false,
+            sha: None,
+        }
+    }
 }
 
 /// Verdict of one comparison.
@@ -301,12 +321,50 @@ pub fn compare(rep: &NormalizedDiff, member: &NormalizedDiff) -> EquivalenceResu
     EquivalenceResult::same()
 }
 
+/// Files without patch text are compared by blob sha: equal sha is the same file; a different or
+/// missing sha cannot be vouched for, so it deviates (decision 180).
+fn compare_unpatched(rep: &[FilePatch], member: &[FilePatch]) -> Option<EquivalenceResult> {
+    let mut paths: Vec<&str> = rep
+        .iter()
+        .chain(member)
+        .filter(|f| f.no_patch)
+        .map(|f| f.path.as_str())
+        .collect();
+    paths.sort_unstable();
+    paths.dedup();
+    for path in paths {
+        let r = rep.iter().find(|f| f.path == path);
+        let m = member.iter().find(|f| f.path == path);
+        let (Some(r), Some(m)) = (r, m) else {
+            continue; // one side misses the file: `compare` reports it
+        };
+        match (&r.sha, &m.sha) {
+            (Some(a), Some(b)) if a == b => {}
+            (Some(_), Some(_)) if r.binary || m.binary => {
+                return Some(EquivalenceResult::deviates(format!(
+                    "binary file differs: {path}"
+                )));
+            }
+            _ => {
+                return Some(EquivalenceResult::deviates(format!(
+                    "too large to compare: {path}"
+                )));
+            }
+        }
+    }
+    None
+}
+
 /// Cap check, normalize and compare two sets of file patches.
 pub fn compare_patches(rep: &[FilePatch], member: &[FilePatch]) -> EquivalenceResult {
     if too_large(rep) || too_large(member) {
         return EquivalenceResult::deviates("too large to compare");
     }
-    compare(&normalize_diff(rep), &normalize_diff(member))
+    let base = compare(&normalize_diff(rep), &normalize_diff(member));
+    if base.equivalence == Equivalence::Deviates {
+        return base;
+    }
+    compare_unpatched(rep, member).unwrap_or(base)
 }
 
 #[cfg(test)]
@@ -314,10 +372,41 @@ mod tests {
     use super::*;
 
     fn fp(path: &str, patch: &str) -> FilePatch {
+        FilePatch::text(path, patch)
+    }
+
+    fn nopatch(path: &str, sha: Option<&str>, binary: bool) -> FilePatch {
         FilePatch {
             path: path.into(),
-            patch: patch.into(),
+            patch: String::new(),
+            no_patch: true,
+            binary,
+            sha: sha.map(Into::into),
         }
+    }
+
+    #[test]
+    fn files_without_a_patch_compare_by_sha() {
+        let a = [nopatch("package-lock.json", Some("aaa"), false)];
+        let same = [nopatch("package-lock.json", Some("aaa"), false)];
+        let other = [nopatch("package-lock.json", Some("bbb"), false)];
+        let none = [nopatch("package-lock.json", None, false)];
+        assert_eq!(compare_patches(&a, &same).equivalence, Equivalence::Same);
+        let r = compare_patches(&a, &other);
+        assert_eq!(r.equivalence, Equivalence::Deviates);
+        assert_eq!(
+            r.reason.as_deref(),
+            Some("too large to compare: package-lock.json")
+        );
+        let r = compare_patches(&a, &none);
+        assert_eq!(
+            r.reason.as_deref(),
+            Some("too large to compare: package-lock.json")
+        );
+        let img_a = [nopatch("logo.png", Some("1"), true)];
+        let img_b = [nopatch("logo.png", Some("2"), true)];
+        let r = compare_patches(&img_a, &img_b);
+        assert_eq!(r.reason.as_deref(), Some("binary file differs: logo.png"));
     }
 
     #[test]
