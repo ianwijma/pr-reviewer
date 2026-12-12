@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useClusters } from "../../api/clusters";
 import { useUi, useUiStore } from "../../keys/ui";
+import { SYNC_POLL_MS } from "../../shell/StaleMarker";
 import { filterClusters } from "./clusterModel";
 import { ClusterDetail } from "./ClusterDetail";
 import { ClusterList } from "./ClusterList";
@@ -23,7 +24,9 @@ export function BulkPage({ id }: { id?: number }) {
   const current = id ?? all[0]?.id ?? null;
   return (
     <>
-      <ClusterList clusters={clusters} filtered={clusters.length !== all.length} currentId={current} onSelect={(c) => void navigate({ to: "/bulk/$id", params: { id: String(c) } })} />
+      <ClusterList
+        fresh={{ updatedAt: list.dataUpdatedAt, intervalMs: SYNC_POLL_MS, failures: list.isRefetchError ? Math.max(1, list.errorUpdateCount) : 0, onRefresh: () => void list.refetch() }}
+        clusters={clusters} filtered={clusters.length !== all.length} currentId={current} onSelect={(c) => void navigate({ to: "/bulk/$id", params: { id: String(c) } })} />
       {current !== null ? (
         <ClusterDetail key={current} id={current} />
       ) : (

@@ -1,4 +1,5 @@
 import type { ClusterSummary } from "../../generated/ClusterSummary";
+import { StaleMarker, type Freshness } from "../../shell/StaleMarker";
 import { ciBar, forgeShort, KIND_LABEL, statusText } from "./clusterModel";
 
 export interface ClusterListProps {
@@ -7,10 +8,12 @@ export interface ClusterListProps {
   /** True while the filter hides some clusters (changes the empty text). */
   filtered?: boolean;
   onSelect: (id: number) => void;
+  /** When the list is older than its refresh interval a marker shows under the header. */
+  fresh?: Freshness;
 }
 
 /** The cluster list on the left (bulk.html): title, kind, size, forges, CI bar and status per cluster. */
-export function ClusterList({ clusters, currentId, filtered, onSelect }: ClusterListProps) {
+export function ClusterList({ clusters, currentId, filtered, onSelect, fresh }: ClusterListProps) {
   const total = clusters.reduce((n, c) => n + c.memberCount, 0);
   return (
     <aside className="clist" aria-label="Clusters" data-ui="scroll" data-surface="panel" data-prr="bulk.clusters">
@@ -20,6 +23,11 @@ export function ClusterList({ clusters, currentId, filtered, onSelect }: Cluster
         <span className="spacer" data-prr="bulk.clusters.header.spacer" />
         <span data-text="secondary" style={{ fontSize: 12 }} data-prr="bulk.clusters.header.total">{total} PRs</span>
       </div>
+      {fresh && (
+        <div className="flex flex-wrap items-center gap-2 px-2 empty:hidden" data-prr="bulk.clusters.stale">
+          <StaleMarker fresh={fresh} prr="bulk.clusters.stale.marker" />
+        </div>
+      )}
       {clusters.length === 0 && (
         <div className="cl-empty" data-text="secondary" data-prr="bulk.clusters.empty">{filtered ? "No cluster matches the filter." : "No look-alike PRs yet. Clusters appear after a sync when two or more PRs match."}</div>
       )}

@@ -17,6 +17,11 @@ pub enum DbError {
     Conn(#[from] tokio_rusqlite::Error),
     #[error("migration: {0}")]
     Migration(#[from] rusqlite_migration::Error),
+    #[error(
+        "this database was written by a newer prr (schema {found}, this prr knows {supported}); \
+         update prr to open it. prr does not downgrade a database, so nothing was changed"
+    )]
+    NewerVersion { found: i64, supported: i64 },
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("json: {0}")]
@@ -25,8 +30,23 @@ pub enum DbError {
 
 pub type DbResult<T> = Result<T, DbError>;
 
+/// Refuse a database written by a newer prr: there is no downgrade migration, and opening it
+/// could corrupt data this version does not know. Runs before anything touches the file.
+fn refuse_newer(c: &Connection) -> Result<(), DbError> {
+    let found: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let supported = i64::try_from(migration_list().len()).unwrap_or(i64::MAX);
+    if found > supported {
+        return Err(DbError::NewerVersion { found, supported });
+    }
+    Ok(())
+}
+
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![
+    Migrations::new(migration_list())
+}
+
+fn migration_list() -> Vec<M<'static>> {
+    vec![
         M::up(include_str!("../migrations/V1__init.sql")),
         M::up(include_str!("../migrations/V2__review.sql")),
         M::up(include_str!("../migrations/V3__write.sql")),
@@ -37,7 +57,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/V8__bulk.sql")),
         M::up(include_str!("../migrations/V9__checkout.sql")),
         M::up(include_str!("../migrations/V10__metrics.sql")),
-    ])
+    ]
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,6 +235,7 @@ impl Db {
         let writer = tokio_rusqlite::Connection::open(path).await?;
         writer
             .call(|c| {
+                refuse_newer(c)?;
                 c.pragma_update(None, "journal_mode", "WAL")?;
                 connection_pragmas(c)?;
                 Ok::<_, DbError>(migrations().to_latest(c)?)
@@ -687,6 +708,33 @@ mod tests {
             keychain_ref: "github.com/octo".into(),
             created_at: ts("2026-01-02T03:04:05Z"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_database_from_a_newer_prr_is_refused_and_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prr.db");
+        let newer = i64::try_from(migration_list().len()).unwrap() + 3;
+        {
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.pragma_update(None, "user_version", newer).unwrap();
+        }
+        let before = std::fs::read(&path).unwrap();
+        let err = Db::open(&path).await.expect_err("must refuse");
+        assert!(
+            matches!(err, DbError::NewerVersion { found, .. } if found == newer),
+            "{err}"
+        );
+        let text = err.to_string();
+        assert!(
+            text.contains("newer prr") && text.contains("does not downgrade"),
+            "{text}"
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            before,
+            "the file must not change"
+        );
     }
 
     #[tokio::test]

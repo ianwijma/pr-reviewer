@@ -579,6 +579,7 @@ async fn events(
             kind: b.kind,
             message: b.message,
             url: b.url,
+            forge: Some(b.forge),
         });
     }
     // AI banners are kept by the AI service: the sync loop owns the one banner slot above.
@@ -587,6 +588,7 @@ async fn events(
             kind,
             message,
             url: None,
+            forge: None,
         });
     }
     for budget in status.budgets {

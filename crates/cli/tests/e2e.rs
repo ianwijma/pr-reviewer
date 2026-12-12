@@ -82,6 +82,95 @@ fn stale_lock_is_replaced() {
 }
 
 #[test]
+fn stale_lock_says_the_old_prr_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut dead = Command::new("true").spawn().unwrap();
+    let pid = dead.id();
+    dead.wait().unwrap();
+    std::fs::write(
+        dir.path().join("prr.lock"),
+        format!(r#"{{"port":1,"pid":{pid},"token":"old-FAKE"}}"#),
+    )
+    .unwrap();
+    let mut p = prr(dir.path())
+        .arg("--no-open")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    first_line(&mut p);
+    assert!(
+        prr(dir.path())
+            .arg("stop")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let out = p.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains(&format!("pid {pid}")) && err.contains("no longer running"),
+        "{err}"
+    );
+    assert!(!err.contains("old-FAKE"));
+}
+
+/// A database from a newer prr is refused with a clear message and left untouched.
+#[test]
+fn a_database_from_a_newer_prr_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("prr.db");
+    // A first run creates the database; its shutdown folds the WAL into the file.
+    let mut first = prr(dir.path())
+        .arg("--no-open")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    first_line(&mut first);
+    assert!(
+        prr(dir.path())
+            .arg("stop")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    first.wait().unwrap();
+    assert!(db_path.exists());
+    assert!(
+        !dir.path().join("prr.db-wal").exists(),
+        "the WAL must be folded in first"
+    );
+    // `user_version` is the big-endian u32 at byte 60 of the SQLite header.
+    let mut bytes = std::fs::read(&db_path).unwrap();
+    bytes[60..64].copy_from_slice(&999u32.to_be_bytes());
+    std::fs::write(&db_path, &bytes).unwrap();
+
+    let out = prr(dir.path())
+        .arg("--no-open")
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("newer prr") && err.contains("does not downgrade"),
+        "{err}"
+    );
+    assert!(
+        out.stdout.is_empty(),
+        "no URL for a server that did not start"
+    );
+    assert!(!dir.path().join("prr.lock").exists());
+    assert_eq!(
+        std::fs::read(&db_path).unwrap(),
+        bytes,
+        "file must not change"
+    );
+}
+
+#[test]
 fn sigterm_removes_lock() {
     let dir = tempfile::tempdir().unwrap();
     let mut p = prr(dir.path())

@@ -421,6 +421,10 @@ pub enum BannerKind {
     TokenInvalid,
     RateLimited,
     Offline,
+    /// The forge answered with a server error (5xx): it is down, prr's network is fine.
+    ForgeDown,
+    /// A sync failed for another reason (an unexpected answer, a local error); the message says why.
+    SyncFailed,
     SsoRequired,
     /// An AI engine is not installed or not logged in (M5).
     AiEngineMissing,
@@ -448,6 +452,10 @@ pub enum ServerEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         url: Option<String>,
+        /// The forge the banner is about; absent for AI banners.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        forge: Option<Forge>,
     },
     BannerCleared,
     /// A write changed this PR on the forge; the UI refetches it.
@@ -822,6 +830,7 @@ mod tests {
             kind: BannerKind::SsoRequired,
             message: "sso".into(),
             url: None,
+            forge: None,
         };
         assert_eq!(
             serde_json::to_value(e).unwrap(),

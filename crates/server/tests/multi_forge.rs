@@ -798,7 +798,7 @@ async fn a_banner_of_a_recovered_forge_clears_while_the_other_forge_fails_withou
     env.events_until(|e| e["type"] == "banner" && e["kind"] == "offline")
         .await;
 
-    // GitHub recovers, Bitbucket answers 500 (no banner kind of its own).
+    // GitHub recovers, Bitbucket answers 500 ("forge down": its own banner kind, M10 WP4).
     env.mode.github_inbox_offline.store(false, Ordering::SeqCst);
     env.mode.bitbucket_inbox_500.store(true, Ordering::SeqCst);
     assert_eq!(env.post("/api/sync", &json!({})).await.0, 202);
@@ -813,10 +813,14 @@ async fn a_banner_of_a_recovered_forge_clears_while_the_other_forge_fails_withou
     let seen = env
         .events_until(|e| e["type"] == "budget" && e["budget"]["forge"] == "bitbucket")
         .await;
-    assert!(
-        seen.iter().all(|e| e["type"] != "banner"),
-        "stale banner: {seen:?}"
+    let banners: Vec<_> = seen.iter().filter(|e| e["type"] == "banner").collect();
+    assert_eq!(
+        banners.len(),
+        1,
+        "one banner, not the recovered forge's: {seen:?}"
     );
+    assert_eq!(banners[0]["kind"], "forgeDown", "{seen:?}");
+    assert_eq!(banners[0]["forge"], "bitbucket", "{seen:?}");
 }
 
 #[tokio::test]

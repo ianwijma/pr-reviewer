@@ -176,7 +176,13 @@ async fn start(no_open: bool) -> Result<()> {
             announce(&existing.url(), no_open);
             return Ok(());
         }
-        tracing::info!("replacing stale lock file");
+        eprintln!(
+            "prr: {}",
+            stale_lock_note(&existing, lock::pid_alive(existing.pid))
+        );
+    }
+    if let Some(note) = ui::missing_note(&ui::EmbeddedUi) {
+        eprintln!("prr: warning: {note}");
     }
 
     paths.ensure()?;
@@ -206,6 +212,21 @@ async fn start(no_open: bool) -> Result<()> {
     let res = handle.await.context("server task");
     lock::remove_if_pid(&dir, mine.pid);
     res?
+}
+
+/// What to say when `start` finds a lock it cannot reuse and replaces.
+fn stale_lock_note(l: &Lock, pid_alive: bool) -> String {
+    if pid_alive {
+        format!(
+            "the lock file names pid {} on port {}, which is alive but does not answer as prr; replacing the lock",
+            l.pid, l.port
+        )
+    } else {
+        format!(
+            "the lock file belongs to pid {}, which is no longer running (prr was killed or crashed); replaced it",
+            l.pid
+        )
+    }
 }
 
 async fn stop() -> Result<()> {
@@ -346,6 +367,22 @@ async fn wait_until_gone(dir: &std::path::Path, l: &Lock) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stale_lock_note_names_the_dead_pid() {
+        let l = Lock {
+            port: 4321,
+            pid: 77,
+            token: "tok-FAKE".into(),
+        };
+        let dead = stale_lock_note(&l, false);
+        assert!(
+            dead.contains("pid 77") && dead.contains("no longer running"),
+            "{dead}"
+        );
+        assert!(!dead.contains("tok-FAKE"));
+        assert!(stale_lock_note(&l, true).contains("does not answer"));
+    }
 
     #[test]
     fn dead_pid_is_stale_whatever_the_port_says() {

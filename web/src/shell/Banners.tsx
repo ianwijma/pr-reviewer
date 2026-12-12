@@ -54,6 +54,10 @@ function view(b: BannerState, resetAt: string | undefined, now: number, ai: AiIn
     }
     case "offline":
       return { tone: "muted", role: "status", title: `Offline: ${f.host} is not answering`, body: b.message };
+    case "forgeDown":
+      return { tone: "muted", role: "status", title: `${f.name} is down: ${f.host} answered with a server error`, body: `${b.message} prr tries again on its own. Posting is off until it is back.` };
+    case "syncFailed":
+      return { tone: "bad", role: "alert", title: `Sync with ${f.name} failed`, body: b.message };
     case "ssoRequired":
       return { tone: "warn", role: "status", title: "SAML SSO authorisation needed", body: b.message };
   }
@@ -88,8 +92,8 @@ export function Banners() {
               Fix in Settings
             </Link>
           )}
-          {banner.kind === "offline" && (
-            <button type="button" className={btn} data-ui="button" data-variant="primary" data-size="sm" onClick={() => sync.mutate()} data-prr="app.banners.item.actions.main">
+          {(banner.kind === "offline" || banner.kind === "forgeDown" || banner.kind === "syncFailed") && (
+            <button type="button" className={btn} data-ui="button" data-variant="primary" data-size="sm" disabled={sync.isPending} onClick={() => sync.mutate()} data-prr="app.banners.item.actions.main">
               Retry now
             </button>
           )}
