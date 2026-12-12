@@ -1,0 +1,6 @@
+/* @name Fixture Layout Misuse
+   good.css tokens are not repeated: this file only breaks the hard rules (layout properties, remote CSS, bad slot token). */
+@import url("https://example.com/theme.css");
+:root { --pane-gap: wide; }
+[data-ui="button"] { padding: 20px; display: none; background: url("https://example.com/x.png"); }
+[data-prr="inbox.list.row"]:hover { transform: scale(1.1); }

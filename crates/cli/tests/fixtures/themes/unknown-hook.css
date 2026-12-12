@@ -1,0 +1,33 @@
+/* @name Fixture Unknown Hook
+   Complete and readable, but two selectors name hooks the app does not render (a typo and an old hook). */
+:root {
+  color-scheme: light dark;
+  --bg:        light-dark(#f4f4f5, #0b0c0d);
+  --surface:   light-dark(#ffffff, #121315);
+  --surface-2: light-dark(#f8f8f9, #17181a);
+  --surface-3: light-dark(#ececee, #232427);
+  --raised:    light-dark(#ffffff, #17181a);
+  --card:      light-dark(#ffffff, #17181a);
+  --field:     light-dark(#ffffff, #0e0f10);
+  --border:        light-dark(#e4e4e7, #26272a);
+  --border-strong: light-dark(#c4c4ca, #3a3b40);
+  --text:   light-dark(#1b1c1f, #f4f4f6);
+  --text-2: light-dark(#34363b, #d4d6dc);
+  --text-3: light-dark(#5b5d66, #9fa2ab);
+  --accent:      light-dark(#3b46b8, #9aa3ff);
+  --accent-fill: light-dark(#3b46b8, #5560e0);
+  --on-accent:   #ffffff;
+  --accent-bg:   light-dark(#eef0ff, #1a1c33);
+  --sel-bg:   light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .08));
+  --focus:     light-dark(#3b46b8, #9aa3ff);
+  --ok:   light-dark(#126a32, #59d499);  --ok-bg:   light-dark(#e8f6ed, #0f2219);
+  --warn: light-dark(#7a5000, #ffc533);  --warn-bg: light-dark(#fdf3d8, #2a2008);
+  --bad:  light-dark(#a51d27, #ff8a8a);  --bad-bg:  light-dark(#fdecec, #2b1517);
+  --ai:   light-dark(#8a1a6a, #f2a0d4);  --ai-bg:   light-dark(#fcedf6, #231019);
+  --diff-add: light-dark(#eaf6ee, #14201a);
+  --diff-del: light-dark(#fdecec, #241617);
+  --gutter:   light-dark(#f4f4f6, #17181a);
+}
+[data-prr="inbox.lisst.row"] { background: var(--surface-2); }
+[data-prr$="no-such.hook.anywhere"] { color: var(--text); }
+[data-prr="inbox.list.row"] { background: var(--surface); }

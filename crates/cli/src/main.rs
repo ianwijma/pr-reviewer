@@ -4,6 +4,7 @@ mod auth;
 mod doctor;
 mod live;
 mod lock;
+mod theme_check;
 mod ui;
 
 use std::sync::Arc;
@@ -37,6 +38,21 @@ enum Cmd {
     },
     /// Check the setup.
     Doctor,
+    /// Work with themes.
+    Theme {
+        #[command(subcommand)]
+        command: ThemeCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum ThemeCmd {
+    /// Check theme CSS files: contrast (WCAG AA), states, hook coverage and the hard rules.
+    Check {
+        /// One or more theme .css files.
+        #[arg(required = true)]
+        files: Vec<std::path::PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -84,6 +100,15 @@ async fn run(cli: Cli) -> Result<()> {
             Forge::Github => auth::add_github().await,
             Forge::Bitbucket { email } => auth::add_bitbucket(email).await,
         },
+        Some(Cmd::Theme {
+            command: ThemeCmd::Check { files },
+        }) => {
+            if theme_check::run(&files)? {
+                Ok(())
+            } else {
+                std::process::exit(1)
+            }
+        }
         Some(Cmd::Doctor) => {
             if doctor::run().await? {
                 Ok(())
