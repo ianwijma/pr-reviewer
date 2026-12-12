@@ -21,7 +21,7 @@ use crate::mapping::{
     SEARCH_AUTHORED, SEARCH_PEOPLE_PREFIX, SEARCH_REVIEW_REQUESTED, SEARCH_REVIEWED_BY,
     SEARCH_WATCHED_PREFIX, map_inbox_with_people, node_pr_key, search_name,
 };
-use crate::{review, write};
+use crate::{followup, review, write};
 
 const HOST: &str = "github.com";
 const MAX_REPO_PAGES: usize = 50;
@@ -493,5 +493,18 @@ impl ForgeAdapter for GitHubAdapter {
 
     async fn get_file(&self, pr: &PrRef, sha: &str, path: &str) -> ForgeResult<FileContent> {
         write::get_file(&self.client.no_wait(), pr, sha, path).await
+    }
+
+    async fn pr_outcome(&self, pr: &PrRef) -> ForgeResult<prr_forge::PrOutcome> {
+        followup::pr_outcome(&self.client, pr).await
+    }
+
+    async fn list_prs_created_since(
+        &self,
+        owner: &str,
+        repo: &str,
+        since: jiff::Timestamp,
+    ) -> ForgeResult<Vec<prr_forge::RepoPrBrief>> {
+        followup::list_prs_created_since(&self.client, owner, repo, since).await
     }
 }

@@ -7,8 +7,8 @@ use jiff::Timestamp;
 /// `Caps` moved to `prr-core` (M4); re-exported so existing imports keep working.
 pub use prr_core::model::{Caps, CommentKind};
 use prr_core::model::{
-    DiffSide, FileDiff, Forge, PersonCandidate, PrDetail, PrRef, PrSummary, RateBudget, RepoGroup,
-    Section, Task, TokenTestResult, ViewedState,
+    DiffSide, FileDiff, Forge, PersonCandidate, PrDetail, PrRef, PrState, PrSummary, RateBudget,
+    RepoGroup, Section, Task, TokenTestResult, ViewedState,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -384,6 +384,24 @@ pub struct FileContent {
     pub too_large: bool,
 }
 
+/// Where a PR ended up (M9 merge watch). `at` is the forge's merge time for `Merged` and the
+/// close time for `Closed`; `None` while open or when the forge does not say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrOutcome {
+    pub state: PrState,
+    pub at: Option<Timestamp>,
+}
+
+/// A PR of a repo as listed for the M9 follow-up scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoPrBrief {
+    pub number: u32,
+    pub title: String,
+    pub body: String,
+    pub url: String,
+    pub created_at: Timestamp,
+}
+
 /// One interface per forge. Usable as `Arc<dyn ForgeAdapter>`.
 ///
 /// The write methods have a default body that answers `Unsupported`, so a
@@ -544,6 +562,19 @@ pub trait ForgeAdapter: Send + Sync {
     }
     /// Current head sha of the PR; a cheap check before merge and before each sequenced post.
     async fn head_sha(&self, _pr: &PrRef) -> ForgeResult<String> {
+        Err(ForgeError::Unsupported)
+    }
+    /// State of the PR and when it merged or closed (M9 merge watch).
+    async fn pr_outcome(&self, _pr: &PrRef) -> ForgeResult<PrOutcome> {
+        Err(ForgeError::Unsupported)
+    }
+    /// PRs of a repo in any state created at or after `since`, newest first (M9 follow-up scan).
+    async fn list_prs_created_since(
+        &self,
+        _owner: &str,
+        _repo: &str,
+        _since: Timestamp,
+    ) -> ForgeResult<Vec<RepoPrBrief>> {
         Err(ForgeError::Unsupported)
     }
     /// Paths changed between two commits (local viewed reset, local outdated).

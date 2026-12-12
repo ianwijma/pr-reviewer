@@ -3,6 +3,7 @@
 
 mod adapter;
 mod client;
+pub mod followup;
 pub mod inbox;
 pub mod mapping;
 pub mod people;

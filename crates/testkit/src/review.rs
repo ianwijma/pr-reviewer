@@ -691,6 +691,72 @@ pub(crate) async fn mount(server: &MockServer, with_writes: bool) {
             });
         })
         .await;
+
+    // M9 metrics. REST: one PR (merge watch). The sandbox PRs are open here; the inbox lists
+    // them as open too, so the merge watch leaves them alone.
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET)
+                .path_matches(r"^/repos/[^/]+/[^/]+/pulls/\d+$");
+            then.respond_with(|req: &HttpMockRequest| {
+                let uri = req.uri();
+                let seg: Vec<&str> = uri.path().split('/').collect();
+                let key = format!("{}/{}#{}", seg[2], seg[3], seg[5]);
+                if files_for(&key).is_none() {
+                    return respond(404, &json!({"message": "Not Found"}), 4898);
+                }
+                respond(
+                    200,
+                    &json!({"number": seg[5].parse::<u64>().unwrap_or(0), "state": "open",
+                            "merged_at": null, "closed_at": null}),
+                    4898,
+                )
+            });
+        })
+        .await;
+    // REST: PRs of a repo in any state (follow-up scan). The sandbox repo has two recent ones
+    // that point back at its PR #1: a revert and a fix-up. Times are relative to now, so they
+    // fall inside the 14-day window of a merge made during the run.
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET)
+                .path_matches(r"^/repos/[^/]+/[^/]+/pulls$");
+            then.respond_with(|req: &HttpMockRequest| {
+                let uri = req.uri();
+                let seg: Vec<&str> = uri.path().split('/').collect();
+                let page: usize = req
+                    .query_params()
+                    .iter()
+                    .find(|(k, _)| k == "page")
+                    .and_then(|(_, v)| v.parse().ok())
+                    .unwrap_or(1);
+                if (seg[2], seg[3]) != ("ianwijma", "prr-sandbox") || page > 1 {
+                    return respond(200, &json!([]), 4897);
+                }
+                let ago = |hours: i64| {
+                    jiff::Timestamp::now()
+                        .checked_sub(jiff::SignedDuration::from_hours(hours))
+                        .map_or_else(|_| String::new(), |t| t.to_string())
+                };
+                respond(
+                    200,
+                    &json!([
+                        {
+                            "number": 41, "title": "Fix flaky test from #1", "body": "Follow-up to #1.",
+                            "html_url": "https://github.com/ianwijma/prr-sandbox/pull/41",
+                            "created_at": ago(0), "state": "open",
+                        },
+                        {
+                            "number": 40, "title": "Revert #1", "body": "",
+                            "html_url": "https://github.com/ianwijma/prr-sandbox/pull/40",
+                            "created_at": ago(0), "state": "closed",
+                        },
+                    ]),
+                    4897,
+                )
+            });
+        })
+        .await;
 }
 
 /// FileContent (expand context, full-file view): only `crates/server/src/lib.rs` of sandbox #1 has content;
