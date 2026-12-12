@@ -115,7 +115,7 @@ export function MemberTable({ members, focusKey, selected, onFocus, onToggle, on
                 {m.sensitive ? (m.excludeDetail?.replace(/^sensitive path: /, "") ?? "yes") : "no"}
               </td>
               <td data-ui="cell" data-last="" data-prr="bulk.detail.members.table.cell"><SampleCell m={m} onOpen={onOpen} /></td>
-              <td data-ui="cell" data-text="secondary" data-prr="bulk.detail.members.table.cell">
+              <td className="note-cell" data-ui="cell" data-text="secondary" data-prr="bulk.detail.members.table.cell">
                 {notes.length > 0 && <span data-prr="bulk.detail.members.table.note">{notes.join(" · ")}</span>}
               </td>
             </tr>

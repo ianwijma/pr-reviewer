@@ -47,6 +47,13 @@ export const LEFT_OUT: Record<ExcludeReason, string> = {
 export const leftOutText = (reason: ExcludeReason, detail?: string): string =>
   `${LEFT_OUT[reason] ?? reason}${detail ? `: ${detail}` : ""}`;
 
+/** The short reason of the held box (bulk.html): "deviates", "CI failing", "draft". */
+export const heldText = (reason: ExcludeReason): string => {
+  if (reason === "deviates") return "deviates";
+  const t = LEFT_OUT[reason] ?? reason;
+  return /^[A-Z][A-Z]/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1);
+};
+
 export const CI_VIEW: Record<CiState, { cls: string; glyph: string; title: string }> = {
   success: { cls: "pass", glyph: "✓", title: "CI passing" },
   failure: { cls: "fail", glyph: "✕", title: "CI failing" },

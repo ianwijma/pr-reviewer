@@ -224,8 +224,8 @@ describe("keys", () => {
   });
 
   it("`/` focuses the element marked data-prr-focus=search", async () => {
-    // On a page without its own search field (the inbox has one).
-    renderApp({ path: "/bulk" });
+    // On a page without its own search field (the inbox and the bulk screen have one).
+    renderApp({ path: "/metrics" });
     await screen.findByText("Not synced yet");
     const input = document.createElement("input");
     input.setAttribute("data-prr-focus", "search");

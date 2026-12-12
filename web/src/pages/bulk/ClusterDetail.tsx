@@ -7,7 +7,7 @@ import type { ClusterMemberView } from "../../generated/ClusterMemberView";
 import { isTypingTarget } from "../../keys/scopes";
 import { ForgeLogo } from "../inbox/ForgeLogo";
 import { BulkDialog } from "./BulkDialog";
-import { leftOutText, type BulkForgeAction } from "./bulkModel";
+import { heldText, type BulkForgeAction } from "./bulkModel";
 import { bumpText, clampSample, firstDeviation, JUMP_LABEL, KIND_LABEL, memberRef, safetyText, steps } from "./clusterModel";
 import { MemberTable } from "./MemberTable";
 import { PatternBox } from "./PatternBox";
@@ -256,11 +256,11 @@ export function ClusterDetail({ id }: { id: number }) {
           {held.length > 0 && (
             <div className="held-b" data-ui="notice" data-tone="bad" data-prr="bulk.confirm.held">
               <b data-prr="bulk.confirm.held.title">Held, {held.length}:</b>{" "}
-              {held.map((m) => `#${m.number} ${leftOutText(m.exclude!, m.excludeDetail)}`).join(" · ")}. Review one by one.
+              {held.map((m) => `#${m.number} ${heldText(m.exclude!)}`).join(" · ")}. Review one by one.
             </div>
           )}
           <div data-text="secondary" style={{ fontSize: 12 }} data-prr="bulk.confirm.pacing">
-            GitHub posts are paced. Approve is only for the eligible PRs above; the checks have no override.
+            GitHub posts are paced. Approve is only for the eligible PRs above; the checks have no override. An optional shared comment is entered in the confirm step.
           </div>
           <span className="spacer" style={{ flex: 1 }} data-prr="bulk.confirm.spacer" />
           <button type="button" className="btn primary runbtn" data-ui="button" data-variant="primary" disabled={eligible.length === 0} onClick={approve} data-prr="bulk.confirm.action.approve">

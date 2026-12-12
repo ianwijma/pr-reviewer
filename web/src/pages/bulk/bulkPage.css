@@ -47,5 +47,6 @@
 [data-screen="bulk"] .pick { margin: 0 6px 0 0; vertical-align: middle; }
 [data-screen="bulk"] table.t td[data-first] { white-space: nowrap; }
 [data-screen="bulk"] table.t td:last-child { font-size: 12px; }
+[data-screen="bulk"] table.t td.note-cell { white-space: normal; min-width: 130px; }
 [data-screen="bulk"] table.t td.mono { font-size: 12.5px; }
 [data-screen="bulk"] table.t td, [data-screen="bulk"] table.t th { padding-left: 6px; padding-right: 6px; }

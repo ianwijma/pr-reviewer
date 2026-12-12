@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uiStore } from "../../keys/ui";
 import { expectAllHooked } from "../../test/hooks";
@@ -269,6 +269,45 @@ describe("bump header", () => {
   });
 });
 
+describe("filter box and member table cells", () => {
+  const clusters = [
+    summary({ id: 5, title: "Bump lodash 4.17.20 → 4.17.21", kind: "bot_bump" }),
+    summary({ id: 6, title: "Rename getUser", kind: "author_batch", signature: "author_batch:ana" }),
+    summary({ id: 7, title: "Pin actions", kind: "same_title", signature: "same_title:pin actions", forges: ["bitbucket"] }),
+  ];
+  const titles = () => q("bulk.clusters.item.title").map((e) => e.textContent);
+
+  it("filters the cluster list by title, kind and forge from the top bar text", async () => {
+    renderClusters({ clusters, detail: detail() });
+    await ready();
+    expect(titles()).toHaveLength(3);
+    act(() => uiStore.setInboxSearch("getuser"));
+    expect(titles()).toEqual(["Rename getUser"]);
+    act(() => uiStore.setInboxSearch("bot bump"));
+    expect(titles()).toEqual(["Bump lodash 4.17.20 → 4.17.21"]);
+    act(() => uiStore.setInboxSearch("BB"));
+    expect(titles()).toEqual(["Pin actions"]);
+    act(() => uiStore.setInboxSearch("nothing like it"));
+    expect(titles()).toEqual([]);
+    expect(one("bulk.clusters.empty").textContent).toBe("No cluster matches the filter.");
+    act(() => uiStore.setInboxSearch(""));
+    expect(titles()).toHaveLength(3);
+  });
+
+  it("keeps the note column wrappable and shows a forge badge on every row, Bitbucket included", async () => {
+    const d = detail({
+      members: [member(1, { isRepresentative: true, eligible: true }), member(2, { forge: "bitbucket", draft: true, otherClusters: [{ id: 9, title: "x" } as never] })],
+    });
+    renderClusters({ detail: d });
+    await ready();
+    const badges = q("bulk.detail.members.table.forge");
+    expect(badges.map((b) => b.getAttribute("data-forge"))).toEqual(["gh", "bb"]);
+    const notes = q("bulk.detail.members.table.note");
+    expect(notes[0]?.textContent).toBe("draft · also in 1 cluster");
+    expect(notes[0]?.closest("td")).toHaveClass("note-cell");
+  });
+});
+
 describe("safety checks and group actions", () => {
   it("lists the checks, the eligible targets and the held members with their reason", async () => {
     renderClusters({ detail: detail() });
@@ -278,7 +317,7 @@ describe("safety checks and group actions", () => {
     expect(q("bulk.confirm.rule.text").map((e) => e.textContent)).toContain("Sample: 0 of 1 viewed");
     expect(one("bulk.confirm.section-title").textContent).toBe("Will happen: Approve 2");
     expect(q("bulk.confirm.targets.item")).toHaveLength(2);
-    expect(one("bulk.confirm.held").textContent).toContain("#3 Draft");
+    expect(one("bulk.confirm.held").textContent).toBe("Held, 1: #3 draft. Review one by one.");
     expect(one("bulk.confirm.action.approve").textContent).toContain("Approve 2 eligible");
   });
 

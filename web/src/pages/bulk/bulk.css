@@ -2,6 +2,9 @@
    and bulk-run.html. The shell (.wscrim, .wstage, .wdlg .dh/.db/.df/.lbl/.box/.disclosure) comes from
    pages/review/write.css; colours, surfaces and radii come from the theme layers (base.css hooks).
    Every rule is scoped to `.bdlg`. Unlayered on purpose, like the mockup CSS. */
+/* Both mockups start the dialog 90px from the top (body.ov .stage { padding-top: 90px }), below the top bar. */
+.wstage.bstage { padding-top: 90px; }
+.wstage.bstage .modal { max-height: calc(100vh - 130px); }
 .bdlg.bconfirm { width: 1180px; }
 .bdlg.brun { width: 860px; }
 .bdlg.bconfirm .db { grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; align-items: start; }

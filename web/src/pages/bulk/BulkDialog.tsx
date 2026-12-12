@@ -60,7 +60,7 @@ export function BulkDialog(props: BulkDialogProps) {
     <Dialog.Root open onOpenChange={(o) => !o && !locked && props.onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="scrim wscrim" data-ui="scrim" data-prr={`bulk-${phase === "form" ? "confirm" : "run"}.scrim`} />
-        <div className="stage wstage" data-prr={`bulk-${phase === "form" ? "confirm" : "run"}.stage`}>
+        <div className="stage wstage bstage" data-prr={`bulk-${phase === "form" ? "confirm" : "run"}.stage`}>
           <Dialog.Content
             ref={ref}
             className={`modal dlg wdlg bdlg ${phase === "form" ? "bconfirm" : "brun"}`}

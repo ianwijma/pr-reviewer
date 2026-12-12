@@ -118,6 +118,16 @@ export function memberNotes(m: ClusterMemberView): string[] {
   return out;
 }
 
+/** The top bar's "Filter clusters…": every word must appear in the title, kind, signature or forge of a cluster. */
+export function filterClusters(clusters: ClusterSummary[], text: string): ClusterSummary[] {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return clusters;
+  return clusters.filter((c) => {
+    const hay = [c.title, KIND_LABEL[c.kind], c.kind, c.signature, ...c.forges, ...c.forges.map(forgeShort)].join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
 export const SAMPLE_TEXT: Record<SampleState, string> = { viewed: "viewed", toOpen: "to open", notPicked: "not picked" };
 
 /** A row the table marks as held back (`data-held`): deviates, CI failing or a draft. */
