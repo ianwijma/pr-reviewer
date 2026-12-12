@@ -1,0 +1,47 @@
+/* Metrics LAYOUT only, ported from the <style> block of docs/designs/metrics.html (decision 42).
+   Colours, surfaces, radii and shadows come from the theme tokens, never from here.
+   Scoped to the metrics screen. The filter chips hold a native select: it is reset to look like chip text. */
+[data-screen="metrics"] .mx { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: min-content; padding: 12px 18px; gap: var(--pane-gap, 12px); position: relative; z-index: 2; }
+[data-screen="metrics"] .mx[data-state="stale"] { opacity: 0.85; transition: opacity 0.2s; }
+[data-screen="metrics"] .bar4 { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+[data-screen="metrics"] .bar4 h1 { font-size: 15px; margin-right: 6px; }
+[data-screen="metrics"] .bar4 .seg [role="radio"] { cursor: pointer; }
+[data-screen="metrics"] .bar4 .chip.filter { cursor: pointer; box-shadow: inset 0 0 0 1px var(--border); }
+[data-screen="metrics"] .bar4 .chip.filter:hover { box-shadow: inset 0 0 0 1px var(--text-3, var(--border)); }
+[data-screen="metrics"] .bar4 .chip.filter:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+[data-screen="metrics"] .bar4 .chip.filter label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+[data-screen="metrics"] .bar4 .chip.filter label::after { content: "▾"; font-size: 10px; color: var(--text-3, currentColor); pointer-events: none; }
+[data-screen="metrics"] .bar4 .chip.filter select { appearance: none; background: transparent; border: 0; color: inherit; font: inherit; padding: 0 2px; margin: 0; cursor: pointer; max-width: 16em; field-sizing: content; outline: 0; }
+[data-screen="metrics"] .bar4 .chip.filter select option { background: var(--surface); color: var(--text); }
+[data-screen="metrics"] .hint { font-size: 12px; }
+[data-screen="metrics"] .tl { border: 1px solid transparent; padding: 9px 12px; display: grid; gap: 1px; align-content: start; }
+[data-screen="metrics"] .tl .v { font-size: 22px; font-weight: var(--fw-heading); letter-spacing: var(--ls-heading); line-height: 1.25; }
+[data-screen="metrics"] .tl .s { font-size: 12px; }
+[data-screen="metrics"] .half { grid-column: span 2; }
+[data-screen="metrics"] .wide { grid-column: 1 / -1; }
+[data-screen="metrics"] .card .cb { padding: 8px 14px 10px; }
+[data-screen="metrics"] .legend { display: flex; gap: 14px; justify-content: flex-end; font-size: 11px; padding-bottom: 2px; }
+[data-screen="metrics"] .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+[data-screen="metrics"] .tip { padding: 6px 10px; font-size: 12px; display: grid; gap: 1px; max-width: 280px; }
+[data-screen="metrics"] .prec { display: grid; grid-template-columns: 116px 84px minmax(0, 1fr) 76px; gap: 4px 10px; align-items: center; font-size: 12.5px; }
+[data-screen="metrics"] .prec .eng { font-size: 11.5px; display: block; padding: 0; border: 0; white-space: nowrap; }
+[data-screen="metrics"] .prec .bar { height: 8px; overflow: hidden; display: flex; }
+[data-screen="metrics"] .prec .bar i { display: block; height: 100%; }
+[data-screen="metrics"] .prec .pct { text-align: right; font-variant-numeric: tabular-nums; }
+[data-screen="metrics"] .prec .cat { white-space: nowrap; font-weight: var(--fw-semibold); align-self: start; padding-top: 1px; }
+[data-screen="metrics"] .prec .alarm { grid-column: 2 / -1; font-size: 11.5px; }
+[data-screen="metrics"] .prec .gap { grid-column: 1 / -1; height: 4px; }
+[data-screen="metrics"] .rv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; }
+[data-screen="metrics"] .rv .big { font-size: 28px; font-weight: var(--fw-heading); letter-spacing: var(--ls-heading); line-height: 1.1; }
+[data-screen="metrics"] .rvl > div { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+[data-screen="metrics"] .rvl > div:last-child { border-bottom: 0; }
+[data-screen="metrics"] .rvl { border: 1px solid var(--border); margin-top: 8px; }
+/* Long titles wrap; the PR ref, the kind chip and the date stay on one line. */
+[data-screen="metrics"] .rvl .mono,
+[data-screen="metrics"] .rvl [data-prr$=".kind"],
+[data-screen="metrics"] .rvl [data-prr$=".when"] { flex: none; white-space: nowrap; }
+[data-screen="metrics"] .sec-h { margin: 14px 0 5px; }
+[data-screen="metrics"] .emp { padding: 32px 12px; text-align: center; grid-column: 1 / -1; }
+[data-screen="metrics"] .notice { grid-column: 1 / -1; font-size: 12px; }
+[data-screen="metrics"] .skl { height: 14px; margin: 6px 0; }
+[data-screen="metrics"] .skl.big { height: 26px; width: 55%; }

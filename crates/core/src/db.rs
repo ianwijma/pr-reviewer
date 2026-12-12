@@ -36,6 +36,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/V7__watched_people.sql")),
         M::up(include_str!("../migrations/V8__bulk.sql")),
         M::up(include_str!("../migrations/V9__checkout.sql")),
+        M::up(include_str!("../migrations/V10__metrics.sql")),
     ])
 }
 
@@ -713,7 +714,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         assert_eq!(mode, "wal");
         assert_eq!(fk, 1);
         assert_eq!(
@@ -734,6 +735,8 @@ mod tests {
                 "draft_review",
                 "file_viewed",
                 "metric_event",
+                "metric_followup",
+                "metric_pr",
                 "pr_cache",
                 "pr_local",
                 "pr_tag",
@@ -872,7 +875,7 @@ mod tests {
         );
         db.replace_pr_cache(a, vec![]).await.unwrap();
         assert!(db.list_pr_cache(a).await.unwrap().is_empty());
-        assert_eq!(db.schema_version().await.unwrap(), 9);
+        assert_eq!(db.schema_version().await.unwrap(), 10);
     }
 
     #[tokio::test]

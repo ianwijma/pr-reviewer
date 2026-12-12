@@ -56,9 +56,12 @@ describe("shell", () => {
     expect(document.querySelector('[data-prr="app.topbar.nav"]')).toBeNull();
   });
 
-  it("renders the empty box on the later pages", async () => {
+  it("renders the Metrics screen, not the empty box, on /metrics", async () => {
     renderApp({ path: "/metrics" });
-    expect(await screen.findByText("Comes in a later version")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Metrics" })).toBeInTheDocument();
+    expect(screen.queryByText("Comes in a later version")).toBeNull();
+    expect(document.querySelector('[data-prr="metrics.content"]')).not.toBeNull();
+    expect(document.querySelector('[data-screen="metrics"]')).not.toBeNull();
   });
 
   it("renders the Bulk screen, not the empty box, on /bulk and /bulk/:id", async () => {
@@ -171,7 +174,7 @@ describe("banners", () => {
 describe("keys", () => {
   it("chord `g i` navigates, `g b` too", async () => {
     renderApp({ path: "/metrics" });
-    await screen.findByText("Comes in a later version");
+    await screen.findByRole("heading", { name: "Metrics" });
     press("g");
     press("i");
     await waitFor(() => expect(document.querySelector('[data-prr="inbox.content"]')).not.toBeNull());
@@ -190,7 +193,7 @@ describe("keys", () => {
 
   it("ignores keys while typing in an input", async () => {
     renderApp({ path: "/metrics" });
-    await screen.findByText("Comes in a later version");
+    await screen.findByRole("heading", { name: "Metrics" });
     const input = document.createElement("input");
     document.body.appendChild(input);
     input.focus();

@@ -27,6 +27,9 @@ use crate::factory::{Adapters, parse_forge};
 // The CLI builds GitHub adapters through these.
 pub use crate::factory::{AdapterFactory, github_api_url_from_env, github_factory};
 
+/// How often the AI data prune runs (M9, decision 128).
+const PRUNE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// Default poll interval (spec 5.3).
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(60);
 /// Longest we sleep for a rate limit reset or a bad token.
@@ -210,7 +213,13 @@ pub fn spawn(
     tokio::spawn(async move {
         let mut manual = true;
         let mut schedule = Schedule::default();
+        // M9: AI data prune on start and then daily (decision 128).
+        let mut last_prune: Option<Instant> = None;
         loop {
+            if last_prune.is_none_or(|t| t.elapsed() >= PRUNE_EVERY) {
+                last_prune = Some(Instant::now());
+                crate::metrics_watch::prune(&db).await;
+            }
             let delay = run_cycle(
                 &ctx,
                 &db,
@@ -222,7 +231,10 @@ pub fn spawn(
             )
             .await;
             // `notify_one` keeps a permit, so a cycle that ends during a sweep is not lost.
+            // It goes first: a long metrics scan must not hold up the checkout waiter.
             ctx.cycle_done.notify_one();
+            // M9 merge watch and follow-up scan; each PR is throttled to hourly in the database.
+            crate::metrics_watch::tick(&db, secrets.as_ref(), &adapters, Timestamp::now()).await;
             tokio::select! {
                 () = tokio::time::sleep(delay) => manual = false,
                 () = ctx.wake.notified() => manual = true,
@@ -559,6 +571,14 @@ async fn fetch(
     db.replace_pr_cache(account.id, rows)
         .await
         .map_err(db_err)?;
+    // M9: the metrics know every PR the inbox showed, and when it first did. Never fails the sync.
+    let seen: Vec<_> = prs
+        .iter()
+        .map(|pr| prr_core::metrics::MetricPrSeen::from_summary(pr, Some(fetched_at)))
+        .collect();
+    if let Err(e) = db.upsert_metric_prs_open(seen).await {
+        tracing::warn!("metrics: cannot note inbox PRs: {e}");
+    }
     // Every inbox row is clustered again (decision 175); a failure here must not fail the sync.
     if let Err(e) = crate::clusters::recompute(db).await {
         tracing::warn!("cluster recompute failed: {e}");

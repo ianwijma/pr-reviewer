@@ -424,7 +424,18 @@ impl GitHubClient {
             let resp = req.send().await.map_err(|_| ForgeError::Offline)?;
             let status = resp.status().as_u16();
             let meta = parse_meta(status, resp.headers());
-            if let Some(rate) = meta.rate
+            // Only the core and GraphQL buckets feed the shared budget. Search has its own
+            // small bucket (30 a minute), which would read as "nearly out" here.
+            let shared_bucket = match resp
+                .headers()
+                .get("x-ratelimit-resource")
+                .and_then(|v| v.to_str().ok())
+            {
+                Some(r) => matches!(r.trim(), "core" | "graphql"),
+                None => !url.contains("/search/"),
+            };
+            if shared_bucket
+                && let Some(rate) = meta.rate
                 && rate.reset_epoch.is_some()
             {
                 self.observe(rate.remaining, rate.limit, self.reset_from(&meta));

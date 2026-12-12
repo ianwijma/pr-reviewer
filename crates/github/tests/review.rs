@@ -545,3 +545,86 @@ async fn bad_token_on_detail_is_token_invalid() {
         Err(ForgeError::TokenInvalid)
     ));
 }
+
+#[tokio::test]
+async fn search_answers_leave_the_shared_budget_alone() {
+    let fake = FakeGitHub::start().await;
+    let a = adapter(&fake.base_url());
+    a.get_pr(&sandbox(1)).await.unwrap();
+    let before = a.budget().unwrap();
+    assert_eq!(before.remaining, 4980);
+    // The fake serves the follow-up scan from `/search/issues` with the search bucket's
+    // headers (limit 30, remaining 29).
+    let now = jiff::Timestamp::now();
+    let day = jiff::SignedDuration::from_hours(24);
+    let got = a
+        .list_prs_created_since(
+            "ianwijma",
+            "prr-sandbox",
+            now.checked_sub(day).unwrap(),
+            now.checked_add(day).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(got.len(), 2);
+    assert_eq!(a.budget().unwrap(), before);
+    // Without the resource header the path still tells search apart.
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET).path("/search/issues");
+            then.status(200)
+                .header("x-ratelimit-limit", "30")
+                .header("x-ratelimit-remaining", "3")
+                .header("x-ratelimit-reset", RESET_EPOCH)
+                .json_body(json!({"total_count": 0, "items": []}));
+        })
+        .await;
+    let b = adapter(&server.base_url());
+    b.list_prs_created_since("o", "r", now, now).await.unwrap();
+    assert!(b.budget().is_none());
+}
+
+#[tokio::test]
+async fn follow_up_listing_searches_the_closed_window_not_the_newest_prs() {
+    let queries = Arc::new(Mutex::new(Vec::<String>::new()));
+    let q = queries.clone();
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(move |when, then| {
+            when.method(Method::GET).path("/search/issues");
+            then.respond_with(move |req: &HttpMockRequest| {
+                let query = req
+                    .query_params()
+                    .iter()
+                    .find(|(k, _)| k == "q")
+                    .map(|(_, v)| v.clone())
+                    .unwrap();
+                q.lock().unwrap().push(query);
+                resp(json!({"total_count": 3, "items": [
+                    {"number": 12, "title": "Fix #7", "body": "b",
+                     "html_url": "https://github.com/o/r/pull/12",
+                     "created_at": "2026-11-03T08:00:00Z"},
+                    // The range is inclusive at the end: the upper bound itself is out.
+                    {"number": 13, "title": "Fix #7 again", "body": "",
+                     "html_url": "https://github.com/o/r/pull/13",
+                     "created_at": "2026-11-15T09:00:00Z"},
+                ]}))
+            });
+        })
+        .await;
+    let since = "2026-11-01T09:00:00Z".parse().unwrap();
+    let until = "2026-11-15T09:00:00Z".parse().unwrap();
+    let got = adapter(&server.base_url())
+        .list_prs_created_since("o", "r", since, until)
+        .await
+        .unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].number, 12);
+    let queries = queries.lock().unwrap();
+    assert_eq!(queries.len(), 1, "fewer than a full page: one call");
+    assert_eq!(
+        queries[0],
+        "repo:o/r is:pr created:2026-11-01T09:00:00Z..2026-11-15T09:00:00Z"
+    );
+}

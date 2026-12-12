@@ -1,6 +1,6 @@
 import type { UiStore } from "./ui";
 
-export type ShortcutScope = "global" | "inbox" | "review" | "audit" | "jobs" | "bulk" | "palette" | "overlay";
+export type ShortcutScope = "global" | "inbox" | "review" | "audit" | "metrics" | "jobs" | "bulk" | "palette" | "overlay";
 
 /** What a global shortcut can do. Pages add their own handlers through useKeyHandlers. */
 export interface KeyContext {
@@ -41,6 +41,7 @@ export const GLOBAL_GROUP = "Global";
 export const INBOX_GROUP = "Inbox";
 export const REVIEW_GROUP = "PR review";
 export const AUDIT_GROUP = "Audit log";
+export const METRICS_GROUP = "Metrics";
 export const TAGS_GROUP = "Tag popover";
 export const JOBS_GROUP = "AI jobs";
 export const BULK_GROUP = "Bulk";
@@ -121,6 +122,10 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   { id: "audit.next", keys: "j", label: "Next entry", scope: "audit", group: AUDIT_GROUP },
   { id: "audit.prev", keys: "k", label: "Previous entry", scope: "audit", group: AUDIT_GROUP },
   { id: "audit.open", keys: "Enter", label: "Open PR", scope: "audit", group: AUDIT_GROUP },
+
+  // Metrics (M9): the page supplies the handlers; `[` picks the shorter period, `]` the longer one.
+  { id: "metrics.prev", keys: "[", label: "Previous period (7 / 30 / 90 days)", scope: "metrics", group: METRICS_GROUP },
+  { id: "metrics.next", keys: "]", label: "Next period (7 / 30 / 90 days)", scope: "metrics", group: METRICS_GROUP },
 
   // AI jobs panel (M5, C12): the page supplies the handlers.
   { id: "jobs.next", keys: "j", label: "Next job", scope: "jobs", group: JOBS_GROUP },

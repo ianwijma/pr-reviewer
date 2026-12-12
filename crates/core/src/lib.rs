@@ -7,6 +7,7 @@ pub mod cluster;
 pub mod db;
 pub mod disclosure;
 pub mod equivalence;
+pub mod metrics;
 pub mod model;
 pub mod noise;
 pub mod paths;

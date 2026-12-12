@@ -12,6 +12,7 @@ pub mod factory;
 mod hunks;
 pub mod inbox;
 pub mod metrics;
+pub mod metrics_watch;
 pub mod pacer;
 pub mod people;
 pub mod review;

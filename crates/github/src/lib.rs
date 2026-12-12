@@ -2,6 +2,7 @@
 
 mod adapter;
 mod client;
+mod followup;
 mod inbox;
 mod mapping;
 mod meta;

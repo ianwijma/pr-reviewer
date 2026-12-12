@@ -169,6 +169,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.PRR_E2E_CONFIG = configDir;
   process.env.PRR_E2E_FAKE = fakeUrl;
   process.env.PRR_E2E_AI_URL = aiUrl;
+  process.env.PRR_E2E_AI_CONFIG = aiConfig;
   process.env.PRR_E2E_AI_FAKE = aiFakeUrl;
   process.env.PRR_E2E_AI_SCENARIO_FILE = scenarioFile;
 

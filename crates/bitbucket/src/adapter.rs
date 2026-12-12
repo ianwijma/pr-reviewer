@@ -495,6 +495,20 @@ impl ForgeAdapter for BitbucketAdapter {
         review::head_sha(&self.client, &self.caches, pr).await
     }
 
+    async fn pr_outcome(&self, pr: &PrRef) -> ForgeResult<prr_forge::PrOutcome> {
+        crate::followup::pr_outcome(&self.client, pr).await
+    }
+
+    async fn list_prs_created_since(
+        &self,
+        owner: &str,
+        repo: &str,
+        since: jiff::Timestamp,
+        until: jiff::Timestamp,
+    ) -> ForgeResult<Vec<prr_forge::RepoPrBrief>> {
+        crate::followup::list_prs_created_since(&self.client, owner, repo, since, until).await
+    }
+
     async fn changed_paths(
         &self,
         pr: &PrRef,
