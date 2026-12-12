@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use prr_core::db::Db;
 use prr_core::metrics::{
     FollowupRow, OriginalPr, OtherPr, PrRow, classify_followup, followup_expired, in_window,
@@ -120,6 +120,19 @@ pub async fn merge_watch(
                 PrState::Open => db.set_metric_outcome(&pr.pr_key, None, None, now).await?,
             },
             Err(e) if stops_tick(&e) => break,
+            // Gone for good: give up on this PR. `closed_at` takes it out of the watch and
+            // lets the prune remove it later.
+            Err(ForgeError::NotFound) => {
+                tracing::info!(pr = %pr.pr_key, "merge watch: not found, giving up");
+                db.set_metric_outcome(&pr.pr_key, None, Some(now), now)
+                    .await?;
+            }
+            // No access: ask again in a day instead of every hour.
+            Err(e @ (ForgeError::TokenPermission { .. } | ForgeError::SsoRequired { .. })) => {
+                tracing::info!(pr = %pr.pr_key, "merge watch: {e}, backing off");
+                db.set_metric_outcome(&pr.pr_key, None, None, now + NO_ACCESS_BACKOFF)
+                    .await?;
+            }
             Err(e) => {
                 tracing::info!(pr = %pr.pr_key, "merge watch: {e}");
                 db.set_metric_outcome(&pr.pr_key, None, None, now).await?;
@@ -128,6 +141,10 @@ pub async fn merge_watch(
     }
     Ok(())
 }
+
+/// Extra wait after a no-access answer. The hourly throttle already adds one hour, so the
+/// stored check time is set this far ahead: 23 h + 1 h = a day.
+const NO_ACCESS_BACKOFF: SignedDuration = SignedDuration::from_hours(23);
 
 fn forge_str(f: Forge) -> &'static str {
     match f {
@@ -246,6 +263,8 @@ mod tests {
 
     struct Stub {
         outcome: Mutex<Option<PrOutcome>>,
+        /// `pr_outcome` fails with this error first: `not_found` or `no_access`.
+        fail: Mutex<Option<&'static str>>,
         listed: Mutex<Vec<RepoPrBrief>>,
         calls: Mutex<u32>,
         range: Mutex<Option<(Timestamp, Timestamp)>>,
@@ -303,6 +322,15 @@ mod tests {
         }
         async fn pr_outcome(&self, _pr: &PrRef) -> ForgeResult<PrOutcome> {
             *self.calls.lock().unwrap() += 1;
+            match *self.fail.lock().unwrap() {
+                Some("not_found") => return Err(ForgeError::NotFound),
+                Some(_) => {
+                    return Err(ForgeError::TokenPermission {
+                        message: "no access".into(),
+                    });
+                }
+                None => {}
+            }
             self.outcome.lock().unwrap().ok_or(ForgeError::Unsupported)
         }
         async fn list_prs_created_since(
@@ -321,6 +349,7 @@ mod tests {
     fn stub() -> Stub {
         Stub {
             outcome: Mutex::new(None),
+            fail: Mutex::new(None),
             listed: Mutex::new(vec![]),
             calls: Mutex::new(0),
             range: Mutex::new(None),
@@ -422,6 +451,44 @@ mod tests {
         let pr = db.get_metric_pr(KEY).await.unwrap().unwrap();
         assert_eq!(pr.closed_at, Some(ts("2026-12-12T13:30:00Z")));
         assert_eq!(pr.merged_at, None);
+    }
+
+    #[tokio::test]
+    async fn merge_watch_gives_up_on_not_found_and_backs_off_on_no_access() {
+        let none = HashSet::new();
+        let t0 = ts("2026-12-12T12:00:00Z");
+        // Not found: one call, then the PR is out of the watch.
+        let db = approved_pr().await;
+        let stub = stub();
+        *stub.fail.lock().unwrap() = Some("not_found");
+        merge_watch(&db, &stub, Forge::Github, &none, t0)
+            .await
+            .unwrap();
+        let pr = db.get_metric_pr(KEY).await.unwrap().unwrap();
+        assert_eq!(pr.closed_at, Some(t0));
+        merge_watch(&db, &stub, Forge::Github, &none, ts("2026-12-12T20:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(*stub.calls.lock().unwrap(), 1);
+        // No access: not asked again for a day, then asked once more.
+        let db = approved_pr().await;
+        let stub = self::stub();
+        *stub.fail.lock().unwrap() = Some("no_access");
+        merge_watch(&db, &stub, Forge::Github, &none, t0)
+            .await
+            .unwrap();
+        merge_watch(&db, &stub, Forge::Github, &none, ts("2026-12-13T08:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(*stub.calls.lock().unwrap(), 1);
+        assert_eq!(
+            db.get_metric_pr(KEY).await.unwrap().unwrap().closed_at,
+            None
+        );
+        merge_watch(&db, &stub, Forge::Github, &none, ts("2026-12-13T12:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(*stub.calls.lock().unwrap(), 2);
     }
 
     fn brief(number: u32, title: &str, created: &str) -> RepoPrBrief {

@@ -859,9 +859,19 @@ pub(crate) fn record_for_audit(
 
 impl Db {
     /// Insert or refresh PR rows. Title, url, file and line counts only overwrite with known
-    /// values; `first_seen_at` is kept once set. The inbox only lists open PRs, so a PR seen
-    /// there is open again and loses its `closed_at`.
+    /// values; `first_seen_at` is kept once set. `closed_at` is left alone: use this for a
+    /// view, which says nothing about the PR being open.
     pub async fn upsert_metric_prs(&self, prs: Vec<MetricPrSeen>) -> DbResult<()> {
+        self.upsert_metric_prs_with(prs, false).await
+    }
+
+    /// Like [`Db::upsert_metric_prs`] for PRs the inbox listed. The inbox only lists open PRs,
+    /// so a PR seen there is open again and loses its `closed_at`.
+    pub async fn upsert_metric_prs_open(&self, prs: Vec<MetricPrSeen>) -> DbResult<()> {
+        self.upsert_metric_prs_with(prs, true).await
+    }
+
+    async fn upsert_metric_prs_with(&self, prs: Vec<MetricPrSeen>, reopen: bool) -> DbResult<()> {
         if prs.is_empty() {
             return Ok(());
         }
@@ -877,7 +887,7 @@ impl Db {
                        files_total = COALESCE(excluded.files_total, files_total), \
                        lines_changed = COALESCE(excluded.lines_changed, lines_changed), \
                        first_seen_at = COALESCE(first_seen_at, excluded.first_seen_at), \
-                       closed_at = NULL",
+                       closed_at = CASE WHEN ?10 THEN NULL ELSE closed_at END",
                 )?;
                 for p in &prs {
                     st.execute(rusqlite::params![
@@ -890,6 +900,7 @@ impl Db {
                         p.files_total,
                         p.lines_changed,
                         p.first_seen_at.as_ref().map(crate::db::ts_text),
+                        reopen,
                     ])?;
                 }
             }
@@ -1874,7 +1885,14 @@ mod tests {
         db.insert_audit(audit(AuditAction::PrClose, ok, b, "2026-12-04T10:00:00Z"))
             .await
             .unwrap();
+        // Opening the PR in prr (a view) does not clear it.
         db.upsert_metric_prs(vec![seen(b, "t", None)])
+            .await
+            .unwrap();
+        let pr = db.get_metric_pr(b).await.unwrap().unwrap();
+        assert_eq!(pr.closed_at, Some(ts("2026-12-04T10:00:00Z")));
+        // The inbox listing it does.
+        db.upsert_metric_prs_open(vec![seen(b, "t", None)])
             .await
             .unwrap();
         let pr = db.get_metric_pr(b).await.unwrap().unwrap();

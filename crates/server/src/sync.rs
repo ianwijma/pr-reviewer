@@ -576,7 +576,7 @@ async fn fetch(
         .iter()
         .map(|pr| prr_core::metrics::MetricPrSeen::from_summary(pr, Some(fetched_at)))
         .collect();
-    if let Err(e) = db.upsert_metric_prs(seen).await {
+    if let Err(e) = db.upsert_metric_prs_open(seen).await {
         tracing::warn!("metrics: cannot note inbox PRs: {e}");
     }
     // Every inbox row is clustered again (decision 175); a failure here must not fail the sync.

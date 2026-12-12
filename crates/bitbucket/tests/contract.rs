@@ -797,3 +797,28 @@ async fn viewed_is_local_not_native() {
     ));
     assert!(f.writes().is_empty());
 }
+
+#[tokio::test]
+async fn follow_up_reads_list_the_window_and_read_the_outcome() {
+    let (_f, a) = setup().await;
+    let since = "2000-01-01T00:00:00Z".parse().unwrap();
+    let until = "2100-01-01T00:00:00Z".parse().unwrap();
+    let list = a
+        .list_prs_created_since(WORKSPACE, "api", since, until)
+        .await
+        .unwrap();
+    assert!(list.iter().any(|p| p.number == 1 && !p.title.is_empty()));
+    // A window before every fixture PR is empty.
+    let early = "2001-01-01T00:00:00Z".parse().unwrap();
+    let none = a
+        .list_prs_created_since(WORKSPACE, "api", since, early)
+        .await
+        .unwrap();
+    assert!(none.is_empty());
+    let o = a.pr_outcome(&pr("api", 1)).await.unwrap();
+    assert_eq!(o.state, PrState::Open);
+    assert!(matches!(
+        a.pr_outcome(&pr("api", 999)).await,
+        Err(ForgeError::NotFound)
+    ));
+}

@@ -714,46 +714,57 @@ pub(crate) async fn mount(server: &MockServer, with_writes: bool) {
             });
         })
         .await;
-    // REST: PRs of a repo in any state (follow-up scan). The sandbox repo has two recent ones
-    // that point back at its PR #1: a revert and a fix-up. Times are relative to now, so they
-    // fall inside the 14-day window of a merge made during the run.
+    // Search: PRs of a repo created in a window (follow-up scan), as `/search/issues`. The
+    // sandbox repo has two recent ones that point back at its PR #1: a revert and a fix-up.
+    // Times are relative to now, so they fall inside the 14-day window of a merge made during
+    // the run. Search has its own small rate bucket, so the headers say so.
     server
         .mock_async(|when, then| {
-            when.method(Method::GET)
-                .path_matches(r"^/repos/[^/]+/[^/]+/pulls$");
+            when.method(Method::GET).path("/search/issues");
             then.respond_with(|req: &HttpMockRequest| {
-                let uri = req.uri();
-                let seg: Vec<&str> = uri.path().split('/').collect();
+                let q = req
+                    .query_params()
+                    .iter()
+                    .find(|(k, _)| k == "q")
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_default();
                 let page: usize = req
                     .query_params()
                     .iter()
                     .find(|(k, _)| k == "page")
                     .and_then(|(_, v)| v.parse().ok())
                     .unwrap_or(1);
-                if (seg[2], seg[3]) != ("ianwijma", "prr-sandbox") || page > 1 {
-                    return respond(200, &json!([]), 4897);
+                let search = |items: &Value| {
+                    HttpMockResponse::builder()
+                        .status(200)
+                        .header("content-type", "application/json")
+                        .header("x-ratelimit-limit", "30")
+                        .header("x-ratelimit-remaining", "29")
+                        .header("x-ratelimit-reset", RESET_EPOCH)
+                        .header("x-ratelimit-resource", "search")
+                        .body(json!({"total_count": 0, "items": items}).to_string())
+                        .build()
+                };
+                if !q.contains("repo:ianwijma/prr-sandbox") || page > 1 {
+                    return search(&json!([]));
                 }
                 let ago = |hours: i64| {
                     jiff::Timestamp::now()
                         .checked_sub(jiff::SignedDuration::from_hours(hours))
                         .map_or_else(|_| String::new(), |t| t.to_string())
                 };
-                respond(
-                    200,
-                    &json!([
-                        {
-                            "number": 41, "title": "Fix flaky test from #1", "body": "Follow-up to #1.",
-                            "html_url": "https://github.com/ianwijma/prr-sandbox/pull/41",
-                            "created_at": ago(0), "state": "open",
-                        },
-                        {
-                            "number": 40, "title": "Revert #1", "body": "",
-                            "html_url": "https://github.com/ianwijma/prr-sandbox/pull/40",
-                            "created_at": ago(0), "state": "closed",
-                        },
-                    ]),
-                    4897,
-                )
+                search(&json!([
+                    {
+                        "number": 41, "title": "Fix flaky test from #1", "body": "Follow-up to #1.",
+                        "html_url": "https://github.com/ianwijma/prr-sandbox/pull/41",
+                        "created_at": ago(0), "state": "open",
+                    },
+                    {
+                        "number": 40, "title": "Revert #1", "body": "",
+                        "html_url": "https://github.com/ianwijma/prr-sandbox/pull/40",
+                        "created_at": ago(0), "state": "closed",
+                    },
+                ]))
             });
         })
         .await;
