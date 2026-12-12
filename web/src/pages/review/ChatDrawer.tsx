@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { displayKeys } from "../../keys/registry";
 import { aiKeys, useCancelJob, useChat, useChatToDraft, useDeleteChat, useJob, useSendChat } from "../../api/ai";
 import { ENGINE_LABEL, ENGINES, engineProblem, useAiEngineChoice } from "../../api/aiChoice";
+import { modeTooltip, useCheckoutStatus } from "../../api/checkout";
 import { useAiStream } from "../../api/events";
 import { EngineSegmented } from "../../components/AiEngineParts";
 import type { ChatMessage } from "../../generated/ChatMessage";
@@ -67,6 +68,7 @@ export function ChatDrawer({ prKey }: { prKey: string }) {
   const qc = useQueryClient();
   const choice = useAiEngineChoice();
   const chatQ = useChat(prKey, open);
+  const checkout = useCheckoutStatus(prKey, open).data;
   const send = useSendChat(prKey);
   const remove = useDeleteChat(prKey);
   const toDraft = useChatToDraft(prKey);
@@ -300,8 +302,13 @@ export function ChatDrawer({ prKey }: { prKey: string }) {
             </button>
           </span>
         )}
-        <span className="chip" data-ui="chip" title="No checkout: only the diff and changed files are readable" data-prr="chat.drawer.context.item">
-          Checkout: no
+        <span
+          className="chip"
+          data-ui="chip"
+          title={checkout ? modeTooltip(checkout) : "API only"}
+          data-prr="chat.drawer.context.item"
+        >
+          {checkout?.mode === "checkout" ? "Checkout: yes" : "Checkout: no"}
         </span>
         <select
           className="chip"

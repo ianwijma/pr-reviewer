@@ -18,6 +18,7 @@ import { ChecksTab } from "./ChecksTab";
 import { ConversationTab } from "./ConversationTab";
 import { ReviewWriteContext, currentTarget, runFocusOp } from "./context";
 import { FilesTab, type FilesActions } from "./FilesTab";
+import { CheckoutBanner } from "./CheckoutBanner";
 import { Header } from "./Header";
 import {
   DEFAULT_TAB,
@@ -377,6 +378,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
         onRequestChanges={() => openVerdict("requestChanges")}
         onMerge={openMerge}
       />
+      <CheckoutBanner prKey={prKey} />
       <SecretsWarning prKey={prKey} />
       {tab === "overview" && <OverviewTab detail={detail} now={now} prKey={prKey} />}
       {tab === "conversation" && <ConversationTab detail={detail} now={now} onTab={setTab} focusToken={prCommentToken} />}

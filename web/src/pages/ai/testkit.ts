@@ -32,6 +32,7 @@ export const job = (id: number, over: Partial<AiJobSummary> = {}): AiJobSummary 
   startedAt: "2026-12-10T10:00:01Z",
   finishedAt: "2026-12-10T10:02:15Z",
   usage: { inputTokens: 30_000, outputTokens: 8_200, costUsd: 0.41 },
+  mode: "api",
   ...over,
 });
 

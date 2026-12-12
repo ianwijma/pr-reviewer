@@ -7,6 +7,7 @@ import { LiveStore } from "../../api/events";
 import { App } from "../../App";
 import type { DiffViewHandle, DiffViewProps } from "../../diff/DiffView";
 import type { Check } from "../../generated/Check";
+import type { CheckoutStatus } from "../../generated/CheckoutStatus";
 import type { Comment } from "../../generated/Comment";
 import type { Draft } from "../../generated/Draft";
 import type { FileDiff } from "../../generated/FileDiff";
@@ -177,6 +178,8 @@ interface Opts {
   fileBinary?: boolean;
   /** Answer of GET .../files/patch for a path; default is a patch. */
   patchAnswer?: (path: string) => { status: number; body: unknown } | undefined;
+  /** Answer of GET .../checkout (M8); default is API only with a reason. */
+  checkout?: CheckoutStatus;
   /** Override the paging numbers of the files response. */
   shown?: number;
   changedFiles?: number;
@@ -207,6 +210,8 @@ function renderReview(opts: Opts = {}) {
           status = opts.prStatus;
           data = { message: opts.prStatus === 404 ? "not found" : "boom" };
         } else data = detail(opts.detail);
+      } else if (method === "GET" && path === `${prPath}/checkout`) {
+        data = opts.checkout ?? { mode: "api", reason: "no local checkout set for acme/web", sparse: false, path: null };
       } else if (method === "GET" && path.startsWith(`${prPath}/files/patch`)) {
         const p = new URL(path, "http://x").searchParams.get("path") ?? "";
         patchCalls.push(p);
@@ -1114,6 +1119,53 @@ describe("Tags (M4 step 17)", () => {
     await loaded();
     press("l");
     expect(await screen.findByRole("dialog", { name: `Tags for ${PR.repo} #7` })).toBeInTheDocument();
+  });
+});
+
+describe("checkout mode (M8)", () => {
+  const chip = () => document.querySelector<HTMLElement>('[data-prr="review.header.mode"]');
+  const banner = () => document.querySelector<HTMLElement>('[data-prr="review.checkout-banner"]');
+  const dismissKey = `prr.checkoutBanner.dismissed:${KEY}`;
+  beforeEach(() => window.localStorage.clear());
+
+  it("chip says API only with the reason as tooltip", async () => {
+    renderReview();
+    await loaded();
+    await waitFor(() => expect(chip()?.title).toBe("API only: no local checkout set for acme/web"));
+    expect(chip()?.textContent).toBe("API only");
+  });
+
+  it("chip says Checkout, with (sparse) in the tooltip", async () => {
+    renderReview({ checkout: { mode: "checkout", reason: null, sparse: true, path: "/home/me/web" } });
+    await loaded();
+    await waitFor(() => expect(chip()?.textContent).toBe("Checkout"));
+    expect(chip()?.title).toBe("Checkout: AI reads code around the change in a worktree (sparse)");
+  });
+
+  it("banner shows the reason, Dismiss hides it and persists per PR", async () => {
+    const first = renderReview();
+    await loaded();
+    await waitFor(() => expect(banner()).not.toBeNull());
+    expect(banner()?.textContent).toContain("Reading from the API only");
+    expect(banner()?.textContent).toContain("no local checkout set for acme/web. Whole-file context and project tools are off.");
+    expect(within(banner()!).getByRole("link", { name: "Set up checkout" })).toHaveAttribute("href", "/settings/repos");
+    fireEvent.click(within(banner()!).getByRole("button", { name: "Dismiss for this PR" }));
+    expect(banner()).toBeNull();
+    expect(window.localStorage.getItem(dismissKey)).not.toBeNull();
+    first.utils.unmount();
+    // A reload of the same PR keeps it hidden; another PR is not affected.
+    renderReview();
+    await loaded();
+    await waitFor(() => expect(chip()?.title).toContain("API only"));
+    expect(banner()).toBeNull();
+    expect(window.localStorage.getItem("prr.checkoutBanner.dismissed:other")).toBeNull();
+  });
+
+  it("no banner in checkout mode", async () => {
+    renderReview({ checkout: { mode: "checkout", reason: null, sparse: false, path: "/home/me/web" } });
+    await loaded();
+    await waitFor(() => expect(chip()?.textContent).toBe("Checkout"));
+    expect(banner()).toBeNull();
   });
 });
 

@@ -5,6 +5,7 @@ import type { Forge } from "../../generated/Forge";
 import type { PrAiStatus } from "../../generated/PrAiStatus";
 import type { PrSummary } from "../../generated/PrSummary";
 import type { RunKind } from "../../generated/RunKind";
+import type { RunMode } from "../../generated/RunMode";
 import type { RunState } from "../../generated/RunState";
 
 export const KIND_LABEL: Record<RunKind, string> = {
@@ -14,6 +15,9 @@ export const KIND_LABEL: Record<RunKind, string> = {
   "draft-text": "Draft text",
   "cluster-summary": "Cluster",
 };
+
+/** What a run read: the API data only, or also a worktree of the PR head (M8). */
+export const MODE_LABEL: Record<RunMode, string> = { api: "API only", checkout: "Checkout" };
 
 export const STATE_LABEL: Record<RunState, string> = {
   queued: "Queued",

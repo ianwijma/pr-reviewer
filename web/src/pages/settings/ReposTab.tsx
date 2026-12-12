@@ -5,7 +5,7 @@ import { useAppState, useInbox, useSetWatchedRepos, useWatchedRepos } from "../.
 import { Switch } from "../../components/AiEngineParts";
 import type { Forge } from "../../generated/Forge";
 import { ForgeLogo, forgeName } from "../inbox/ForgeLogo";
-import { LaterTab } from "./LaterTab";
+import { CheckoutCard } from "./CheckoutCard";
 import { PathRulesCard } from "./PathRules";
 import { RepoPicker, watchKey } from "./RepoPicker";
 
@@ -30,8 +30,8 @@ export function ReposTab() {
 
   return (
     <>
-      <LaterTab slug="repos.checkout" title="Checkout mode" />
       <div className="col" data-prr="settings.repos.column">
+        <CheckoutCard />
         <div className="card" data-ui="card" data-prr="settings.repos.watched">
           <div className="ch" data-ui="card-header" data-prr="settings.repos.watched.header">
             <h2 data-prr="settings.repos.watched.header.title">Watched repos</h2>

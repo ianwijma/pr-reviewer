@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useEngines, useJobs, useSecrets, useStartReviews } from "../../api/ai";
 import { ENGINE_LABEL, ENGINES, engineProblem, useAiEngineChoice, useAiSettings } from "../../api/aiChoice";
+import { useCheckoutModes } from "../../api/checkout";
 import { ApiError } from "../../api/client";
 import { EngineSegmented } from "../../components/AiEngineParts";
 import type { EngineId } from "../../generated/EngineId";
@@ -55,6 +56,14 @@ export function StartAiDialog({ prs, origin, rerun, onClose }: StartAiDialogProp
   const engines = useEngines();
   const jobs = useJobs();
   const start = useStartReviews();
+  const checkoutModes = useCheckoutModes(prs.map((p) => p.prKey));
+  const withCheckout = checkoutModes.filter((m) => m === "checkout").length;
+  const checkoutFact =
+    withCheckout === 0
+      ? "API only, no checkout"
+      : withCheckout === prs.length
+        ? "Checkout (worktree)"
+        : `Checkout for ${withCheckout} of ${prs.length}`;
 
   // The last used engine and models come from the settings; a pick here only overrides them until Start.
   const [pickedEngine, setPickedEngine] = useState<EngineId | undefined>(undefined);
@@ -246,7 +255,7 @@ export function StartAiDialog({ prs, origin, rerun, onClose }: StartAiDialogProp
                   </div>
                   <div className="fact" data-ui="tile" data-prr="ai-confirm.facts.item">
                     <span data-text="secondary" style={{ fontSize: 12 }} data-prr="ai-confirm.facts.item.label">Context</span>
-                    <b data-prr="ai-confirm.facts.item.value">API only, no checkout</b>
+                    <b data-prr="ai-confirm.facts.item.value">{checkoutFact}</b>
                   </div>
                 </div>
                 <div data-text="secondary" style={{ fontSize: 12.5 }} data-prr="ai-confirm.notice">

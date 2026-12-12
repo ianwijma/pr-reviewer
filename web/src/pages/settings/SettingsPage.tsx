@@ -5,6 +5,7 @@ import { useUiStore } from "../../keys/ui";
 import { AccountsTab } from "./AccountsTab";
 import { AiTab } from "./AiTab";
 import { AppearanceTab } from "./AppearanceTab";
+import { DataTab } from "./DataTab";
 import { KeyboardTab } from "./KeyboardTab";
 import { LaterTab } from "./LaterTab";
 import { PeopleTab } from "./PeopleTab";
@@ -29,6 +30,8 @@ function Tab({ slug }: { slug: string }) {
       return <KeyboardTab />;
     case "people":
       return <PeopleTab />;
+    case "data":
+      return <DataTab />;
     default: {
       const tab = SETTINGS_TABS.find((t) => t.slug === slug);
       return <LaterTab slug={tab?.slug ?? slug} title={tab?.label ?? slug} />;

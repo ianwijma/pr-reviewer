@@ -46,7 +46,8 @@ describe("settings", () => {
     await waitFor(() => expect(document.querySelector('[data-tab="keyboard"]')).not.toBeNull());
   });
 
-  it.each(["disclosure", "data"])("%s tab is an empty box", async (tab) => {
+  it("disclosure tab is an empty box", async () => {
+    const tab = "disclosure";
     await open(tab);
     expect(await screen.findByText("Comes in a later version")).toBeInTheDocument();
   });

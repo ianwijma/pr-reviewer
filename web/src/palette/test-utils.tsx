@@ -11,7 +11,7 @@ import type { PrSummary } from "../generated/PrSummary";
 import type { RepoGroup } from "../generated/RepoGroup";
 import type { ThemeList } from "../generated/ThemeList";
 import { makeRouter } from "../router";
-import { baseState, FakeEventSource } from "../test/harness";
+import { baseState, checkoutDefaults, FakeEventSource } from "../test/harness";
 
 export const themeList: ThemeList = {
   userFolder: "/home/me/.config/prr/themes",
@@ -95,7 +95,7 @@ export function renderWithData(
       const method = init?.method ?? "GET";
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method, path, body });
-      let data: unknown = {};
+      let data: unknown = checkoutDefaults(method, path) ?? {};
       let status = 200;
       if (method === "POST" && path === "/api/accounts/bitbucket/test") {
         // The token "FAIL" stands for a failing call; any other token works.
