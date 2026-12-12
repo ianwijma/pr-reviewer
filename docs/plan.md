@@ -852,8 +852,8 @@ Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 6
 | M5 | AI engines | Claude + Codex engines, API-only context, user-started AI review (selected or all in list), engine selector, findings in diff, accept/dismiss, chat, jobs panel | L | Done (2026-12-10, [PR #13](https://github.com/ianwijma/pr-reviewer/pull/13)) |
 | M6 | Speed features | Risk score and risk-ranked inbox order (replaces newest-first, decision 54), next-reviewable queue, guided order (done/snooze already in M1, decision 71), verify pass, review-summary draft | M | Done (2026-12-10, [PR #15](https://github.com/ianwijma/pr-reviewer/pull/15)) |
 | M6b | Watched people | Named groups of people per forge account, with an on/off switch. PRs raised by people in an enabled group show in the inbox "People" section, also when I am not a reviewer. Details below (decisions 152-165) | M | Done (2026-12-11, [PR #18](https://github.com/ianwijma/pr-reviewer/pull/18)) |
-| M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L | Next |
-| M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M | Later |
+| M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L | Done (2026-12-12, [PR #20](https://github.com/ianwijma/pr-reviewer/pull/20)) |
+| M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M | Next |
 | M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M | Later |
 | M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update; no `cargo install` and no crates.io publishing, decisions 47 and 64), macOS signing check (risk 37), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M | Later |
 
@@ -881,6 +881,11 @@ Own small step right after M6 (decision 152). Status: done (2026-12-11, [PR #18]
 | 6 | Settings screen for groups and people; "Watch author" on the inbox row and the PR screen | M |
 | 7 | Inbox: People section, reason chip, repo filter, drafts filter, keys for the new section | S |
 | 8 | Tests (mock Bitbucket/GitHub, budget, dedupe), docs: plan, decisions, M6b spec | S |
+
+**M7 Bulk (decisions 169-186)**
+Status: done (2026-12-12, [PR #20](https://github.com/ianwijma/pr-reviewer/pull/20)). Next milestone: M8 Checkout mode.
+- **Built, differs from the plan text above:** the suggested sample is 10 % of the group, minimum 2 (173). A PR can be in many clusters (174, 184). Every inbox row is clustered, minimum size 2 (175). The AI pattern summary is built, one run per cluster on the representative (176, 186). Lockfiles do not hold bulk approve, but a PR touching one is still forced into the sample (171, 185). Bulk runs are stored in `bulk_run`, `bulk_item` and `bulk_step` (170, 181).
+- **Follow-ups:** author-batch rule configurable (178); run id in the confirm dialog; bulk snooze "until it updates"; repo field in the cluster filter.
 
 **When a milestone is done**
 A milestone counts as done only when all three are true:
