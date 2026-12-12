@@ -260,10 +260,11 @@ struct Opts {
 /// A shell wrapper that runs `real` with the scenario (and the recording) baked in.
 fn wrapper(dir: &Path, name: &str, real: &Path, scenario: &str, opts: &Opts) -> PathBuf {
     let mut env = format!(
-        "PRR_FAKE_AI_SCENARIO='{scenario}' PRR_FAKE_AI_RECORD='{}' PRR_FAKE_AI_CHILD_PID_FILE='{}' PRR_FAKE_AI_VERIFY_GATE='{}'",
+        "PRR_FAKE_AI_SCENARIO='{scenario}' PRR_FAKE_AI_RECORD='{}' PRR_FAKE_AI_CHILD_PID_FILE='{}' PRR_FAKE_AI_VERIFY_GATE='{}' PRR_FAKE_AI_REVIEW_GATE='{}'",
         dir.join(format!("{name}.jsonl")).display(),
         dir.join(format!("{name}.pid")).display(),
         dir.join("verify.gate").display(),
+        dir.join("review.gate").display(),
     );
     if let Some(f) = &opts.findings_file {
         env.push_str(&format!(" PRR_FAKE_AI_FINDINGS_FILE='{}'", f.display()));
@@ -351,6 +352,15 @@ impl Hx {
 
     fn open_verify_gate(&self) {
         let _ = std::fs::remove_file(self.dir.path().join("bin").join("verify.gate"));
+    }
+
+    /// Holds every review run `Running` (the fake waits) until `open_review_gate`.
+    fn close_review_gate(&self) {
+        std::fs::write(self.dir.path().join("bin").join("review.gate"), "").unwrap();
+    }
+
+    fn open_review_gate(&self) {
+        let _ = std::fs::remove_file(self.dir.path().join("bin").join("review.gate"));
     }
 
     async fn settings(&self, f: impl FnOnce(&mut AiSettings)) {
@@ -1357,10 +1367,13 @@ async fn verify_retry_keeps_its_kind() {
 async fn verify_reads_the_review_that_queued_it() {
     let hx = Hx::with("findings", "findings", verify_on()).await;
     hx.settings(|a| a.max_concurrent = 1).await;
+    // The gate holds the review `Running`, so the first engine probe cannot outlast it.
+    hx.close_review_gate();
     let a = hx.start(1, EngineId::ClaudeCode, Origin::List).await;
     hx.wait_running(EngineId::ClaudeCode, 1).await;
     // The running review finishes, but its chained verify run stays queued.
     hx.ai.pause(None);
+    hx.open_review_gate();
     hx.wait_state(a, RunState::Done).await;
     let va = hx.wait_verify_run().await;
     // A second review at the same head, ranked above the verify run.

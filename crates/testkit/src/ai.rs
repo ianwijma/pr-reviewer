@@ -21,6 +21,8 @@
 //!   whose working directory has `cluster.json` is a cluster-summary run (M7).
 //! - `PRR_FAKE_AI_VERIFY_GATE`: a verify run waits (before it prints anything) for as long as
 //!   this file exists, so a test can hold a verify run `Running` without racing the clock.
+//! - `PRR_FAKE_AI_REVIEW_GATE`: the same for a review run (no `findings.json`, `drafts.json` or
+//!   `cluster.json` in its working directory). The status commands are never gated.
 //! - `PRR_FAKE_AI_RECORD`: append one JSON line per invocation.
 //! - `PRR_FAKE_AI_LOGGED_IN`: `false` makes the status commands fail.
 //! - `PRR_FAKE_AI_CHILD_PID_FILE`: `slow` writes its child's pid here.
@@ -332,6 +334,21 @@ fn run_scenario(engine: Engine, args: &[String]) -> i32 {
     if let Ok(gate) = std::env::var("PRR_FAKE_AI_VERIFY_GATE")
         && !gate.is_empty()
         && std::path::Path::new("findings.json").exists()
+    {
+        for _ in 0..3000 {
+            if !std::path::Path::new(&gate).exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    // A review run (none of the marker files in its working directory) waits while its gate exists.
+    if let Ok(gate) = std::env::var("PRR_FAKE_AI_REVIEW_GATE")
+        && !gate.is_empty()
+        && ["findings.json", "drafts.json", "cluster.json"]
+            .iter()
+            .all(|f| !std::path::Path::new(f).exists())
     {
         for _ in 0..3000 {
             if !std::path::Path::new(&gate).exists() {
