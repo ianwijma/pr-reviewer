@@ -1,6 +1,8 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAudit, type AuditFilters } from "../../api/audit";
+import { useBulkRuns } from "../../api/bulk";
+import { BulkDialog } from "../bulk/BulkDialog";
 import type { AuditAction } from "../../generated/AuditAction";
 import type { AuditEntry } from "../../generated/AuditEntry";
 import type { AuditResult } from "../../generated/AuditResult";
@@ -51,7 +53,24 @@ export function AuditPage() {
   const navigate = useNavigate();
   const [action, setAction] = useState<AuditAction | "">("");
   const [result, setResult] = useState<AuditResult | "">("");
-  const [bulkId, setBulkId] = useState("");
+  const searchBulk: string = useRouterState({
+    select: (s) => {
+      const b = (s.location.search as Record<string, unknown>).bulk;
+      return b === undefined || b === null ? "" : String(b);
+    },
+  });
+  const [bulkId, setBulkId] = useState(/^\d+$/.test(searchBulk) ? "" : searchBulk);
+  const [retryRun, setRetryRun] = useState<number | null>(null);
+  const runs = useBulkRuns();
+  const runList = useMemo(() => (Array.isArray(runs.data) ? runs.data : []), [runs.data]);
+  // `?bulk=<id>` filters the log: a bulk id ("bulk-0007") or the numeric run id.
+  useEffect(() => {
+    if (searchBulk === "") return;
+    const wanted = searchBulk;
+    const byNumber = /^\d+$/.test(wanted) ? runList.find((r) => r.id === Number(wanted)) : undefined;
+    if (byNumber) setBulkId(byNumber.bulkId);
+    else if (!/^\d+$/.test(wanted)) setBulkId(wanted);
+  }, [searchBulk, runList]);
   const filters = useMemo<AuditFilters>(
     () => ({ action: action || undefined, result: result || undefined, bulkId: bulkId || undefined }),
     [action, result, bulkId],
@@ -64,12 +83,17 @@ export function AuditPage() {
   const actionRef = useRef<HTMLSelectElement>(null);
   const bodyRef = useRef<HTMLTableSectionElement>(null);
 
-  // Bulk run choices: the runs seen in the loaded rows, plus the selected one.
+  // Bulk run choices: the server's run list (not only the loaded rows), plus the selected one.
   const bulkChoices = useMemo(() => {
-    const ids = new Set(entries.flatMap((e) => (e.bulkId ? [e.bulkId] : [])));
+    const ids = new Set([...runList.map((r) => r.bulkId), ...entries.flatMap((e) => (e.bulkId ? [e.bulkId] : []))]);
     if (bulkId) ids.add(bulkId);
-    return [...ids].sort();
-  }, [entries, bulkId]);
+    return [...ids].sort().reverse();
+  }, [runList, entries, bulkId]);
+  // A filtered run that has steps to redo can be retried from here.
+  const filteredRun = bulkId ? runList.find((r) => r.bulkId === bulkId) : undefined;
+  const retryable =
+    !!filteredRun && ["approve", "request_changes", "comment"].includes(filteredRun.action) &&
+    filteredRun.items.some((i) => i.state === "failed" || i.state === "unknown");
 
   useEffect(() => {
     const row = bodyRef.current?.children[idx];
@@ -130,6 +154,11 @@ export function AuditPage() {
         {filterChip("action", "Action", action, (v) => setAction(v as AuditAction | ""), ACTIONS, actionRef)}
         {filterChip("bulk", "Bulk run", bulkId, setBulkId, bulkChoices.map((b) => [b, b]))}
         {filterChip("result", "Result", result, (v) => setResult(v as AuditResult | ""), RESULTS)}
+        {filteredRun && retryable && (
+          <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => setRetryRun(filteredRun.id)} data-prr="audit.header.retry">
+            Retry {filteredRun.bulkId}
+          </button>
+        )}
         <span className="spacer" style={{ flex: 1 }} data-prr="audit.header.spacer" />
         <span data-text="secondary" style={{ fontSize: 12 }} data-prr="audit.header.note">
           Every write done through prr, kept on this machine
@@ -213,6 +242,7 @@ export function AuditPage() {
           </table>
         )}
       </div>
+      {retryRun !== null && <BulkDialog runId={retryRun} onClose={() => setRetryRun(null)} />}
     </section>
   );
 }

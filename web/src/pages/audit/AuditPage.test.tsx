@@ -1,10 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveStore } from "../../api/events";
 import { App } from "../../App";
 import type { AuditEntry } from "../../generated/AuditEntry";
+import type { BulkRun } from "../../generated/BulkRun";
 import { uiStore } from "../../keys/ui";
 import { makeRouter } from "../../router";
 import { baseSettings, baseState, emptyInbox, FakeEventSource } from "../../test/harness";
@@ -30,7 +31,7 @@ const entry = (id: number, over: Partial<AuditEntry> = {}): AuditEntry => ({
   ...over,
 });
 
-function renderAudit(entries: AuditEntry[]) {
+function renderAudit(entries: AuditEntry[], opts: { path?: string; runs?: BulkRun[] } = {}) {
   const calls: string[] = [];
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -42,16 +43,23 @@ function renderAudit(entries: AuditEntry[]) {
       if (path === "/api/state") data = baseState;
       else if (path === "/api/settings") data = baseSettings;
       else if (path === "/api/inbox") data = emptyInbox;
+      else if (path.startsWith("/api/bulk/runs/")) data = opts.runs?.find((r) => path.startsWith(`/api/bulk/runs/${r.id}`)) ?? {};
+      else if (path.startsWith("/api/bulk/runs")) data = opts.runs ?? [];
       else if (path.startsWith("/api/audit")) {
         const q = new URL(path, "http://x").searchParams;
-        const rows = entries.filter((e) => (!q.get("action") || e.action === q.get("action")) && (!q.get("result") || e.result === q.get("result")));
+        const rows = entries.filter(
+          (e) =>
+            (!q.get("action") || e.action === q.get("action")) &&
+            (!q.get("result") || e.result === q.get("result")) &&
+            (!q.get("bulk_id") || e.bulkId === q.get("bulk_id")),
+        );
         data = { entries: rows, total: rows.length };
       }
       return new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
     }),
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = makeRouter(createMemoryHistory({ initialEntries: ["/audit"] }));
+  const router = makeRouter(createMemoryHistory({ initialEntries: [opts.path ?? "/audit"] }));
   const utils = render(<App router={router} queryClient={queryClient} live={new LiveStore()} />);
   return { calls, utils, router };
 }
@@ -108,6 +116,61 @@ describe("audit screen", () => {
     fireEvent.change(document.querySelector('[data-prr="audit.header.filter-result"] select')!, { target: { value: "ok" } });
     expect(await screen.findByText(/No entries match/)).toBeInTheDocument();
     expect(calls.some((c) => c.includes("result=ok"))).toBe(true);
+  });
+
+  describe("bulk runs", () => {
+    const ghKey = (n: number) => `github:github.com/acme/api#${n}`;
+    const run = (id: number, failed: boolean): BulkRun => ({
+      id,
+      bulkId: `bulk-000${id}`,
+      action: "approve",
+      state: "finished",
+      createdAt: "2026-12-12T10:00:00Z",
+      finishedAt: "2026-12-12T10:00:05Z",
+      items: [
+        {
+          prKey: ghKey(1),
+          position: 1,
+          state: failed ? "failed" : "posted",
+          steps: [{ kind: "verdict", state: failed ? "failed" : "posted", error: failed ? "429" : undefined, updatedAt: "2026-12-12T10:00:05Z" }],
+          updatedAt: "2026-12-12T10:00:05Z",
+        },
+      ],
+    });
+    const options = () =>
+      Array.from(document.querySelectorAll<HTMLOptionElement>('[data-prr="audit.header.filter-bulk.option"]')).map((o) => o.value);
+
+    it("lists the bulk run filter from the server's run list, not only the loaded rows", async () => {
+      renderAudit([entry(1)], { runs: [run(7, false), run(6, false), run(5, false)] });
+      await screen.findByText("Summary 1");
+      await waitFor(() => expect(options()).toEqual(["", "bulk-0007", "bulk-0006", "bulk-0005"]));
+    });
+
+    it("honours ?bulk=<id> and filters on it", async () => {
+      const { calls } = renderAudit([entry(1), entry(2, { bulkId: "bulk-0007" })], { path: "/audit?bulk=bulk-0007", runs: [run(7, false)] });
+      await waitFor(() => expect(summaries()).toEqual(["Summary 2"]));
+      expect(calls.some((c) => c.includes("bulk_id=bulk-0007"))).toBe(true);
+      const select = document.querySelector<HTMLSelectElement>('[data-prr="audit.header.filter-bulk.select"]')!;
+      expect(select.value).toBe("bulk-0007");
+    });
+
+    it("shows Retry on a filtered run with failed items and opens the dialog in the result phase", async () => {
+      const { calls } = renderAudit([entry(2, { bulkId: "bulk-0007" })], { path: "/audit?bulk=bulk-0007", runs: [run(7, true)] });
+      const retry = await screen.findByRole("button", { name: "Retry bulk-0007" });
+      fireEvent.click(retry);
+      const d = await screen.findByRole("dialog");
+      await within(d).findByText(/Approve 1 pull request · finished/);
+      expect(d.querySelector('[data-prr="bulk-run.header.failed"]')?.textContent).toBe("1 needs a retry");
+      fireEvent.click(await within(d).findByRole("button", { name: /^Retry/ }));
+      await waitFor(() => expect(calls.some((c) => c.includes("/api/bulk/runs/7/retry"))).toBe(true));
+    });
+
+    it("has no Retry on a run without failed items", async () => {
+      renderAudit([entry(2, { bulkId: "bulk-0007" })], { path: "/audit?bulk=bulk-0007", runs: [run(7, false)] });
+      await waitFor(() => expect(summaries()).toEqual(["Summary 2"]));
+      await waitFor(() => expect(document.querySelector('[data-prr="audit.header.filter-bulk.option"][value="bulk-0007"]')).not.toBeNull());
+      expect(document.querySelector('[data-prr="audit.header.retry"]')).toBeNull();
+    });
   });
 
   it("j and k move, Enter opens the PR, / focuses the action filter", async () => {

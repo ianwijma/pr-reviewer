@@ -5,6 +5,8 @@ import type { Forge } from "../generated/Forge";
 import type { RateBudget } from "../generated/RateBudget";
 import type { ServerEvent } from "../generated/ServerEvent";
 import { aiKeys } from "./ai";
+import { bulkKeys } from "./bulk";
+import { clusterKeys } from "./clusters";
 import { queryKeys } from "./hooks";
 
 export interface BannerState {
@@ -93,6 +95,8 @@ export class LiveStore {
       case "aiJob":
       case "aiFindings":
       case "aiEngines":
+      case "clusterCheck":
+      case "bulkProgress":
         break;
     }
   }
@@ -153,6 +157,8 @@ const EVENT_TYPES: ReadonlyArray<ServerEvent["type"]> = [
   "aiFindings",
   "aiChatDelta",
   "aiEngines",
+  "clusterCheck",
+  "bulkProgress",
 ];
 
 function parse(raw: MessageEvent, fallbackType: string): ServerEvent | null {
@@ -182,6 +188,20 @@ export function useServerEvents(path = "/api/events") {
       store.apply(ev);
       if (ev.type === "inboxChanged" || ev.type === "syncDone") {
         void qcRef.current.invalidateQueries({ queryKey: queryKeys.inbox });
+      }
+      if (ev.type === "syncDone") {
+        // Clusters are recomputed after each sync.
+        void qcRef.current.invalidateQueries({ queryKey: clusterKeys.list });
+      }
+      if (ev.type === "clusterCheck") {
+        void qcRef.current.invalidateQueries({ queryKey: clusterKeys.list });
+        void qcRef.current.invalidateQueries({ queryKey: clusterKeys.detail(ev.clusterId) });
+      }
+      if (ev.type === "bulkProgress") {
+        void qcRef.current.invalidateQueries({ queryKey: bulkKeys.runs });
+        void qcRef.current.invalidateQueries({ queryKey: bulkKeys.run(ev.runId) });
+        void qcRef.current.invalidateQueries({ queryKey: ["audit"] });
+        if (ev.state !== "running") void qcRef.current.invalidateQueries({ queryKey: queryKeys.inbox });
       }
       if (ev.type === "prChanged") {
         void qcRef.current.invalidateQueries({ queryKey: queryKeys.pr(ev.key) });
