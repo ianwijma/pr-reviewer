@@ -171,6 +171,12 @@ async fn load_live(st: &AppState) -> ApiResult<Live> {
     })
 }
 
+/// The open PRs of the inbox after local state (Done / Snoozed sections, risk), by `pr_key`;
+/// the bulk preview reads title, CI, risk and notes from them.
+pub(crate) async fn open_prs(st: &AppState) -> ApiResult<HashMap<String, PrSummary>> {
+    Ok(load_live(st).await?.prs)
+}
+
 /// Viewed files of a PR at its head. `fetch` asks the forge when the file list is not cached;
 /// without it only the cache is read.
 async fn viewed_of(st: &AppState, pr: &PrSummary, fetch: bool) -> Option<ViewedProgress> {

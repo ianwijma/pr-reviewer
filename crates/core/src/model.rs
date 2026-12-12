@@ -486,6 +486,19 @@ pub enum ServerEvent {
         done: u32,
         total: u32,
     },
+    /// Progress of a bulk run (M7): one event per processed item, and one without `prKey` when
+    /// the run ends. `done` of `total` items are processed; refetch the run for the details.
+    BulkProgress {
+        #[serde(rename = "runId")]
+        #[ts(rename = "runId", type = "number")]
+        run_id: i64,
+        #[serde(rename = "prKey", default, skip_serializing_if = "Option::is_none")]
+        #[ts(rename = "prKey", optional)]
+        pr_key: Option<String>,
+        done: u32,
+        total: u32,
+        state: crate::bulk::BulkRunState,
+    },
 }
 
 /// Alias used by the sync layer.

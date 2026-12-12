@@ -5,11 +5,13 @@ pub mod ai;
 pub mod api;
 pub mod assets;
 pub mod audit;
+pub mod bulk;
 pub mod clusters;
 pub mod factory;
 mod hunks;
 pub mod inbox;
 pub mod metrics;
+pub mod pacer;
 pub mod people;
 pub mod review;
 pub mod security;
@@ -121,6 +123,7 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(people::routes())
         .merge(audit::routes())
         .merge(clusters::routes())
+        .merge(bulk::routes())
         .merge(metrics::routes())
         .merge(ai::routes::routes())
         .merge(ai::status::routes())
@@ -202,6 +205,15 @@ pub async fn serve(
     // Queued and running AI jobs of the last run become cancelled (decision 124).
     if let Err(e) = ai.start().await {
         tracing::warn!("ai restart sweep failed: {e}");
+    }
+    // Bulk runs of the last run stop here: `running` becomes `interrupted` and a step that was
+    // `posting` becomes `unknown` (spec 4.2). Nothing runs by itself; the user checks and retries.
+    match cfg.db.interrupt_bulk_runs(jiff::Timestamp::now()).await {
+        Ok(n) if n.runs > 0 => {
+            tracing::info!(runs = n.runs, steps = n.steps, "interrupted bulk runs");
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!("bulk restart sweep failed: {e}"),
     }
     // Chat context dirs idle for 7 days are deleted, now and hourly (decision 122).
     let chat_sweeper = ai::chat::spawn_sweeper(cfg.db.clone(), ai.runs_root().to_path_buf());
