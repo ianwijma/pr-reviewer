@@ -171,12 +171,12 @@ async fn inbox_maps_sections_my_state_and_fields() {
     assert_eq!(p12.sections, vec![Section::ReviewRequested]);
     assert!(!p12.author.is_bot);
 
-    // External contributor (decision 203), from `authorAssociation` in the fixtures.
+    // External contributor (decision 203), from `authorAssociation` in the fixtures. p5 is a bot: never external (decision 207).
     let external: Vec<bool> = [p1, p2, p3, p4, p5, p12]
         .iter()
         .map(|p| p.external_contributor)
         .collect();
-    assert_eq!(external, [false, false, false, true, true, true]);
+    assert_eq!(external, [false, false, false, true, false, true]);
 
     let b = page.budget.expect("budget from rateLimit");
     assert!(b.remaining <= 4990);
