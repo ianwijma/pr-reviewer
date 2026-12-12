@@ -1,6 +1,8 @@
 import { usePrAiStatus } from "../../api/ai";
 import { ENGINE_LABEL } from "../../api/aiChoice";
 import { modeTooltip, useCheckoutStatus } from "../../api/checkout";
+import { AuthorChip } from "../../chips/AuthorChip";
+import { authorChips } from "../../chips/authorChips";
 import type { PrDetail } from "../../generated/PrDetail";
 import { aiRunText } from "../ai/jobFormat";
 import { relativeAgo } from "../../shell/time";
@@ -112,11 +114,9 @@ export function Header({ detail, prKey, tab, onTab, cluster, now, viewed, update
           <span className="mono" data-prr="review.header.branches.base">{detail.baseRef}</span>
         </span>
         <span data-prr="review.header.author">{s.author.login} · {relativeAgo(Date.parse(s.createdAt), now)}</span>
-        {s.externalContributor && (
-          <span className="chip outline" data-ui="chip" data-tone="outline" title="Author is not a member of this repo" data-prr="review.header.external">
-            External contributor
-          </span>
-        )}
+        {authorChips(s).map((kind) => (
+          <AuthorChip key={kind} kind={kind} variant="full" prr={`review.header.author.${kind}`} />
+        ))}
         <span data-prr="review.header.stats">
           <Stat add={s.additions} del={s.deletions} prr="review.header.stats" /> · {detail.changedFiles} files
         </span>

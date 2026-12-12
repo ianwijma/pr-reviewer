@@ -4,6 +4,8 @@ import type { MyState } from "../../generated/MyState";
 import type { PrAiStatus } from "../../generated/PrAiStatus";
 import type { PrSummary } from "../../generated/PrSummary";
 import type { ReviewDecision } from "../../generated/ReviewDecision";
+import { AuthorChip } from "../../chips/AuthorChip";
+import { authorChips } from "../../chips/authorChips";
 import { RowTags } from "../../tags/TagChips";
 import { aiRunText } from "../ai/jobFormat";
 import { ForgeLogo } from "./ForgeLogo";
@@ -143,24 +145,11 @@ export function Row({
         {review && <span className={`chip ${REVIEW_TONE[pr.reviewDecision].cls}`} data-ui="chip" data-tone={REVIEW_TONE[pr.reviewDecision].tone} data-prr="inbox.list.row.title.review">{review}</span>}
       </div>
       <div className="who" data-prr="inbox.list.row.author">
-        {bot ? (
-          <span className="avatar bot" data-ui="avatar" data-kind="bot" title="Bot" aria-label="bot" data-prr="inbox.list.row.author.avatar">⚙</span>
-        ) : (
-          <span className="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">{initials(pr.author.login)}</span>
-        )}
-        <span className="nm" data-prr="inbox.list.row.author.name">{pr.author.login}</span>
-        {pr.externalContributor && (
-          <span
-            className="chip outline external"
-            data-ui="chip"
-            data-tone="outline"
-            title="External contributor"
-            aria-label="External contributor"
-            data-prr="inbox.list.row.author.external"
-          >
-            ext
-          </span>
-        )}
+        <span className={bot ? "avatar bot" : "avatar"} data-ui="avatar" data-kind={bot ? "bot" : undefined} data-prr="inbox.list.row.author.avatar">{initials(pr.author.login)}</span>
+        <span className="nm" title={pr.author.login} data-prr="inbox.list.row.author.name">{bot ? pr.author.login.replace(/\[bot\]$/, "") : pr.author.login}</span>
+        {authorChips(pr).map((kind) => (
+          <AuthorChip key={kind} kind={kind} variant="icon" prr={`inbox.list.row.author.${kind}`} />
+        ))}
       </div>
       <div className="sz" title={`${pr.filesCount} files`} data-prr="inbox.list.row.size">
         <span className="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+{pr.additions}</span>{" "}

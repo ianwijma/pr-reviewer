@@ -18,6 +18,6 @@ Status: built on `t3/m10-release-hardening`, not merged.
 | `crates/cli/src/update.rs` | `src/update.rs` (start-up check with 6 h cache, pre-release rule, tar entry checks, `--version` sanity run, write next to binary then rename, unwritable-dir hint) |
 
 ## Open questions (not decided)
-1. External contributor chip on bots: GitHub bots (Dependabot, Renovate) report `NONE`/`CONTRIBUTOR` and get the chip. Suggested: skip authors of type `Bot`.
-2. Inbox chip label: the Author column is 88 px, so the chip reads `ext` with the full text in the tooltip. Suggested: keep `ext`.
+1. (Answered, decision 207) Bots never get the External contributor chip: `is_external` in `crates/github/src/mapping.rs` skips bots, and `authorChips` in `web/src/chips/authorChips.ts` guards the UI (Bitbucket, where `isBot` is never set, is covered by the UI guard only when the flag is set).
+2. (Answered, decision 208) Author chips are icons on the inbox row (`web/src/chips/AuthorChip.tsx`, Radix Tooltip `@radix-ui/react-tooltip`, hover and keyboard focus), icon plus text in the review header. Chips: Bot, External contributor, AI-assisted (detected). The AI chip is detected from a known AI agent login only (`isAiAuthor`); detection from the PR description (a "Generated with" line, an AI `Co-Authored-By` trailer) is deferred: the inbox query does not fetch `body`, so it needs a new GraphQL field, a cached column and a PrSummary field (schema change). Author column 88 to 128 px; `[bot]` is dropped from the shown name, the Bot chip says it.
 3. Bitbucket avatars: the CSP allows only GitHub's avatar host, so Bitbucket avatars do not load (pre-existing). Allowing Atlassian's avatar CDN adds a network destination outside plan 4.9. Suggested: allow the Atlassian CDN, not Gravatar.

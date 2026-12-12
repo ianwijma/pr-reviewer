@@ -208,8 +208,31 @@ describe("sidebar and sections", () => {
     const chips = document.querySelectorAll('[data-prr="inbox.list.row.author.external"]');
     expect(chips).toHaveLength(1);
     expect(chips[0]).toHaveAttribute("aria-label", "External contributor");
+    expect(chips[0]).toHaveTextContent("");
     expect(chips[0]?.closest('[data-prr="inbox.list.row"]')).toHaveAttribute("data-key", makePr(1).prKey);
     expectAllHooked(utils.utils.container);
+  });
+
+  it("a bot gets the Bot icon chip and never the external chip; a known AI agent also gets the AI chip", async () => {
+    const bot = { login: "dependabot[bot]", isBot: true, avatarUrl: null };
+    const ai = { login: "copilot-swe-agent[bot]", isBot: true, avatarUrl: null };
+    const utils = renderInbox({ prs: [makePr(1, { author: bot, externalContributor: true }), makePr(2, { author: ai })] });
+    await screen.findByText("PR number 1");
+    const row = (n: number) => document.querySelector(`[data-key="${makePr(n).prKey}"]`)!;
+    expect(row(1).querySelector('[data-prr="inbox.list.row.author.bot"]')).toHaveAttribute("aria-label", "Bot");
+    expect(row(1).querySelector('[data-prr="inbox.list.row.author.external"]')).toBeNull();
+    expect(row(2).querySelector('[data-prr="inbox.list.row.author.ai"]')).toHaveAttribute("aria-label", "AI-assisted (detected)");
+    expectAllHooked(utils.utils.container);
+  });
+
+  it("an icon chip is focusable and its name shows in a tooltip on keyboard focus", async () => {
+    renderInbox({ prs: [makePr(1, { externalContributor: true })] });
+    await screen.findByText("PR number 1");
+    const chip = document.querySelector<HTMLElement>('[data-prr="inbox.list.row.author.external"]')!;
+    expect(chip.tabIndex).toBe(0);
+    chip.focus();
+    const tip = await screen.findByRole("tooltip");
+    expect(tip).toHaveTextContent("External contributor");
   });
 
   it("clicking a repo filters the list", async () => {

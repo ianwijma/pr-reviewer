@@ -120,12 +120,17 @@ pub(crate) fn node_pr_key(node: &PrNode, host: &str) -> String {
 
 /// External contributor (decision 203): `authorAssociation` of a first-time or outside author
 /// (FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, CONTRIBUTOR, NONE) or a PR from a fork.
+/// A bot is never external (decision 207): it gets the Bot chip instead.
 fn is_external(node: &PrNode) -> bool {
-    node.is_cross_repository == Some(true)
+    let bot = node
+        .author
+        .as_ref()
+        .is_some_and(|a| is_bot(a.typename.as_deref(), &a.login));
+    !bot && (node.is_cross_repository == Some(true)
         || matches!(
             node.author_association.as_deref(),
             Some("FIRST_TIME_CONTRIBUTOR" | "FIRST_TIMER" | "CONTRIBUTOR" | "NONE")
-        )
+        ))
 }
 
 /// Pure mapping of one node. `sections` must not yet hold `ChangesSinceReview`.
@@ -377,6 +382,10 @@ mod tests {
         ));
         // Neither field sent (old cache, detail query without them): not flagged.
         assert!(!ext(json!({})));
+        // A bot is never external, whatever its association (decision 207).
+        let bot = json!({"login": "dependabot[bot]", "__typename": "Bot", "avatarUrl": null});
+        assert!(!ext(json!({"authorAssociation": "NONE", "author": bot})));
+        assert!(!ext(json!({"isCrossRepository": true, "author": bot})));
     }
 
     #[test]

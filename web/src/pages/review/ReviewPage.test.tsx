@@ -314,16 +314,24 @@ describe("external contributor chip (decision 203)", () => {
   it("shows next to the author when the PR is from an outside author", async () => {
     renderReview({ detail: { summary: { ...PR, externalContributor: true } } });
     await loaded();
-    const chip = document.querySelector('[data-prr="review.header.external"]');
+    const chip = document.querySelector('[data-prr="review.header.author.external"]');
     expect(chip).toHaveTextContent("External contributor");
     expect(chip).toHaveAttribute("data-ui", "chip");
+    expect(chip?.querySelector('[data-prr="review.header.author.external.icon"]')).not.toBeNull();
     expect(chip?.previousElementSibling).toHaveAttribute("data-prr", "review.header.author");
   });
 
   it("is not there for a member PR", async () => {
     renderReview();
     await loaded();
-    expect(document.querySelector('[data-prr="review.header.external"]')).toBeNull();
+    expect(document.querySelector('[data-prr="review.header.author.external"]')).toBeNull();
+  });
+
+  it("a bot gets the Bot chip with icon and text, never the external chip (decision 207)", async () => {
+    renderReview({ detail: { summary: { ...PR, author: { ...PR.author, login: "dependabot[bot]", isBot: true }, externalContributor: true } } });
+    await loaded();
+    expect(document.querySelector('[data-prr="review.header.author.bot"]')).toHaveTextContent("Bot");
+    expect(document.querySelector('[data-prr="review.header.author.external"]')).toBeNull();
   });
 });
 

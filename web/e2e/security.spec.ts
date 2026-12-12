@@ -140,6 +140,9 @@ test("the external contributor chip shows next to the author on inbox rows of ou
   // #4 is FIRST_TIME_CONTRIBUTOR, #1 is OWNER, #2 is MEMBER.
   await expect(row("Big lines")).toBeVisible();
   await expect(row("Big lines").locator(chip)).toBeVisible();
+  await expect(row("Big lines").locator(chip)).toHaveAttribute("aria-label", "External contributor");
+  await row("Big lines").locator(chip).hover();
+  await expect(page.locator('[data-prr="inbox.list.row.author.external.tooltip"]')).toBeVisible();
   await expect(row("Small change").locator(chip)).toHaveCount(0);
   await expect(row("Threads: inline").locator(chip)).toHaveCount(0);
   expect(w.foreignRequests).toEqual([]);
