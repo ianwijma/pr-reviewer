@@ -271,7 +271,86 @@ pub struct ClusterMember {
     pub removed: bool,
 }
 
-/// The cluster screen. The server adds live member data to `members` on top of the stored part.
+/// Viewed files of a PR at its current head (GitHub native viewed, Bitbucket `file_viewed`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ViewedProgress {
+    pub viewed: u32,
+    pub total: u32,
+}
+
+/// Where a member stands in the sample (spec 6.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SampleState {
+    /// Picked and every file viewed.
+    Viewed,
+    /// Picked, not viewed yet.
+    ToOpen,
+    NotPicked,
+}
+
+/// One member of a cluster with its live data (inbox cache, local state, viewed).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ClusterMemberView {
+    pub pr_key: String,
+    pub forge: String,
+    pub repo: String,
+    pub number: u32,
+    pub title: String,
+    pub author: String,
+    pub url: String,
+    pub head_sha: String,
+    pub ci: CiState,
+    #[ts(optional)]
+    pub risk: Option<RiskTier>,
+    /// Touches a sensitive path, lockfiles included (forced pick).
+    pub sensitive: bool,
+    pub draft: bool,
+    pub mine: bool,
+    pub done: bool,
+    pub snoozed: bool,
+    pub is_representative: bool,
+    /// Result of the equivalence check at the current heads; `None` = not checked or stale.
+    #[ts(optional)]
+    pub equivalence: Option<Equivalence>,
+    #[ts(optional)]
+    pub reason: Option<String>,
+    /// A result exists but a head moved since.
+    pub stale: bool,
+    pub sampled: bool,
+    pub sample: SampleState,
+    /// Known for the representative and the picked members only.
+    #[ts(optional)]
+    pub viewed: Option<ViewedProgress>,
+    /// The other clusters this PR is in.
+    pub other_clusters: Vec<ClusterBadge>,
+    /// Would pass the approve checks in this cluster.
+    pub eligible: bool,
+    #[ts(optional)]
+    pub exclude: Option<ExcludeReason>,
+    /// E.g. the sensitive glob.
+    #[ts(optional)]
+    pub exclude_detail: Option<String>,
+}
+
+/// One cluster-wide safety check of the screen (spec 7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SafetyCheck {
+    /// `equivalence`, `representative`, `sample`, `ci`, `sensitive`.
+    pub id: String,
+    pub ok: bool,
+    #[ts(optional)]
+    pub detail: Option<String>,
+}
+
+/// The cluster screen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -279,14 +358,23 @@ pub struct ClusterDetail {
     pub summary: ClusterSummary,
     #[ts(optional)]
     pub representative: Option<String>,
+    /// Viewed progress of the representative.
+    #[ts(optional)]
+    pub representative_progress: Option<ViewedProgress>,
     #[ts(optional)]
     pub sample_size: Option<u32>,
     pub suggested_sample: u32,
+    /// Members the sample vouches for (`Same`, not mine, not draft, not the representative).
+    pub sample_pool: u32,
+    /// Pool members picked because they touch a sensitive path.
+    pub sample_forced: u32,
+    pub sample_done: bool,
     #[ts(optional)]
     pub bump: Option<BumpInfo>,
     #[ts(type = "number", optional)]
     pub summary_run_id: Option<i64>,
-    pub members: Vec<ClusterMember>,
+    pub safety: Vec<SafetyCheck>,
+    pub members: Vec<ClusterMemberView>,
 }
 
 // ---- storage types ----

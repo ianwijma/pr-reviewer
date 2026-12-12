@@ -15,7 +15,8 @@ use ts_rs::TS;
 pub use crate::bulk::{
     BulkAction, BulkExcluded, BulkItem, BulkItemState, BulkPosting, BulkPreview, BulkRun,
     BulkRunState, BulkStep, BulkStepKind, BulkStepState, BulkTarget, ClusterBadge, ClusterDetail,
-    ClusterMember, ClusterStatus, ClusterSummary,
+    ClusterMember, ClusterMemberView, ClusterStatus, ClusterSummary, SafetyCheck, SampleState,
+    ViewedProgress,
 };
 pub use crate::cluster::{BumpInfo, ClusterKind, ExcludeReason, JumpClass};
 pub use crate::equivalence::Equivalence;
@@ -262,6 +263,11 @@ pub struct PrSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reviewed_read_for: Option<String>,
+    /// The clusters of look-alike PRs this one is in (M7), filled on every inbox read, never
+    /// stored. Ordered by kind precedence, then size.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<crate::bulk::ClusterBadge>>", optional)]
+    pub clusters: Vec<crate::bulk::ClusterBadge>,
 }
 
 // ---- Accounts, tokens, repos ----
@@ -471,6 +477,15 @@ pub enum ServerEvent {
     },
     /// Engine state changed (detect, pause, running counts); refetch `/api/ai/engines`.
     AiEngines,
+    /// Progress of an equivalence check of a cluster (M7): `done` of `total` members compared.
+    /// `done == total` ends the check; refetch the cluster.
+    ClusterCheck {
+        #[serde(rename = "clusterId")]
+        #[ts(rename = "clusterId", type = "number")]
+        cluster_id: i64,
+        done: u32,
+        total: u32,
+    },
 }
 
 /// Alias used by the sync layer.
@@ -713,6 +728,7 @@ mod tests {
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,
+            clusters: vec![],
         }
     }
 
