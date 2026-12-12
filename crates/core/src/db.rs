@@ -35,6 +35,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/V6__verify_note.sql")),
         M::up(include_str!("../migrations/V7__watched_people.sql")),
         M::up(include_str!("../migrations/V8__bulk.sql")),
+        M::up(include_str!("../migrations/V9__checkout.sql")),
     ])
 }
 
@@ -77,6 +78,8 @@ pub struct WatchedRepo {
     pub enabled: bool,
     pub sync_cursor: Option<String>,
     pub last_activity: Option<Timestamp>,
+    /// Local clone used by checkout mode.
+    pub checkout_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,6 +164,7 @@ fn watched_row(r: &Row<'_>) -> rusqlite::Result<WatchedRepo> {
         enabled: r.get(4)?,
         sync_cursor: r.get(5)?,
         last_activity: ts_col_opt(r, 6)?,
+        checkout_path: r.get(7)?,
     })
 }
 
@@ -383,10 +387,22 @@ impl Db {
     pub async fn list_watched_repos(&self, account_id: i64) -> DbResult<Vec<WatchedRepo>> {
         self.read(move |c| {
             let mut st = c.prepare(
-                "SELECT id, account_id, owner, repo, enabled, sync_cursor, last_activity \
+                "SELECT id, account_id, owner, repo, enabled, sync_cursor, last_activity, checkout_path \
                  FROM watched_repo WHERE account_id = ?1 ORDER BY owner, repo",
             )?;
             st.query_map([account_id], watched_row)?.collect()
+        })
+        .await
+    }
+
+    /// Sets or clears the local clone of a watched repo. False when the repo is unknown.
+    pub async fn set_checkout_path(&self, repo_id: i64, path: Option<&str>) -> DbResult<bool> {
+        let path = path.map(str::to_string);
+        self.write(move |c| {
+            Ok(c.execute(
+                "UPDATE watched_repo SET checkout_path = ?2 WHERE id = ?1",
+                params![repo_id, path],
+            )? > 0)
         })
         .await
     }
@@ -697,7 +713,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
         assert_eq!(mode, "wal");
         assert_eq!(fk, 1);
         assert_eq!(
@@ -788,6 +804,26 @@ mod tests {
         assert_eq!(names, [("a", "y", false), ("b", "z", true)]);
         // kept row keeps its id
         assert_eq!(second[0].id, first[1].id);
+
+        // checkout path survives a replace
+        assert!(
+            db.set_checkout_path(second[0].id, Some("/home/me/y"))
+                .await
+                .unwrap()
+        );
+        db.replace_watched_repos(id, vec![repo("a", "y", true), repo("b", "z", true)])
+            .await
+            .unwrap();
+        let third = db.list_watched_repos(id).await.unwrap();
+        assert_eq!(third[0].checkout_path.as_deref(), Some("/home/me/y"));
+        assert!(third[1].checkout_path.is_none());
+        assert!(db.set_checkout_path(third[0].id, None).await.unwrap());
+        assert!(!db.set_checkout_path(9999, None).await.unwrap());
+        assert!(
+            db.list_watched_repos(id).await.unwrap()[0]
+                .checkout_path
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -836,7 +872,7 @@ mod tests {
         );
         db.replace_pr_cache(a, vec![]).await.unwrap();
         assert!(db.list_pr_cache(a).await.unwrap().is_empty());
-        assert_eq!(db.schema_version().await.unwrap(), 8);
+        assert_eq!(db.schema_version().await.unwrap(), 9);
     }
 
     #[tokio::test]

@@ -21,6 +21,7 @@ const KEY_MODES: &str = "theme_modes";
 const KEY_INBOX_SORT: &str = "inbox_sort";
 const KEY_AI: &str = "ai";
 const KEY_RISK: &str = "risk";
+const KEY_CHECKOUT: &str = "checkout";
 
 /// Light/dark choice per theme (decision 78).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -156,6 +157,26 @@ impl RiskSettings {
     }
 }
 
+/// Checkout mode settings (M8 spec section 2), stored as one JSON value under the `checkout` key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct CheckoutSettings {
+    /// Off means every run is API-only.
+    pub enabled: bool,
+    /// Worktrees unused for this many days are removed.
+    pub cleanup_days: u32,
+}
+
+impl Default for CheckoutSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            cleanup_days: 7,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     pub theme: String,
@@ -169,6 +190,7 @@ pub struct Settings {
     pub file_order: FileOrder,
     pub ai: AiSettings,
     pub risk: RiskSettings,
+    pub checkout: CheckoutSettings,
 }
 
 impl Default for Settings {
@@ -184,6 +206,7 @@ impl Default for Settings {
             file_order: FileOrder::default(),
             ai: AiSettings::default(),
             risk: RiskSettings::default(),
+            checkout: CheckoutSettings::default(),
         }
     }
 }
@@ -207,6 +230,7 @@ impl Settings {
             file_order: get_or(db, KEY_FILE_ORDER, d.file_order).await?,
             ai: get_or(db, KEY_AI, d.ai).await?,
             risk: get_or(db, KEY_RISK, d.risk).await?,
+            checkout: get_or(db, KEY_CHECKOUT, d.checkout).await?,
         })
     }
 
@@ -246,6 +270,11 @@ impl Settings {
 
     pub async fn set_ai(db: &Db, ai: &AiSettings) -> DbResult<()> {
         db.set_setting(KEY_AI, &serde_json::to_value(ai)?).await
+    }
+
+    pub async fn set_checkout(db: &Db, checkout: &CheckoutSettings) -> DbResult<()> {
+        db.set_setting(KEY_CHECKOUT, &serde_json::to_value(checkout)?)
+            .await
     }
 
     /// Persist the risk settings; empty per-repo edits are dropped (only edits are stored).
@@ -410,6 +439,26 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(Settings::load(&db).await.unwrap().ai, AiSettings::default());
+    }
+
+    #[tokio::test]
+    async fn checkout_defaults_and_round_trip() {
+        let db = Db::open_in_memory().await.unwrap();
+        let c = Settings::load(&db).await.unwrap().checkout;
+        assert!(c.enabled);
+        assert_eq!(c.cleanup_days, 7);
+        let set = CheckoutSettings {
+            enabled: false,
+            cleanup_days: 14,
+        };
+        Settings::set_checkout(&db, &set).await.unwrap();
+        assert_eq!(Settings::load(&db).await.unwrap().checkout, set);
+        db.set_setting("checkout", &serde_json::json!({ "cleanupDays": 3 }))
+            .await
+            .unwrap();
+        let p = Settings::load(&db).await.unwrap().checkout;
+        assert!(p.enabled);
+        assert_eq!(p.cleanup_days, 3);
     }
 
     #[tokio::test]

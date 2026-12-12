@@ -578,6 +578,10 @@ pub struct Settings {
     /// Default sensitive path globs, read-only: set by the server on GET, ignored on PUT (decision 142).
     #[serde(default)]
     pub risk_defaults: Option<Vec<String>>,
+    /// Checkout mode settings (M8). A PUT without it leaves them alone.
+    #[serde(default)]
+    #[ts(as = "crate::settings::CheckoutSettings")]
+    pub checkout: Option<crate::settings::CheckoutSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -669,6 +673,9 @@ pub struct WatchedRepoView {
     pub owner: String,
     pub name: String,
     pub enabled: bool,
+    /// Local clone used by checkout mode.
+    #[ts(optional)]
+    pub checkout_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

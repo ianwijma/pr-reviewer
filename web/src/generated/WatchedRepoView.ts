@@ -4,4 +4,8 @@ import type { Forge } from "./Forge";
 /**
  * One watched repo as returned by `GET /api/watched-repos`.
  */
-export type WatchedRepoView = { forge: Forge, owner: string, name: string, enabled: boolean, };
+export type WatchedRepoView = { forge: Forge, owner: string, name: string, enabled: boolean, 
+/**
+ * Local clone used by checkout mode.
+ */
+checkoutPath?: string, };

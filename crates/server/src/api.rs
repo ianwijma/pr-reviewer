@@ -442,6 +442,7 @@ async fn get_watched(
                 owner: w.owner,
                 name: w.repo,
                 enabled: w.enabled,
+                checkout_path: w.checkout_path,
             });
         }
     }

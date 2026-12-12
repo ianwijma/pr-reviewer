@@ -41,6 +41,16 @@ pub enum RunKind {
     ClusterSummary,
 }
 
+/// What a run reads: only the API data, or also a worktree of the PR head (M8).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum RunMode {
+    #[default]
+    Api,
+    Checkout,
+}
+
 /// Verify pass verdict on one finding. Stored in `ai_finding.verified`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -232,6 +242,7 @@ pub struct AiRun {
     pub error: Option<String>,
     #[ts(optional)]
     pub context_files: Option<Vec<ContextFile>>,
+    pub mode: RunMode,
 }
 
 /// A run without its summary and context file list: what the `AiJob` SSE event
@@ -267,6 +278,7 @@ pub struct AiJobSummary {
     pub error_kind: Option<ErrorKind>,
     #[ts(optional)]
     pub error: Option<String>,
+    pub mode: RunMode,
 }
 
 impl From<&AiRun> for AiJobSummary {
@@ -289,6 +301,7 @@ impl From<&AiRun> for AiJobSummary {
             usage: r.usage.clone(),
             error_kind: r.error_kind,
             error: r.error.clone(),
+            mode: r.mode,
         }
     }
 }
@@ -380,7 +393,7 @@ impl StoredSummary {
 const RUN_COLS: &str = "id, pr_key, head_sha, engine, model, kind, priority, state, \
      chat_session_id, retry_of, handed_over_from, queued_at, started_at, finished_at, \
      input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, \
-     session_id, summary, error_kind, error, context_files";
+     session_id, summary, error_kind, error, context_files, mode";
 
 fn ts_opt(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<Timestamp>> {
     let s: Option<String> = row.get(idx)?;
@@ -440,6 +453,7 @@ fn run_row(r: &Row<'_>) -> rusqlite::Result<AiRun> {
         error_kind: enum_opt(r, 21)?,
         error: r.get(22)?,
         context_files,
+        mode: enum_col(r, 24)?,
     })
 }
 
@@ -911,6 +925,18 @@ impl Db {
                 "UPDATE ai_run SET state = 'running', started_at = ?2 \
                  WHERE id = ?1 AND state = 'queued'",
                 params![id, now.to_string()],
+            )
+            .map(|n| n > 0)
+        })
+        .await
+    }
+
+    /// Record whether the run reads a worktree (`checkout`) or only the API data (`api`).
+    pub async fn update_run_mode(&self, id: i64, mode: RunMode) -> DbResult<bool> {
+        self.write(move |c| {
+            c.execute(
+                "UPDATE ai_run SET mode = ?2 WHERE id = ?1",
+                params![id, enum_text(&mode)],
             )
             .map(|n| n > 0)
         })
@@ -1532,7 +1558,7 @@ mod tests {
             .unwrap();
         }
         let db = Db::open(&path).await.unwrap();
-        assert_eq!(db.schema_version().await.unwrap(), 8);
+        assert_eq!(db.schema_version().await.unwrap(), 9);
         assert_eq!(
             db.get_setting("theme").await.unwrap(),
             Some(serde_json::json!("github"))
@@ -1542,6 +1568,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(run.state, RunState::Queued);
+    }
+
+    #[tokio::test]
+    async fn run_mode_defaults_to_api_and_updates() {
+        let db = Db::open_in_memory().await.unwrap();
+        let run = db
+            .insert_run(new_run("gh:o/r#1", "h1", RunKind::Review))
+            .await
+            .unwrap();
+        assert_eq!(run.mode, RunMode::Api);
+        assert!(db.update_run_mode(run.id, RunMode::Checkout).await.unwrap());
+        let got = db.get_run(run.id).await.unwrap().unwrap();
+        assert_eq!(got.mode, RunMode::Checkout);
+        assert_eq!(AiJobSummary::from(&got).mode, RunMode::Checkout);
+        assert!(!db.update_run_mode(9999, RunMode::Api).await.unwrap());
     }
 
     #[tokio::test]
