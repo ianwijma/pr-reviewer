@@ -191,3 +191,11 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 185 | M7: a PR that touches a lockfile is still forced into the sample. Decision 171 only lifts the bulk hold, not the forced sampling (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
 | 186 | M7 AI pattern summary: one run per cluster, on the representative (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
 | 187 | M8 Start AI dialog: when the selected PRs are a mix of checkout and API-only, show one line, "Checkout for N of M" (Ian, 2026-12-12). | `docs/specs/m8-checkout.md` |
+| 188 | M9: "time in review" is focused time only: the sum of the time the PR was visible and focused in prr, for PRs I gave a verdict on. Waiting time does not count. The scatter's speed axis uses the same number (Ian, 2026-12-12). | `docs/specs/m9-metrics.md`, code (M9) |
+| 189 | M9: "time to first action" runs from the moment the PR was first seen in my prr inbox to my first posted comment or verdict (Ian, 2026-12-12). Lead's reading, not stated by Ian: a PR first seen before M9 has no inbox time and starts at my first open. | `docs/specs/m9-metrics.md`, code (M9) |
+| 190 | M9: "PRs reviewed" counts PRs with at least one verdict from me in the period, bulk approvals included. PRs I never opened stay out of the time metrics and the scatter (Ian, 2026-12-12). | `docs/specs/m9-metrics.md`, code (M9) |
+| 191 | M9: follow-up detection for PRs I approved, within 14 days of the merge, same repo. Revert: title starts with "Revert" and names the original. Fix-up: links the original (`#N` or URL) and has "fix" in the title (Ian, 2026-12-12). | `docs/specs/m9-metrics.md`, code (M9) |
+| 192 | M9 storage: migration V10 adds a `detail` column to `metric_event` and the tables `metric_pr` and `metric_followup` (Ian, 2026-12-12). | `docs/specs/m9-metrics.md`, code (M9) |
+| 193 | M9: when over 70 % of the findings on an AI precision row are dismissed, the row shows a note in the warning colour (risk 14) (Ian, 2026-12-12). | `docs/specs/m9-metrics.md`, code (M9) |
+| 194 | M9: "comments per 100 lines" shows in the "Median depth" tile subtext and in the scatter tooltip (Ian, 2026-12-12). | `docs/specs/m9-metrics.md`, code (M9) |
+| 195 | M9: the Export menu (decision 62) is not built in M9 and the button is left out until it works (Ian, 2026-12-12). | `docs/specs/m9-metrics.md`, code (M9) |
