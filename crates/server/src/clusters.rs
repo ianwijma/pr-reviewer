@@ -257,8 +257,15 @@ async fn evaluate(st: &AppState, live: &Live, row: ClusterRow, fetch: bool) -> A
             continue;
         };
         let is_rep = rep.as_deref() == Some(m.pr_key.as_str());
-        let known = live.paths.get(&m.pr_key);
-        let sensitive = known.is_some_and(|p| forced_by_sensitive(p, &live.sensitive_globs(pr)));
+        // Paths the review cache dropped (more than 32 members, a restart) are fetched again;
+        // unknown paths stay unknown and keep the sample open (decision 185).
+        let known = match live.paths.get(&m.pr_key) {
+            Some(p) => Some(p.clone()),
+            None => learned_paths(st, pr, fetch).await,
+        };
+        let sensitive = known
+            .as_deref()
+            .is_some_and(|p| forced_by_sensitive(p, &live.sensitive_globs(pr)));
         // A sensitive member has to be viewed whether or not it is stored as picked.
         let viewed = if is_rep || m.sampled || sensitive {
             viewed_of(st, pr, fetch).await
@@ -540,8 +547,11 @@ fn safety_checks(live: &Live, ev: &Eval) -> Vec<SafetyCheck> {
     let pool = sample_pool(&ev.cands);
     let picked = pool.iter().filter(|c| c.sampled).count();
     let picked_viewed = pool.iter().filter(|c| c.sampled && c.viewed).count();
+    let paths_unknown = pool.iter().filter(|c| !c.paths_known).count();
     let sample_detail = if ev.row.sample_size.is_none() && !pool.is_empty() {
         "sample size not set".to_owned()
+    } else if paths_unknown > 0 {
+        format!("paths unknown for {paths_unknown} members")
     } else {
         format!("{picked_viewed} of {picked} viewed")
     };
@@ -619,6 +629,36 @@ fn safety_checks(live: &Live, ev: &Eval) -> Vec<SafetyCheck> {
 struct ClusterMem {
     checking: Mutex<HashSet<i64>>,
     changelogs: Mutex<HashMap<(String, String), Option<String>>>,
+    /// Changed paths per PR head, fetched for members the review cache no longer holds.
+    paths: Mutex<HashMap<(String, String), Vec<String>>>,
+}
+
+/// Most path lists kept beside the review cache.
+const PATHS_KEPT: usize = 2048;
+
+/// Paths of a member the live inbox does not know: from this memory, else (with `fetch`) from
+/// the forge. `None` when they cannot be told; callers must not read that as "no sensitive path".
+async fn learned_paths(st: &AppState, pr: &PrSummary, fetch: bool) -> Option<Vec<String>> {
+    let m = mem(st);
+    let ck = (pr.pr_key.clone(), pr.head_sha.clone());
+    if let Some(hit) = m
+        .paths
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&ck)
+    {
+        return Some(hit.clone());
+    }
+    if !fetch {
+        return None;
+    }
+    let got = review::fetch_paths(st, pr).await?;
+    let mut g = m.paths.lock().unwrap_or_else(PoisonError::into_inner);
+    if g.len() >= PATHS_KEPT {
+        g.clear();
+    }
+    g.insert(ck, got.clone());
+    Some(got)
 }
 
 fn mem(st: &AppState) -> Arc<ClusterMem> {

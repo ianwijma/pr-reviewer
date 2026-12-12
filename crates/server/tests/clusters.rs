@@ -668,6 +668,47 @@ async fn check_learns_unknown_paths_and_forces_lockfile_members_into_the_sample(
 }
 
 #[tokio::test]
+async fn lockfile_members_are_forced_into_the_sample_beyond_the_review_cache() {
+    // 40 members: the review cache keeps 32 file lists, so the first ones fall out while the
+    // check runs. Their paths are fetched again; none may count as "no sensitive path".
+    let both = vec![
+        file("package.json", BUMP_PATCH, ViewedState::Unviewed),
+        file("package-lock.json", BUMP_PATCH, ViewedState::Unviewed),
+    ];
+    let nums: Vec<u32> = (1..=40).collect();
+    let mut prs: Vec<PrSummary> = nums.iter().map(|n| pr(*n, BUMP)).collect();
+    for p in &mut prs {
+        p.paths = None;
+    }
+    for p in &mut prs[1..] {
+        p.additions = 3;
+    }
+    let env = start(prs, files_for(&nums, &both)).await;
+    let id = env.cluster_id("bot_bump").await;
+    let (s, d) = env
+        .post(&format!("/api/clusters/{id}/check"), &json!({}))
+        .await;
+    assert_eq!(s, 200, "{d}");
+    let rep = d["representative"].as_str().unwrap().to_owned();
+    for n in &nums {
+        let k = key(*n);
+        if k != rep {
+            assert_eq!(member(&d, &k)["sampled"], true, "member {n}: {d}");
+        }
+    }
+    assert_eq!(d["sampleDone"], false, "{d}");
+    let sample = d["checks"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["id"] == "sample"));
+    if let Some(c) = sample {
+        assert!(
+            !c["detail"].as_str().unwrap_or("").contains("paths unknown"),
+            "{d}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn sample_size_picks_and_repick_keep_the_size() {
     let files = files_for(&[1, 2, 3, 4, 5], &viewed_bump());
     let env = start((1..=5).map(|n| pr(n, BUMP)).collect(), files).await;

@@ -706,6 +706,15 @@ pub(crate) async fn files_of_summary(
     Ok(resp)
 }
 
+/// Changed paths of an inbox PR at its head straight from the forge. The list is not put into
+/// the 32-entry cache, so a big cluster cannot push out the lists other screens still need.
+pub(crate) async fn fetch_paths(st: &AppState, s: &PrSummary) -> Option<Vec<String>> {
+    let cx = context(st, &s.pr_key).await.ok()?;
+    let listed = cx.adapter.list_files(&cx.pr, &s.head_sha).await;
+    note_budget(st, &cx);
+    Some(listed.ok()?.into_iter().map(|f| f.path).collect())
+}
+
 /// The cached file list of a PR at `head_sha`, without a forge call (and without touching
 /// the viewed marks of forges that keep them locally).
 pub(crate) fn cached_files(st: &AppState, key: &str, head_sha: &str) -> Option<FilesResponse> {
