@@ -116,6 +116,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       ...(shots ? { HOME: home } : { PRR_CONFIG_DIR: cfg }),
       PRR_SECRETS: "file",
       PRR_GITHUB_API_URL: github,
+      // The update check asks the fake (404: no release) and never the real GitHub (test-only variable, decision 196).
+      PRR_RELEASES_API_URL: github,
       PRR_BITBUCKET_API_URL: fakeBbUrl,
       ...extra,
     };

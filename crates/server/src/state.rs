@@ -73,4 +73,6 @@ pub struct AppState {
     pub ai: Arc<AiCtx>,
     /// The clone `prr start` ran in (M8 spec 4.7). Offered, never set by itself.
     pub detected_checkout: Option<Arc<crate::checkout::DetectedCheckout>>,
+    /// Update notice: the program's updater and the "Later" choices (decisions 196 to 198).
+    pub update: Arc<crate::update::UpdateCtx>,
 }

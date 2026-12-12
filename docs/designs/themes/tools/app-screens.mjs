@@ -60,6 +60,18 @@ const lodash = async p => {
   await see(p, '[data-prr="bulk.detail.members.table.row"]');
 };
 
+// Update notice (decisions 196 to 198). The offer is answered inside the browser (GET /api/update), so the matrix needs no release
+// server and the other screens stay as they are. The answer is used once (`times: 1`): the page loads it once, and a page that is
+// reused for another screen (the reference page is) must not keep showing the notice.
+const updateNotice = view => async p => {
+  await p.unroute('**/api/update').catch(() => {});
+  await p.route('**/api/update', r => r.request().method() === 'GET' ? r.fulfill({ json: view }) : r.fallback(), { times: 1 });
+  await watchedInbox(p);
+  await see(p, '[data-prr="app.banners.update"]');
+};
+const UPDATE_OFFER = { current: '0.1.0', available: { version: '0.2.0', prerelease: false, notesUrl: 'https://github.com/ianwijma/pr-reviewer/releases/tag/v0.2.0' }, canInstall: true };
+const UPDATE_RESTART = { current: '0.1.0', available: null, canInstall: true, installed: '0.2.0' };
+
 const settings = ['accounts', 'ai', 'repos', 'review', 'appearance', 'keyboard', 'people', 'disclosure', 'data']
   .map(tab => ({ name: `settings-${tab}`, run: route(`/settings/${tab}`, `[data-prr="settings.content"][data-tab="${tab}"]`) }));
 
@@ -110,4 +122,6 @@ export const SCREENS = [
   { name: 'jobs', run: route('/jobs', '[data-prr="ai-jobs.table.row"]') },
   { name: 'metrics', run: route('/metrics', '[data-prr="metrics.toolbar"]') },
   { name: 'audit', run: route('/audit', '[data-prr="audit.header.title"]') },
+  { name: 'update-notice', run: updateNotice(UPDATE_OFFER) },
+  { name: 'update-restart', run: updateNotice(UPDATE_RESTART) },
 ];

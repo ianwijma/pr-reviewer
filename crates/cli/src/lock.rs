@@ -29,6 +29,11 @@ impl Lock {
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:{}/?t={}", self.port, self.token)
     }
+
+    /// Like [`Lock::url`], landing on the review screen of `pr_key` after sign-in (`prr open`).
+    pub fn url_for_pr(&self, pr_key: &str) -> String {
+        format!("{}&next={}", self.url(), crate::open_pr::encode_key(pr_key))
+    }
 }
 
 pub fn lock_path(dir: &Path) -> PathBuf {

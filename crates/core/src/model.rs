@@ -595,6 +595,10 @@ pub struct Settings {
     #[serde(default)]
     #[ts(as = "crate::settings::CheckoutSettings")]
     pub checkout: Option<crate::settings::CheckoutSettings>,
+    /// Update check (decision 196). A PUT without it leaves the switch alone; `skippedVersion` is read-only.
+    #[serde(default)]
+    #[ts(as = "crate::settings::UpdateSettings")]
+    pub update: Option<crate::settings::UpdateSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

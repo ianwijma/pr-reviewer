@@ -98,7 +98,9 @@ first_line() { # file
 printf 'findings\n' > "$tmp/scenario"
 PRR_FAKE_CLUSTERS=1 "$fake_bin" >"$tmp/fake.out" 2>"$tmp/fake.err" &
 fake_pid=$!
-PRR_GITHUB_API_URL="$(first_line "$tmp/fake.out")" \
+fake_url="$(first_line "$tmp/fake.out")"
+# PRR_RELEASES_API_URL (test-only): the update check asks the fake (404, no release), never the real GitHub.
+PRR_GITHUB_API_URL="$fake_url" PRR_RELEASES_API_URL="$fake_url" \
   PRR_CLAUDE_BIN="$claude_bin" PRR_CODEX_BIN="$tmp/no-such-codex" \
   PRR_FAKE_AI_FINDINGS_FILE="$tools/fixtures/ai-findings.json" PRR_FAKE_AI_SCENARIO_FILE="$tmp/scenario" \
   "$prr_bin" --no-open >"$tmp/prr.out" 2>"$tmp/prr.err" &

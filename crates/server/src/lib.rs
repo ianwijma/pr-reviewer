@@ -22,6 +22,7 @@ pub mod submit;
 pub mod sync;
 pub mod tags;
 pub mod themes;
+pub mod update;
 pub mod write;
 
 use std::future::Future;
@@ -79,6 +80,8 @@ pub struct ServerConfig {
     pub detected_checkout: Option<checkout::DetectedCheckout>,
     /// Replaces the worktree manager (tests: other timeouts, thresholds, free space).
     pub worktrees: Option<checkout::WorktreeManager>,
+    /// Looks for, installs and restarts into a new release. `None`: no update routes work, no check runs.
+    pub updater: Option<Arc<dyn update::Updater>>,
 }
 
 /// The cache dir when the config names none.
@@ -114,6 +117,7 @@ impl ServerConfig {
             cache_dir: None,
             detected_checkout: None,
             worktrees: None,
+            updater: None,
         }
     }
 }
@@ -136,6 +140,7 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(ai::routes::routes())
         .merge(ai::status::routes())
         .merge(checkout::routes::routes())
+        .merge(update::routes())
         .merge(extra)
         .fallback(themes::fallback)
         .layer(middleware::from_fn_with_state(
@@ -268,10 +273,12 @@ pub async fn serve(
         sync: sync_ctx,
         review: Arc::default(),
         ai,
+        update: Arc::new(update::UpdateCtx::new(cfg.updater)),
     };
     if let Some(init) = cfg.init {
         init(&state);
     }
+    let update_check = update::spawn_startup_check(&state);
     let app = build_router(state, cfg.routes);
     let handle = tokio::spawn(async move {
         let serving = axum::serve(listener, app).with_graceful_shutdown(async move {
@@ -300,6 +307,9 @@ pub async fn serve(
         scheduler.abort();
         chat_sweeper.abort();
         worktree_sweeper.abort();
+        if let Some(c) = update_check {
+            c.abort();
+        }
         res
     });
     tracing::info!(port = addr.port(), "listening on 127.0.0.1");

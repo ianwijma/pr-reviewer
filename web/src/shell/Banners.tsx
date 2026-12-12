@@ -3,6 +3,7 @@ import { useLive, type BannerState } from "../api/events";
 import { useEngines, useRefreshEngines } from "../api/ai";
 import { useSettings, useSync } from "../api/hooks";
 import { clockTime, relativeIn, useNow } from "./time";
+import { UpdateNotice } from "./UpdateNotice";
 
 type Tone = "bad" | "warn" | "muted";
 
@@ -72,7 +73,13 @@ export function Banners() {
   const engines = useEngines(isAi);
   const settings = useSettings();
   const recheck = useRefreshEngines();
-  if (!banner) return <div data-prr="app.banners" />;
+  if (!banner) {
+    return (
+      <div data-prr="app.banners">
+        <UpdateNotice />
+      </div>
+    );
+  }
   const limited = (engines.data?.engines ?? []).find((e) => e.pauseReason === "limit" && e.pausedUntil);
   const v = view(banner, budgets[banner.forge]?.resetAt, now, {
     pausedUntil: limited?.pausedUntil,
@@ -119,6 +126,7 @@ export function Banners() {
           )}
         </div>
       </div>
+      <UpdateNotice />
     </div>
   );
 }

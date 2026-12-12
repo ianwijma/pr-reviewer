@@ -4,8 +4,10 @@ mod auth;
 mod doctor;
 mod live;
 mod lock;
+mod open_pr;
 mod theme_check;
 mod ui;
+mod update;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -42,6 +44,26 @@ enum Cmd {
     Theme {
         #[command(subcommand)]
         command: ThemeCmd,
+    },
+    /// Update prr to the latest release (checks the SHA256SUMS, backs up the database first).
+    Update {
+        /// Only say whether a newer version exists.
+        #[arg(long)]
+        check: bool,
+        /// Also consider pre-releases.
+        #[arg(long)]
+        pre: bool,
+    },
+    /// Open a GitHub or Bitbucket pull request in prr (starts prr when it is not running).
+    Open {
+        /// The pull request URL, e.g. https://github.com/owner/repo/pull/12.
+        url: String,
+    },
+    /// Internal: start the server again on the same port with the session token from stdin (restart after an update).
+    #[command(name = "__resume", hide = true)]
+    Resume {
+        #[arg(long)]
+        port: u16,
     },
 }
 
@@ -92,8 +114,15 @@ async fn main() {
 
 async fn run(cli: Cli) -> Result<()> {
     match cli.command {
-        None => start(cli.no_open).await,
+        None => start(cli.no_open, None).await,
         Some(Cmd::Stop) => stop().await,
+        Some(Cmd::Update { check, pre }) => update::run(check, pre).await,
+        Some(Cmd::Open { url }) => {
+            // Parse first: an unknown URL must not start a server.
+            let key = open_pr::parse_pr_url(&url)?;
+            start(cli.no_open, Some(key)).await
+        }
+        Some(Cmd::Resume { port }) => resume(port).await,
         Some(Cmd::Auth {
             command: AuthCmd::Add { forge },
         }) => match forge {
@@ -168,12 +197,98 @@ async fn shutdown_signal() -> Result<impl std::future::Future<Output = ()> + Sen
     })
 }
 
-async fn start(no_open: bool) -> Result<()> {
+/// The address to show: the start page, or the review screen of `pr_key` (`prr open`).
+fn address(l: &Lock, pr_key: Option<&str>) -> String {
+    pr_key.map_or_else(|| l.url(), |k| l.url_for_pr(k))
+}
+
+/// Start the server on `port` (0 picks a free one) with `token` and write the lock.
+async fn launch(
+    paths: &prr_core::paths::Paths,
+    db: &prr_core::db::Db,
+    port: u16,
+    token: String,
+) -> Result<(Lock, tokio::task::JoinHandle<Result<()>>)> {
+    let signals = shutdown_signal().await?;
+    let mut cfg = prr_server::ServerConfig::new(
+        port,
+        token.clone(),
+        Arc::new(ui::EmbeddedUi),
+        paths.clone(),
+        db.clone(),
+    );
+    cfg.updater = Some(Arc::new(update::Engine::live(paths.dir())));
+    // Started inside a git clone: offer it for checkout mode (M8 spec 4.7).
+    if let Ok(cwd) = std::env::current_dir() {
+        cfg.detected_checkout = prr_server::checkout::detect_checkout(&cwd).await;
+    }
+    let (addr, handle) = prr_server::serve(cfg, signals).await?;
+    let mine = Lock {
+        port: addr.port(),
+        pid: std::process::id(),
+        token,
+    };
+    if let Err(e) = lock::write(paths.dir(), &mine) {
+        handle.abort();
+        return Err(e);
+    }
+    Ok((mine, handle))
+}
+
+/// How long a restarted prr waits for the old process to let go of the port.
+const RESUME_WAIT: Duration = Duration::from_secs(20);
+
+/// `prr __resume --port <port>`, started by the old process after an update: the session token is on
+/// stdin. Serves on the same port with the same token, so the open tab keeps working. If the port stays
+/// taken, it starts on a free one instead (the lock names it; `prr` opens it).
+async fn resume(port: u16) -> Result<()> {
+    use tokio::io::AsyncBufReadExt as _;
+    let mut line = String::new();
+    let read = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::io::BufReader::new(tokio::io::stdin()).read_line(&mut line),
+    )
+    .await;
+    let token = line.trim().to_owned();
+    if read.is_err()
+        || token.is_empty()
+        || token.len() > 128
+        || !token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        anyhow::bail!("no session token on stdin");
+    }
+    let paths = prr_core::paths::Paths::from_env()?;
+    paths.ensure()?;
+    let deadline = tokio::time::Instant::now() + RESUME_WAIT;
+    while std::net::TcpListener::bind(("127.0.0.1", port)).is_err()
+        && tokio::time::Instant::now() < deadline
+    {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let db = prr_core::db::Db::open(paths.db())
+        .await
+        .context("open database")?;
+    let (mine, handle) = match launch(&paths, &db, port, token.clone()).await {
+        Ok(x) => x,
+        Err(e) => {
+            tracing::warn!("could not take port {port} again ({e:#}); using a free port");
+            launch(&paths, &db, 0, token).await?
+        }
+    };
+    drop(db);
+    let res = handle.await.context("server task");
+    lock::remove_if_pid(paths.dir(), mine.pid);
+    res?
+}
+
+async fn start(no_open: bool, pr_key: Option<String>) -> Result<()> {
     let paths = prr_core::paths::Paths::from_env()?;
     let dir = paths.dir().to_path_buf();
     if let Some(existing) = lock::read(&dir) {
         if lock::pid_alive(existing.pid) && healthy(existing.port).await {
-            announce(&existing.url(), no_open);
+            announce(&address(&existing, pr_key.as_deref()), no_open);
             return Ok(());
         }
         eprintln!(
@@ -189,25 +304,11 @@ async fn start(no_open: bool) -> Result<()> {
     let db = prr_core::db::Db::open(paths.db())
         .await
         .context("open database")?;
-    let token = new_token();
-    let signals = shutdown_signal().await?;
-    let mut cfg =
-        prr_server::ServerConfig::new(0, token.clone(), Arc::new(ui::EmbeddedUi), paths, db);
-    // Started inside a git clone: offer it for checkout mode (M8 spec 4.7).
-    if let Ok(cwd) = std::env::current_dir() {
-        cfg.detected_checkout = prr_server::checkout::detect_checkout(&cwd).await;
-    }
-    let (addr, handle) = prr_server::serve(cfg, signals).await?;
-    let mine = Lock {
-        port: addr.port(),
-        pid: std::process::id(),
-        token,
-    };
-    if let Err(e) = lock::write(&dir, &mine) {
-        handle.abort();
-        return Err(e);
-    }
-    announce(&mine.url(), no_open);
+    let (mine, handle) = launch(&paths, &db, 0, new_token()).await?;
+    // The server holds its own handles. Closing this one now means the database closes (and folds its WAL)
+    // when the server task ends, before the process exits.
+    drop(db);
+    announce(&address(&mine, pr_key.as_deref()), no_open);
 
     let res = handle.await.context("server task");
     lock::remove_if_pid(&dir, mine.pid);

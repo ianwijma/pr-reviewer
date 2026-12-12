@@ -11,6 +11,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn main() {
+    // The target triple of this build: `prr update` downloads the asset made for it.
+    println!(
+        "cargo:rustc-env=PRR_TARGET={}",
+        std::env::var("TARGET").expect("TARGET")
+    );
     println!("cargo:rerun-if-changed=ui-dist");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../web/src");

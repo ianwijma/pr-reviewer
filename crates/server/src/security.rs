@@ -62,6 +62,18 @@ fn query_token(query: &str) -> Option<&str> {
     query.split('&').find_map(|p| p.strip_prefix("t="))
 }
 
+/// `/pr/<key>` for a `next=<key>` query value that is a plain percent-encoded token: never another
+/// host, path or scheme, so the sign-in redirect cannot be turned into an open redirect.
+fn next_review_path(query: &str) -> Option<String> {
+    let key = query.split('&').find_map(|p| p.strip_prefix("next="))?;
+    let ok = !key.is_empty()
+        && key.len() <= 512
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'%' | b'.' | b'_' | b'-' | b'~'));
+    ok.then(|| format!("/pr/{key}"))
+}
+
 fn needs_cookie(path: &str) -> bool {
     // `/api/shutdown` also accepts the header; its handler checks both.
     if path == "/api/health" || path == "/api/shutdown" {
@@ -93,8 +105,14 @@ pub async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Resp
         if let Ok(v) = HeaderValue::from_str(&cookie) {
             res.headers_mut().insert(header::SET_COOKIE, v);
         }
-        res.headers_mut()
-            .insert(header::LOCATION, HeaderValue::from_static("/"));
+        // `prr open <pr-url>` adds `next=<percent-encoded PR key>`: land on the review screen.
+        let location = req
+            .uri()
+            .query()
+            .and_then(next_review_path)
+            .and_then(|p| HeaderValue::from_str(&p).ok())
+            .unwrap_or_else(|| HeaderValue::from_static("/"));
+        res.headers_mut().insert(header::LOCATION, location);
         return harden(res);
     }
 
@@ -131,6 +149,25 @@ fn harden(mut res: Response) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_in_redirect_only_goes_to_a_review_path() {
+        let ok = next_review_path("t=abc&next=github%3Agithub.com%2Fo%2Fr%2342");
+        assert_eq!(ok.as_deref(), Some("/pr/github%3Agithub.com%2Fo%2Fr%2342"));
+        for bad in [
+            "t=abc",
+            "t=abc&next=",
+            "t=abc&next=/evil",
+            "t=abc&next=//evil.example",
+            "t=abc&next=a/b",
+            "t=abc&next=a:b",
+            "t=abc&next=a\\b",
+            "t=abc&next=a b",
+            "t=abc&next=a\r\nSet-Cookie:x",
+        ] {
+            assert!(next_review_path(bad).is_none(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn ct_eq_compares_every_byte_and_the_length() {

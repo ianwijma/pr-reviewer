@@ -69,6 +69,7 @@ pub(crate) fn to_wire(s: store::Settings) -> Settings {
         risk: Some(s.risk),
         risk_defaults: Some(prr_core::risk::default_sensitive()),
         checkout: Some(s.checkout),
+        update: Some(s.update),
     }
 }
 
@@ -185,6 +186,10 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
         }
         if let Some(checkout) = &body.checkout {
             store::Settings::set_checkout(&st.db, checkout).await?;
+        }
+        // Only the switch: the skipped version is set by `POST /api/update/skip`, never by a PUT.
+        if let Some(update) = &body.update {
+            store::Settings::set_update_check(&st.db, update.check).await?;
         }
         store::Settings::load(&st.db).await
     }
