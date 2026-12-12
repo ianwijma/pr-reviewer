@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::context::{self, ContextPr};
-use super::jobs::{AiCtx, ChatJobSpec, ChatOutcome, repo_key};
+use super::jobs::{AiCtx, ChatJobSpec, ChatOutcome, ChatQuestion, repo_key};
 use super::routes::{ai_error, check_model};
 use crate::api::{ApiError, ApiResult};
 use crate::checkout::wiring::{self, CheckoutRun};
@@ -53,12 +53,12 @@ pub fn routes() -> Router<AppState> {
 
 /// The key a chat session's context uses as its "run id": negative, so it can
 /// never collide with a review run's directory.
-fn ctx_key(session_id: i64) -> i64 {
+pub(super) fn ctx_key(session_id: i64) -> i64 {
     -session_id
 }
 
 /// Name of a chat context dir inside a worktree: `c<session id>`.
-fn worktree_key(session_id: i64) -> String {
+pub(super) fn worktree_key(session_id: i64) -> String {
     format!("c{session_id}")
 }
 
@@ -91,8 +91,21 @@ fn workdir_of(ctx_dir: &FsPath) -> PathBuf {
     ctx_dir.to_path_buf()
 }
 
+/// The private dir that belongs to a chat context dir.
+pub(super) fn private_dir_of(runs_root: &FsPath, ctx_dir: &FsPath) -> PathBuf {
+    match worktree_ctx_session(ctx_dir) {
+        Some(id) => {
+            let run = context::run_dir(runs_root, ctx_key(id));
+            run.canonicalize().unwrap_or(run).join("private")
+        }
+        None => ctx_dir
+            .parent()
+            .map_or_else(|| ctx_dir.join("private"), |p| p.join("private")),
+    }
+}
+
 /// Two dirs are the same one (canonical paths when they resolve, else as given).
-fn same_dir(a: &FsPath, b: &FsPath) -> bool {
+pub(super) fn same_dir(a: &FsPath, b: &FsPath) -> bool {
     let canon = |p: &FsPath| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     canon(a) == canon(b)
 }
@@ -489,15 +502,7 @@ async fn send(
             dir
         }
     };
-    let private_dir = match worktree_ctx_session(&ctx_dir) {
-        Some(id) => {
-            let run = context::run_dir(st.ai.runs_root(), ctx_key(id));
-            run.canonicalize().unwrap_or(run).join("private")
-        }
-        None => ctx_dir
-            .parent()
-            .map_or_else(|| ctx_dir.join("private"), |p| p.join("private")),
-    };
+    let private_dir = private_dir_of(st.ai.runs_root(), &ctx_dir);
 
     // The engine keeps its sessions per working dir (Claude Code) and the prompt tells the AI where
     // the code is. When the dir changed since the last turn (API and checkout mode switched, or the
@@ -584,6 +589,11 @@ async fn send(
             },
             checkout: checkout.map(CheckoutRun::into_pending),
             checkout_log,
+            question: Some(ChatQuestion {
+                text: text.clone(),
+                selection: prompt_selection,
+                finding: prompt_finding,
+            }),
         })
         .await
         .map_err(ai_error)?;

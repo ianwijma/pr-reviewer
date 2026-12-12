@@ -246,6 +246,8 @@ struct Hx {
     head: Arc<Mutex<String>>,
     dir: tempfile::TempDir,
     _git: Option<common::GitFx>,
+    /// The worktree manager of `new_checkout`.
+    wt: Option<prr_server::checkout::WorktreeManager>,
     _guard: MutexGuard<'static, ()>,
 }
 
@@ -329,14 +331,15 @@ impl Hx {
             prr_core::paths::Paths::new(dir.path()),
             db.clone(),
         );
+        let mut wt = None;
         if let Some(g) = &git {
             std::fs::create_dir_all(dir.path().join("real")).unwrap();
             std::os::unix::fs::symlink(dir.path().join("real"), dir.path().join("link")).unwrap();
-            cfg.worktrees = Some(
-                prr_server::checkout::WorktreeManager::new(dir.path().join("link/worktrees"))
-                    .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
-                    .with_sparse_threshold(0),
-            );
+            let m = prr_server::checkout::WorktreeManager::new(dir.path().join("link/worktrees"))
+                .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
+                .with_sparse_threshold(0);
+            wt = Some(m.clone());
+            cfg.worktrees = Some(m);
             let repo = db.list_watched_repos(account).await.unwrap().remove(0);
             db.set_checkout_path(repo.id, g.user.to_str())
                 .await
@@ -354,6 +357,7 @@ impl Hx {
             head,
             dir,
             _git: git,
+            wt,
             _guard: guard,
         }
     }
@@ -1054,6 +1058,70 @@ async fn chat_that_changes_mode_starts_a_new_engine_session_with_the_full_prompt
     let turns = claude_turns(&hx);
     assert!(has_resume(&turns[2]));
     assert_eq!(turns[2]["stdin"], "q3");
+}
+
+/// Sends a turn while the queue is paused, removes every worktree, then resumes the queue.
+/// Returns once the turn's answer is stored (`n` messages).
+async fn queued_turn_loses_its_worktree(hx: &Hx, sid: i64, text: &str, n: usize) {
+    let (s, _) = hx.post("/api/ai/queue/pause", &json!({})).await;
+    assert_eq!(s, 200);
+    let (s, v) = hx
+        .post(
+            &pr("/chat"),
+            &json!({ "sessionId": sid, "text": text, "engine": "claude-code" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let stats = hx.wt.as_ref().unwrap().clear_all().await;
+    assert_eq!((stats.removed, stats.skipped_in_use), (1, 0));
+    let (s, _) = hx.post("/api/ai/queue/resume", &json!({})).await;
+    assert_eq!(s, 200);
+    for _ in 0..400 {
+        if hx.session(sid).await["messages"].as_array().unwrap().len() >= n {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the turn never completed");
+}
+
+#[tokio::test]
+async fn a_queued_turn_whose_worktree_vanished_prepares_its_context_again() {
+    let hx = Hx::new_checkout("ok", "ok").await;
+    let s1 = hx
+        .ask(json!({ "text": "q1", "engine": "claude-code" }), 2)
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+
+    // Removed while queued, checkout still on: a new worktree, same dir, the session resumes.
+    queued_turn_loses_its_worktree(&hx, sid, "q2", 4).await;
+    let turns = claude_turns(&hx);
+    assert_eq!(turns.len(), 2);
+    assert!(has_resume(&turns[1]));
+    assert_eq!(turns[1]["stdin"], "q2");
+    assert_eq!(canon(&turns[0]["cwd"]), canon(&turns[1]["cwd"]));
+    assert!(hx.wt.as_ref().unwrap().exists(KEY));
+
+    // Removed while queued and checkout now off: API-only, a fresh session with the full prompt.
+    prr_core::settings::Settings::set_checkout(
+        &hx.db,
+        &prr_core::settings::CheckoutSettings {
+            enabled: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    queued_turn_loses_its_worktree(&hx, sid, "q3", 6).await;
+    let turns = claude_turns(&hx);
+    assert_eq!(turns.len(), 3);
+    assert!(!has_resume(&turns[2]));
+    // (The worktree of turn 2 is gone again, so compare the recorded strings.)
+    assert_ne!(turns[1]["cwd"], turns[2]["cwd"]);
+    let stdin = turns[2]["stdin"].as_str().unwrap();
+    assert!(stdin.contains("continues in a new session"), "{stdin}");
+    assert!(stdin.contains("q3"));
+    assert!(!stdin.contains(".prr-context"), "{stdin}");
 }
 
 #[tokio::test]

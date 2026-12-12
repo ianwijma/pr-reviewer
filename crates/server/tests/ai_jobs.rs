@@ -1123,6 +1123,7 @@ async fn chat_turn_streams_and_reports() {
             cost_baseline: Some(0.004),
             checkout: None,
             checkout_log: Vec::new(),
+            question: None,
         })
         .await
         .unwrap();
