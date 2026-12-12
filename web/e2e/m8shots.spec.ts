@@ -116,23 +116,35 @@ for (const theme of ["light", "dark"] as const) {
         repoId, forge: "github", owner: "acme", repo, checkoutPath: null, detectedPath: null,
         mode: "api", reason: `no local checkout set for acme/${repo}`, sparse: false, ...over,
       });
-      await p.route("**/api/checkout/repos", (route) =>
-        route.fulfill({
-          json: [
-            mk(101, "api", { checkoutPath: "/home/someone/projects/company/very-long-repository-name", mode: "checkout", reason: null, sparse: true }),
-            mk(102, "billing", { detectedPath: "/home/someone/code/billing" }),
-            mk(103, "web", { detectedPath: "/home/someone/code/web" }),
-          ],
-        }),
-      );
+      const LONG = "/home/someone/projects/company/very-long-repository-name";
+      let list: ReturnType<typeof mk>[] = [];
+      await p.route("**/api/checkout/repos", (route) => route.fulfill({ json: list }));
       await p.route(/\/api\/watched-repos\/102\/checkout-path$/, (route) =>
-        route.fulfill({ status: 400, json: { message: "Not a git repository: /home/someone/code/billing" } }),
+        route.fulfill({ status: 400, json: { message: `Not a git repository: ${LONG}` } }),
       );
-      await p.goto("/settings/repos");
-      await q(p, "settings.repos.checkout.list.item.detected").first().waitFor({ timeout: 15_000 });
+      const show = async (hook: string) => {
+        await p.goto("/settings/repos");
+        await q(p, hook).first().waitFor({ timeout: 15_000 });
+        await p.waitForTimeout(300);
+      };
+      // Sparse: a sparse checkout row next to a plain one.
+      list = [
+        mk(101, "api", { checkoutPath: LONG, mode: "checkout", reason: null, sparse: true }),
+        mk(103, "web", { checkoutPath: "/home/someone/code/web", mode: "checkout", reason: null }),
+      ];
+      await show("settings.repos.checkout.list.item.sparse");
+      await shot(p, "settings-repos-sparse", theme);
+      // Detected: the "Use <path>" button with a long path, next to the mode chip.
+      const own = mk(101, "api", { checkoutPath: "/home/someone/code/api", mode: "checkout", reason: null });
+      list = [own, mk(103, "web", { detectedPath: LONG })];
+      await show("settings.repos.checkout.list.item.detected");
+      await shot(p, "settings-repos-detected", theme);
+      // Error: the same button, saved, and the server says no.
+      list = [own, mk(102, "billing", { detectedPath: LONG })];
+      await show("settings.repos.checkout.list.item.detected");
       await q(p, "settings.repos.checkout.list.item.detected").first().click();
       await q(p, "settings.repos.checkout.list.item.error").waitFor({ timeout: 10_000 });
-      await shot(p, "settings-repos-states", theme);
+      await shot(p, "settings-repos-error", theme);
       await p.unroute("**/api/checkout/repos");
     }
 

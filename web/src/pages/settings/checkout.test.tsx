@@ -93,6 +93,15 @@ describe("settings > repos > checkout mode", () => {
     expect(input.value).toBe(middleEllipsis(long));
   });
 
+  it("a long detected path is cut in the middle on the button, full path in the title", async () => {
+    const long = "/home/someone/projects/company/very-long-repository-name";
+    await open([repo({ detectedPath: long })]);
+    const btn = (await screen.findByTitle(`Use ${long}`)) as HTMLElement;
+    expect(btn.textContent).toBe(`Use ${middleEllipsis(long, 32)}`);
+    expect(btn.textContent).toContain("…");
+    expect(btn.textContent!.endsWith("repository-name")).toBe(true);
+  });
+
   it("repo blocks are divided from each other", async () => {
     await open([repo(), repo({ repoId: 6, owner: "acme", repo: "web" })]);
     const items = document.querySelectorAll<HTMLElement>('[data-prr="settings.repos.checkout.list.item"]');

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useCheckoutRepos, useCheckoutSettings, useSetCheckoutPath } from "../../api/checkout";
 import { Switch } from "../../components/AiEngineParts";
 import type { CheckoutRepo } from "../../generated/CheckoutRepo";
@@ -39,10 +39,10 @@ function CheckoutRow({ repo, alt, last }: { repo: CheckoutRepo; alt: boolean; la
   return (
     <div
       data-forge={forge === "github" ? "gh" : "bb"}
-      style={last ? undefined : { borderBottom: "1px solid var(--border)" }}
+      style={last ? undefined : { borderBottom: "1px solid var(--border-strong, var(--border))" }}
       data-prr={`${P}.list.item`}
     >
-      <div className="ph" data-alt={alt ? "" : undefined} style={{ flexWrap: "wrap", borderBottom: 0 }} data-prr={`${P}.list.item.row`}>
+      <div className="ph" data-alt={alt ? "" : undefined} style={{ flexWrap: "wrap", borderBottom: 0, padding: "16px 10px" }} data-prr={`${P}.list.item.row`}>
         <ForgeLogo forge={forge} prr={`${P}.list.item.forge`} />
         <span className="mono" style={{ whiteSpace: "nowrap" }} data-prr={`${P}.list.item.name`}>{full}</span>
         <span className="spacer" style={{ flex: 1 }} data-prr={`${P}.list.item.spacer`} />
@@ -54,9 +54,11 @@ function CheckoutRow({ repo, alt, last }: { repo: CheckoutRepo; alt: boolean; la
             data-size="sm"
             disabled={save.isPending}
             onClick={() => store(repo.detectedPath)}
+            title={`Use ${repo.detectedPath}`}
+            style={{ minWidth: 0, maxWidth: "100%", whiteSpace: "nowrap" }}
             data-prr={`${P}.list.item.detected`}
           >
-            Use {repo.detectedPath}
+            Use {middleEllipsis(repo.detectedPath, 32)}
           </button>
         )}
         {repo.sparse && (
@@ -153,6 +155,7 @@ export function CheckoutCard() {
           <select
             aria-label="Clean up worktrees after"
             className="chip filter"
+            style={{ fieldSizing: "content" } as CSSProperties}
             data-ui="select"
             value={checkout.cleanupDays}
             onChange={(e) => update((c) => ({ ...c, cleanupDays: Number(e.target.value) }))}
