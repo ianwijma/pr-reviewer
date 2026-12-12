@@ -157,8 +157,17 @@ fn fixture() -> Fx {
     }
 }
 
+/// The fixture remotes are local bare repos (through `insteadOf`).
+fn local_git() -> Git {
+    Git {
+        allow_local_remotes: true,
+        ..Git::default()
+    }
+}
+
 fn manager(fx: &Fx) -> WorktreeManager {
     WorktreeManager::new(fx.tmp.path().join("cache/prr/worktrees"))
+        .with_git(local_git())
         .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
 }
 
@@ -430,6 +439,7 @@ impl WorktreeManager {
     /// Same root, a different sparse threshold (tests).
     fn clone_with_threshold(&self, bytes: u64) -> Self {
         WorktreeManager::new(self.root().to_path_buf())
+            .with_git(local_git())
             .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
             .with_sparse_threshold(bytes)
     }
@@ -606,6 +616,7 @@ async fn a_slow_fetch_times_out() {
     let m = manager(&fx).with_git(Git {
         timeout: Duration::from_secs(60),
         fetch_timeout: Duration::from_millis(1),
+        allow_local_remotes: true,
     });
     let reason = m.acquire(req(&fx, 7, &fx.head7, &[])).await.unwrap_err();
     assert!(reason.starts_with("timed out after "), "{reason}");
@@ -742,4 +753,66 @@ async fn usage_and_clear_all() {
     assert!(stats.bytes_freed >= u.bytes);
     assert_eq!(m.usage().count, 0);
     assert_eq!(admin_entries(&fx.user), 0);
+}
+
+/// Plan 4.9 "local data": the worktree cache dirs are private even under umask 022.
+#[tokio::test]
+async fn cache_dirs_are_0700_under_a_permissive_umask() {
+    use std::os::unix::fs::PermissionsExt;
+    // SAFETY: umask only changes this process's creation mask; 022 is the common default.
+    unsafe { libc::umask(0o022) };
+    let fx = fixture();
+    let m = manager(&fx);
+    let lease = m.acquire(req(&fx, 7, &fx.head7, &[])).await.unwrap();
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(m.root()), 0o700);
+    let repo_dir = lease.dir.parent().unwrap();
+    assert_eq!(mode(repo_dir), 0o700, "{}", repo_dir.display());
+}
+
+/// Plan 4.9 "git runs hooks": a hook in the user's clone does not run during checkout.
+#[tokio::test]
+async fn hooks_of_the_user_clone_never_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = fixture();
+    let marker = fx.tmp.path().join("hook-ran");
+    let hooks = fx.user.join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    for name in [
+        "post-checkout",
+        "post-merge",
+        "reference-transaction",
+        "post-index-change",
+    ] {
+        let h = hooks.join(name);
+        std::fs::write(&h, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(&h, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // A repo config that tries every other way to run something.
+    git(
+        &fx.user,
+        &[
+            "config",
+            "core.fsmonitor",
+            &format!("touch {}", marker.display()),
+        ],
+    );
+    git(
+        &fx.user,
+        &[
+            "config",
+            "core.sshCommand",
+            &format!("touch {}", marker.display()),
+        ],
+    );
+    let m = manager(&fx);
+    drop(
+        m.acquire(req(&fx, 7, &fx.head7, &["src/lib.rs"]))
+            .await
+            .unwrap(),
+    );
+    assert!(
+        !marker.exists(),
+        "something from the user's clone config ran"
+    );
 }

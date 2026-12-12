@@ -74,6 +74,10 @@ async fn start(detected: bool) -> Env {
     let db = Db::open_in_memory().await.unwrap();
     let fx = fixture(OWNER, REPO, 1);
     let wt = WorktreeManager::new(dir.path().join("cache/prr/worktrees"))
+        .with_git(prr_server::checkout::Git {
+            allow_local_remotes: true,
+            ..Default::default()
+        })
         .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
         .with_sparse_threshold(0);
     let mut cfg = ServerConfig::new(0, SESSION.into(), Arc::new(NoAssets), paths, db.clone());

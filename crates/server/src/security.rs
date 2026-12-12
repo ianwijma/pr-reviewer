@@ -10,7 +10,7 @@ use crate::state::AppState;
 pub const COOKIE_NAME: &str = "prr_session";
 pub const TOKEN_HEADER: &str = "x-prr-token";
 
-pub const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'";
+pub const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /// Constant-time equality (length leaks, content does not).
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
@@ -73,7 +73,7 @@ fn needs_cookie(path: &str) -> bool {
 pub async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response {
     let headers = req.headers();
     if !host_ok(headers, st.port) || !origin_ok(headers, st.port) {
-        return forbidden();
+        return harden(forbidden());
     }
     let path = req.uri().path();
 
@@ -82,7 +82,7 @@ pub async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Resp
         && let Some(t) = req.uri().query().and_then(query_token)
     {
         if !ct_eq(t.as_bytes(), st.token.as_bytes()) {
-            return forbidden();
+            return harden(forbidden());
         }
         let cookie = format!(
             "{COOKIE_NAME}={}; HttpOnly; SameSite=Strict; Path=/",
@@ -126,4 +126,39 @@ fn harden(mut res: Response) -> Response {
         );
     }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ct_eq_compares_every_byte_and_the_length() {
+        assert!(ct_eq(b"", b""));
+        assert!(ct_eq(b"abc", b"abc"));
+        assert!(!ct_eq(b"abc", b"abd"));
+        assert!(!ct_eq(b"abc", b"ab"));
+        assert!(!ct_eq(b"ab", b"abc"));
+        assert!(!ct_eq(b"\x00bc", b"\x01bc"));
+        // A difference in the last byte only, in a long value.
+        let a = vec![7u8; 4096];
+        let mut b = a.clone();
+        assert!(ct_eq(&a, &b));
+        *b.last_mut().unwrap() ^= 1;
+        assert!(!ct_eq(&a, &b));
+    }
+
+    #[test]
+    fn csp_closes_base_and_form_targets() {
+        for d in [
+            "default-src 'self'",
+            "base-uri 'none'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+            "connect-src 'self'",
+        ] {
+            assert!(CSP.contains(d), "{d}");
+        }
+        assert!(!CSP.contains("unsafe-eval") && !CSP.contains("script-src"));
+    }
 }

@@ -7,7 +7,9 @@
 //!
 //! Patterns: AWS access key id (`AKIA`/`ASIA` + 16), AWS secret next to
 //! `aws_secret_access_key`, GitHub tokens, Slack tokens and webhook URLs, PEM
-//! private key blocks. Masking keeps the line count of the text.
+//! private key blocks, Atlassian `ATATT`, Google `AIza`, Stripe `sk_live_`, OpenAI and
+//! Anthropic `sk-`, JWTs, and `password=`/`secret=` assignments with a long value.
+//! Masking keeps the line count of the text.
 
 use serde::Serialize;
 
@@ -17,6 +19,12 @@ pub const GITHUB_TOKEN: &str = "github-token";
 pub const SLACK_TOKEN: &str = "slack-token";
 pub const SLACK_WEBHOOK: &str = "slack-webhook";
 pub const PRIVATE_KEY: &str = "private-key";
+pub const ATLASSIAN_TOKEN: &str = "atlassian-token";
+pub const GOOGLE_API_KEY: &str = "google-api-key";
+pub const STRIPE_KEY: &str = "stripe-key";
+pub const AI_API_KEY: &str = "ai-api-key";
+pub const JWT: &str = "jwt";
+pub const GENERIC_SECRET: &str = "password-assignment";
 
 /// One match: what kind and on which line (1-based). Never the value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -101,6 +109,10 @@ fn run_len(b: &[u8], from: usize, pred: impl Fn(u8) -> bool) -> usize {
         .count()
 }
 
+fn is_token_char(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'=')
+}
+
 fn before_ok(b: &[u8], i: usize) -> bool {
     i == 0 || !b[i - 1].is_ascii_alphanumeric()
 }
@@ -177,6 +189,96 @@ fn token_spans(line: &str) -> Vec<Span> {
         });
         if n >= 8 {
             add(i, i + HOOK.len() + n, SLACK_WEBHOOK);
+        }
+    }
+
+    // Atlassian API token (`ATATT3x...`).
+    for (i, _) in line.match_indices("ATATT") {
+        let n = run_len(b, i + 5, is_token_char);
+        if n >= 20 && before_ok(b, i) {
+            add(i, i + 5 + n, ATLASSIAN_TOKEN);
+        }
+    }
+    // Google API key: `AIza` + 35.
+    for (i, _) in line.match_indices("AIza") {
+        let n = run_len(b, i + 4, is_token_char);
+        if n >= 35 && before_ok(b, i) {
+            add(i, i + 4 + n, GOOGLE_API_KEY);
+        }
+    }
+    // Stripe live secret and restricted keys.
+    for prefix in ["sk_live_", "rk_live_"] {
+        for (i, _) in line.match_indices(prefix) {
+            let n = run_len(b, i + prefix.len(), |c| c.is_ascii_alphanumeric());
+            if n >= 16 && before_ok(b, i) {
+                add(i, i + prefix.len() + n, STRIPE_KEY);
+            }
+        }
+    }
+    // OpenAI and Anthropic keys (`sk-`, `sk-proj-`, `sk-ant-`): long and with a digit, so that
+    // words like `risk-assessment-...` or a branch named `sk-feature-long-name` stay.
+    for (i, _) in line.match_indices("sk-") {
+        let n = run_len(b, i + 3, is_token_char);
+        if n >= 20 && before_ok(b, i) && b[i + 3..i + 3 + n].iter().any(u8::is_ascii_digit) {
+            add(i, i + 3 + n, AI_API_KEY);
+        }
+    }
+    // JSON web token: three base64url parts, the first two start with `eyJ` (`{"`).
+    for (i, _) in line.match_indices("eyJ") {
+        if !before_ok(b, i) {
+            continue;
+        }
+        let part = |from: usize| {
+            run_len(b, from, |c| {
+                c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')
+            })
+        };
+        let a = part(i + 3);
+        let second = i + 3 + a;
+        if a >= 8 && b.get(second) == Some(&b'.') && b.get(second + 1..second + 4) == Some(b"eyJ") {
+            let c = part(second + 4);
+            let third = second + 4 + c;
+            if c >= 8 && b.get(third) == Some(&b'.') {
+                let d = part(third + 1);
+                if d >= 8 {
+                    add(i, third + 1 + d, JWT);
+                }
+            }
+        }
+    }
+    // `password = "..."`, `secret: ...`: a long value with a digit, no placeholder, no call.
+    for key in ["password", "passwd", "secret"] {
+        for (i, _) in lower.match_indices(key) {
+            let after = i + key.len();
+            let skip = run_len(b, after, |c| matches!(c, b'"' | b'\'' | b' ' | b'\t'));
+            let Some(&sep) = b.get(after + skip) else {
+                continue;
+            };
+            if sep != b'=' && sep != b':' {
+                continue;
+            }
+            let gap = run_len(b, after + skip + 1, |c| {
+                matches!(c, b'"' | b'\'' | b' ' | b'\t' | b'>')
+            });
+            let start = after + skip + 1 + gap;
+            let n = run_len(b, start, |c| {
+                !c.is_ascii_whitespace()
+                    && !matches!(
+                        c,
+                        b'"' | b'\'' | b',' | b';' | b'(' | b')' | b'{' | b'}' | b'<' | b'[' | b']'
+                    )
+            });
+            let value = &b[start.min(b.len())..(start + n).min(b.len())];
+            let vl = String::from_utf8_lossy(value).to_ascii_lowercase();
+            // A placeholder or a read of the environment is code, not a value.
+            let placeholder = matches!(value.first(), Some(b'$' | b'%' | b'*'))
+                || vl.starts_with("process.env")
+                || vl.starts_with("env")
+                || vl.contains("getenv")
+                || vl.contains("environ");
+            if n >= 12 && !placeholder && value.iter().any(u8::is_ascii_digit) {
+                add(start, start + n, GENERIC_SECRET);
+            }
         }
     }
 
@@ -363,6 +465,110 @@ mod tests {
             assert!(out.contains(&marker(kind)), "{out}");
             assert_eq!(hits[0].line, 1);
         }
+    }
+
+    // Fakes of the M10 patterns, split so scanners do not trip on this file.
+    fn atlassian() -> String {
+        ["AT", "ATT3xFfGF0", "abcdefghijklmnop_QRSTUV=12AB"].concat()
+    }
+    fn google() -> String {
+        ["AI", "za", "SyA1234567890abcdefghijklmnopqrstuv"].concat()
+    }
+    fn stripe() -> String {
+        ["sk", "_live_", "51Habcdefghijklmnop1234"].concat()
+    }
+    fn openai() -> String {
+        ["sk", "-proj-", "abc123DEF456ghi789JKL012"].concat()
+    }
+    fn anthropic() -> String {
+        ["sk", "-ant-api03-", "abc123DEF456ghi789_JKL012-mno"].concat()
+    }
+    fn jwt() -> String {
+        [
+            "ey",
+            "Jhbgcioijiuzi1nirs.",
+            "eyJzdWIiOiIxMjM0NTY3.",
+            "SflKxwRJSMeKKF2QT4",
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn masks_m10_patterns() {
+        let cases: Vec<(String, &str)> = vec![
+            (format!("token: {}", atlassian()), ATLASSIAN_TOKEN),
+            (format!("key = \"{}\"", google()), GOOGLE_API_KEY),
+            (format!("STRIPE={}", stripe()), STRIPE_KEY),
+            (
+                format!("rk = {}", ["rk", "_live_", "abcdefghij123456789"].concat()),
+                STRIPE_KEY,
+            ),
+            (format!("OPENAI_API_KEY={}", openai()), AI_API_KEY),
+            (format!("export K={}", anthropic()), AI_API_KEY),
+            (format!("Authorization: Bearer {}", jwt()), JWT),
+            ("password = \"Tr0ub4dor&3xyz!\"".to_owned(), GENERIC_SECRET),
+            ("DB_SECRET: s3cr3tvalue12345".to_owned(), GENERIC_SECRET),
+            (
+                "{\"passwd\":\"abcdef123456789\"}".to_owned(),
+                GENERIC_SECRET,
+            ),
+        ];
+        for (text, kind) in cases {
+            let (out, hits) = mask(&text);
+            assert_eq!(kinds(&hits), vec![kind], "{text}");
+            assert!(out.contains(&marker(kind)), "{out}");
+            for secret in [
+                atlassian(),
+                google(),
+                stripe(),
+                openai(),
+                anthropic(),
+                jwt(),
+                "Tr0ub4dor&3xyz!".to_owned(),
+                "s3cr3tvalue12345".to_owned(),
+                "abcdef123456789".to_owned(),
+            ] {
+                assert!(!out.contains(&secret), "{out}");
+            }
+        }
+    }
+
+    #[test]
+    fn m10_patterns_leave_ordinary_text_alone() {
+        for text in [
+            "risk-assessment-2024-quarterly-report",
+            "branch sk-feature-long-name-without-digits",
+            "task-1234567890abcdefghijklmn",
+            "let k = \"AIza\"; // prefix only",
+            "ATATT is the prefix of a token",
+            "sk_live_ is a prefix, sk_live_short",
+            "password = getPassword(user)",
+            "password = \"changeme\"",
+            "password: ${DB_PASSWORD_12345}",
+            "password = $PASSWORD_ENV_VAR_123",
+            "password = %(db_password_1234)s",
+            "secret = process.env.SECRET_1234567890",
+            "the secret of the matter is 12",
+            "eyJhbGciOi is not a whole token",
+            "eyJ.eyJ.x",
+            "see https://example.com/docs/passwords/policy",
+        ] {
+            let (out, hits) = mask(text);
+            assert!(hits.is_empty(), "{text}: {hits:?}");
+            assert_eq!(out, text);
+        }
+    }
+
+    #[test]
+    fn m10_patterns_show_up_in_added_diff_lines() {
+        let diff = format!(
+            "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,1 +1,2 @@\n keep\n+k = {}\n",
+            google()
+        );
+        let hits = scan_added_lines(&diff);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].kind, GOOGLE_API_KEY);
+        assert_eq!(hits[0].line, 2);
     }
 
     #[test]

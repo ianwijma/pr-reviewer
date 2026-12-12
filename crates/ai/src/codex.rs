@@ -701,6 +701,38 @@ mod tests {
         }
     }
 
+    /// Plan 4.9 row 3: the Codex profile is read-only, never asks for approval, and nothing in
+    /// it (or the argv) turns on writes or network. Decision 132: not live-tested.
+    #[test]
+    fn profile_is_read_only_with_no_network_or_write_access() {
+        let p = resolve_profile(PROFILE_TEMPLATE, Path::new(PKG));
+        assert_eq!(p.extends, ":read-only");
+        let overrides = profile_overrides(Path::new(PKG));
+        assert!(overrides.contains(&"approval_policy=never".to_string()));
+        let all = overrides.join(" ").to_lowercase();
+        let mut j = job();
+        j.resume_session = Some("t".into());
+        let argv = build_args(&j, Path::new(PKG), None)
+            .join(" ")
+            .to_lowercase();
+        for text in [all, argv, PROFILE_TEMPLATE.to_lowercase()] {
+            for bad in [
+                "network",
+                "workspace-write",
+                "danger",
+                "full-access",
+                "bypass",
+                "\"write\"",
+                "--yolo",
+            ] {
+                assert!(!text.contains(bad), "{bad} in {text}");
+            }
+        }
+        // Reads outside the workspace are denied except the minimal set and the codex package.
+        assert!(p.filesystem.contains(&(":root".into(), "deny".into())));
+        assert!(p.filesystem.iter().all(|(_, v)| v == "read" || v == "deny"));
+    }
+
     #[test]
     fn placeholders_are_resolved_and_template_has_no_home_literal() {
         let p = resolve_profile(PROFILE_TEMPLATE, Path::new(PKG));
