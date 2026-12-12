@@ -110,6 +110,7 @@ The marker `[data-current]::before` also reaches the **top-bar nav** items. A th
 | `--mark-fg` | glyph inside the brand mark; must contrast with `--tint-fill` | |
 | `--ok --warn --bad --ai` | status **text** colours; `-bg` tinted fills (`--ok-bg`, `--warn-bg`, `--bad-bg`, `--ai-bg`) | chips, status-text, banners, notices, tiles |
 | `--ok-fill --warn-fill --bad-fill` | solid bars (bulk cluster bar segments) | |
+| `--on-bad-fill` | text on the solid `--bad` marker (failed post tick, failing CI dot in the merge gates, failed bulk rule tick) | `light-dark(#fff, #1a0508)`: white in light, near-black in dark (a light `--bad` in dark mode stays readable). Set it when your `--bad` needs another colour |
 | `--ok-solid` / `--on-ok-solid` | solid green behind a glyph: `tick`, done step number. May stay on its fallback (`--ok` / `--on-ok`, then `--surface`) if that passes | |
 | `--on-ok` | older single token for the same job | `--surface` |
 | `--ai-line` | border of the AI inline comment | `color-mix(in srgb, var(--ai) 45%, var(--border))` |

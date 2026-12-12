@@ -45,8 +45,8 @@ The macOS binaries are not code-signed. The install script downloads with `curl`
 
 | What | How |
 | --- | --- |
-| By hand | `prr update` (`prr update --check` only looks) |
-| Automatic check | On by default, at start. Turn it off in Settings > Data |
+| By hand | `prr update` (`--check` only looks, `--pre` also considers pre-releases) |
+| Automatic check | On by default, at start. Turn off the **Check for updates** switch in Settings > Data |
 | Notice in the UI | Install, Skip this version, or Later |
 
 - Only full releases count. Pre-releases are ignored unless you install one on purpose.
@@ -72,7 +72,7 @@ The macOS binaries are not code-signed. The install script downloads with `curl`
 | `prr auth add bitbucket` | Add a Bitbucket account (Atlassian email + API token) |
 | `prr doctor` | Check your setup (tokens, git, AI CLIs, config dir) |
 | `prr open <pr-url>` | Open a GitHub or Bitbucket PR in prr (starts or reuses the server) |
-| `prr update` | Update to the latest release (`--check` only checks) |
+| `prr update` | Update to the latest release (`--check` only checks, `--pre` also considers pre-releases) |
 | `prr theme check <file>...` | Check theme CSS files (contrast, states, hook coverage, hard rules) |
 
 ## Privacy and network
@@ -84,7 +84,7 @@ No telemetry. No crash reports. prr talks to these places only:
 | The forges (`api.github.com` or your GitHub Enterprise URL, `api.bitbucket.org`) | Your PRs, with your token |
 | Your git remotes (https or ssh) | Checkout for local review |
 | Your own AI CLI (`claude`, `codex`) | Only when you start an AI run. The CLI uses its own login and network |
-| `api.github.com` and `github.com` releases | Update check and download. No token, no user data. Off switch in Settings > Data |
+| `api.github.com` and `github.com` releases | Update check and download. No token, no user data. Off switch ("Check for updates") in Settings > Data |
 
 Tokens live in the OS keychain. They never go to the browser, to the AI process or to logs. The server listens on `127.0.0.1` only. More in [SECURITY.md](SECURITY.md).
 
@@ -96,7 +96,7 @@ Tokens live in the OS keychain. They never go to the browser, to the AI process 
 
 ## Themes
 
-Themes are plain CSS files. Put yours in `~/.config/prr/themes/` and pick it in Settings > Appearance. The guide is [docs/designs/THEMING.md](docs/designs/THEMING.md). Check a file with `prr theme check my-theme.css`.
+Themes are plain CSS files. Put yours in `~/.config/prr/themes/` (the file name is the theme name), press **Reload themes** and pick it in Settings > Appearance. The guide is [docs/designs/THEMING.md](docs/designs/THEMING.md). Check a file with `prr theme check my-theme.css`.
 
 ## Build from source and run
 
@@ -117,6 +117,8 @@ Not user features.
 | `PRR_CONFIG_DIR` | Config dir (database, lock, themes) instead of `~/.config/prr` |
 | `PRR_GITHUB_API_URL` | GitHub API base URL, for example the `fake-github` test server |
 | `PRR_SECRETS=file\|memory` | Keep tokens in a file or in memory instead of the OS keychain |
+| `PRR_BITBUCKET_API_URL` | Bitbucket API base URL, for example a test server |
+| `PRR_CLAUDE_BIN`, `PRR_CODEX_BIN` | Path of the `claude` or `codex` binary instead of the first one on `PATH` |
 | `PRR_LIVE_GITHUB_TOKEN` | Enables the live fine-grained token checks in `prr doctor` |
 | `PRR_RELEASE_BASE_URL` | Test only: `install.sh` reads releases from this URL (plain http allowed) |
 | `PRR_RELEASES_API_URL` | Test only: the update check reads the latest release from this URL |

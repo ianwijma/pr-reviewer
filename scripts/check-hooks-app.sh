@@ -35,6 +35,10 @@ first_line() { # file
   printf '%s' "$v"
 }
 
+# Guide vs app (WP8): docs/designs/theming/hooks.md names every hook area the app renders, and only real ones.
+echo "== hooks.md vs the app"
+node "$root/scripts/check-hooks-doc.mjs"
+
 "$fake_bin" >"$tmp/fake.out" 2>"$tmp/fake.err" &
 fake_pid=$!
 fake_url="$(first_line "$tmp/fake.out")"

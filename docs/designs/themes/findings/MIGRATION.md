@@ -11,6 +11,17 @@ Reading the tables: **delete** = the rule or declaration equals the new default.
 
 ---
 
+## Round 4 (M10, 2026-12-13)
+
+Hooks did not change for themes: the app's hook list is now in `theming/hooks.md` and CI keeps it equal to the app (`scripts/check-hooks-doc.mjs`). Base changes, no theme edit needed (the built-in themes pass the app matrix):
+
+| Change | What a theme may do |
+|---|---|
+| `[data-disabled]` rules in `base.css` skip `data-disabled="false"` (the command palette sets it on enabled items) | Your own disabled rules: add `:where(:not([data-disabled="false"]))` |
+| `--on-bad-fill` default is `light-dark(#fff, #1a0508)` (was white) | Remove a theme workaround for dark mode, or keep your own value |
+| Verdict options in the submit dialog use `--disabled-bg` / `--disabled-fg`, no `opacity` | Delete a workaround that restored full opacity |
+| `data-ui="quote"` on `review.tasks.item.quote` uses `--field` (the mockup copy of `base.css` now has this rule too) | none |
+
 ## Round 2 (2026-12-08)
 
 Everything here is **optional**. Round 2 changed the shared system, and every theme was fixed mechanically so its renders stayed identical, except the intended changes listed at the end. A theme may adopt the new names to get shorter; none must.

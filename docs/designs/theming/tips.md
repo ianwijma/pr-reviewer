@@ -20,7 +20,7 @@ The hard rules are in [THEMING.md](../THEMING.md#hard-rules). Details:
 4. **Glass, blur and gradients on chrome** (bars, sidebar, bulk bar, floating panels, buttons, dialogs). A panel container may carry a subtle gradient; rows, cards, fields, diff and code stay solid.
 5. **A gradient needs an opaque `background-color` on the same element** (the fallback under see-through stops). The check warns when it is missing. The `background` **shorthand resets the colour**: in hover rules use `background-image`.
 6. Under blur: fall back to `--glass-solid` for `prefers-reduced-transparency` and `prefers-contrast: more` (base does it for its own rules; repeat it for yours).
-7. **No remote CSS**, no required images.
+7. **No remote CSS**, no required images, and **no vendor logos, fonts or images** (decision 205; `check-theme-assets.mjs` fails on `@font-face`, `@import`, external `url()` and large or text-carrying inline SVG). Small inline SVG data URLs for grain or dither are fine.
 8. **Borders**: set `border-color` and `border-radius`, never width or style. Boxes with structural borders (the width is fixed, you paint the colour): radio 2px; draft, tile, list, finding, thread, files filter, `bulk.confirm.targets` 1px; finding left edge 4px; tab bottom edge; list header and row dividers. An inset `box-shadow` starts **inside** that border, so a bevel looks 1-2px deep. For a 3D bevel set `border-color` per side (top-left / bottom-right) and add a 1px inset line.
 9. **Hover on every list-like hook**, not only buttons. Base has none; add them: inbox row, `nav-item`, `tab`, `palette-item`, `option`, `theme-card`, `review.files.file`, `bulk.clusters.item`, bulk table rows (exclude held), `segment`, `chip` (filter), `draft`, findings, `button` per variant. Change only background, colour, box-shadow or `filter`; never size, position or `transform`. Exclude `[data-current]` and `[data-disabled]`. One hover rule **per button variant**, so one variant's hover never overrides another (the starter shows it). A single 8% overlay colour for all neutral items is the easiest consistent recipe.
 10. **Focus**: the theme owns `:focus-visible`. The starter has the rule. **Do not set `border-radius` in it** (it reshapes pills and rows). Any ring is allowed (glow, inset, dotted). The ring on a rounded element follows its radius.
@@ -316,7 +316,7 @@ Use `--current-rule-w: 3px` (or 2px) for a left rule; `border-radius` on the mar
 - Do not use `opacity` on text, and never `opacity` to dim a disabled control.
 - Do not edit `base.css`, `prr.css`, `switch.js`, the archive, or other themes.
 - Do not target classes, tags or ids.
-- Do not use remote CSS or images.
+- Do not use remote CSS, images, logos or font files (decision 205).
 - Do not skip dark mode, or invert light to get it.
 - Do not run only inbox: run `all`.
 - Do not ship a gradient without an opaque `background-color`.
@@ -361,6 +361,17 @@ New tokens, usage:
 - `--diff-sel-layer: color-mix(in srgb, var(--accent) 14%, transparent)` and `--diff-sel-bar: var(--accent)` for diff selection; `--diff-sel` only for context lines.
 - `--toggle-disabled-bg` / `--thumb-disabled` for disabled toggles. Do not repeat a disabled toggle rule unless you need a different look (Win95 keeps its bevel).
 - Focus rings: do not put the outline on a wrapper. It lives on the element, so set the element's radius (or `--r-row` for plain rows).
+
+## Lessons from the app matrix (M10)
+
+Found by `scripts/check-themes-app.sh` on the real app. Run it on your theme before you call it done (`--themes my.css`, [tools.md](tools.md#app-tools-prr-theme-check-and-the-matrix)).
+
+- **Palette items looked disabled.** cmdk sets `data-disabled="false"` on every enabled item. A rule on `[data-disabled]` hits them all. Use `[data-disabled]:where(:not([data-disabled="false"]))` (base does).
+- **Disabled = colour, not opacity.** Dimmed text fails contrast. Use `--disabled-fg` / `--disabled-bg`. The verdict options of the submit dialog used `opacity: .55`; they now use the tokens.
+- **Text on a solid `--bad` marker.** `--on-bad-fill` defaults to white in light and near-black in dark. A theme with a dark `--bad` in dark mode sets its own.
+- **Layout vs Raycast.** The matrix compares every theme with Raycast. A 1px move on a hook is a failure; fix it with colour, not with a size.
+- **Overlays count.** The merge, submit, palette, update and AI-confirm dialogs are matrix screens. Look at the dialog PNGs (`--shots DIR`), not only the inbox.
+- **No assets.** A theme with a logo, a font file or a bitmap fails the asset check. Draw with gradients and tiny inline SVG.
 
 ## Skeleton theme file
 
