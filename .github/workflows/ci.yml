@@ -276,6 +276,11 @@ jobs:
         run: npm ci --prefix docs/designs/themes/tools
       - if: steps.scope.outputs.run == 'true'
         run: npx --prefix docs/designs/themes/tools playwright-core install --with-deps chromium
+      # The layout check compares every theme with Raycast, so all of them must resolve to the same fonts as on a dev machine.
+      # The runner has no Noto Sans: system-ui and the themes' "Noto Sans" then fall back to different fonts and the layout drifts.
+      - if: steps.scope.outputs.run == 'true'
+        name: Install fonts
+        run: sudo apt-get install -y -q --no-install-recommends fonts-noto-core
       # Test of the test: the deliberately broken fixture must fail the asset check, contrast, clipping and layout.
       - if: steps.scope.outputs.run == 'true'
         run: bash scripts/check-themes-app.sh --self-test

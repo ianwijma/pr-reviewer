@@ -101,7 +101,10 @@ button { font: inherit; color: inherit; }
 .side a { white-space: nowrap; display: flex; align-items: center; gap: 8px; padding: 5px 8px; }
 .side a .n { margin-left: auto; font-variant-numeric: tabular-nums; }
 .side a[aria-current="true"] { font-weight: var(--fw-heading); }
-.side a .kbd { font-size: 10px; line-height: 15px; }
+.side a .kbd { font-size: 10px; line-height: 15px; flex: none; }
+/* A wider fallback font must not push the count and key out of the sidebar: the label gives way, the count and key stay. */
+.side a > [data-prr="app.sidebar.item.label"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.side a .n { flex: none; }
 .pane { border-left: 1px solid var(--border); overflow: hidden; }
 .pane-h { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-weight: 650; }
 .sec-h { font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); font-weight: var(--fw-bold); margin: 12px 0 5px; }
