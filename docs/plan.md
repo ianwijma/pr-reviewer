@@ -891,8 +891,11 @@ Status: done (2026-12-12, [PR #20](https://github.com/ianwijma/pr-reviewer/pull/
 Status: done (2026-12-12, [PR #23](https://github.com/ianwijma/pr-reviewer/pull/23)). Next milestone: M9 Metrics.
 - **Built, differs from the plan text above:** a worktree that is in use is never replaced; a run that needs another head goes API-only instead. Worktree folder names carry a hash so two repos cannot collide; old-style folders are swept, never reused. PR symlinks are checked out as plain files; fetch runs with auto gc and maintenance off in the user's clone. Cleanup runs on PR merge/close, hourly, and after each sync cycle. The Start AI dialog shows "Checkout for N of M" for a mixed selection (187).
 
-**M9 Metrics**
+**M9 Metrics (decisions 188-195)**
 Status: done (2026-12-13, [PR #25](https://github.com/ianwijma/pr-reviewer/pull/25)). Next milestone: M10 Hardening.
+- **Built, differs from the plan text above:** time in review is focused time only (188); time to first action starts at first seen in the inbox, else first open (189). No Export button (195). The AI run prune (128) slims closed PRs' AI rows after 30 days and keeps the rows, so precision and counts survive. Line comments count as comments; Bitbucket merge time comes from the `MERGED` update in the PR's activity feed, with `updated_on` as fallback. The reverts panel lists 5 PRs still inside the 14-day window, then "+N more".
+- **Known gap:** theme contrast and clipping checks ran on the mockup, not on the app's Metrics screen (candidate for M10).
+- **Follow-ups:** Export (CSV / JSON, decision 62); bulk audit sample miss rate.
 
 **When a milestone is done**
 A milestone counts as done only when all three are true:
