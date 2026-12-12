@@ -9,9 +9,20 @@ const P = "settings.repos.checkout";
 /** Age options of the cleanup select (spec section 2). */
 export const CLEANUP_DAYS = [1, 3, 7, 14, 30] as const;
 
-function CheckoutRow({ repo, alt }: { repo: CheckoutRepo; alt: boolean }) {
+/** Longest path shown whole while the field is not being edited. */
+export const PATH_SHOWN_MAX = 48;
+
+/** Middle ellipsis: keeps the start and the (more telling) end of a long path. */
+export function middleEllipsis(p: string, max = PATH_SHOWN_MAX): string {
+  if (p.length <= max) return p;
+  const tail = Math.ceil((max - 1) * 0.6);
+  return `${p.slice(0, max - 1 - tail)}…${p.slice(p.length - tail)}`;
+}
+
+function CheckoutRow({ repo, alt, last }: { repo: CheckoutRepo; alt: boolean; last: boolean }) {
   const save = useSetCheckoutPath();
   const [path, setPath] = useState(repo.checkoutPath ?? "");
+  const [editing, setEditing] = useState(false);
   useEffect(() => setPath(repo.checkoutPath ?? ""), [repo.checkoutPath]);
   const full = `${repo.owner}/${repo.repo}`;
   const store = (next: string | null) => save.mutate({ repoId: repo.repoId, path: next });
@@ -26,8 +37,12 @@ function CheckoutRow({ repo, alt }: { repo: CheckoutRepo; alt: boolean }) {
   const isCheckout = repo.mode === "checkout";
   const forge = repo.forge as Forge;
   return (
-    <div data-forge={forge === "github" ? "gh" : "bb"} data-prr={`${P}.list.item`}>
-      <div className="ph" data-alt={alt ? "" : undefined} style={{ flexWrap: "wrap" }} data-prr={`${P}.list.item.row`}>
+    <div
+      data-forge={forge === "github" ? "gh" : "bb"}
+      style={last ? undefined : { borderBottom: "1px solid var(--border)" }}
+      data-prr={`${P}.list.item`}
+    >
+      <div className="ph" data-alt={alt ? "" : undefined} style={{ flexWrap: "wrap", borderBottom: 0 }} data-prr={`${P}.list.item.row`}>
         <ForgeLogo forge={forge} prr={`${P}.list.item.forge`} />
         <span className="mono" style={{ whiteSpace: "nowrap" }} data-prr={`${P}.list.item.name`}>{full}</span>
         <span className="spacer" style={{ flex: 1 }} data-prr={`${P}.list.item.spacer`} />
@@ -63,10 +78,14 @@ function CheckoutRow({ repo, alt }: { repo: CheckoutRepo; alt: boolean }) {
           aria-label={`Local clone path for ${full}`}
           placeholder="no path set"
           title={path || undefined}
-          value={path}
+          value={editing ? path : middleEllipsis(path)}
           disabled={save.isPending}
+          onFocus={() => setEditing(true)}
           onChange={(e) => setPath(e.target.value)}
-          onBlur={commit}
+          onBlur={() => {
+            setEditing(false);
+            commit();
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -86,7 +105,7 @@ function CheckoutRow({ repo, alt }: { repo: CheckoutRepo; alt: boolean }) {
         />
       </div>
       {save.isError && (
-        <div role="alert" style={{ fontSize: 12, padding: "6px 10px" }} data-ui="notice" data-tone="bad" data-prr={`${P}.list.item.error`}>
+        <div role="alert" style={{ fontSize: 12, padding: "6px 10px", margin: "0 10px 8px" }} data-ui="notice" data-tone="bad" data-prr={`${P}.list.item.error`}>
           {save.error instanceof Error ? save.error.message : "Could not save the path."}
         </div>
       )}
@@ -116,7 +135,7 @@ export function CheckoutCard() {
         </div>
         <div style={{ border: "1px solid var(--border)", borderRadius: "var(--r)" }} data-ui="list" data-prr={`${P}.list`}>
           {rows.map((r, i) => (
-            <CheckoutRow key={r.repoId} repo={r} alt={i % 2 === 1} />
+            <CheckoutRow key={r.repoId} repo={r} alt={i % 2 === 1} last={i === rows.length - 1} />
           ))}
           {rows.length === 0 && (
             <div className="ph" data-text="secondary" data-prr={`${P}.list.empty`}>No repos watched yet.</div>
@@ -125,8 +144,12 @@ export function CheckoutCard() {
         <div className="opt" data-prr={`${P}.option`}>
           <div className="d" data-prr={`${P}.option.text`}>
             Clean up worktrees
-            <small data-text="secondary" data-prr={`${P}.option.hint`}>After the PR closes or after</small>
-          </div>
+            <small
+              data-text="secondary"
+              style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3 }}
+              data-prr={`${P}.option.hint`}
+            >
+              <span data-prr={`${P}.option.hint.text`}>After the PR closes or after</span>
           <select
             aria-label="Clean up worktrees after"
             className="chip filter"
@@ -139,6 +162,8 @@ export function CheckoutCard() {
               <option key={n} value={n} data-prr={`${P}.option.value.option`}>{n} {n === 1 ? "day" : "days"}</option>
             ))}
           </select>
+            </small>
+          </div>
         </div>
       </div>
     </div>

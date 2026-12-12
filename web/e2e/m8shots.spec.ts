@@ -110,6 +110,32 @@ for (const theme of ["light", "dark"] as const) {
     await p.waitForTimeout(600);
     await shot(p, "settings-repos", theme);
 
+    // 2b. States the real data cannot show: "(sparse)", the "Use <detected path>" button and the inline path error.
+    if (after) {
+      const mk = (repoId: number, repo: string, over: Record<string, unknown>) => ({
+        repoId, forge: "github", owner: "acme", repo, checkoutPath: null, detectedPath: null,
+        mode: "api", reason: `no local checkout set for acme/${repo}`, sparse: false, ...over,
+      });
+      await p.route("**/api/checkout/repos", (route) =>
+        route.fulfill({
+          json: [
+            mk(101, "api", { checkoutPath: "/home/someone/projects/company/very-long-repository-name", mode: "checkout", reason: null, sparse: true }),
+            mk(102, "billing", { detectedPath: "/home/someone/code/billing" }),
+            mk(103, "web", { detectedPath: "/home/someone/code/web" }),
+          ],
+        }),
+      );
+      await p.route(/\/api\/watched-repos\/102\/checkout-path$/, (route) =>
+        route.fulfill({ status: 400, json: { message: "Not a git repository: /home/someone/code/billing" } }),
+      );
+      await p.goto("/settings/repos");
+      await q(p, "settings.repos.checkout.list.item.detected").first().waitFor({ timeout: 15_000 });
+      await q(p, "settings.repos.checkout.list.item.detected").first().click();
+      await q(p, "settings.repos.checkout.list.item.error").waitFor({ timeout: 10_000 });
+      await shot(p, "settings-repos-states", theme);
+      await p.unroute("**/api/checkout/repos");
+    }
+
     // 3. Settings > Data: no worktrees (disabled button), then some (enabled button, listing faked).
     await p.goto("/settings/data");
     await p.waitForTimeout(800);

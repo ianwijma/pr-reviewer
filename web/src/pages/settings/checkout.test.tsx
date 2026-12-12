@@ -10,6 +10,7 @@ import { baseSettings } from "../../test/harness";
 import { expectAllHooked } from "../../test/hooks";
 import { makePr } from "../inbox/testkit";
 import { aiExtra, job } from "../ai/testkit";
+import { middleEllipsis } from "./CheckoutCard";
 
 afterEach(() => {
   cleanup();
@@ -75,6 +76,35 @@ describe("settings > repos > checkout mode", () => {
     expect(input).toHaveAttribute("title", long);
     expect(input).toHaveStyle({ textOverflow: "ellipsis", minWidth: "0px" });
     expect((input as HTMLElement).style.flex).toContain("100%");
+  });
+
+  it("a long path is cut in the middle (the end stays visible) and shows whole while editing", async () => {
+    const user = userEvent.setup();
+    const long = "/home/someone/projects/company/very-long-repository-name/checkout";
+    await open([repo({ checkoutPath: long, mode: "checkout", reason: null })]);
+    const input = (await screen.findByLabelText("Local clone path for acme/api")) as HTMLInputElement;
+    expect(input.value).toBe(middleEllipsis(long));
+    expect(input.value).toContain("…");
+    expect(input.value.endsWith("repository-name/checkout")).toBe(true);
+    expect(input.value.startsWith("/home/someone")).toBe(true);
+    await user.click(input);
+    expect(input.value).toBe(long);
+    await user.tab();
+    expect(input.value).toBe(middleEllipsis(long));
+  });
+
+  it("repo blocks are divided from each other", async () => {
+    await open([repo(), repo({ repoId: 6, owner: "acme", repo: "web" })]);
+    const items = document.querySelectorAll<HTMLElement>('[data-prr="settings.repos.checkout.list.item"]');
+    expect(items[0]!.style.borderBottom).toContain("1px solid");
+    expect(items[1]!.style.borderBottom).toBe("");
+  });
+
+  it("the cleanup select follows the hint text in one line", async () => {
+    await open([repo()]);
+    const hint = document.querySelector('[data-prr="settings.repos.checkout.option.hint"]')!;
+    expect(hint.textContent).toContain("After the PR closes or after");
+    expect(within(hint as HTMLElement).getByLabelText("Clean up worktrees after")).toBeTruthy();
   });
 
   it("the switch saves checkout.enabled and leaves the rest", async () => {
