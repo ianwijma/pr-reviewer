@@ -968,6 +968,40 @@ async fn preview_lists_targets_and_left_outs_and_writes_nothing() {
 }
 
 #[tokio::test]
+async fn the_previews_left_outs_are_stored_and_returned_with_the_run() {
+    let mut prs = four();
+    prs.push(gh(5));
+    prs[4].draft = true;
+    let env = start(prs).await;
+    env.ready(&gh_key(1)).await;
+    let p = env.preview("approve", &keys(&[1, 2, 5]), None).await;
+    let targets: Vec<Value> = p["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| json!({ "prKey": t["prKey"], "headSha": t["headSha"] }))
+        .collect();
+    let left_out: Vec<Value> = p["excluded"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| json!({ "prKey": e["prKey"], "reason": e["reason"] }))
+        .collect();
+    assert_eq!(left_out.len(), 1, "{p}");
+    let (s, v) = env
+        .post(
+            "/api/bulk/runs",
+            &json!({ "action": "approve", "targets": targets, "leftOut": left_out }),
+        )
+        .await;
+    assert_eq!(s, 202, "{v}");
+    let run = env.wait_run(v["runId"].as_i64().unwrap()).await;
+    assert_eq!(item(&run, &gh_key(5))["leftOut"], "draft", "{run}");
+    assert_eq!(item(&run, &gh_key(5))["state"], "left_out");
+    assert!(item(&run, &gh_key(1))["leftOut"].is_null());
+}
+
+#[tokio::test]
 async fn text_is_required_for_request_changes_and_comment() {
     let env = start(four()).await;
     env.ready(&gh_key(1)).await;

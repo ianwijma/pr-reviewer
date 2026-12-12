@@ -84,6 +84,15 @@ pub struct BulkRunTarget {
     pub head_sha: String,
 }
 
+/// A PR the preview left out, as the confirm dialog listed it (stored as `bulk_item.left_out`).
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BulkRunLeftOut {
+    pub pr_key: String,
+    pub reason: ExcludeReason,
+}
+
 /// `POST /api/bulk/runs`.
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -94,6 +103,10 @@ pub struct BulkRunRequest {
     #[ts(type = "number", optional)]
     pub cluster_id: Option<i64>,
     pub targets: Vec<BulkRunTarget>,
+    /// The preview's left-outs, kept on the run so the result can say what was held back.
+    #[serde(default)]
+    #[ts(optional)]
+    pub left_out: Option<Vec<BulkRunLeftOut>>,
     /// Shared text as typed, before the disclosure footer.
     #[serde(default)]
     #[ts(optional)]
@@ -590,6 +603,21 @@ async fn start_run(
                 left_out: Some(ExcludeReason::NotOpen),
                 steps: Vec::new(),
             },
+        });
+    }
+    let left: Vec<&BulkRunLeftOut> = req
+        .left_out
+        .iter()
+        .flatten()
+        .filter(|l| seen.insert(l.pr_key.clone()))
+        .collect();
+    check_keys(&left.iter().map(|l| l.pr_key.clone()).collect::<Vec<_>>())?;
+    for l in left {
+        items.push(NewBulkItem {
+            pr_key: l.pr_key.clone(),
+            head_sha: None,
+            left_out: Some(l.reason),
+            steps: Vec::new(),
         });
     }
     let cluster_title = match req.cluster_id {

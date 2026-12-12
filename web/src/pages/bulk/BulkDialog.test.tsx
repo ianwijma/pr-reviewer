@@ -102,6 +102,30 @@ describe("bulk confirm form", () => {
     expect(hook(d, "bulk-confirm.typed.label.code")!.textContent).toBe("request changes 12");
   });
 
+  it("sends the left-outs the dialog listed so the run can show them as held back", async () => {
+    const user = userEvent.setup();
+    const { calls } = renderBulk(
+      { action: "approve", prKeys: [ghKey(1), ghKey(9), ghKey(10)] },
+      {
+        preview: preview({
+          targets: [target(1)],
+          excluded: [
+            { prKey: ghKey(9), reason: "ci_failing" },
+            { prKey: ghKey(10), reason: "sensitive_path", detail: "infra/**" },
+          ],
+        }),
+      },
+    );
+    const d = await dialog();
+    await waitFor(() => expect(runButton(d)).not.toBeDisabled());
+    await user.click(runButton(d));
+    await waitFor(() => expect(startCalls(calls)).toHaveLength(1));
+    expect((startCalls(calls)[0]!.body as { leftOut: unknown }).leftOut).toEqual([
+      { prKey: ghKey(9), reason: "ci_failing" },
+      { prKey: ghKey(10), reason: "sensitive_path" },
+    ]);
+  });
+
   it("needs no phrase for ten or fewer targets and says so", async () => {
     const { calls } = renderBulk({ action: "approve", prKeys: keys(2) });
     const d = await dialog();
@@ -127,6 +151,7 @@ describe("bulk confirm form", () => {
         { prKey: ghKey(1), headSha: "sha1" },
         { prKey: ghKey(2), headSha: "sha2" },
       ],
+      leftOut: [],
       body: "Patch bump reviewed",
     });
   });

@@ -146,6 +146,7 @@ function FormPhase({
         action,
         clusterId,
         targets: targets.map((t) => ({ prKey: t.prKey, headSha: t.headSha })),
+        leftOut: excluded.map((x) => ({ prKey: x.prKey, reason: x.reason })),
         body: body.trim() || undefined,
         confirm: phrase ? typed.trim() : undefined,
       },
