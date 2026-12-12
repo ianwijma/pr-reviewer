@@ -8,6 +8,7 @@ export function DataTab() {
   const clear = useClearWorktrees();
   const u = usage.data;
   const done = clear.data;
+  const off = !u || u.count === 0 || clear.isPending;
   return (
     <div className="col" data-prr={`${P}.column`}>
       <div className="card" data-ui="card" data-prr={`${P}.db`}>
@@ -43,7 +44,8 @@ export function DataTab() {
               className="btn sm"
               data-ui="button"
               data-size="sm"
-              disabled={!u || u.count === 0 || clear.isPending}
+              disabled={off}
+              data-disabled={off ? "" : undefined}
               onClick={() => clear.mutate()}
               data-prr={`${P}.actions.item.button`}
             >

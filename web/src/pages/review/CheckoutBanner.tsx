@@ -12,7 +12,8 @@ export function CheckoutBanner({ prKey }: { prKey: string }) {
   const [gone, setGone] = useState<string | null>(null);
   if (!status || status.mode !== "api") return null;
   if (gone === prKey || isBannerDismissed(prKey)) return null;
-  const reason = status.reason ?? "No local checkout";
+  const raw = status.reason ?? "No local checkout";
+  const reason = raw.charAt(0).toUpperCase() + raw.slice(1);
   return (
     <div className="banner info" data-ui="banner" data-tone="info" role="status" data-prr="review.checkout-banner">
       <div className="t flex-1 min-w-0" data-prr="review.checkout-banner.text">

@@ -27,7 +27,7 @@ function CheckoutRow({ repo, alt }: { repo: CheckoutRepo; alt: boolean }) {
   const forge = repo.forge as Forge;
   return (
     <div data-forge={forge === "github" ? "gh" : "bb"} data-prr={`${P}.list.item`}>
-      <div className="ph" data-alt={alt ? "" : undefined} data-prr={`${P}.list.item.row`}>
+      <div className="ph" data-alt={alt ? "" : undefined} style={{ flexWrap: "wrap" }} data-prr={`${P}.list.item.row`}>
         <ForgeLogo forge={forge} prr={`${P}.list.item.forge`} />
         <span className="mono" style={{ whiteSpace: "nowrap" }} data-prr={`${P}.list.item.name`}>{full}</span>
         <span className="spacer" style={{ flex: 1 }} data-prr={`${P}.list.item.spacer`} />
@@ -44,24 +44,6 @@ function CheckoutRow({ repo, alt }: { repo: CheckoutRepo; alt: boolean }) {
             Use {repo.detectedPath}
           </button>
         )}
-        <input
-          className="inp"
-          data-ui="input"
-          aria-label={`Local clone path for ${full}`}
-          placeholder="no path set"
-          value={path}
-          disabled={save.isPending}
-          onChange={(e) => setPath(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commit();
-            }
-          }}
-          style={{ width: 190, minWidth: 0 }}
-          data-prr={`${P}.list.item.path`}
-        />
         {repo.sparse && (
           <span data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.list.item.sparse`}>(sparse)</span>
         )}
@@ -74,6 +56,34 @@ function CheckoutRow({ repo, alt }: { repo: CheckoutRepo; alt: boolean }) {
         >
           {isCheckout ? "Checkout" : "API only"}
         </span>
+        {/* The path gets its own line so a long clone path keeps its room; it ends in an ellipsis and the full path is the tooltip. */}
+        <input
+          className="inp mono"
+          data-ui="input"
+          aria-label={`Local clone path for ${full}`}
+          placeholder="no path set"
+          title={path || undefined}
+          value={path}
+          disabled={save.isPending}
+          onChange={(e) => setPath(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            }
+          }}
+          style={{
+            flex: "1 1 100%",
+            minWidth: 0,
+            textOverflow: "ellipsis",
+            border: "1px solid var(--border)",
+            borderRadius: "var(--r)",
+            padding: "4px 8px",
+            fontSize: 12.5,
+          }}
+          data-prr={`${P}.list.item.path`}
+        />
       </div>
       {save.isError && (
         <div role="alert" style={{ fontSize: 12, padding: "6px 10px" }} data-ui="notice" data-tone="bad" data-prr={`${P}.list.item.error`}>

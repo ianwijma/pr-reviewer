@@ -68,6 +68,15 @@ describe("settings > repos > checkout mode", () => {
     expectAllHooked(document.querySelector('[data-prr="settings.repos.checkout"]')!);
   });
 
+  it("a long clone path sits on its own line, ellipsised, with the full path as tooltip", async () => {
+    const long = "/home/someone/projects/company/very-long-repository-name";
+    await open([repo({ checkoutPath: long, mode: "checkout", reason: null })]);
+    const input = await screen.findByLabelText("Local clone path for acme/api");
+    expect(input).toHaveAttribute("title", long);
+    expect(input).toHaveStyle({ textOverflow: "ellipsis", minWidth: "0px" });
+    expect((input as HTMLElement).style.flex).toContain("100%");
+  });
+
   it("the switch saves checkout.enabled and leaves the rest", async () => {
     const user = userEvent.setup();
     const { calls } = await open([repo()]);
@@ -166,10 +175,20 @@ describe("settings > data > worktrees", () => {
     expectAllHooked(document.querySelector('[data-prr="settings.content"]')!);
   });
 
-  it("the button is disabled with no worktrees", async () => {
+  it("the button is disabled and looks disabled with no worktrees", async () => {
     renderAi({ path: "/settings/data", extra: (m, p) => (m === "GET" && p === "/api/worktrees" ? { count: 0, bytes: 0, root: "/c" } : undefined) });
     await screen.findByText(/Deletes 0 worktrees/);
-    expect(screen.getByRole("button", { name: "Clear worktrees" })).toBeDisabled();
+    const b = screen.getByRole("button", { name: "Clear worktrees" });
+    expect(b).toBeDisabled();
+    expect(b).toHaveAttribute("data-disabled");
+  });
+
+  it("the button is enabled with worktrees", async () => {
+    renderAi({ path: "/settings/data", extra: (m, p) => (m === "GET" && p === "/api/worktrees" ? { count: 2, bytes: 1024, root: "/c" } : undefined) });
+    await screen.findByText(/Deletes 2 worktrees/);
+    const b = screen.getByRole("button", { name: "Clear worktrees" });
+    expect(b).not.toBeDisabled();
+    expect(b).not.toHaveAttribute("data-disabled");
   });
 });
 

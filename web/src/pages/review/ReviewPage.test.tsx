@@ -1147,7 +1147,7 @@ describe("checkout mode (M8)", () => {
     await loaded();
     await waitFor(() => expect(banner()).not.toBeNull());
     expect(banner()?.textContent).toContain("Reading from the API only");
-    expect(banner()?.textContent).toContain("no local checkout set for acme/web. Whole-file context and project tools are off.");
+    expect(banner()?.textContent).toContain("No local checkout set for acme/web. Whole-file context and project tools are off.");
     expect(within(banner()!).getByRole("link", { name: "Set up checkout" })).toHaveAttribute("href", "/settings/repos");
     fireEvent.click(within(banner()!).getByRole("button", { name: "Dismiss for this PR" }));
     expect(banner()).toBeNull();
