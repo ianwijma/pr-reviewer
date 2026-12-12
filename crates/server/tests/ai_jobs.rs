@@ -199,6 +199,7 @@ impl PrLoader for FakeLoader {
             node_id: n.to_string(),
             body: "A description.".into(),
             head_ref: "feature".into(),
+            source_repo: None,
             base_ref: "main".into(),
             head_sha: head(n),
             base_sha: "base".into(),
@@ -1109,6 +1110,8 @@ async fn chat_turn_streams_and_reports() {
             private_dir: private.canonicalize().unwrap(),
             resume_session: Some("earlier-session".into()),
             cost_baseline: Some(0.004),
+            checkout: None,
+            checkout_log: Vec::new(),
         })
         .await
         .unwrap();

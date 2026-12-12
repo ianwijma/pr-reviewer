@@ -17,7 +17,12 @@ export type PrDetail = { summary: PrSummary, nodeId: string,
 /**
  * Markdown.
  */
-body: string, headRef: string, baseRef: string, headSha: string, baseSha: string, mergeable: Mergeable, 
+body: string, headRef: string, baseRef: string, 
+/**
+ * `owner/repo` of the repository the head branch lives in. Set on Bitbucket (forks);
+ * empty on GitHub. Not stored; read live for checkout mode.
+ */
+sourceRepo?: string, headSha: string, baseSha: string, mergeable: Mergeable, 
 /**
  * GitHub `mergeStateStatus`, lowercased.
  */

@@ -2,6 +2,7 @@
 
 pub mod git;
 pub mod remote;
+pub mod wiring;
 pub mod worktree;
 
 pub use git::{Git, GitError, Kind};

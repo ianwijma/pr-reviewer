@@ -173,6 +173,7 @@ fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
         node_id: "1".into(),
         body: "A description.".into(),
         head_ref: "feature".into(),
+        source_repo: None,
         base_ref: "main".into(),
         head_sha: head.into(),
         base_sha: "base".into(),

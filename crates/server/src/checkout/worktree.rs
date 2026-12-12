@@ -194,6 +194,11 @@ impl WorktreeManager {
         lock(&self.inner.last_reason).get(pr_key).cloned()
     }
 
+    /// Records a failure that happened after `acquire` (the caller could not use the worktree).
+    pub fn note_failure(&self, pr_key: &str, reason: &str) {
+        lock(&self.inner.last_reason).insert(pr_key.to_string(), reason.to_string());
+    }
+
     /// A worktree for this PR is on disk.
     pub fn exists(&self, pr_key: &str) -> bool {
         self.find(pr_key).is_some_and(|e| e.dir.is_dir())

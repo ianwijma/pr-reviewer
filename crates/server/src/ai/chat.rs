@@ -28,6 +28,7 @@ use super::context::{self, ContextPr};
 use super::jobs::{AiCtx, ChatJobSpec, ChatOutcome, repo_key};
 use super::routes::{ai_error, check_model};
 use crate::api::{ApiError, ApiResult};
+use crate::checkout::wiring::{self, CheckoutRun};
 use crate::review::{context as pr_context, detail_of, live_meta, not_found};
 use crate::state::AppState;
 use crate::write::check_summary;
@@ -56,9 +57,38 @@ fn ctx_key(session_id: i64) -> i64 {
     -session_id
 }
 
+/// Name of a chat context dir inside a worktree: `c<session id>`.
+fn worktree_key(session_id: i64) -> String {
+    format!("c{session_id}")
+}
+
+/// The session id of a context dir inside a worktree
+/// (`<worktree>/.prr-context/c<id>`), `None` for any other dir.
+fn worktree_ctx_session(ctx_dir: &FsPath) -> Option<i64> {
+    let in_worktree = ctx_dir
+        .parent()
+        .and_then(FsPath::file_name)
+        .is_some_and(|n| n == context::WORKTREE_CONTEXT_DIR);
+    if !in_worktree {
+        return None;
+    }
+    ctx_dir
+        .file_name()?
+        .to_str()?
+        .strip_prefix('c')?
+        .parse::<i64>()
+        .ok()
+}
+
 /// Deletes the run dir that holds `ctx_dir` (`<runs>/<key>/ctx`), only when it
-/// really sits directly under the runs root.
+/// really sits directly under the runs root. A context in a worktree is deleted
+/// itself, and so is the private dir of its session.
 pub fn remove_context(runs_root: &FsPath, ctx_dir: &str) {
+    if let Some(session) = worktree_ctx_session(FsPath::new(ctx_dir)) {
+        let _ = context::delete(FsPath::new(ctx_dir));
+        let _ = context::delete(&context::run_dir(runs_root, ctx_key(session)));
+        return;
+    }
     let Some(run) = FsPath::new(ctx_dir).parent() else {
         return;
     };
@@ -358,13 +388,32 @@ async fn send(
         .map(PathBuf::from)
         .filter(|p| p.is_dir() && session.head_sha == head);
     let mut refreshed = false;
+    let pr = ContextPr::from(&detail);
+    let mut checkout_log: Vec<String> = Vec::new();
+    let mut checkout: Option<CheckoutRun> = None;
+    // A context that already sits in a worktree needs the worktree again for this turn.
+    let kept = match kept {
+        Some(dir) if worktree_ctx_session(&dir).is_some() => {
+            checkout = wiring::reacquire(
+                &st.db,
+                st.ai.worktrees(),
+                &key,
+                &pr,
+                &dir,
+                &worktree_key(session.id),
+                &mut checkout_log,
+            )
+            .await;
+            checkout.is_some().then_some(dir)
+        }
+        other => other,
+    };
     let ctx_dir = match kept {
         Some(dir) => dir,
         None => {
             if let Some(old) = &session.context_dir {
                 remove_context(st.ai.runs_root(), old);
             }
-            let pr = ContextPr::from(&detail);
             let rules = settings
                 .rules
                 .get(&repo_key(&pr.pr))
@@ -386,18 +435,44 @@ async fn send(
                     "could not build the chat context",
                 )
             })?;
-            let dir = report.ctx_dir.to_string_lossy().into_owned();
+            let mut dir = report.ctx_dir.clone();
+            checkout_log.clear();
+            if let wiring::Placed::Checkout(c) = wiring::place(
+                &st.db,
+                st.ai.worktrees(),
+                &key,
+                &pr,
+                &report.ctx_dir,
+                &worktree_key(session.id),
+                &mut checkout_log,
+            )
+            .await
+            {
+                dir.clone_from(&c.ctx_dir);
+                checkout = Some(*c);
+            }
             st.db
-                .set_chat_context_dir(session.id, Some(dir), &head, now)
+                .set_chat_context_dir(
+                    session.id,
+                    Some(dir.to_string_lossy().into_owned()),
+                    &head,
+                    now,
+                )
                 .await?;
             refreshed = session.context_dir.is_some() || session.head_sha != head;
             session.head_sha.clone_from(&head);
-            report.ctx_dir
+            dir
         }
     };
-    let private_dir = ctx_dir
-        .parent()
-        .map_or_else(|| ctx_dir.join("private"), |p| p.join("private"));
+    let private_dir = match worktree_ctx_session(&ctx_dir) {
+        Some(id) => {
+            let run = context::run_dir(st.ai.runs_root(), ctx_key(id));
+            run.canonicalize().unwrap_or(run).join("private")
+        }
+        None => ctx_dir
+            .parent()
+            .map_or_else(|| ctx_dir.join("private"), |p| p.join("private")),
+    };
 
     // The prompt: the full preamble on the first turn or with fenced context, else the plain question.
     let prompt_selection = req.selection.as_ref().map(|s| PromptSelection {
@@ -418,7 +493,8 @@ async fn send(
             &text,
             prompt_selection.as_ref(),
             prompt_finding.as_ref(),
-            context::rules_changed_in(&ctx_dir),
+            context::rules_changed_in_private(&private_dir),
+            checkout.as_ref().map(|c| &c.prompt),
         )
     } else {
         text.clone()
@@ -438,10 +514,12 @@ async fn send(
             model,
             chat_session_id: session.id,
             prompt,
-            workdir: ctx_dir,
+            workdir: checkout.as_ref().map_or(ctx_dir, |c| c.lease.dir.clone()),
             private_dir,
             resume_session: session.engine_session_id.clone(),
             cost_baseline: session.last_total_cost_usd,
+            checkout: checkout.map(std::sync::Arc::new),
+            checkout_log,
         })
         .await
         .map_err(ai_error)?;

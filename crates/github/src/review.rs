@@ -547,6 +547,7 @@ fn map_detail(
         node_id,
         body: d.body.clone().unwrap_or_default(),
         head_ref: d.head_ref_name.clone(),
+        source_repo: None,
         base_ref: d.base_ref_name.clone(),
         head_sha: d.head_ref_oid.clone(),
         base_sha: d.base_ref_oid.clone(),

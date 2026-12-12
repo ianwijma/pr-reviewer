@@ -166,6 +166,7 @@ fn detail_of(pr: &PrSummary) -> PrDetail {
         node_id: pr.id.clone(),
         body: String::new(),
         head_ref: "feature".into(),
+        source_repo: None,
         base_ref: "main".into(),
         head_sha: pr.head_sha.clone(),
         base_sha: pr.base_sha.clone(),

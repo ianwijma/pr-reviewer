@@ -55,6 +55,8 @@ pub struct ContextPr {
     pub head_sha: String,
     pub base_sha: String,
     pub labels: Vec<String>,
+    /// `owner/repo` of the head branch's repository (Bitbucket), for checkout mode.
+    pub source_repo: Option<String>,
 }
 
 impl From<&PrDetail> for ContextPr {
@@ -70,6 +72,7 @@ impl From<&PrDetail> for ContextPr {
             head_sha: d.head_sha.clone(),
             base_sha: d.base_sha.clone(),
             labels: d.summary.labels.iter().map(|l| l.name.clone()).collect(),
+            source_repo: d.source_repo.clone(),
         }
     }
 }
@@ -298,6 +301,41 @@ pub fn rules_changed_in(ctx_dir: &Path) -> bool {
     ctx_dir
         .parent()
         .is_some_and(|run| run.join("private").join(RULES_CHANGED_MARKER).is_file())
+}
+
+/// True when the `private` dir holds the rules-changed marker.
+pub fn rules_changed_in_private(private_dir: &Path) -> bool {
+    private_dir.join(RULES_CHANGED_MARKER).is_file()
+}
+
+/// Name of the dir inside a worktree that holds the PR context of checkout mode.
+pub const WORKTREE_CONTEXT_DIR: &str = ".prr-context";
+
+/// `<worktree>/.prr-context/<key>`.
+pub fn worktree_context_dir(worktree: &Path, key: &str) -> PathBuf {
+    worktree.join(WORKTREE_CONTEXT_DIR).join(key)
+}
+
+/// Moves a built `ctx` dir into the worktree (`<worktree>/.prr-context/<key>`) and returns
+/// the canonical new path. The `private` dir stays where it is. On error the old `ctx`
+/// dir is left as it was.
+pub fn move_into_worktree(ctx_dir: &Path, worktree: &Path, key: &str) -> Result<PathBuf> {
+    let parent = worktree.join(WORKTREE_CONTEXT_DIR);
+    make_dir(&parent).context("creating the context dir in the worktree")?;
+    let target = parent.join(key);
+    match fs::remove_dir_all(&target) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(e).context("clearing the old context in the worktree");
+        }
+        _ => {}
+    }
+    fs::rename(ctx_dir, &target).context("moving the context into the worktree")?;
+    target.canonicalize().context("resolving the moved context")
+}
+
+/// Removes a context dir inside a worktree. A missing directory is fine.
+pub fn delete_worktree_context(worktree: &Path, key: &str) {
+    let _ = delete(&worktree_context_dir(worktree, key));
 }
 
 /// Removes a run directory (`ctx` and `private`). A missing directory is fine.
@@ -770,6 +808,7 @@ mod tests {
             head_sha: "aaaa".into(),
             base_sha: "bbbb".into(),
             labels: vec!["bug".into()],
+            source_repo: None,
         }
     }
 

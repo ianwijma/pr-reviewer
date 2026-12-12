@@ -31,7 +31,8 @@ use prr_ai::validate::{self, PrFile, PrFiles};
 use prr_ai::{Detect, Engine, EngineEvent, EngineJob, JobKind, ModelOption, Usage};
 use prr_core::ai::{
     AiFinding, AiJobSummary, AiRun, Anchor, Category, EngineId, ErrorKind, FindingStatus,
-    NewFinding, NewRun, RunDone, RunFailure, RunKind, RunState, RunUsage, Severity, Verdict,
+    NewFinding, NewRun, RunDone, RunFailure, RunKind, RunMode, RunState, RunUsage, Severity,
+    Verdict,
 };
 use prr_core::cluster::{ClusterInput, bump_info, choose_representative};
 use prr_core::db::Db;
@@ -51,6 +52,8 @@ use super::queue::{
     Pauses, Queue,
 };
 use super::secrets;
+use crate::checkout::WorktreeManager;
+use crate::checkout::wiring::{self, CheckoutRun, Placed};
 use crate::factory::Adapters;
 use crate::review::parse_pr_key;
 
@@ -237,6 +240,10 @@ pub struct ChatJobSpec {
     pub resume_session: Option<String>,
     /// Claude's running total of the session so far; the turn's cost is the difference.
     pub cost_baseline: Option<f64>,
+    /// The worktree this turn reads (`workdir` is then the worktree). Held until the turn ends.
+    pub checkout: Option<Arc<CheckoutRun>>,
+    /// Checkout log lines of this turn, written to the run's log when it starts.
+    pub checkout_log: Vec<String>,
 }
 
 /// How a chat turn ended. Sent once on the handle's channel.
@@ -546,6 +553,11 @@ fn cluster_input(s: &PrSummary) -> ClusterInput {
     }
 }
 
+/// Name of a review run's context dir inside the worktree.
+fn review_ctx_key(run_id: i64) -> String {
+    format!("r{run_id}")
+}
+
 fn prompt_meta(pr: &ContextPr, rules_changed: bool) -> PromptMeta {
     PromptMeta {
         title: secrets::mask(&pr.title).0,
@@ -555,6 +567,7 @@ fn prompt_meta(pr: &ContextPr, rules_changed: bool) -> PromptMeta {
         description: secrets::mask(&pr.body).0,
         labels: pr.labels.clone(),
         rules_changed,
+        checkout: None,
     }
 }
 
@@ -667,6 +680,7 @@ fn make_engines() -> HashMap<EngineId, Arc<dyn Engine>> {
 pub struct AiCtx {
     db: Db,
     runs_root: PathBuf,
+    worktrees: WorktreeManager,
     loader: Arc<dyn PrLoader>,
     events: EventSink,
     engines: Mutex<HashMap<EngineId, Arc<dyn Engine>>>,
@@ -674,21 +688,46 @@ pub struct AiCtx {
 }
 
 impl AiCtx {
-    /// `cache_dir` is the user cache dir; runs live under `<cache>/prr/ai/runs`.
+    /// `cache_dir` is the user cache dir; runs live under `<cache>/prr/ai/runs`, worktrees
+    /// under `<cache>/prr/worktrees`.
     pub fn new(
         db: Db,
         cache_dir: &Path,
         loader: Arc<dyn PrLoader>,
         events: EventSink,
     ) -> Arc<Self> {
+        Self::with_worktrees(
+            db,
+            cache_dir,
+            WorktreeManager::in_cache_dir(cache_dir),
+            loader,
+            events,
+        )
+    }
+
+    /// Like [`AiCtx::new`] with a given worktree manager (tests, and the server so that the
+    /// routes and the runs share one).
+    pub fn with_worktrees(
+        db: Db,
+        cache_dir: &Path,
+        worktrees: WorktreeManager,
+        loader: Arc<dyn PrLoader>,
+        events: EventSink,
+    ) -> Arc<Self> {
         Arc::new(Self {
             db,
             runs_root: context::runs_root(cache_dir),
+            worktrees,
             loader,
             events,
             engines: Mutex::new(make_engines()),
             state: Mutex::new(State::default()),
         })
+    }
+
+    /// The worktree manager of checkout mode.
+    pub fn worktrees(&self) -> &WorktreeManager {
+        &self.worktrees
     }
 
     /// Call once at server start: queued and running rows from the last run become
@@ -1439,6 +1478,12 @@ impl AiCtx {
             // The context is for this run only (spec 6).
             let _ = context::delete(&context::run_dir(&self.runs_root, id));
         }
+        if run.kind == RunKind::Review
+            && let Some(dir) = self.worktrees.dir_of(&run.pr_key)
+        {
+            // The review's context in the worktree is for this run only.
+            context::delete_worktree_context(&dir, &review_ctx_key(id));
+        }
         self.finalize(&run, outcome).await;
     }
 
@@ -1938,6 +1983,18 @@ impl AiCtx {
         }
     }
 
+    /// Records that a run reads a worktree. API-only is the default and needs no write.
+    async fn set_mode(&self, run_id: i64, checkout: bool) {
+        if checkout
+            && matches!(
+                self.db.update_run_mode(run_id, RunMode::Checkout).await,
+                Ok(true)
+            )
+        {
+            self.emit_job(run_id).await;
+        }
+    }
+
     async fn run_review(self: &Arc<Self>, run: &AiRun, token: &CancellationToken) -> Outcome {
         let id = run.id;
         let settings = self.settings().await;
@@ -1949,10 +2006,36 @@ impl AiCtx {
             return Outcome::Cancelled;
         }
 
-        let prompt = review_prompt(&prompt_meta(&pr, report.rules_changed));
+        // Checkout mode: the engine works in a worktree of the PR head; the context moves in.
+        let mut log = Vec::new();
+        let placed = wiring::place(
+            &self.db,
+            &self.worktrees,
+            &run.pr_key,
+            &pr,
+            &report.ctx_dir,
+            &review_ctx_key(id),
+            &mut log,
+        )
+        .await;
+        for line in log {
+            self.log(id, line);
+        }
+        // Kept until the run ends: dropping it frees the worktree.
+        let (checkout, workdir) = match placed {
+            Placed::Checkout(c) => {
+                let dir = c.lease.dir.clone();
+                (Some(c), dir)
+            }
+            Placed::Api => (None, report.ctx_dir.clone()),
+        };
+        self.set_mode(id, checkout.is_some()).await;
+        let mut meta = prompt_meta(&pr, report.rules_changed);
+        meta.checkout = checkout.as_ref().map(|c| c.prompt.clone());
+        let prompt = review_prompt(&meta);
         let job = EngineJob {
             kind: JobKind::Review,
-            workdir: report.ctx_dir.clone(),
+            workdir,
             private_dir: report.private_dir.clone(),
             prompt,
             output_schema: Some(review_schema()),
@@ -2400,6 +2483,10 @@ impl AiCtx {
             return Outcome::Failed(Failure::new(ErrorKind::Process, "the chat turn was lost"));
         };
         let settings = self.settings().await;
+        for line in &spec.checkout_log {
+            self.log(id, line.clone());
+        }
+        self.set_mode(id, spec.checkout.is_some()).await;
         let job = EngineJob {
             kind: JobKind::Chat,
             workdir: spec.workdir.clone(),

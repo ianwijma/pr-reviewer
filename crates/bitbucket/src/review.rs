@@ -426,6 +426,11 @@ pub async fn get_pr(
         node_id: pr.number.to_string(),
         body: wire.description.clone().unwrap_or_default(),
         head_ref: branch_name(wire.source.as_ref()),
+        source_repo: wire
+            .source
+            .as_ref()
+            .and_then(|e| e.repository.as_ref())
+            .and_then(|r| r.full_name.clone()),
         base_ref: branch_name(wire.destination.as_ref()),
         head_sha: head,
         base_sha,
