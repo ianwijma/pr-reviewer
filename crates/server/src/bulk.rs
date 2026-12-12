@@ -611,7 +611,11 @@ async fn start_run(
         .flatten()
         .filter(|l| seen.insert(l.pr_key.clone()))
         .collect();
-    check_keys(&left.iter().map(|l| l.pr_key.clone()).collect::<Vec<_>>())?;
+    if left.len() > MAX_TARGETS {
+        return Err(ApiError::bad_request(format!(
+            "at most {MAX_TARGETS} left-out pull requests at a time"
+        )));
+    }
     for l in left {
         items.push(NewBulkItem {
             pr_key: l.pr_key.clone(),
