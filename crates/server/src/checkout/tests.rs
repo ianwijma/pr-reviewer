@@ -816,3 +816,115 @@ async fn hooks_of_the_user_clone_never_run() {
         "something from the user's clone config ran"
     );
 }
+
+/// WP3: a repo of `dirs * per_dir` generated files (`pkg0000/f0000.rs` ...) with a PR that changes one file of
+/// `pkg0007`. Same `insteadOf` wiring as [`fixture`]. Returns the fixture and the head of PR 1.
+fn big_fixture(dirs: usize, per_dir: usize) -> (Fx, String) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().to_path_buf();
+    let work = root.join("work");
+    let origin = root.join("origin.git");
+    let user = root.join("user");
+    std::fs::create_dir_all(&work).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    for d in 0..dirs {
+        let dir = work.join(format!("pkg{d:04}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in 0..per_dir {
+            std::fs::write(dir.join(format!("f{f:04}.rs")), format!("// {d} {f}\n")).unwrap();
+        }
+    }
+    write(&work, "README.md", "readme\n");
+    commit_all(&work, "base");
+    git(&root, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    let o = origin.to_str().unwrap();
+    git(&work, &["push", "-q", o, "main"]);
+    git(&root, &["clone", "-q", "--no-checkout", o, "user"]);
+    git(&work, &["checkout", "-q", "-b", "pr1", "main"]);
+    write(&work, "pkg0007/f0001.rs", "// changed\n");
+    let head = commit_all(&work, "pr1");
+    git(
+        &work,
+        &["push", "-q", o, &format!("{head}:refs/pull/1/head")],
+    );
+    git(
+        &user,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/acme/api.git",
+        ],
+    );
+    git(
+        &user,
+        &[
+            "config",
+            "--add",
+            &format!("url.{o}.insteadOf"),
+            "https://github.com/acme/api.git",
+        ],
+    );
+    let fx = Fx {
+        tmp,
+        origin,
+        user,
+        head7: String::new(),
+        head8: String::new(),
+        head9: String::new(),
+        feature: String::new(),
+        fork: String::new(),
+    };
+    (fx, head)
+}
+
+fn count_files(dir: &Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, |rd| {
+        rd.flatten()
+            .filter(|e| e.file_name() != ".git")
+            .map(|e| match e.file_type() {
+                Ok(t) if t.is_dir() => count_files(&e.path()),
+                _ => 1,
+            })
+            .sum()
+    })
+}
+
+/// Sparse checkout only writes the changed directories (plus root files), however many files the repo holds.
+async fn sparse_checkout_of_big_repo(dirs: usize, per_dir: usize) {
+    let t = std::time::Instant::now();
+    let (fx, head) = big_fixture(dirs, per_dir);
+    let built = t.elapsed();
+    let m = manager(&fx).with_sparse_threshold(0);
+    let t = std::time::Instant::now();
+    let lease = m
+        .acquire(req(&fx, 1, &head, &["pkg0007/f0001.rs"]))
+        .await
+        .unwrap();
+    let took = t.elapsed();
+    assert!(lease.sparse);
+    assert_eq!(lease.sparse_dirs, vec!["pkg0007"]);
+    assert_eq!(
+        read(&lease.dir, "pkg0007/f0001.rs").unwrap(),
+        "// changed\n"
+    );
+    assert_eq!(read(&lease.dir, "README.md").unwrap(), "readme\n");
+    assert!(read(&lease.dir, "pkg0008/f0000.rs").is_none());
+    let written = count_files(&lease.dir);
+    assert!(written <= per_dir + 2, "{written} files written");
+    eprintln!(
+        "LARGE checkout {} files: fixture {built:?}, sparse acquire {took:?}, {written} files in the worktree",
+        dirs * per_dir
+    );
+}
+
+#[tokio::test]
+async fn sparse_checkout_of_a_5000_file_repo_touches_only_the_changed_dir() {
+    sparse_checkout_of_big_repo(50, 100).await;
+}
+
+/// 100,000 files: about 7 s to generate and check out on a laptop, so it runs with the rest.
+#[tokio::test]
+async fn sparse_checkout_of_a_100000_file_repo_touches_only_the_changed_dir() {
+    sparse_checkout_of_big_repo(400, 250).await;
+}

@@ -645,6 +645,19 @@ pub(crate) async fn mount(server: &MockServer, with_writes: bool) {
                     .find(|(k, _)| k == "page")
                     .and_then(|(_, v)| v.parse().ok())
                     .unwrap_or(1);
+                // Big generated PRs (`large.rs`) page like GitHub: `per_page` items, 30 pages at most
+                // are asked for by the client, the fake just slices.
+                if let Some(all) = crate::large::rest_files(&key) {
+                    let per_page: usize = req
+                        .query_params()
+                        .iter()
+                        .find(|(k, _)| k == "per_page")
+                        .and_then(|(_, v)| v.parse().ok())
+                        .unwrap_or(30);
+                    let from = (page - 1) * per_page;
+                    let chunk: Vec<Value> = all.into_iter().skip(from).take(per_page).collect();
+                    return respond(200, &Value::Array(chunk), 4900);
+                }
                 let files: Vec<Value> = match rest.get(&key) {
                     Some(f) if page == 1 => f.as_ref().clone(),
                     Some(_) => Vec::new(),
