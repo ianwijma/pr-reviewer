@@ -504,7 +504,8 @@ impl ForgeAdapter for GitHubAdapter {
         owner: &str,
         repo: &str,
         since: jiff::Timestamp,
+        until: jiff::Timestamp,
     ) -> ForgeResult<Vec<prr_forge::RepoPrBrief>> {
-        followup::list_prs_created_since(&self.client, owner, repo, since).await
+        followup::list_prs_created_since(&self.client, owner, repo, since, until).await
     }
 }

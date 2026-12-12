@@ -568,12 +568,14 @@ pub trait ForgeAdapter: Send + Sync {
     async fn pr_outcome(&self, _pr: &PrRef) -> ForgeResult<PrOutcome> {
         Err(ForgeError::Unsupported)
     }
-    /// PRs of a repo in any state created at or after `since`, newest first (M9 follow-up scan).
+    /// PRs of a repo in any state created in `since <= created < until`, newest first, capped
+    /// at a few pages (M9 follow-up scan).
     async fn list_prs_created_since(
         &self,
         _owner: &str,
         _repo: &str,
         _since: Timestamp,
+        _until: Timestamp,
     ) -> ForgeResult<Vec<RepoPrBrief>> {
         Err(ForgeError::Unsupported)
     }

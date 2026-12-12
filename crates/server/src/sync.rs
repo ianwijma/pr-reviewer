@@ -230,10 +230,11 @@ pub fn spawn(
                 &mut schedule,
             )
             .await;
+            // `notify_one` keeps a permit, so a cycle that ends during a sweep is not lost.
+            // It goes first: a long metrics scan must not hold up the checkout waiter.
+            ctx.cycle_done.notify_one();
             // M9 merge watch and follow-up scan; each PR is throttled to hourly in the database.
             crate::metrics_watch::tick(&db, secrets.as_ref(), &adapters, Timestamp::now()).await;
-            // `notify_one` keeps a permit, so a cycle that ends during a sweep is not lost.
-            ctx.cycle_done.notify_one();
             tokio::select! {
                 () = tokio::time::sleep(delay) => manual = false,
                 () = ctx.wake.notified() => manual = true,

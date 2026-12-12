@@ -318,6 +318,23 @@ pub fn followup_due(merged_at: Timestamp, checked_at: Option<Timestamp>, now: Ti
     }
 }
 
+/// Days after the window end up to which a never-scanned PR still gets its final scan.
+pub const FOLLOWUP_GRACE_DAYS: i64 = 2;
+
+/// A merged PR never scanned whose window ended more than [`FOLLOWUP_GRACE_DAYS`] ago (a
+/// backfilled old approval): it is marked done without a forge call, the scan stamp being the
+/// window end, so [`followup_due`] is false from then on.
+pub fn followup_expired(
+    merged_at: Timestamp,
+    checked_at: Option<Timestamp>,
+    now: Timestamp,
+) -> bool {
+    let limit = window_end(merged_at)
+        .checked_add(SignedDuration::from_hours(24 * FOLLOWUP_GRACE_DAYS))
+        .unwrap_or(merged_at);
+    checked_at.is_none() && now >= limit
+}
+
 /// One precision row, or `None` without decided findings.
 pub fn precision_row(
     category: &str,
@@ -448,13 +465,22 @@ fn period<'a>(
             });
         }
         // Time to first action (decision 189).
-        let start_at = pr.and_then(|p| p.first_seen_at).or_else(|| {
-            events
-                .iter()
-                .filter(|e| e.kind == "open")
-                .map(|e| e.at)
-                .min()
-        });
+        // The inbox time counts only when nothing of mine came before it; a PR opened by link
+        // or first seen after an upgrade starts at my first open instead.
+        let first_open = events
+            .iter()
+            .filter(|e| e.kind == "open")
+            .map(|e| e.at)
+            .min();
+        let first_mine = events
+            .iter()
+            .filter(|e| e.kind == "open" || e.kind == "comment" || e.kind == "verdict")
+            .map(|e| e.at)
+            .min();
+        let start_at = match pr.and_then(|p| p.first_seen_at) {
+            Some(seen) if first_mine.is_none_or(|m| m >= seen) => Some(seen),
+            _ => first_open,
+        };
         if let Some(s) = start_at
             && let Some(action) = events
                 .iter()
@@ -533,16 +559,25 @@ pub fn build_report(input: &MetricsInput, filter: &MetricsFilter, now: Timestamp
 
     // Time in review and the scatter: PRs I reviewed and opened.
     let weekly = filter.days >= 90;
-    let mut samples: BTreeMap<String, Vec<f64>> = buckets(from, now, weekly)
+    // Exactly `days` daily buckets ending today (the period starts part way into the first
+    // day, which would make one more); weekly buckets cover the weeks the period touches.
+    let first_bucket = if weekly {
+        from
+    } else {
+        now.checked_sub(SignedDuration::from_hours(
+            24 * (i64::from(filter.days) - 1),
+        ))
+        .unwrap_or(from)
+    };
+    let mut samples: BTreeMap<String, Vec<f64>> = buckets(first_bucket, now, weekly)
         .into_iter()
         .map(|b| (b, Vec::new()))
         .collect();
     let mut depth_speed = Vec::new();
     for r in current.reviewed.iter().filter(|r| r.opened) {
-        samples
-            .entry(bucket_of(r.last_verdict, weekly))
-            .or_default()
-            .push(r.focus_ms);
+        if let Some(v) = samples.get_mut(&bucket_of(r.last_verdict, weekly)) {
+            v.push(r.focus_ms);
+        }
         let pr = prs.get(r.key);
         let lines = pr.and_then(|p| p.lines_changed);
         depth_speed.push(DepthSpeedPoint {
@@ -781,7 +816,7 @@ pub(crate) fn record_for_audit(
         A::ReviewComment => ("verdict", Some("comment")),
         A::CommentLine | A::CommentFile | A::CommentPr | A::CommentReply => ("comment", None),
         A::PrMerge => ("merge", None),
-        A::PrClose => ("", None),
+        A::PrClose | A::PrReopen => ("", None),
         _ => return Ok(()),
     };
     if !kind.is_empty() {
@@ -789,6 +824,15 @@ pub(crate) fn record_for_audit(
             "INSERT INTO metric_event (pr_key, kind, detail, at) VALUES (?1, ?2, ?3, ?4)",
             rusqlite::params![key, kind, detail, at],
         )?;
+    }
+    // A reopened PR is open again: it is no longer old enough to prune and the merge watch
+    // follows it again.
+    if e.action == A::PrReopen {
+        c.execute(
+            "UPDATE metric_pr SET closed_at = NULL WHERE pr_key = ?1",
+            [key],
+        )?;
+        return Ok(());
     }
     // The column to set on `metric_pr`.
     let column = match e.action {
@@ -815,7 +859,8 @@ pub(crate) fn record_for_audit(
 
 impl Db {
     /// Insert or refresh PR rows. Title, url, file and line counts only overwrite with known
-    /// values; `first_seen_at` is kept once set.
+    /// values; `first_seen_at` is kept once set. The inbox only lists open PRs, so a PR seen
+    /// there is open again and loses its `closed_at`.
     pub async fn upsert_metric_prs(&self, prs: Vec<MetricPrSeen>) -> DbResult<()> {
         if prs.is_empty() {
             return Ok(());
@@ -831,7 +876,8 @@ impl Db {
                        url = COALESCE(excluded.url, url), \
                        files_total = COALESCE(excluded.files_total, files_total), \
                        lines_changed = COALESCE(excluded.lines_changed, lines_changed), \
-                       first_seen_at = COALESCE(first_seen_at, excluded.first_seen_at)",
+                       first_seen_at = COALESCE(first_seen_at, excluded.first_seen_at), \
+                       closed_at = NULL",
                 )?;
                 for p in &prs {
                     st.execute(rusqlite::params![
@@ -1234,6 +1280,26 @@ mod tests {
     }
 
     #[test]
+    fn old_never_scanned_windows_expire_after_a_grace() {
+        let m = ts("2026-12-01T10:00:00Z");
+        // Window ends 12-15 10:00; grace 2 days.
+        assert!(!followup_expired(m, None, ts("2026-12-17T09:00:00Z")));
+        assert!(followup_expired(m, None, ts("2026-12-17T10:00:00Z")));
+        // Already scanned: the normal final scan rules apply.
+        assert!(!followup_expired(
+            m,
+            Some(ts("2026-12-10T10:00:00Z")),
+            ts("2026-12-30T10:00:00Z")
+        ));
+        // Stamped with the window end, the PR is not due again.
+        assert!(!followup_due(
+            m,
+            Some(window_end(m)),
+            ts("2026-12-30T10:00:00Z")
+        ));
+    }
+
+    #[test]
     fn revert_is_not_also_a_fixup() {
         let k = classify_followup(orig(), other("Revert \"Add retry to the sync loop\"", ""));
         assert_eq!(k, Some(FollowupKind::Revert));
@@ -1424,7 +1490,7 @@ mod tests {
         assert_eq!(r.tiles, MetricsTiles::default());
         assert_eq!(r.previous, MetricsTiles::default());
         assert!(r.depth_speed.is_empty() && r.precision.is_empty() && r.repos.is_empty());
-        assert_eq!(r.time_in_review.len(), 8);
+        assert_eq!(r.time_in_review.len(), 7);
         assert!(r.time_in_review.iter().all(|p| p.p75_ms.is_none()));
         assert_eq!(r.reverts.approved_merged, 0);
         assert_eq!(r.range.to, ts(NOW));
@@ -1530,6 +1596,58 @@ mod tests {
         assert_eq!(r.tiles.p75_first_action_ms, Some(88_200_000.0));
         // A has a comment but no verdict; B and #3 have a verdict.
         assert_eq!(r.tiles.prs_reviewed, 2);
+    }
+
+    #[test]
+    fn first_action_starts_at_my_first_open_when_my_work_came_before_the_inbox() {
+        // First seen by the upgrade sync on the 11th, but I opened and reviewed it on the 8th.
+        let mut a = pr_row(A);
+        a.first_seen_at = Some(ts("2026-12-11T09:00:00Z"));
+        let mut b = pr_row(B);
+        b.first_seen_at = Some(ts("2026-12-11T09:00:00Z"));
+        let mut c = pr_row("github:github.com/o/r#3");
+        c.first_seen_at = Some(ts("2026-12-11T09:00:00Z"));
+        let input = MetricsInput {
+            events: vec![
+                ev(A, "open", "2026-12-08T09:00:00Z"),
+                ev(A, "verdict", "2026-12-08T09:20:00Z"),
+                // A comment before the inbox saw it, never opened in prr: left out.
+                ev(B, "comment", "2026-12-08T09:00:00Z"),
+                ev(B, "verdict", "2026-12-12T09:00:00Z"),
+                // Opened by link first, then in the inbox: starts at the open.
+                ev("github:github.com/o/r#3", "open", "2026-12-10T08:00:00Z"),
+                ev("github:github.com/o/r#3", "comment", "2026-12-10T08:40:00Z"),
+            ],
+            prs: vec![a, b, c],
+            ..MetricsInput::default()
+        };
+        let r = build_report(&input, &filter(7), ts(NOW));
+        // A: 20 min, #3: 40 min; B is left out. P75 of two samples is the larger.
+        assert_eq!(r.tiles.p75_first_action_ms, Some(2_400_000.0));
+    }
+
+    #[test]
+    fn exactly_days_daily_buckets_and_no_extra_weekly_one() {
+        // A verdict on the partial first day of the period (7 days before NOW, earlier in the
+        // day) must not add a bucket.
+        let input = MetricsInput {
+            events: vec![
+                ev(A, "open", "2026-12-05T12:30:00Z"),
+                ev(A, "verdict", "2026-12-05T12:40:00Z"),
+            ],
+            prs: vec![pr_row(A)],
+            ..MetricsInput::default()
+        };
+        for days in [7, 30] {
+            let r = build_report(&input, &filter(days), ts(NOW));
+            assert_eq!(r.time_in_review.len(), days as usize, "{days} days");
+            assert_eq!(r.time_in_review.last().unwrap().day, "2026-12-12");
+        }
+        let r = build_report(&input, &filter(90), ts(NOW));
+        // 2026-09-13 is a Sunday: weeks from Monday 09-07 to Monday 12-07.
+        assert_eq!(r.time_in_review.first().unwrap().day, "2026-09-07");
+        assert_eq!(r.time_in_review.last().unwrap().day, "2026-12-07");
+        assert_eq!(r.time_in_review.len(), 14);
     }
 
     #[test]
@@ -1745,6 +1863,22 @@ mod tests {
         let pr = db.get_metric_pr(b).await.unwrap().unwrap();
         assert_eq!(pr.closed_at, Some(ts("2026-12-02T10:00:00Z")));
         assert!(events_of(&db, b).await.is_empty());
+        // A reopen clears it again, so the prune leaves the PR alone and the watch resumes.
+        db.insert_audit(audit(AuditAction::PrReopen, ok, b, "2026-12-03T10:00:00Z"))
+            .await
+            .unwrap();
+        let pr = db.get_metric_pr(b).await.unwrap().unwrap();
+        assert_eq!(pr.closed_at, None);
+        assert!(events_of(&db, b).await.is_empty());
+        // Closed again, then seen in the open inbox (reopened on the forge): cleared too.
+        db.insert_audit(audit(AuditAction::PrClose, ok, b, "2026-12-04T10:00:00Z"))
+            .await
+            .unwrap();
+        db.upsert_metric_prs(vec![seen(b, "t", None)])
+            .await
+            .unwrap();
+        let pr = db.get_metric_pr(b).await.unwrap().unwrap();
+        assert_eq!(pr.closed_at, None);
     }
 
     fn seen(key: &str, title: &str, first: Option<&str>) -> MetricPrSeen {

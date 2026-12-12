@@ -504,8 +504,9 @@ impl ForgeAdapter for BitbucketAdapter {
         owner: &str,
         repo: &str,
         since: jiff::Timestamp,
+        until: jiff::Timestamp,
     ) -> ForgeResult<Vec<prr_forge::RepoPrBrief>> {
-        crate::followup::list_prs_created_since(&self.client, owner, repo, since).await
+        crate::followup::list_prs_created_since(&self.client, owner, repo, since, until).await
     }
 
     async fn changed_paths(

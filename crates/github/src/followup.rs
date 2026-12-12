@@ -9,9 +9,9 @@ use serde_json::Value;
 use crate::client::GitHubClient;
 use crate::review::{check_ref, plain};
 
-const PER_PAGE: usize = 50;
-/// 500 PRs created within the window is far more than a repo opens in 14 days.
-const MAX_PAGES: usize = 10;
+const PER_PAGE: usize = 100;
+/// 300 PRs created within the window is far more than a repo opens in 14 days.
+const MAX_PAGES: usize = 3;
 
 fn time_at(v: &Value, key: &str) -> Option<Timestamp> {
     v.get(key)?.as_str()?.parse().ok()
@@ -48,21 +48,28 @@ pub async fn list_prs_created_since(
     owner: &str,
     repo: &str,
     since: Timestamp,
+    until: Timestamp,
 ) -> ForgeResult<Vec<RepoPrBrief>> {
     if !plain(owner) || !plain(repo) {
         return Err(ForgeError::NotFound);
     }
+    // The search API takes a created range, so an old window is reached directly (the pulls
+    // list only holds the newest PRs within its page cap). Both ends are inclusive there; the
+    // caller keeps `created < until`.
+    let fmt = "%Y-%m-%dT%H:%M:%SZ";
+    let range = format!("{}..{}", since.strftime(fmt), until.strftime(fmt));
     let mut out = Vec::new();
     for page in 1..=MAX_PAGES {
         let (v, _) = client
             .get_path(&format!(
-                "/repos/{owner}/{repo}/pulls?state=all&sort=created&direction=desc\
-                 &per_page={PER_PAGE}&page={page}"
+                "/search/issues?q=repo:{owner}/{repo}+is:pr+created:{range}\
+                 &sort=created&order=desc&per_page={PER_PAGE}&page={page}"
             ))
             .await?;
         let arr = v
-            .as_array()
-            .ok_or_else(|| ForgeError::Decode("pulls: expected array".into()))?;
+            .get("items")
+            .and_then(Value::as_array)
+            .ok_or_else(|| ForgeError::Decode("search: expected items".into()))?;
         for p in arr {
             let (Some(number), Some(created_at)) = (
                 p.get("number").and_then(Value::as_u64),
@@ -70,9 +77,8 @@ pub async fn list_prs_created_since(
             ) else {
                 continue;
             };
-            // Newest first: the first older one ends the scan.
-            if created_at < since {
-                return Ok(out);
+            if created_at < since || created_at >= until {
+                continue;
             }
             out.push(RepoPrBrief {
                 number: u32::try_from(number).unwrap_or(u32::MAX),

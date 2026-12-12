@@ -6,7 +6,10 @@ use std::collections::HashSet;
 
 use jiff::Timestamp;
 use prr_core::db::Db;
-use prr_core::metrics::{FollowupRow, OriginalPr, OtherPr, PrRow, classify_followup, in_window};
+use prr_core::metrics::{
+    FollowupRow, OriginalPr, OtherPr, PrRow, classify_followup, followup_expired, in_window,
+    window_end,
+};
 use prr_core::model::{Forge, PrRef, PrState};
 use prr_core::secrets::SecretStore;
 use prr_forge::{ForgeAdapter, ForgeError};
@@ -41,6 +44,12 @@ fn stops_tick(e: &ForgeError) -> bool {
     )
 }
 
+/// Bitbucket below 15 % of its budget keeps to writes and the open PR (plan 4.5). Checked
+/// before every forge call, not once per tick.
+fn reserve_low(adapter: &dyn ForgeAdapter, forge: Forge) -> bool {
+    forge == Forge::Bitbucket && adapter.budget().is_some_and(|b| below_reserve(&b))
+}
+
 /// One pass of the merge watch and the follow-up scan. Both are throttled per PR in the
 /// database (at most hourly), so calling this on every sync loop is cheap.
 pub async fn tick(db: &Db, secrets: &dyn SecretStore, adapters: &Adapters, now: Timestamp) {
@@ -58,8 +67,7 @@ pub async fn tick(db: &Db, secrets: &dyn SecretStore, adapters: &Adapters, now: 
         let Ok(adapter) = adapters.for_account(secrets, account) else {
             continue;
         };
-        // Bitbucket below 15 % of its budget keeps to writes and the open PR (plan 4.5).
-        if forge == Forge::Bitbucket && adapter.budget().is_some_and(|b| below_reserve(&b)) {
+        if reserve_low(adapter.as_ref(), forge) {
             continue;
         }
         let open: HashSet<String> = match db.list_pr_cache(account.id).await {
@@ -95,7 +103,7 @@ pub async fn merge_watch(
         let Some(pr_ref) = pr_ref(pr, forge) else {
             continue;
         };
-        if calls >= MAX_CALLS {
+        if calls >= MAX_CALLS || reserve_low(adapter, forge) {
             break;
         }
         calls += 1;
@@ -142,7 +150,13 @@ pub async fn followup_scan(
         let (Some(pr_ref), Some(merged_at)) = (pr_ref(pr, forge), pr.merged_at) else {
             continue;
         };
-        if calls >= MAX_CALLS {
+        // An old backfilled approval: its window is long over, no forge call for it.
+        if followup_expired(merged_at, pr.followup_checked_at, now) {
+            db.finish_followup_scan(&pr.pr_key, Vec::new(), window_end(merged_at))
+                .await?;
+            continue;
+        }
+        if calls >= MAX_CALLS || reserve_low(adapter, forge) {
             break;
         }
         calls += 1;
@@ -152,7 +166,12 @@ pub async fn followup_scan(
             url: pr.url.as_deref(),
         };
         match adapter
-            .list_prs_created_since(&pr_ref.owner, &pr_ref.repo, merged_at)
+            .list_prs_created_since(
+                &pr_ref.owner,
+                &pr_ref.repo,
+                merged_at,
+                window_end(merged_at),
+            )
             .await
         {
             Ok(list) => {
@@ -229,6 +248,7 @@ mod tests {
         outcome: Mutex<Option<PrOutcome>>,
         listed: Mutex<Vec<RepoPrBrief>>,
         calls: Mutex<u32>,
+        range: Mutex<Option<(Timestamp, Timestamp)>>,
     }
 
     #[async_trait::async_trait]
@@ -289,9 +309,11 @@ mod tests {
             &self,
             _owner: &str,
             _repo: &str,
-            _since: Timestamp,
+            since: Timestamp,
+            until: Timestamp,
         ) -> ForgeResult<Vec<RepoPrBrief>> {
             *self.calls.lock().unwrap() += 1;
+            *self.range.lock().unwrap() = Some((since, until));
             Ok(self.listed.lock().unwrap().clone())
         }
     }
@@ -301,6 +323,7 @@ mod tests {
             outcome: Mutex::new(None),
             listed: Mutex::new(vec![]),
             calls: Mutex::new(0),
+            range: Mutex::new(None),
         }
     }
 
@@ -457,5 +480,36 @@ mod tests {
         // Hourly: a second pass right after does not call the forge.
         followup_scan(&db, &stub, Forge::Github, now).await.unwrap();
         assert_eq!(*stub.calls.lock().unwrap(), 1);
+        // The listing is bounded to the 14-day window.
+        assert_eq!(
+            *stub.range.lock().unwrap(),
+            Some((ts("2026-12-11T09:00:00Z"), ts("2026-12-25T09:00:00Z")))
+        );
+    }
+
+    #[tokio::test]
+    async fn followup_scan_skips_windows_that_ended_long_ago() {
+        let db = approved_pr().await;
+        // A backfilled approval merged in November: the window closed on 11-15.
+        db.set_metric_outcome(
+            KEY,
+            Some(ts("2026-11-01T09:00:00Z")),
+            None,
+            ts("2026-11-01T09:00:00Z"),
+        )
+        .await
+        .unwrap();
+        let stub = stub();
+        followup_scan(&db, &stub, Forge::Github, ts("2026-12-12T12:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(*stub.calls.lock().unwrap(), 0);
+        let pr = db.get_metric_pr(KEY).await.unwrap().unwrap();
+        assert_eq!(pr.followup_checked_at, Some(ts("2026-11-15T09:00:00Z")));
+        // Not due again.
+        followup_scan(&db, &stub, Forge::Github, ts("2026-12-13T12:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(*stub.calls.lock().unwrap(), 0);
     }
 }
