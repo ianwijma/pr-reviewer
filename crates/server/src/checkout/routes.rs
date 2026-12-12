@@ -258,6 +258,11 @@ async fn put_path(
         }
     };
     st.db.set_checkout_path(id, stored.as_deref()).await?;
+    // Earlier failures were for the old path: the next run (or the cheap check) decides again.
+    st.ai.worktrees().forget_reasons(&format!(
+        "{}:{}/{}/{}",
+        m.forge, m.host, m.repo.owner, m.repo.repo
+    ));
     Ok(Json(CheckoutPathBody { path: stored }))
 }
 

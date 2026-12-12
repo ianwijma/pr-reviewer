@@ -12,7 +12,7 @@ use prr_core::settings::Settings;
 
 use crate::ai::context::ContextPr;
 
-use super::worktree::{CheckoutLease, CheckoutRequest, WorktreeManager};
+use super::worktree::{CheckoutLease, CheckoutRequest, PendingLease, WorktreeManager};
 
 /// Sweep period of the worktree sweeper.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -122,6 +122,23 @@ pub struct CheckoutRun {
     /// The moved context: `<worktree>/.prr-context/<key>`.
     pub ctx_dir: PathBuf,
     pub prompt: CheckoutPrompt,
+}
+
+/// A queued chat turn's claim on a worktree: it holds no lease until the turn starts.
+#[derive(Debug, Clone)]
+pub struct PendingRun {
+    pub lease: PendingLease,
+    pub ctx_dir: PathBuf,
+}
+
+impl CheckoutRun {
+    /// Gives up the lease (see `CheckoutLease::into_pending`).
+    pub fn into_pending(self) -> PendingRun {
+        PendingRun {
+            lease: self.lease.into_pending(),
+            ctx_dir: self.ctx_dir,
+        }
+    }
 }
 
 /// What `place` decided.

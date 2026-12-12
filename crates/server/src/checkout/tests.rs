@@ -308,7 +308,8 @@ async fn a_worktree_in_use_is_not_replaced_by_another_head() {
         reason,
         format!("worktree in use by another run at {}", &fx.head7[..7])
     );
-    assert_eq!(m.reason(PR_KEY_7), Some(reason));
+    // A busy worktree is passing: not kept as the PR's lasting reason.
+    assert_eq!(m.reason(PR_KEY_7), None);
     assert_eq!(read(&first.dir, "marker.txt").unwrap(), "mine");
     assert_eq!(git(&first.dir, &["rev-parse", "HEAD"]), fx.head7);
 
@@ -323,6 +324,29 @@ async fn a_worktree_in_use_is_not_replaced_by_another_head() {
     assert!(read(&second.dir, "marker.txt").is_none());
     assert_eq!(git(&second.dir, &["rev-parse", "HEAD"]), fx.head8);
     assert_eq!(m.reason(PR_KEY_7), None);
+}
+
+#[tokio::test]
+async fn a_pending_lease_does_not_block_a_new_head_and_retakes_only_the_same_one() {
+    let fx = fixture();
+    let m = manager(&fx);
+    let first = m.acquire(req(&fx, 7, &fx.head7, &[])).await.unwrap();
+    let pending = first.into_pending();
+
+    // A queued run holds nothing: a new head rebuilds the worktree.
+    git(&fx.origin, &["update-ref", "refs/pull/7/head", &fx.head8]);
+    let second = m.acquire(req(&fx, 7, &fx.head8, &[])).await.unwrap();
+    assert!(m.retake(&pending).await.is_none(), "head changed meanwhile");
+    drop(second);
+
+    // Unchanged: retaking holds the worktree again.
+    let again = m.acquire(req(&fx, 7, &fx.head8, &[])).await.unwrap();
+    let pending = again.into_pending();
+    let held = m.retake(&pending).await.unwrap();
+    assert!(!m.remove_pr(PR_KEY_7).await, "retaken lease is in use");
+    drop(held);
+    assert!(m.remove_pr(PR_KEY_7).await);
+    assert!(m.retake(&pending).await.is_none(), "removed meanwhile");
 }
 
 #[tokio::test]

@@ -582,7 +582,7 @@ async fn send(
             } else {
                 session.last_total_cost_usd
             },
-            checkout: checkout.map(std::sync::Arc::new),
+            checkout: checkout.map(CheckoutRun::into_pending),
             checkout_log,
         })
         .await

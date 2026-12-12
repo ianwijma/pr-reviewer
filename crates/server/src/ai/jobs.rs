@@ -53,7 +53,7 @@ use super::queue::{
 };
 use super::secrets;
 use crate::checkout::WorktreeManager;
-use crate::checkout::wiring::{self, CheckoutRun, Placed};
+use crate::checkout::wiring::{self, Placed};
 use crate::factory::Adapters;
 use crate::review::parse_pr_key;
 
@@ -240,8 +240,9 @@ pub struct ChatJobSpec {
     pub resume_session: Option<String>,
     /// Claude's running total of the session so far; the turn's cost is the difference.
     pub cost_baseline: Option<f64>,
-    /// The worktree this turn reads (`workdir` is then the worktree). Held until the turn ends.
-    pub checkout: Option<Arc<CheckoutRun>>,
+    /// The worktree this turn reads (`workdir` is then the worktree). The lease is taken when the
+    /// turn starts and held until it ends: a queued turn must not block other runs.
+    pub checkout: Option<wiring::PendingRun>,
     /// Checkout log lines of this turn, written to the run's log when it starts.
     pub checkout_log: Vec<String>,
 }
@@ -2483,6 +2484,19 @@ impl AiCtx {
             return Outcome::Failed(Failure::new(ErrorKind::Process, "the chat turn was lost"));
         };
         let settings = self.settings().await;
+        // The worktree is held from here until the turn ends (dropped on every return).
+        let _lease = match &spec.checkout {
+            Some(p) => match self.worktrees.retake(&p.lease).await {
+                Some(l) if p.ctx_dir.is_dir() => Some(l),
+                _ => {
+                    return Outcome::Failed(Failure::new(
+                        ErrorKind::Process,
+                        "the worktree changed while the turn was queued; ask again",
+                    ));
+                }
+            },
+            None => None,
+        };
         for line in &spec.checkout_log {
             self.log(id, line.clone());
         }

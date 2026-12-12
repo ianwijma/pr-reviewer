@@ -305,6 +305,36 @@ async fn status_is_api_when_the_path_is_no_longer_a_clone() {
     );
 }
 
+#[tokio::test]
+async fn a_corrected_path_forgets_the_recorded_failure_and_a_busy_worktree_is_not_recorded() {
+    let env = start(false).await;
+    let (s, _) = env.put_path(env.fx.user.to_str()).await;
+    assert_eq!(s, 200);
+    env.wt
+        .note_failure(KEY, "checkout path /old is not a git repository");
+    assert_eq!(env.status().await["mode"], "api");
+
+    // Setting the path again clears what was recorded for the old one.
+    let (s, _) = env.put_path(env.fx.user.to_str()).await;
+    assert_eq!(s, 200);
+    let v = env.status().await;
+    assert_eq!(v["mode"], "checkout", "{v}");
+
+    // A run that finds the worktree busy with another shape leaves no lasting reason.
+    let lease = env.wt.acquire(env.request()).await.unwrap();
+    let mut other = env.request();
+    other.changed_paths = vec!["docs/x.md".into()];
+    let reason = env.wt.acquire(other).await.unwrap_err();
+    assert!(
+        reason.starts_with("worktree in use by another run"),
+        "{reason}"
+    );
+    drop(lease);
+    let v = env.status().await;
+    assert_eq!(v["mode"], "checkout", "{v}");
+    assert!(v["reason"].is_null());
+}
+
 // ---- 4.6 ----
 
 #[tokio::test]

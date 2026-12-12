@@ -17,6 +17,8 @@ use super::remote::{find_matching_remote, fork_url};
 
 /// Above this repo size a checkout is sparse.
 pub const SPARSE_THRESHOLD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Start of the reason of a worktree another run holds (not recorded as the PR's reason).
+const IN_USE_REASON: &str = "worktree in use by another run at";
 /// Free space that must stay after a checkout.
 pub const DISK_RESERVE_BYTES: u64 = 1024 * 1024 * 1024;
 
@@ -62,8 +64,34 @@ pub struct CheckoutLease {
     pub dir: PathBuf,
     pub sparse: bool,
     pub sparse_dirs: Vec<String>,
+    /// Head commit the worktree was made for.
+    head: String,
     #[allow(dead_code)]
     guard: LeaseGuard,
+}
+
+impl CheckoutLease {
+    /// Releases the in-use count but remembers the worktree, for a run that waits in a queue:
+    /// a waiting run must not block other runs. `WorktreeManager::retake` takes it again.
+    pub fn into_pending(self) -> PendingLease {
+        PendingLease {
+            dir: self.dir.clone(),
+            sparse: self.sparse,
+            sparse_dirs: self.sparse_dirs.clone(),
+            head: self.head.clone(),
+            pr_key: self.guard.pr_key.clone(),
+        }
+    }
+}
+
+/// A worktree a queued run wants to read; holds nothing.
+#[derive(Debug, Clone)]
+pub struct PendingLease {
+    pub dir: PathBuf,
+    pub sparse: bool,
+    pub sparse_dirs: Vec<String>,
+    head: String,
+    pr_key: String,
 }
 
 #[derive(Debug)]
@@ -196,6 +224,13 @@ impl WorktreeManager {
         lock(&self.inner.last_reason).get(pr_key).cloned()
     }
 
+    /// Forgets the recorded reasons of every PR of a repo (`<forge>:<host>/<owner>/<repo>`,
+    /// compared case-insensitively), e.g. when its checkout path changed.
+    pub fn forget_reasons(&self, repo_key: &str) {
+        let prefix = format!("{}#", repo_key.to_ascii_lowercase());
+        lock(&self.inner.last_reason).retain(|k, _| !k.to_ascii_lowercase().starts_with(&prefix));
+    }
+
     /// Records a failure that happened after `acquire` (the caller could not use the worktree).
     pub fn note_failure(&self, pr_key: &str, reason: &str) {
         lock(&self.inner.last_reason).insert(pr_key.to_string(), reason.to_string());
@@ -315,7 +350,10 @@ impl WorktreeManager {
                 Ok(lease)
             }
             Err(reason) => {
-                lock(&self.inner.last_reason).insert(req.pr_key.clone(), reason.clone());
+                // A busy worktree is a passing state, not a lasting reason for the chip and banner.
+                if !reason.starts_with(IN_USE_REASON) {
+                    lock(&self.inner.last_reason).insert(req.pr_key.clone(), reason.clone());
+                }
                 Err(reason)
             }
         }
@@ -458,10 +496,7 @@ impl WorktreeManager {
             // Never replace a worktree another run reads: this run goes API-only instead.
             if dir.is_dir() && self.in_use(&req.pr_key) {
                 let at = existing_head.as_deref().unwrap_or("another head");
-                return Err(format!(
-                    "worktree in use by another run at {}",
-                    &at[..at.len().min(7)]
-                ));
+                return Err(format!("{IN_USE_REASON} {}", &at[..at.len().min(7)]));
             }
             self.remove_worktree(&dir, &used).await;
             if let Err(reason) = self.create(&top, &dir, &sha, sparse, &sparse_dirs).await {
@@ -479,9 +514,42 @@ impl WorktreeManager {
             dir,
             sparse,
             sparse_dirs,
+            head: sha,
             guard: LeaseGuard {
                 inner: self.inner.clone(),
                 pr_key: req.pr_key.clone(),
+            },
+        })
+    }
+
+    /// Takes a pending worktree again when it is still there at the same head. `None` when it
+    /// was removed or rebuilt meanwhile.
+    pub async fn retake(&self, p: &PendingLease) -> Option<CheckoutLease> {
+        let pr_lock = self.pr_lock(&p.pr_key);
+        let _held = pr_lock.lock().await;
+        if !p.dir.is_dir() {
+            return None;
+        }
+        let head = self
+            .inner
+            .git
+            .run(&p.dir, &["rev-parse", "HEAD"], Kind::Normal)
+            .await
+            .ok()?;
+        if !head.trim().eq_ignore_ascii_case(&p.head) {
+            return None;
+        }
+        *lock(&self.inner.in_use)
+            .entry(p.pr_key.clone())
+            .or_insert(0) += 1;
+        Some(CheckoutLease {
+            dir: p.dir.clone(),
+            sparse: p.sparse,
+            sparse_dirs: p.sparse_dirs.clone(),
+            head: p.head.clone(),
+            guard: LeaseGuard {
+                inner: self.inner.clone(),
+                pr_key: p.pr_key.clone(),
             },
         })
     }

@@ -10,7 +10,9 @@ pub use git::{Git, GitError, Kind};
 pub use remote::{
     DetectedCheckout, detect_checkout, find_matching_remote, fork_url, parse_remote_url,
 };
-pub use worktree::{CheckoutLease, CheckoutRequest, FreeSpace, SweepStats, Usage, WorktreeManager};
+pub use worktree::{
+    CheckoutLease, CheckoutRequest, FreeSpace, PendingLease, SweepStats, Usage, WorktreeManager,
+};
 
 #[cfg(test)]
 mod tests;
