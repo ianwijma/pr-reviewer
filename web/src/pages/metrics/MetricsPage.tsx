@@ -6,7 +6,7 @@ import type { PrecisionRow } from "../../generated/PrecisionRow";
 import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
 import { ForgeLogo } from "../inbox/ForgeLogo";
 import { DepthSpeedChart, TrendChart } from "./Charts";
-import { deltaText, formatDay, formatDuration, formatPercent, formatRange, parsePrKey, shortRepo, windowText } from "./format";
+import { daysAfterText, deltaText, formatDuration, formatPercent, formatRange, parsePrKey, shortRepo, windowText } from "./format";
 import "./metrics.css";
 
 const FORGES: ReadonlyArray<[MetricsForge, string]> = [
@@ -16,6 +16,7 @@ const FORGES: ReadonlyArray<[MetricsForge, string]> = [
 
 const engineName = (e: string) => (e in ENGINE_LABEL ? ENGINE_LABEL[e as keyof typeof ENGINE_LABEL] : e);
 const capitalise = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+const WINDOW_SHOWN = 5;
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string | null }) {
@@ -128,6 +129,8 @@ function PrRef({ prKey, prr }: { prKey: string; prr: string }) {
 function Reverts({ reverts }: { reverts: MetricsReport["reverts"] }) {
   const total = reverts.approvedMerged;
   const hit = new Set(reverts.followups.map((f) => f.prKey)).size;
+  // Fewest days left first (the window end is merge + 14 days), then a "+N more" line.
+  const windowShown = [...reverts.inWindow].sort((a, b) => a.windowEnds.localeCompare(b.windowEnds)).slice(0, WINDOW_SHOWN);
   const pct = total > 0 ? ` (${round1((hit / total) * 100)}%)` : "";
   return (
     <>
@@ -162,7 +165,7 @@ function Reverts({ reverts }: { reverts: MetricsReport["reverts"] }) {
               ) : (
                 <span data-prr="metrics.reverts.list.item.other">{f.otherTitle}</span>
               )}
-              <span data-text="secondary" data-prr="metrics.reverts.list.item.when">{formatDay(f.otherCreatedAt)}</span>
+              <span data-text="secondary" data-prr="metrics.reverts.list.item.when">{daysAfterText(f.mergedAt, f.otherCreatedAt)}</span>
             </div>
           ))}
         </div>
@@ -172,7 +175,7 @@ function Reverts({ reverts }: { reverts: MetricsReport["reverts"] }) {
       </div>
       {reverts.inWindow.length > 0 ? (
         <div className="rvl" style={{ marginTop: 0 }} data-ui="list" data-prr="metrics.reverts.window">
-          {reverts.inWindow.map((w) => (
+          {windowShown.map((w) => (
             <div key={w.prKey} data-prr="metrics.reverts.window.item">
               <PrRef prKey={w.prKey} prr="metrics.reverts.window.item" />
               <span data-prr="metrics.reverts.window.item.title">{w.title}</span>
@@ -180,6 +183,9 @@ function Reverts({ reverts }: { reverts: MetricsReport["reverts"] }) {
               <span data-text="secondary" data-prr="metrics.reverts.window.item.when">{windowText(w.mergedAt, w.windowEnds)}</span>
             </div>
           ))}
+          {reverts.inWindow.length > WINDOW_SHOWN ? (
+            <div data-text="secondary" data-prr="metrics.reverts.window.more">+{reverts.inWindow.length - WINDOW_SHOWN} more</div>
+          ) : null}
         </div>
       ) : null}
     </>
@@ -282,7 +288,7 @@ export function MetricsPage() {
       <>
         <Tiles report={report} days={days} />
         <Card prr="metrics.trend" title="Time in review" hint="focused time per PR, on the day of my last verdict">
-          <TrendChart points={report.timeInReview} days={days} />
+          <TrendChart points={report.timeInReview} days={days} p75Ms={report.tiles.p75ReviewMs} p50Ms={report.tiles.p50ReviewMs} />
         </Card>
         <Card prr="metrics.depth" title="Depth vs speed" hint="one dot per PR · shown for you, never as a warning">
           <DepthSpeedChart points={report.depthSpeed} />

@@ -11,7 +11,7 @@ import { uiStore } from "../../keys/ui";
 import { makeRouter } from "../../router";
 import { baseSettings, baseState, emptyInbox, FakeEventSource } from "../../test/harness";
 import { expectAllHooked } from "../../test/hooks";
-import { deltaText, formatDuration, parsePrKey, windowText } from "./format";
+import { deltaText, formatDuration, parsePrKey, timeAxis, windowText } from "./format";
 
 const press = (key: string, target: Element = document.body) => {
   const code = key.length === 1 && /[a-z]/i.test(key) ? `Key${key.toUpperCase()}` : key;
@@ -20,6 +20,7 @@ const press = (key: string, target: Element = document.body) => {
 
 const tiles = (over: Partial<MetricsTiles> = {}): MetricsTiles => ({
   p75ReviewMs: 7 * 3_600_000 + 40 * 60_000,
+  p50ReviewMs: 3 * 3_600_000 + 24 * 60_000,
   p75FirstActionMs: 2 * 3_600_000 + 5 * 60_000,
   prsReviewed: 143,
   prsReviewedByForge: { github: 96, bitbucket: 47 },
@@ -45,10 +46,16 @@ const report = (over: Partial<MetricsReport> = {}): MetricsReport => ({
     approvedMerged: 118,
     approvedNotMerged: 25,
     followups: [
-      { prKey: "github:github.com/acme/api#4120", title: "Cache session lookups", kind: "revert", otherTitle: "Revert cache", otherUrl: "https://github.com/acme/api/pull/4151", otherCreatedAt: "2026-12-01T10:00:00Z" },
-      { prKey: "bitbucket:bitbucket.org/payco/billing#874", title: "Prorate", kind: "fixup", otherTitle: "Fix proration", otherUrl: null, otherCreatedAt: "2026-12-02T10:00:00Z" },
+      { prKey: "github:github.com/acme/api#4120", title: "Cache session lookups", kind: "revert", mergedAt: "2026-11-22T10:00:00Z", otherTitle: "Revert cache", otherUrl: "https://github.com/acme/api/pull/4151", otherCreatedAt: "2026-12-01T10:00:00Z" },
+      { prKey: "bitbucket:bitbucket.org/payco/billing#874", title: "Prorate", kind: "fixup", mergedAt: "2026-11-29T10:00:00Z", otherTitle: "Fix proration", otherUrl: null, otherCreatedAt: "2026-12-02T10:00:00Z" },
     ],
-    inWindow: [{ prKey: "github:github.com/acme/api#4376", title: "Move rate limiter", mergedAt: new Date().toISOString(), windowEnds: new Date(Date.now() + 14 * 86_400_000).toISOString() }],
+    // Seven open windows, listed out of order: the screen shows the five with the fewest days left.
+    inWindow: [6, 0, 3, 1, 5, 2, 4].map((ago) => ({
+      prKey: `github:github.com/acme/api#${4370 + ago}`,
+      title: `Window PR ${ago}`,
+      mergedAt: new Date(Date.now() - ago * 86_400_000).toISOString(),
+      windowEnds: new Date(Date.now() + (14 - ago) * 86_400_000).toISOString(),
+    })),
   },
   repos: [
     { forge: "github", repo: "github.com/acme/api" },
@@ -113,7 +120,14 @@ describe("metrics screen", () => {
     expect(q("metrics.reverts.summary.pending")?.textContent?.trim()).toBe("25 approved PRs are not merged yet.");
     expect(qa("metrics.reverts.list.item")).toHaveLength(2);
     expect(qa("metrics.reverts.list.item.kind").map((e) => e.textContent)).toEqual(["Reverted", "Fix-up"]);
-    expect(q("metrics.reverts.window-title")?.textContent).toBe("Still inside the 14-day window (1)");
+    expect(q("metrics.reverts.window-title")?.textContent).toBe("Still inside the 14-day window (7)");
+    expect(qa("metrics.reverts.window.item.title").map((e) => e.textContent)).toEqual(
+      ["Window PR 6", "Window PR 5", "Window PR 4", "Window PR 3", "Window PR 2"],
+    );
+    expect(q("metrics.reverts.window.more")?.textContent).toBe("+2 more");
+    expect(qa("metrics.reverts.list.item.when").map((e) => e.textContent)).toEqual(["9 days after", "3 days after"]);
+    expect(q("metrics.trend.legend")?.textContent).toContain("P75 · 7 h 40 m");
+    expect(q("metrics.trend.legend")?.textContent).toContain("P50 · 3 h 24 m");
     expect(q("metrics.depth.chart")).not.toBeNull();
     expect(q("metrics.trend.chart")).not.toBeNull();
     expect(q("metrics.content")).not.toHaveAttribute("data-state");
@@ -252,5 +266,15 @@ describe("metrics format", () => {
     const now = Date.parse("2026-12-10T12:00:00Z");
     expect(windowText("2026-12-10T08:00:00Z", "2026-12-24T08:00:00Z", now)).toBe("merged today · 14 days left");
     expect(windowText("2026-12-08T08:00:00Z", "2026-12-22T08:00:00Z", now)).toBe("merged 2 days ago · 12 days left");
+  });
+
+  it("builds an even time axis: minutes below an hour, hours above", () => {
+    const min = 60_000;
+    const a = timeAxis(34 * min);
+    expect(a.ticks.map((t) => a.format(t))).toEqual(["0 m", "10 m", "20 m", "30 m", "40 m"]);
+    expect(a.top).toBe(40 * min);
+    const b = timeAxis(7.7 * 3_600_000);
+    expect(b.ticks.map((t) => b.format(t))).toEqual(["0 h", "2 h", "4 h", "6 h", "8 h"]);
+    expect(timeAxis(0).ticks.length).toBeGreaterThan(1);
   });
 });

@@ -2,10 +2,9 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import type { DepthSpeedPoint } from "../../generated/DepthSpeedPoint";
 import type { TimeInReviewPoint } from "../../generated/TimeInReviewPoint";
-import { formatDay, formatDuration, formatPercent, shortRepo } from "./format";
+import { formatDay, formatDuration, formatPercent, shortRepo, timeAxis } from "./format";
 
 const HEIGHT = 204;
-const HOUR = 3_600_000;
 const MIN = 60_000;
 /** Axis labels take the colour of the `data-ui="chart"` wrapper. Axis lines and ticks stay off: the grid carries them. */
 const TICK = { fill: "currentColor", fontSize: 11 } as const;
@@ -84,13 +83,13 @@ function TrendTip({ active, payload }: { active?: boolean; payload?: ReadonlyArr
   return (
     <TipBox prr="metrics.trend.tooltip">
       <div data-prr="metrics.trend.tooltip.day">{formatDay(row.day)}</div>
-      <div data-text="secondary" data-prr="metrics.trend.tooltip.p75">P75 · {formatDuration(row.p75 == null ? null : row.p75 * HOUR)}</div>
-      <div data-text="secondary" data-prr="metrics.trend.tooltip.p50">P50 · {formatDuration(row.p50 == null ? null : row.p50 * HOUR)}</div>
+      <div data-text="secondary" data-prr="metrics.trend.tooltip.p75">P75 · {formatDuration(row.p75)}</div>
+      <div data-text="secondary" data-prr="metrics.trend.tooltip.p50">P50 · {formatDuration(row.p50)}</div>
     </TipBox>
   );
 }
 
-/** P50 (dashed, muted) and P75 (solid, accent) of focused time per PR, in hours. A bucket without samples is a gap. */
+/** P50 (dashed, muted) and P75 (solid, accent) of focused time per PR, in milliseconds. A bucket without samples is a gap. */
 export function TrendChart({
   points,
   days,
@@ -105,10 +104,10 @@ export function TrendChart({
 }) {
   const data: TrendRow[] = points.map((p) => ({
     day: p.day,
-    p50: p.p50Ms == null ? null : p.p50Ms / HOUR,
-    p75: p.p75Ms == null ? null : p.p75Ms / HOUR,
+    p50: p.p50Ms,
+    p75: p.p75Ms,
   }));
-  const axis = timeAxis(Math.max(0, ...data.flatMap((d) => [d.p50 ?? 0, d.p75 ?? 0])) * HOUR);
+  const axis = timeAxis(Math.max(0, ...data.flatMap((d) => [d.p50 ?? 0, d.p75 ?? 0])));
   const label = `P50 and P75 focused time in review per ${days === 90 ? "week" : "day"} over the last ${days} days`;
   return (
     <>
@@ -124,7 +123,7 @@ export function TrendChart({
           <LineChart data={data} margin={MARGIN}>
             <CartesianGrid data-ui="chart-grid" vertical={false} />
             <XAxis dataKey="day" tickFormatter={formatDay} tick={TICK} axisLine={false} tickLine={false} minTickGap={24} />
-            <YAxis domain={[0, axis.top / HOUR]} ticks={axis.ticks.map((t) => t / HOUR)} tickFormatter={(v: number) => axis.format(v * HOUR)} tick={TICK} axisLine={false} tickLine={false} width={44} />
+            <YAxis domain={[0, axis.top]} ticks={axis.ticks} tickFormatter={axis.format} tick={TICK} axisLine={false} tickLine={false} width={44} />
             <Tooltip content={<TrendTip />} />
             <Line dataKey="p50" data-ui="chart-line" data-tone="muted" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
             <Line dataKey="p75" data-ui="chart-line" strokeWidth={2.5} dot={false} isAnimationActive={false} />

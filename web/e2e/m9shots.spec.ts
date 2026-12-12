@@ -176,7 +176,7 @@ for (const theme of ["light", "dark"] as const) {
     const ctx = await openApp(browser, theme, aiAppUrl());
     const p = ctx.page;
     // Taller than the default viewport, so the AI precision card and the window list show in full.
-    await p.setViewportSize({ width: 1440, height: 1250 });
+    await p.setViewportSize({ width: 1440, height: 1000 });
     await connect(p);
     await p.goto("/metrics");
     await q(p, "metrics.tile").first().waitFor({ timeout: 15_000 });
