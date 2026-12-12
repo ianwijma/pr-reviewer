@@ -296,6 +296,7 @@ fn changes_since_review_compares_short_and_full_heads() {
         risk: None,
         paths: None,
         first_time_author: None,
+        external_contributor: false,
         lockfile_lines: None,
         reviewed_head: None,
         reviewed_read_for: None,

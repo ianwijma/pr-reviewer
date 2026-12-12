@@ -12,8 +12,8 @@ use prr_core::model::{
 use prr_core::noise::{is_test_path, noise_kind};
 
 use crate::wire::{
-    WireComment, WireCommit, WireDiffstat, WireInline, WireParticipant, WirePr, WireStatus,
-    WireUser,
+    WireComment, WireCommit, WireDiffstat, WireEndpoint, WireInline, WireParticipant, WirePr,
+    WireStatus, WireUser,
 };
 
 pub const HOST: &str = "bitbucket.org";
@@ -229,6 +229,21 @@ fn clamp(n: u64) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
+/// A fork PR (decision 203): the source repo is known and is not the destination repo.
+/// A missing source repo (deleted fork) is not flagged.
+pub fn is_external(pr: &WirePr) -> bool {
+    let name = |e: &Option<WireEndpoint>| {
+        e.as_ref()
+            .and_then(|e| e.repository.as_ref())
+            .and_then(|r| r.full_name.as_deref())
+            .map(str::to_ascii_lowercase)
+    };
+    match (name(&pr.source), name(&pr.destination)) {
+        (Some(src), Some(dst)) => src != dst,
+        _ => false,
+    }
+}
+
 pub fn map_summary(
     pr: &WirePr,
     fallback: Option<(&str, &str)>,
@@ -284,6 +299,7 @@ pub fn map_summary(
         risk: None,
         paths: None,
         first_time_author: None,
+        external_contributor: is_external(pr),
         lockfile_lines: None,
         reviewed_head: None,
         reviewed_read_for: None,
@@ -602,6 +618,38 @@ mod tests {
 
     fn comment(v: serde_json::Value) -> WireComment {
         serde_json::from_value(v).unwrap()
+    }
+
+    fn pr_between(src: Option<&str>, dst: Option<&str>) -> WirePr {
+        let end = |n: Option<&str>| match n {
+            Some(n) => json!({ "repository": { "full_name": n } }),
+            None => json!({}),
+        };
+        serde_json::from_value(json!({ "id": 1, "source": end(src), "destination": end(dst) }))
+            .unwrap()
+    }
+
+    #[test]
+    fn fork_pr_is_external_same_repo_is_not() {
+        assert!(is_external(&pr_between(
+            Some("fork-user/api"),
+            Some("ws/api")
+        )));
+        assert!(!is_external(&pr_between(Some("ws/api"), Some("ws/api"))));
+        assert!(!is_external(&pr_between(Some("WS/api"), Some("ws/API"))));
+        // Source repo gone (deleted fork) or not sent: not flagged.
+        assert!(!is_external(&pr_between(None, Some("ws/api"))));
+        assert!(!is_external(&pr_between(Some("ws/api"), None)));
+    }
+
+    #[test]
+    fn mapped_summary_carries_the_external_flag() {
+        let pr = pr_between(Some("fork-user/api"), Some("ws/api"));
+        let s = map_summary(&pr, None, None, vec![], Extras::default()).unwrap();
+        assert!(s.external_contributor);
+        let pr = pr_between(Some("ws/api"), Some("ws/api"));
+        let s = map_summary(&pr, None, None, vec![], Extras::default()).unwrap();
+        assert!(!s.external_contributor);
     }
 
     #[test]

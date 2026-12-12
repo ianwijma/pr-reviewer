@@ -50,6 +50,7 @@ export function pr(n: number, repo: string, title: string): PrSummary {
     labels: [],
     localTags: [],
     watchedBy: [],
+    externalContributor: false,
     sections: ["reviewRequested"],
   } as unknown as PrSummary;
 }

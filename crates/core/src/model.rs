@@ -246,6 +246,11 @@ pub struct PrSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub first_time_author: Option<bool>,
+    /// The author comes from outside the repo: GitHub `authorAssociation` in FIRST_TIME_CONTRIBUTOR,
+    /// FIRST_TIMER, CONTRIBUTOR or NONE, or a cross-repository PR; Bitbucket source repo differs from
+    /// the destination repo (decision 203). Always sent; the UI shows the "external contributor" chip.
+    #[serde(default)]
+    pub external_contributor: bool,
     /// Added plus removed lines in lockfiles, stored like `paths` (decision 147). The inbox
     /// leaves them out of the risk size. `None` = not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -745,6 +750,7 @@ mod tests {
             risk: None,
             paths: None,
             first_time_author: None,
+            external_contributor: false,
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,

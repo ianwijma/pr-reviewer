@@ -46,6 +46,12 @@ paths?: Array<string>,
  */
 firstTimeAuthor?: boolean, 
 /**
+ * The author comes from outside the repo: GitHub `authorAssociation` in FIRST_TIME_CONTRIBUTOR,
+ * FIRST_TIMER, CONTRIBUTOR or NONE, or a cross-repository PR; Bitbucket source repo differs from
+ * the destination repo (decision 203). Always sent; the UI shows the "external contributor" chip.
+ */
+externalContributor: boolean, 
+/**
  * Added plus removed lines in lockfiles, stored like `paths` (decision 147). The inbox
  * leaves them out of the risk size. `None` = not known.
  */

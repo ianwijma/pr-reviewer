@@ -112,6 +112,11 @@ export function Header({ detail, prKey, tab, onTab, cluster, now, viewed, update
           <span className="mono" data-prr="review.header.branches.base">{detail.baseRef}</span>
         </span>
         <span data-prr="review.header.author">{s.author.login} · {relativeAgo(Date.parse(s.createdAt), now)}</span>
+        {s.externalContributor && (
+          <span className="chip outline" data-ui="chip" data-tone="outline" title="Author is not a member of this repo" data-prr="review.header.external">
+            External contributor
+          </span>
+        )}
         <span data-prr="review.header.stats">
           <Stat add={s.additions} del={s.deletions} prr="review.header.stats" /> · {detail.changedFiles} files
         </span>

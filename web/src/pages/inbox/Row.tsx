@@ -148,7 +148,19 @@ export function Row({
         ) : (
           <span className="avatar" data-ui="avatar" data-prr="inbox.list.row.author.avatar">{initials(pr.author.login)}</span>
         )}
-        <span data-prr="inbox.list.row.author.name">{pr.author.login}</span>
+        <span className="nm" data-prr="inbox.list.row.author.name">{pr.author.login}</span>
+        {pr.externalContributor && (
+          <span
+            className="chip outline external"
+            data-ui="chip"
+            data-tone="outline"
+            title="External contributor"
+            aria-label="External contributor"
+            data-prr="inbox.list.row.author.external"
+          >
+            ext
+          </span>
+        )}
       </div>
       <div className="sz" title={`${pr.filesCount} files`} data-prr="inbox.list.row.size">
         <span className="add" data-ui="stat-add" data-prr="inbox.list.row.size.added">+{pr.additions}</span>{" "}

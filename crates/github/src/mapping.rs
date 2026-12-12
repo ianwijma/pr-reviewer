@@ -118,6 +118,16 @@ pub(crate) fn node_pr_key(node: &PrNode, host: &str) -> String {
         .unwrap_or_default()
 }
 
+/// External contributor (decision 203): `authorAssociation` of a first-time or outside author
+/// (FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, CONTRIBUTOR, NONE) or a PR from a fork.
+fn is_external(node: &PrNode) -> bool {
+    node.is_cross_repository == Some(true)
+        || matches!(
+            node.author_association.as_deref(),
+            Some("FIRST_TIME_CONTRIBUTOR" | "FIRST_TIMER" | "CONTRIBUTOR" | "NONE")
+        )
+}
+
 /// Pure mapping of one node. `sections` must not yet hold `ChangesSinceReview`.
 fn map_node(
     node: &PrNode,
@@ -222,6 +232,7 @@ fn map_node(
             .author_association
             .as_deref()
             .map(|a| matches!(a, "FIRST_TIME_CONTRIBUTOR" | "FIRST_TIMER")),
+        external_contributor: is_external(node),
         lockfile_lines: node.files.as_ref().map(|f| {
             f.nodes
                 .iter()
@@ -337,6 +348,35 @@ mod tests {
             nodes,
             failed: false,
         }
+    }
+
+    #[test]
+    fn external_contributor_from_association_or_fork() {
+        let ext = |extra: serde_json::Value| {
+            map_summary(&node("1", 1, "h", extra), "github.com", "me")
+                .unwrap()
+                .external_contributor
+        };
+        for a in [
+            "FIRST_TIME_CONTRIBUTOR",
+            "FIRST_TIMER",
+            "CONTRIBUTOR",
+            "NONE",
+        ] {
+            assert!(ext(json!({"authorAssociation": a})), "{a}");
+        }
+        for a in ["OWNER", "MEMBER", "COLLABORATOR"] {
+            assert!(!ext(json!({"authorAssociation": a})), "{a}");
+        }
+        // A fork PR is external whatever the association says; a same-repo PR is not.
+        assert!(ext(
+            json!({"authorAssociation": "MEMBER", "isCrossRepository": true})
+        ));
+        assert!(!ext(
+            json!({"authorAssociation": "MEMBER", "isCrossRepository": false})
+        ));
+        // Neither field sent (old cache, detail query without them): not flagged.
+        assert!(!ext(json!({})));
     }
 
     #[test]

@@ -46,6 +46,11 @@
 [data-screen="inbox"] .row .title b { font-weight: 500; }
 [data-screen="inbox"] .row .who { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 [data-screen="inbox"] .row .who .avatar { margin-right: 5px; vertical-align: middle; margin-top: -2px; }
+/* External contributor chip (decision 203): short label in the 88px author cell; the name gives way, the chip stays whole. */
+[data-screen="inbox"] .row .who:has(.chip.external) { display: flex; align-items: center; }
+[data-screen="inbox"] .row .who .avatar { flex: none; }
+[data-screen="inbox"] .row .who .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+[data-screen="inbox"] .row .who .chip.external { flex: none; margin-left: 4px; padding: 0 5px; }
 [data-screen="inbox"] .row .sz { overflow: hidden; text-overflow: ellipsis; }
 [data-screen="inbox"] .cb { width: 14px; height: 14px; border: 1.5px solid transparent; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; }
 [data-screen="inbox"] .age { text-align: right; font-size: 12px; white-space: nowrap; }

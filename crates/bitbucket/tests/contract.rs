@@ -190,6 +190,9 @@ async fn inbox_sections() {
     let api2 = by_key(&page.prs, "bitbucket:bitbucket.org/prr-sandbox/api#2");
     assert!(api2.draft);
     assert_eq!(api2.sections, vec![Section::Watched]);
+    // api#2 comes from a fork (source repo != destination repo): external (decision 203).
+    assert!(api2.external_contributor);
+    assert!(!api1.external_contributor);
 
     // The viewer's own PR: Mine from the workspace call, Watched from the repo call.
     let web1 = by_key(&page.prs, "bitbucket:bitbucket.org/prr-sandbox/web#1");

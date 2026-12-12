@@ -242,6 +242,7 @@ mod tests {
             risk: None,
             paths: None,
             first_time_author: None,
+            external_contributor: false,
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,

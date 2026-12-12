@@ -55,6 +55,9 @@ pub struct PrNode {
     pub commits: Option<Nodes<CommitNode>>,
     #[serde(default)]
     pub author_association: Option<String>,
+    /// The head branch lives in a fork (decision 203).
+    #[serde(default)]
+    pub is_cross_repository: Option<bool>,
     /// Changed files: the first 100 paths of the inbox query (decision 141).
     #[serde(default)]
     pub files: Option<FilesConnection>,

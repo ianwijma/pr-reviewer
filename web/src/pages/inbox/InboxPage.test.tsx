@@ -202,6 +202,16 @@ describe("sidebar and sections", () => {
     await waitFor(() => expect(rowTitles()).toEqual(["PR number 2", "PR number 1"]));
   });
 
+  it("an external contributor gets a chip in the author cell, others do not", async () => {
+    const utils = renderInbox({ prs: [makePr(1, { externalContributor: true }), makePr(2)] });
+    await screen.findByText("PR number 1");
+    const chips = document.querySelectorAll('[data-prr="inbox.list.row.author.external"]');
+    expect(chips).toHaveLength(1);
+    expect(chips[0]).toHaveAttribute("aria-label", "External contributor");
+    expect(chips[0]?.closest('[data-prr="inbox.list.row"]')).toHaveAttribute("data-key", makePr(1).prKey);
+    expectAllHooked(utils.utils.container);
+  });
+
   it("clicking a repo filters the list", async () => {
     renderInbox({ prs: mixed() });
     await screen.findByText("PR number 2");

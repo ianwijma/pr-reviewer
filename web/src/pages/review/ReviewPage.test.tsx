@@ -310,6 +310,23 @@ describe("cluster mode", () => {
   });
 });
 
+describe("external contributor chip (decision 203)", () => {
+  it("shows next to the author when the PR is from an outside author", async () => {
+    renderReview({ detail: { summary: { ...PR, externalContributor: true } } });
+    await loaded();
+    const chip = document.querySelector('[data-prr="review.header.external"]');
+    expect(chip).toHaveTextContent("External contributor");
+    expect(chip).toHaveAttribute("data-ui", "chip");
+    expect(chip?.previousElementSibling).toHaveAttribute("data-prr", "review.header.author");
+  });
+
+  it("is not there for a member PR", async () => {
+    renderReview();
+    await loaded();
+    expect(document.querySelector('[data-prr="review.header.external"]')).toBeNull();
+  });
+});
+
 describe("opening", () => {
   it("opens from the inbox with Enter and lands on the Files tab", async () => {
     const { router } = renderReview({ path: "/inbox", inboxPrs: [PR] });
