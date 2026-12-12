@@ -675,6 +675,42 @@ pub struct MetricPrSeen {
     pub first_seen_at: Option<Timestamp>,
 }
 
+impl MetricPrSeen {
+    /// From an inbox summary. A zero file or line count counts as unknown (Bitbucket reports
+    /// none until the files are read).
+    pub fn from_summary(pr: &crate::model::PrSummary, first_seen_at: Option<Timestamp>) -> Self {
+        let known = |n: u32| (n > 0).then_some(i64::from(n));
+        Self {
+            pr_key: pr.pr_key.clone(),
+            forge: split_pr_key(&pr.pr_key).0.to_owned(),
+            repo: split_pr_key(&pr.pr_key).1.to_owned(),
+            number: i64::from(pr.pr_ref.number),
+            title: pr.title.clone(),
+            url: Some(pr.url.clone()).filter(|u| !u.is_empty()),
+            files_total: known(pr.files_count),
+            lines_changed: known(pr.additions.saturating_add(pr.deletions)),
+            first_seen_at,
+        }
+    }
+
+    /// A row with only what the key says, for a PR the cache does not hold (anymore).
+    pub fn from_key(pr_key: &str) -> Option<Self> {
+        let (forge, repo) = split_pr_key(pr_key);
+        let number: i64 = pr_key.rsplit_once('#')?.1.parse().ok()?;
+        (!forge.is_empty()).then(|| Self {
+            pr_key: pr_key.to_owned(),
+            forge: forge.to_owned(),
+            repo: repo.to_owned(),
+            number,
+            title: String::new(),
+            url: None,
+            files_total: None,
+            lines_changed: None,
+            first_seen_at: None,
+        })
+    }
+}
+
 /// What the daily prune slimmed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PruneCounts {
@@ -819,6 +855,23 @@ impl Db {
             .map(|_| ())
         })
         .await
+    }
+
+    /// The cached inbox summary of a PR, if the inbox holds it.
+    pub async fn cached_summary(&self, pr_key: &str) -> DbResult<Option<crate::model::PrSummary>> {
+        use rusqlite::OptionalExtension;
+        let key = pr_key.to_owned();
+        let raw: Option<String> = self
+            .read(move |c| {
+                c.query_row(
+                    "SELECT summary_json FROM pr_cache WHERE pr_key = ?1 LIMIT 1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .optional()
+            })
+            .await?;
+        Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
     }
 
     pub async fn get_metric_pr(&self, pr_key: &str) -> DbResult<Option<PrRow>> {
@@ -1823,7 +1876,8 @@ mod tests {
                 ),
             ]
         );
-        let prs: Vec<(String, String, i64, Option<String>, Option<String>)> = c
+        type PrCols = (String, String, i64, Option<String>, Option<String>);
+        let prs: Vec<PrCols> = c
             .prepare("SELECT pr_key, repo, number, approved_at, merged_at FROM metric_pr")
             .unwrap()
             .query_map([], |r| {
