@@ -1,0 +1,52 @@
+/* Bulk screen LAYOUT only, ported from the <style> block of docs/designs/bulk.html. Colours, surfaces, radii and
+   shadows come from the theme layers (theme/base.css hooks). Scoped to the bulk screen because `.card`, `.t`,
+   `.bar`, `.steps` and friends also exist on other screens. Unlayered on purpose, like the mockup CSS. */
+[data-screen="bulk"] .clist { width: 320px; flex: none; overflow: auto; }
+[data-screen="bulk"] .cl { padding: 9px 12px; border-bottom: 1px solid transparent; display: grid; gap: 4px; margin: 0 6px; color: inherit; text-decoration: none; }
+[data-screen="bulk"] .cl .t { font-weight: 600; }
+[data-screen="bulk"] .cl .m { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+[data-screen="bulk"] .cl-empty { padding: 12px; font-size: 12.5px; }
+[data-screen="bulk"] .bar { height: 6px; display: flex; overflow: hidden; }
+[data-screen="bulk"] .bar i { display: block; height: 100%; }
+[data-screen="bulk"] .detail { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; gap: var(--pane-gap, 0px); }
+[data-screen="bulk"] .dh { border-bottom: 1px solid var(--border); padding: 10px 14px; display: flex; gap: 10px; align-items: center; }
+[data-screen="bulk"] .dh h1 { font-size: 15px; }
+[data-screen="bulk"] .steps { display: flex; gap: 0; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+[data-screen="bulk"] .steps > div { flex: 1; display: flex; align-items: center; gap: 8px; }
+[data-screen="bulk"] .steps .n { width: 20px; height: 20px; display: grid; place-items: center; font-weight: 700; font-size: 11px; }
+[data-screen="bulk"] .steps .now { font-weight: 650; }
+[data-screen="bulk"] .cols { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; gap: var(--pane-gap, 0px); }
+[data-screen="bulk"] .left { padding: 12px 14px; overflow: auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+[data-screen="bulk"] .card { border: 1px solid transparent; }
+[data-screen="bulk"] .card .ch { padding: 7px 12px; border-bottom: 1px solid var(--border); font-weight: 650; display: flex; align-items: center; gap: 8px; }
+[data-screen="bulk"] .card .cb2 { padding: 8px 12px; }
+[data-screen="bulk"] .card .aimeta { font-size: 12px; margin-top: 6px; }
+[data-screen="bulk"] .card .diffs { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; }
+[data-screen="bulk"] .sig { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+[data-screen="bulk"] .rep { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+[data-screen="bulk"] .sampling { padding: 8px 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+[data-screen="bulk"] .members { flex: none; display: flex; flex-direction: column; min-height: 140px; overflow: hidden; }
+[data-screen="bulk"] .mscroll { overflow: auto; min-height: 0; }
+[data-screen="bulk"] .eq-same, [data-screen="bulk"] .eq-dev { font-weight: 650; }
+[data-screen="bulk"] .tick { width: 18px; height: 18px; display: grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; }
+[data-screen="bulk"] .right { border-left: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; overflow: auto; width: auto;
+  gap: clamp(2px, calc(8px - (var(--app-inset, 0px) + var(--pane-gap, 0px)) / 2), 8px); }
+[data-screen="bulk"] .rule { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+[data-screen="bulk"] .rule:not([data-ok]) .tick { background: var(--bad); color: var(--on-bad-fill, #fff); }
+[data-screen="bulk"] .t2 { width: 100%; border: 1px solid transparent; font-size: 12px; max-height: 190px; overflow: auto; }
+[data-screen="bulk"] .t2 > div { display: flex; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--border); align-items: center; }
+[data-screen="bulk"] .t2 > div:last-child { border-bottom: 0; }
+[data-screen="bulk"] .held-b { padding: 6px 8px; font-size: 12px; }
+[data-screen="bulk"] .stepper { display: inline-flex; align-items: center; overflow: hidden; }
+[data-screen="bulk"] .stepper .sb { width: 26px; text-align: center; font-weight: 700; line-height: 26px; padding: 0; border: 0; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+[data-screen="bulk"] .stepper .sb:disabled { opacity: 0.4; cursor: not-allowed; }
+[data-screen="bulk"] .stepper .sv { width: 34px; text-align: center; font-weight: 700; font-size: 14px; line-height: 26px; }
+[data-screen="bulk"] .runbtn { justify-content: center; width: 100%; height: 34px; font-size: 14px; }
+[data-screen="bulk"] .linkbtn { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; color: var(--accent); }
+[data-screen="bulk"] .linkbtn:disabled { opacity: 0.5; cursor: not-allowed; }
+[data-screen="bulk"] .pick { margin: 0 6px 0 0; vertical-align: middle; }
+[data-screen="bulk"] table.t td[data-first] { white-space: nowrap; }
+[data-screen="bulk"] table.t td:last-child { font-size: 12px; }
+[data-screen="bulk"] table.t td.note-cell { white-space: normal; min-width: 130px; }
+[data-screen="bulk"] table.t td.mono { font-size: 12.5px; }
+[data-screen="bulk"] table.t td, [data-screen="bulk"] table.t th { padding-left: 6px; padding-right: 6px; }

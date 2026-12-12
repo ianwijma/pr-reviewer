@@ -2,6 +2,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
 import { useReviewSummary } from "../../api/ai";
+import { useCluster } from "../../api/clusters";
 import { useCommentWrites } from "../../api/comments";
 import { usePr, usePrFiles, useSaveSettings, useSetViewed, useSettings, useAppState } from "../../api/hooks";
 import type { DiffViewHandle } from "../../diff/DiffView";
@@ -111,13 +112,17 @@ export function ReviewPage({ prKey }: { prKey: string }) {
 
 function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { tab?: unknown };
+  const search = useSearch({ strict: false }) as { tab?: unknown; cluster?: unknown };
   const tab: ReviewTab = reviewTabs(detail.caps).find((t) => t === search.tab) ?? DEFAULT_TAB;
+  // Cluster mode (M7 A14): the Bulk screen opened this PR with `?cluster=<id>`; the tab links keep it.
+  const clusterId = typeof search.cluster === "number" && search.cluster > 0 ? search.cluster : null;
+  const clusterTitle = useCluster(clusterId).data?.summary?.title;
   const now = useNow(60_000);
   const metrics = useMetrics(prKey);
   const diffRef = useRef<DiffViewHandle>(null);
 
-  const setTab = (t: ReviewTab) => void navigate({ to: "/pr/$key", params: { key: prKey }, search: { tab: t }, replace: true });
+  const setTab = (t: ReviewTab) => void navigate({ to: "/pr/$key", params: { key: prKey }, search: { tab: t, ...(clusterId ? { cluster: clusterId } : {}) }, replace: true });
+  const backToCluster = () => void navigate({ to: "/bulk/$id", params: { id: String(clusterId) } });
 
   // ---- settings (saved) ---------------------------------------------------------------------
   const settings = useSettings();
@@ -363,6 +368,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
         prKey={prKey}
         tab={tab}
         onTab={setTab}
+        cluster={clusterId ? { title: clusterTitle ?? `#${clusterId}`, onBack: backToCluster } : undefined}
         now={now}
         viewed={{ done: viewedDone, total: visible.length }}
         updated={detail.headSha !== ackSha}

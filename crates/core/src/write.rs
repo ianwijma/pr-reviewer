@@ -190,6 +190,13 @@ pub enum AuditAction {
     TaskReopen,
     #[serde(rename = "task.delete")]
     TaskDelete,
+    /// Local bulk actions (decision 179).
+    #[serde(rename = "local.done")]
+    LocalDone,
+    #[serde(rename = "local.snooze")]
+    LocalSnooze,
+    #[serde(rename = "local.tag")]
+    LocalTag,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

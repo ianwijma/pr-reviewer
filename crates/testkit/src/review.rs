@@ -206,7 +206,18 @@ fn files_for(key: &str) -> Option<Vec<FileSpec>> {
         "ianwijma/prr-sandbox#1" => Some(files_pr1()),
         "ianwijma/prr-sandbox#2" => Some(files_pr2()),
         "ianwijma/prr-sandbox#5" => Some(files_pr5()),
-        other => try_pr_node(other).map(|_| Vec::new()),
+        other => match crate::clusters::files(other) {
+            // Look-alike PRs of the bulk screen (`PRR_FAKE_CLUSTERS=1`).
+            Some(list) => Some(
+                list.into_iter()
+                    .map(|(path, p, viewed)| FileSpec {
+                        viewed,
+                        ..FileSpec::new(path, "modified", Some(p))
+                    })
+                    .collect(),
+            ),
+            None => try_pr_node(other).map(|_| Vec::new()),
+        },
     }
 }
 
@@ -214,7 +225,7 @@ fn node_id_for(key: &str) -> Option<&'static str> {
     match key {
         "ianwijma/prr-sandbox#1" => Some(PR1_NODE_ID),
         "ianwijma/prr-sandbox#2" => Some(PR2_NODE_ID),
-        _ => None,
+        other => crate::clusters::node_id(other),
     }
 }
 
@@ -436,7 +447,11 @@ type ViewedStore = Arc<Mutex<HashMap<String, Vec<(String, String)>>>>;
 
 fn seed_viewed() -> ViewedStore {
     let mut m = HashMap::new();
-    for key in ["ianwijma/prr-sandbox#1", "ianwijma/prr-sandbox#2"] {
+    let mut keys = vec!["ianwijma/prr-sandbox#1", "ianwijma/prr-sandbox#2"];
+    if crate::clusters::enabled() {
+        keys.extend(crate::clusters::keys());
+    }
+    for key in keys {
         if let (Some(id), Some(files)) = (node_id_for(key), files_for(key)) {
             m.insert(
                 id.to_owned(),
@@ -594,21 +609,26 @@ pub(crate) async fn mount(server: &MockServer, with_writes: bool) {
     }
 
     // REST: files of a PR, one page of up to 100, empty after that.
-    let rest: HashMap<String, Arc<Vec<Value>>> = [
+    let mut rest_keys = vec![
         "ianwijma/prr-sandbox#1",
         "ianwijma/prr-sandbox#2",
         "ianwijma/prr-sandbox#5",
-    ]
-    .into_iter()
-    .filter_map(|k| {
-        files_for(k).map(|f| {
-            (
-                k.to_owned(),
-                Arc::new(f.iter().map(FileSpec::to_rest).collect()),
-            )
+    ];
+    // `PRR_FAKE_CLUSTERS=1`: the look-alike bumps list their files too.
+    if crate::clusters::enabled() {
+        rest_keys.extend(crate::clusters::keys());
+    }
+    let rest: HashMap<String, Arc<Vec<Value>>> = rest_keys
+        .into_iter()
+        .filter_map(|k| {
+            files_for(k).map(|f| {
+                (
+                    k.to_owned(),
+                    Arc::new(f.iter().map(FileSpec::to_rest).collect()),
+                )
+            })
         })
-    })
-    .collect();
+        .collect();
     let rest = Arc::new(rest);
     server
         .mock_async(move |when, then| {
@@ -702,6 +722,27 @@ async fn mount_file_content(server: &MockServer) {
         .await;
 }
 
+type FailOnce = Arc<Mutex<Option<(String, u16)>>>;
+
+/// `repo#number:status`, e.g. `acme/web#7:502`.
+fn parse_fail_once(s: &str) -> Option<(String, u16)> {
+    let (pr, status) = s.trim().rsplit_once(':')?;
+    Some((pr.to_owned(), status.parse().ok()?))
+}
+
+/// The fault status when `node_id` (the mutation's `pr` variable) is the armed PR; disarms it.
+fn take_fault(fault: &FailOnce, node_id: Option<&str>) -> Option<u16> {
+    let mut f = fault.lock().unwrap();
+    let (key, status) = f.as_ref()?;
+    let id = try_pr_node(key)?["id"].as_str()?.to_owned();
+    if node_id != Some(id.as_str()) {
+        return None;
+    }
+    let status = *status;
+    *f = None;
+    Some(status)
+}
+
 /// Success-shaped answers for the write mutations and the merge-options query (M3). The fake keeps no
 /// state for them: a merged or closed PR is still open in the next `PrDetail`. Sandbox #2 answers the
 /// merge options as blocked (approval required), every other known PR as ready.
@@ -750,11 +791,41 @@ async fn mount_write(server: &MockServer) {
             json!({"reopenPullRequest": {"pullRequest": {"id": PR1_NODE_ID, "state": "OPEN"}}}),
         ),
     ];
+    // Opt-in fault (bulk screenshots): the next write to one PR answers with a status, once.
+    // Armed by `PRR_FAKE_FAIL_ONCE=<repo#number>:<status>` or `POST /__control/fail-once` with
+    // `{"pr": "<repo#number>", "status": 502}` (`{"pr": null}` disarms). 500 shows as failed, 502 as unknown.
+    let fault: FailOnce = Arc::new(Mutex::new(
+        std::env::var("PRR_FAKE_FAIL_ONCE")
+            .ok()
+            .and_then(|s| parse_fail_once(&s)),
+    ));
+    {
+        let fault = fault.clone();
+        server
+            .mock_async(move |when, then| {
+                when.method(Method::POST).path("/__control/fail-once");
+                then.respond_with(move |req: &HttpMockRequest| {
+                    let b = body_json(req);
+                    let armed = match (b["pr"].as_str(), b["status"].as_u64()) {
+                        (Some(pr), Some(s)) => Some((pr.to_owned(), s as u16)),
+                        _ => None,
+                    };
+                    *fault.lock().unwrap() = armed;
+                    HttpMockResponse::builder().status(204).build()
+                });
+            })
+            .await;
+    }
     for (op, data) in mutations {
+        let fault = fault.clone();
         server
             .mock_async(move |when, then| {
                 when.method(Method::POST).path("/graphql").body_includes(op);
-                then.respond_with(move |_req: &HttpMockRequest| {
+                then.respond_with(move |req: &HttpMockRequest| {
+                    let pr = body_json(req)["variables"]["pr"].clone();
+                    if let Some(status) = take_fault(&fault, pr.as_str()) {
+                        return respond(status, &json!({"message": "fake forge fault"}), 4975);
+                    }
                     respond(200, &json!({"data": data}), 4975)
                 });
             })
@@ -852,6 +923,19 @@ mod tests {
         assert!(n[30].starts_with("/// How long"));
         assert_eq!(n.len() - o.len(), 3 + 1 + 1 + 14);
         assert!(file_content(PR1_HEAD, "nope.rs").is_none());
+    }
+
+    #[test]
+    fn fail_once_fires_once_for_its_pr() {
+        assert_eq!(
+            parse_fail_once("ianwijma/prr-sandbox#1:502"),
+            Some(("ianwijma/prr-sandbox#1".to_owned(), 502))
+        );
+        assert_eq!(parse_fail_once("nope"), None);
+        let fault: FailOnce = Arc::new(Mutex::new(parse_fail_once("ianwijma/prr-sandbox#1:500")));
+        assert_eq!(take_fault(&fault, Some(PR2_NODE_ID)), None);
+        assert_eq!(take_fault(&fault, Some(PR1_NODE_ID)), Some(500));
+        assert_eq!(take_fault(&fault, Some(PR1_NODE_ID)), None);
     }
 
     #[test]

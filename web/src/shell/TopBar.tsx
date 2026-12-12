@@ -94,6 +94,8 @@ export function TopBar() {
   // The settings mockups show only the theme toggle in the status area.
   const settingsScreen = pathname.startsWith("/settings");
   const inboxScreen =pathname.startsWith("/inbox");
+  // The bulk screen shows the same box ("Filter clusters…", bulk.html) and shares its text with the page.
+  const bulkScreen = pathname.startsWith("/bulk");
   const reviewScreen = pathname.startsWith("/pr/");
   const reviewKey = reviewPrKey(pathname);
   const queue = useQueueNav(reviewKey);
@@ -166,14 +168,14 @@ export function TopBar() {
           </Link>
         ))}
       </nav>
-      {inboxScreen ? (
+      {inboxScreen || bulkScreen ? (
         <div className="search" role="search" data-surface="well" data-prr="app.topbar.search">
           <input
             type="text"
             className="flex-1 min-w-0 outline-none"
             style={{ border: 0 }}
-            placeholder="Filter or search PRs…"
-            aria-label="Search pull requests"
+            placeholder={bulkScreen ? "Filter clusters…" : "Filter or search PRs…"}
+            aria-label={bulkScreen ? "Filter clusters" : "Search pull requests"}
             value={inboxSearch}
             onChange={(e) => uiStore.setInboxSearch(e.target.value)}
             onKeyDown={(e) => {

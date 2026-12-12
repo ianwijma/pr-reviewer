@@ -5,6 +5,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePrAiStatus } from "../../api/ai";
 import { ENGINE_LABEL, useAiEngineChoice } from "../../api/aiChoice";
+import { useBulkLocal } from "../../api/bulk";
 import { useLive } from "../../api/events";
 import { queryKeys, useAppState, useInbox, useSaveSettings, useSettings, useSync, useUpdateLocal } from "../../api/hooks";
 import type { InboxResponse } from "../../generated/InboxResponse";
@@ -18,6 +19,8 @@ import { useNow } from "../../shell/time";
 import { WatchAuthorList } from "../../people/WatchAuthor";
 import { TagPopover, type TagTarget } from "../../tags/TagPopover";
 import { StartAiDialog } from "../ai/StartAiDialog";
+import { BulkDialog } from "../bulk/BulkDialog";
+import type { BulkForgeAction } from "../bulk/bulkModel";
 import "./inbox.css";
 import { Row } from "./Row";
 import { Sidebar } from "./Sidebar";
@@ -25,6 +28,11 @@ import { Toolbar } from "./Toolbar";
 import {
   NO_FILTERS,
   RISK_CHIP,
+  groupByCluster,
+  pruneSelection,
+  rangeKeys,
+  tagCalls,
+  type ClusterGroup,
   SECTIONS,
   nextReviewable,
   applyLocal,
@@ -63,6 +71,21 @@ const tagTarget = (pr: PrSummary): TagTarget => ({
   labels: pr.labels,
 });
 
+/** One line of the list: a cluster heading (group-by Cluster) or a PR row. `list` indexes the PR rows only. */
+type Entry =
+  | { type: "header"; group: ClusterGroup; collapsed: boolean }
+  | { type: "row"; pr: PrSummary; list: number; group: number | null | undefined }
+  | { type: "more"; group: ClusterGroup; hidden: number };
+
+/** Rows a cluster group shows before the "+ N more in this cluster" line (docs/designs/inbox.html). */
+const GROUP_LIMIT = 4;
+
+const BULK_FORGE: ReadonlyArray<{ id: BulkForgeAction; label: string }> = [
+  { id: "approve", label: "Approve…" },
+  { id: "request_changes", label: "Request changes…" },
+  { id: "comment", label: "Comment…" },
+];
+
 function ListState({ children }: { children: React.ReactNode }) {
   return <div className="flex-1 min-h-0 overflow-hidden" data-prr="inbox.list.state">{children}</div>;
 }
@@ -97,6 +120,8 @@ export function InboxPage() {
   const [focusIdx, setFocusIdx] = useState(0);
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [snoozeTarget, setSnoozeTarget] = useState<PrSummary | null>(null);
+  /** The snooze popover was opened from the bulk bar: it applies to the ticked rows. */
+  const [snoozeBulk, setSnoozeBulk] = useState(false);
   useScope("overlay", snoozeOpen);
 
   // "Watch author" (decision 157/158): pick a people group for the author of the current row.
@@ -105,9 +130,11 @@ export function InboxPage() {
   const watchAnchor = useRef<{ getBoundingClientRect(): DOMRect } | null>(null);
   useScope("overlay", watchOpen);
 
-  // Tag popover (decision 101): on the current row; a selection would pass several targets (none exists yet).
+  // Tag popover (decision 101): on the current row, or on the ticked rows from the bulk bar.
   const [tagOpen, setTagOpen] = useState(false);
   const [tagTargets, setTagTargets] = useState<TagTarget[]>([]);
+  const [tagBulk, setTagBulk] = useState(false);
+  const tagButton = useRef<HTMLButtonElement>(null);
   const tagAnchor = useRef<{ getBoundingClientRect(): DOMRect } | null>(null);
 
   const baseSettings = settings.data ?? appState.data?.settings;
@@ -131,35 +158,108 @@ export function InboxPage() {
 
   useEffect(() => setFocusIdx(0), [inboxSearch]);
 
-  const idx = Math.max(0,Math.min(focusIdx, rows.length - 1));
-  const focused: PrSummary | undefined = rows[idx];
-
-  // AI review (C3, decision 40): the ticked rows, or the whole current list when none is ticked.
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
-  const [aiOpen, setAiOpen] = useState(false);
-  const aiChoice = useAiEngineChoice();
-  const toggleSelected = (key: string) =>
-    setSelected((s) => {
-      const next = new Set(s);
+  // Group by Cluster (A4): a PR is listed under each of its clusters, so `list` (what j/k walk) can hold a PR twice.
+  const [groupCluster, setGroupCluster] = useState(false);
+  // Collapsed groups (chevron) are page state; "none" is the Not in a cluster group.
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<number | "none">>(() => new Set());
+  const toggleGroup = (id: number | null) =>
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      const key = id ?? "none";
       if (!next.delete(key)) next.add(key);
       return next;
     });
-  const aiTargets = useMemo(() => {
-    const ticked = rows.filter((p) => selected.has(p.prKey));
-    return ticked.length > 0 ? { selected: true, prs: ticked } : { selected: false, prs: rows };
-  }, [rows, selected]);
+  const entries = useMemo<Entry[]>(() => {
+    if (!groupCluster) return rows.map((pr, i) => ({ type: "row", pr, list: i, group: undefined }));
+    const out: Entry[] = [];
+    let n = 0;
+    for (const group of groupByCluster(rows)) {
+      const collapsed = collapsedGroups.has(group.id ?? "none");
+      out.push({ type: "header", group, collapsed });
+      if (collapsed) continue;
+      const shown = group.id === null ? group.prs : group.prs.slice(0, GROUP_LIMIT);
+      for (const pr of shown) out.push({ type: "row", pr, list: n++, group: group.id });
+      if (shown.length < group.prs.length) out.push({ type: "more", group, hidden: group.prs.length - shown.length });
+    }
+    return out;
+  }, [rows, groupCluster, collapsedGroups]);
+  const list = useMemo(() => entries.flatMap((e) => (e.type === "row" ? [e.pr] : [])), [entries]);
+  const entryOfList = useMemo(() => entries.flatMap((e, i) => (e.type === "row" ? [i] : [])), [entries]);
+
+  const idx = Math.max(0, Math.min(focusIdx, list.length - 1));
+  const focused: PrSummary | undefined = list[idx];
+  const focusedEntry = entries[entryOfList[idx] ?? -1];
+  /** Cluster of the focused line: the group it sits in, else the row's first cluster. */
+  const focusedCluster = focusedEntry?.type === "row" && typeof focusedEntry.group === "number" ? focusedEntry.group : focused?.clusters?.[0]?.id;
+
+  // Selection (A1). AI review (C3, decision 40) uses the ticked rows, or the whole current list when none is ticked.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const anchorKey = useRef<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  /** The bulk confirm dialog; the keys are fixed at open so the dialog survives rows leaving the list. */
+  const [bulkDialog, setBulkDialog] = useState<{ action: BulkForgeAction; prKeys: string[] } | null>(null);
+  const aiChoice = useAiEngineChoice();
+  // A filter, search, section, collapse or "+N more" limit drops ticked rows that are no longer shown.
+  useEffect(() => setSelected((s) => pruneSelection(s, list)), [list]);
+  const shownKeys = useMemo(() => new Set(list.map((p) => p.prKey)), [list]);
+  /** Click or `x` on a row; with `range` (Shift+click) every row from the last ticked one to this one is ticked. */
+  const tickRow = (key: string, range: boolean) => {
+    const anchor = anchorKey.current;
+    anchorKey.current = key;
+    setSelected((s) => {
+      const next = new Set(s);
+      if (range && anchor !== null) for (const k of rangeKeys(list, anchor, key)) next.add(k);
+      else if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  };
+  const allTicked = list.length > 0 && list.every((p) => selected.has(p.prKey));
+  const toggleAll = () => setSelected(allTicked ? new Set() : new Set(list.map((p) => p.prKey)));
+  const ticked = useMemo(() => rows.filter((p) => selected.has(p.prKey) && shownKeys.has(p.prKey)), [rows, selected, shownKeys]);
+  const aiTargets = useMemo(
+    () => (ticked.length > 0 ? { selected: true, prs: ticked } : { selected: false, prs: rows }),
+    [rows, ticked],
+  );
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    count: entries.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_H,
     overscan: 8,
     initialRect: { width: 1000, height: 600 },
   });
   useEffect(() => {
-    if (rows.length > 0) virtualizer.scrollToIndex(idx);
-  }, [idx, rows.length, virtualizer]);
+    if (list.length > 0) virtualizer.scrollToIndex(entryOfList[idx] ?? 0);
+  }, [idx, list.length, entryOfList, virtualizer]);
+
+  // Done / Snooze / Tag on the ticked rows act at once, no confirm (decision 179).
+  const bulkLocal = useBulkLocal();
+  const [hint, setHint] = useState<string | null>(null);
+  useEffect(() => {
+    if (hint === null) return;
+    const t = window.setTimeout(() => setHint(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [hint]);
+  const bulkDone = (): void => {
+    const prKeys = ticked.map((p) => p.prKey);
+    if (prKeys.length === 0) return;
+    const done = section !== "done";
+    for (const k of prKeys) qc.setQueryData<InboxResponse>(queryKeys.inbox, (old) => (old ? { ...old, prs: applyLocal(old.prs, k, { done }) } : old));
+    bulkLocal.mutate({ prKeys, done }, { onError: () => void qc.invalidateQueries({ queryKey: queryKeys.inbox }) });
+  };
+  const bulkSnooze = (body: LocalUpdate): void => {
+    const prKeys = ticked.map((p) => p.prKey);
+    if (prKeys.length === 0) return;
+    for (const k of prKeys) qc.setQueryData<InboxResponse>(queryKeys.inbox, (old) => (old ? { ...old, prs: applyLocal(old.prs, k, body) } : old));
+    const onError = () => void qc.invalidateQueries({ queryKey: queryKeys.inbox });
+    if (body.snooze && "until" in body.snooze) bulkLocal.mutate({ prKeys, snoozeUntil: body.snooze.until }, { onError });
+    // Unsnooze has no bulk call: it goes through the per-PR update.
+    else for (const k of prKeys) updateLocal.mutate({ prKey: k, body }, { onError });
+  };
+  const saveBulkTags = async (changes: Array<{ prKey: string; prev: string[]; next: string[] }>) => {
+    for (const c of tagCalls(changes)) await bulkLocal.mutateAsync({ prKeys: c.prKeys, tags: { add: c.add, remove: c.remove } });
+  };
 
   const setSection = (s: Section) => {
     setSectionRaw(s);
@@ -219,13 +319,33 @@ export function InboxPage() {
   };
 
   useKeyHandlers({
-    "inbox.next": () => setFocusIdx(Math.min(rows.length - 1, idx + 1)),
+    "inbox.next": () => setFocusIdx(Math.min(list.length - 1, idx + 1)),
     "inbox.prev": () => setFocusIdx(Math.max(0, idx - 1)),
+    "inbox.select": () => {
+      if (focused) tickRow(focused.prKey, false);
+    },
+    "inbox.cluster": () => {
+      if (!focused) return;
+      if (focusedCluster === undefined) {
+        setHint("This PR is not in a cluster");
+        return;
+      }
+      void navigate({ to: `/bulk/${focusedCluster}` } as never);
+    },
+    "inbox.cluster-review": () => {
+      if (!focused) return;
+      if (focusedCluster === undefined) {
+        setHint("This PR is not in a cluster");
+        return;
+      }
+      void navigate({ to: `/bulk/${focusedCluster}` } as never);
+    },
     "inbox.done": () => {
       if (focused) act(focused, { done: section !== "done" });
     },
     "inbox.snooze": () => {
       if (!focused) return;
+      setSnoozeBulk(false);
       setSnoozeTarget(focused);
       setSnoozeOpen(true);
     },
@@ -248,6 +368,7 @@ export function InboxPage() {
       const row = scrollRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused.prKey)}"] [data-prr="inbox.list.row.title"]`);
       tagAnchor.current = row ?? null;
       setTagTargets([tagTarget(focused)]);
+      setTagBulk(false);
       setTagOpen(true);
     },
     "inbox.ai-review": () => {
@@ -270,7 +391,9 @@ export function InboxPage() {
   const snoozeButtons =
     section === "snoozed"
       ? [{ id: "unsnooze", label: "Unsnooze", body: { snooze: null } as LocalUpdate }]
-      : choices;
+      : snoozeBulk
+        ? choices.filter((c) => c.id !== "update") // "until the PR updates" has no bulk call
+        : choices;
 
   return (
     <>
@@ -313,6 +436,11 @@ export function InboxPage() {
             }}
             staleSince={staleSince}
             now={now}
+            groupByCluster={groupCluster}
+            setGroupByCluster={(on) => {
+              setGroupCluster(on);
+              setFocusIdx(0);
+            }}
           />
           <div className="nextup" data-disabled={nextUp ? undefined : ""} aria-disabled={nextUp ? undefined : true} data-prr="inbox.nextup">
             <span className="kbd" data-ui="keycap" data-prr="inbox.nextup.key">Space</span>
@@ -338,7 +466,21 @@ export function InboxPage() {
             <div className="list flex flex-col min-h-0" data-ui="scroll" data-prr="inbox.list">
               <Popover.Anchor asChild>
                 <div className="colh" data-prr="inbox.list.header">
-                  <span data-prr="inbox.list.header.cell" />
+                  <span data-prr="inbox.list.header.cell">
+                    <span
+                      className={`cb${allTicked ? " on" : ""}`}
+                      role="checkbox"
+                      aria-checked={allTicked ? true : ticked.length > 0 ? "mixed" : false}
+                      aria-label="Select all visible"
+                      title="Select all visible"
+                      data-ui="checkbox"
+                      data-checked={allTicked ? "" : undefined}
+                      onClick={toggleAll}
+                      data-prr="inbox.list.header.checkbox"
+                    >
+                      {allTicked && <span data-prr="inbox.list.header.checkbox.glyph">✓</span>}
+                    </span>
+                  </span>
                   <span data-prr="inbox.list.header.cell" />
                   <span data-prr="inbox.list.header.cell">Pull request</span>
                   <span data-prr="inbox.list.header.cell">Author</span>
@@ -391,21 +533,84 @@ export function InboxPage() {
                 <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto" data-ui="scroll" data-prr="inbox.list.scroll">
                   <div role="listbox" aria-label="Pull requests" className="relative w-full" style={{ height: virtualizer.getTotalSize() }} data-prr="inbox.list.rows">
                     {virtualizer.getVirtualItems().map((v) => {
-                      const pr = rows[v.index];
-                      if (!pr) return null;
+                      const entry = entries[v.index];
+                      if (!entry) return null;
+                      const style = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_H, transform: `translateY(${v.start}px)` } as const;
+                      if (entry.type === "header") {
+                        const g = entry.group;
+                        const open = () => void navigate({ to: `/bulk/${g.id}` } as never);
+                        return (
+                          <div
+                            key={`h:${g.id ?? "none"}`}
+                            className="gh-row"
+                            style={style}
+                            data-cluster={g.id ?? "none"}
+                            data-expanded={entry.collapsed ? undefined : ""}
+                            data-prr="inbox.list.cluster"
+                          >
+                            <button
+                              type="button"
+                              className="cursor-pointer"
+                              aria-expanded={!entry.collapsed}
+                              aria-label={`${entry.collapsed ? "Expand" : "Collapse"} ${g.title}`}
+                              onClick={() => toggleGroup(g.id)}
+                              data-prr="inbox.list.cluster.toggle"
+                            >
+                              {entry.collapsed ? "▸" : "▾"}
+                            </button>
+                            <span className="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.list.cluster.badge">Cluster</span>
+                            <span data-prr="inbox.list.cluster.title">{g.title}</span>
+                            <span className="mini" data-text="secondary" data-prr="inbox.list.cluster.meta">
+                              {g.prs.length} {g.prs.length === 1 ? "PR" : "PRs"}{entry.collapsed ? " · collapsed" : ""}
+                            </span>
+                            <span className="spacer flex-1" data-prr="inbox.list.cluster.spacer" />
+                            {g.id !== null && (
+                              <>
+                                <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={open} data-prr="inbox.list.cluster.action">
+                                  Review as group… <span className="kbd" data-ui="keycap" data-prr="inbox.list.cluster.action.key">⇧G</span>
+                                </button>
+                                <span className="kbd" data-ui="keycap" data-prr="inbox.list.cluster.key">c</span>
+                                <button type="button" className="mini cursor-pointer" data-text="secondary" onClick={open} data-prr="inbox.list.cluster.state">open</button>
+                              </>
+                            )}
+                          </div>
+                        );
+                      }
+                      if (entry.type === "more") {
+                        const g = entry.group;
+                        return (
+                          <div
+                            key={`m:${g.id ?? "none"}`}
+                            className="gh-row"
+                            style={{ ...style, fontWeight: 500 }}
+                            data-cluster={g.id ?? "none"}
+                            data-prr="inbox.list.cluster-more"
+                          >
+                            <span style={{ width: 18 }} data-prr="inbox.list.cluster-more.indent" />
+                            <span data-prr="inbox.list.cluster-more.label">+ {entry.hidden} more in this cluster</span>
+                            <span className="spacer flex-1" data-prr="inbox.list.cluster-more.spacer" />
+                            <span className="kbd" data-ui="keycap" data-prr="inbox.list.cluster-more.key">c</span>
+                            <button type="button" className="mini cursor-pointer" onClick={() => void navigate({ to: `/bulk/${g.id}` } as never)} data-prr="inbox.list.cluster-more.action">
+                              see all {g.prs.length}
+                            </button>
+                          </div>
+                        );
+                      }
+                      const pr = entry.pr;
                       return (
                         <Row
-                          key={pr.prKey}
+                          key={`${entry.group ?? "-"}:${pr.prKey}`}
                           pr={pr}
                           ai={aiStatus.status(pr.prKey)}
-                          index={v.index}
-                          focused={v.index === idx}
+                          group={entry.group}
+                          index={entry.list}
+                          focused={entry.list === idx}
                           now={now}
-                          style={{ position: "absolute", top: 0, left: 0, right: 0, height: ROW_H, transform: `translateY(${v.start}px)` }}
-                          onFocus={() => setFocusIdx(v.index)}
+                          style={style}
+                          onFocus={() => setFocusIdx(entry.list)}
                           onOpen={() => openPr(pr)}
                           checked={selected.has(pr.prKey)}
-                          onToggle={() => toggleSelected(pr.prKey)}
+                          onToggle={(range) => tickRow(pr.prKey, range)}
                         />
                       );
                     })}
@@ -423,7 +628,8 @@ export function InboxPage() {
                     data-ui="button"
                     data-size="sm"
                     onClick={() => {
-                      if (snoozeTarget) act(snoozeTarget, c.body);
+                      if (snoozeBulk) bulkSnooze(c.body);
+                      else if (snoozeTarget) act(snoozeTarget, c.body);
                       setSnoozeOpen(false);
                     }}
                     data-prr="inbox.snooze.item"
@@ -448,7 +654,8 @@ export function InboxPage() {
 
           <TagPopover open={tagOpen} onOpenChange={setTagOpen} anchor={tagAnchor}
             targets={tagTargets}
-            alignOffset={150}
+            save={tagBulk ? saveBulkTags : undefined}
+            alignOffset={tagBulk ? 0 : 150}
             onRenamed={(from, to) => setBaseFilters((f) => renameInTagFilter(f, from, to))}
             onDeleted={(tag) => setBaseFilters((f) => renameInTagFilter(f, tag, null))}
           />
@@ -470,20 +677,68 @@ export function InboxPage() {
             >
               <span data-prr="inbox.bulkbar.action.ai-review.badge" data-ui="ai-badge">AI</span> Start AI review…{!aiTargets.selected && aiTargets.prs.length > 0 ? ` (all ${aiTargets.prs.length})` : ""} <span className="kbd" data-ui="keycap" data-prr="inbox.bulkbar.action.ai-review.key">⇧I</span>
             </button>
+            {hint && (
+              <span className="mini" data-text="secondary" role="status" data-prr="inbox.bulkbar.hint">{hint}</span>
+            )}
             {(
               [
-                ["done", "Done", "e"],
-                ["snooze", "Snooze", "s"],
-                ["tag", "Tag", "l"],
-                ["approve", "Approve…", "⇧A"],
+                ["done", "Done", "e", () => bulkDone()],
+                [
+                  "snooze",
+                  "Snooze",
+                  "s",
+                  () => {
+                    setSnoozeTarget(null);
+                    setSnoozeBulk(true);
+                    setSnoozeOpen(true);
+                  },
+                ],
+                [
+                  "tag",
+                  "Tag",
+                  "l",
+                  () => {
+                    tagAnchor.current = tagButton.current;
+                    setTagTargets(ticked.map(tagTarget));
+                    setTagBulk(true);
+                    setTagOpen(true);
+                  },
+                ],
               ] as const
-            ).map(([id, label, key]) => (
-              <button key={id} type="button" disabled data-disabled="" className="btn sm" data-ui="button" data-size="sm" data-prr={`inbox.bulkbar.action.${id}`}>
+            ).map(([id, label, key, run]) => (
+              <button
+                key={id}
+                ref={id === "tag" ? tagButton : undefined}
+                type="button"
+                disabled={ticked.length === 0}
+                className="btn sm"
+                data-ui="button"
+                data-size="sm"
+                title={ticked.length === 0 ? "Tick pull requests first" : undefined}
+                onClick={run}
+                data-prr={`inbox.bulkbar.action.${id}`}
+              >
                 {label} <span className="kbd" data-ui="keycap" data-prr={`inbox.bulkbar.action.${id}.key`}>{key}</span>
+              </button>
+            ))}
+            {BULK_FORGE.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                disabled={ticked.length === 0}
+                className="btn sm"
+                data-ui="button"
+                data-size="sm"
+                title={ticked.length === 0 ? "Tick pull requests first" : undefined}
+                onClick={() => setBulkDialog({ action: a.id, prKeys: ticked.map((p) => p.prKey) })}
+                data-prr={`inbox.bulkbar.action.${a.id === "request_changes" ? "request-changes" : a.id}`}
+              >
+                {a.label}
               </button>
             ))}
           </div>
           {aiOpen && aiTargets.prs.length > 0 && <StartAiDialog prs={aiTargets.prs} origin="list" onClose={() => setAiOpen(false)} />}
+          {bulkDialog && <BulkDialog action={bulkDialog.action} prKeys={bulkDialog.prKeys} onClose={() => setBulkDialog(null)} />}
         </section>
       </div>
     </>

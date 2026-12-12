@@ -59,7 +59,14 @@ export function KeysProvider({ children, ui = defaultUiStore }: { children?: Rea
 
   useEffect(() => {
     const map: Record<string, (e: KeyboardEvent) => void> = {};
-    const distinct = new Set(shortcuts.filter((s) => !s.later).map((s) => s.keys));
+    // Chords go first: tinykeys tries the bindings in insertion order, so a single key that
+    // ends a chord (`c` after `g`) must not be registered before the chord (`g c`) and win.
+    const distinct = new Set(
+      shortcuts
+        .filter((s) => !s.later)
+        .map((s) => s.keys)
+        .sort((a, b) => Number(b.includes(" ")) - Number(a.includes(" "))),
+    );
     for (const keys of distinct) {
       map[bindingFor(keys)] = (event) => {
         const typing = isTypingTarget(event.target);

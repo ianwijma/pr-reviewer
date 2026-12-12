@@ -287,6 +287,7 @@ pub fn map_summary(
         lockfile_lines: None,
         reviewed_head: None,
         reviewed_read_for: None,
+        clusters: vec![],
         pr_ref,
     })
 }

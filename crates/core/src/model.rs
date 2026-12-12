@@ -12,6 +12,14 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub use crate::bulk::{
+    BulkAction, BulkExcluded, BulkItem, BulkItemState, BulkPosting, BulkPreview, BulkRun,
+    BulkRunState, BulkStep, BulkStepKind, BulkStepState, BulkTarget, ClusterBadge, ClusterDetail,
+    ClusterMember, ClusterMemberView, ClusterStatus, ClusterSummary, SafetyCheck, SampleState,
+    ViewedProgress,
+};
+pub use crate::cluster::{BumpInfo, ClusterKind, ExcludeReason, JumpClass};
+pub use crate::equivalence::Equivalence;
 pub use crate::people::*;
 pub use crate::review::*;
 pub use crate::risk::{Risk, RiskReason, RiskReasonKind, RiskTier};
@@ -255,6 +263,11 @@ pub struct PrSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reviewed_read_for: Option<String>,
+    /// The clusters of look-alike PRs this one is in (M7), filled on every inbox read, never
+    /// stored. Ordered by kind precedence, then size.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<crate::bulk::ClusterBadge>>", optional)]
+    pub clusters: Vec<crate::bulk::ClusterBadge>,
 }
 
 // ---- Accounts, tokens, repos ----
@@ -464,6 +477,28 @@ pub enum ServerEvent {
     },
     /// Engine state changed (detect, pause, running counts); refetch `/api/ai/engines`.
     AiEngines,
+    /// Progress of an equivalence check of a cluster (M7): `done` of `total` members compared.
+    /// `done == total` ends the check; refetch the cluster.
+    ClusterCheck {
+        #[serde(rename = "clusterId")]
+        #[ts(rename = "clusterId", type = "number")]
+        cluster_id: i64,
+        done: u32,
+        total: u32,
+    },
+    /// Progress of a bulk run (M7): one event per processed item, and one without `prKey` when
+    /// the run ends. `done` of `total` items are processed; refetch the run for the details.
+    BulkProgress {
+        #[serde(rename = "runId")]
+        #[ts(rename = "runId", type = "number")]
+        run_id: i64,
+        #[serde(rename = "prKey", default, skip_serializing_if = "Option::is_none")]
+        #[ts(rename = "prKey", optional)]
+        pr_key: Option<String>,
+        done: u32,
+        total: u32,
+        state: crate::bulk::BulkRunState,
+    },
 }
 
 /// Alias used by the sync layer.
@@ -706,6 +741,7 @@ mod tests {
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,
+            clusters: vec![],
         }
     }
 

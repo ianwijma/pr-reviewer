@@ -31,7 +31,13 @@ describe("prr Shiki theme", () => {
       langs: [import("shiki/langs/typescript.mjs")],
       engine: createJavaScriptRegexEngine(),
     });
-    const html = hl.codeToHtml('const s = "x"; // note', { lang: "typescript", theme: "prr" });
+    const html = hl.codeToHtml('const s = "x"; // note', {
+      lang: "typescript",
+      theme: "prr",
+      // Shiki abandons a line after 500ms and emits the rest as plain text. The first
+      // line also compiles the grammar's regexes lazily, so a loaded CI box can hit it.
+      tokenizeTimeLimit: 60_000,
+    });
     expect(html).toContain("var(--syn-kw)");
     expect(html).toContain("var(--syn-str)");
     expect(html).toContain("var(--syn-cm)");

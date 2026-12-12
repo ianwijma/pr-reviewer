@@ -12,6 +12,7 @@ export const KIND_LABEL: Record<RunKind, string> = {
   chat: "Chat",
   verify: "Verify",
   "draft-text": "Draft text",
+  "cluster-summary": "Cluster",
 };
 
 export const STATE_LABEL: Record<RunState, string> = {

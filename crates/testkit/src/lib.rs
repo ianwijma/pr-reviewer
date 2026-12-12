@@ -9,6 +9,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 pub mod ai;
 pub mod bitbucket;
+pub mod clusters;
 mod comments;
 pub mod review;
 
@@ -56,7 +57,8 @@ pub fn try_pr_node(key: &str) -> Option<Value> {
         "ianwijma/prr-sandbox#4" => PR_BIGLINES,
         "ianwijma/prr-sandbox#5" => PR_DEPENDABOT,
         "acme/widgets#12" => PR_WIDGETS,
-        _ => return None,
+        // Look-alike PRs for the bulk screen, only with `PRR_FAKE_CLUSTERS=1`.
+        other => return clusters::node(other),
     };
     Some(parse(raw))
 }
@@ -111,11 +113,19 @@ fn author_search(login: &str, candidates: Vec<Value>) -> Value {
 ///
 /// Aliases the request did not ask for are simply ignored by the client.
 pub fn inbox_response() -> Value {
+    let mut review_requested = search(&["ianwijma/prr-sandbox#2", "acme/widgets#12"]);
+    // `PRR_FAKE_CLUSTERS=1`: the look-alike bumps arrive as review requests.
+    let extra = clusters::nodes();
+    if !extra.is_empty() {
+        let nodes = review_requested["nodes"].as_array_mut().expect("nodes");
+        nodes.extend(extra);
+        review_requested["issueCount"] = json!(nodes.len());
+    }
     json!({
         "data": {
             "viewer": { "login": VIEWER_LOGIN },
             "rateLimit": { "cost": 5, "remaining": 4985, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
-            "reviewRequested": search(&["ianwijma/prr-sandbox#2", "acme/widgets#12"]),
+            "reviewRequested": review_requested,
             "authored": search(&["ianwijma/prr-sandbox#1", "ianwijma/prr-sandbox#3"]),
             "reviewedBy": search(&["ianwijma/prr-sandbox#2", "ianwijma/prr-sandbox#4"]),
             // Watched people (M6b): the first watched login's `author:` search.

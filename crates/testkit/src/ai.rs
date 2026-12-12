@@ -17,6 +17,8 @@
 //! - `PRR_FAKE_AI_DRAFT_FILE`: JSON file replacing the canned draft-text output. A run whose
 //!   working directory has `drafts.json` is a draft-text run: the findings placeholders
 //!   then render `{ summary }` (M6).
+//! - `PRR_FAKE_AI_CLUSTER_FILE`: JSON file replacing the canned cluster-summary output. A run
+//!   whose working directory has `cluster.json` is a cluster-summary run (M7).
 //! - `PRR_FAKE_AI_VERIFY_GATE`: a verify run waits (before it prints anything) for as long as
 //!   this file exists, so a test can hold a verify run `Running` without racing the clock.
 //! - `PRR_FAKE_AI_RECORD`: append one JSON line per invocation.
@@ -134,12 +136,50 @@ fn draft_json(drafts: &str) -> Result<String, String> {
     Ok(v.to_string())
 }
 
+/// The cluster-summary output, compact. A cluster-summary run is recognised by `cluster.json`
+/// in the working directory. The canned text names the member count;
+/// `PRR_FAKE_AI_CLUSTER_FILE` replaces the whole output with its JSON.
+fn cluster_json(cluster: &str) -> Result<String, String> {
+    let text = match std::env::var("PRR_FAKE_AI_CLUSTER_FILE") {
+        Ok(p) if !p.is_empty() => {
+            std::fs::read_to_string(&p).map_err(|e| format!("cluster file {p}: {e}"))?
+        }
+        _ => {
+            let v: Value =
+                serde_json::from_str(cluster).map_err(|e| format!("cluster.json: {e}"))?;
+            let members = v["members"].as_array().cloned().unwrap_or_default();
+            let differences: Vec<Value> = members
+                .iter()
+                .skip(1)
+                .take(1)
+                .map(|m| {
+                    json!({
+                        "pr": format!("{}#{}", m["repo"].as_str().unwrap_or(""), m["number"]),
+                        "note": "Fake note: differs from the representative.",
+                    })
+                })
+                .collect();
+            json!({
+                "summary": format!("Fake cluster summary: {} member(s).", members.len()),
+                "differences": differences,
+            })
+            .to_string()
+        }
+    };
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("cluster json: {e}"))?;
+    Ok(v.to_string())
+}
+
 /// The findings JSON, compact. `PRR_FAKE_AI_FINDINGS_FILE` replaces the canned one.
-/// In a verify context it is the verify output instead, see [`verify_json`], and in a
-/// draft-text context the `{ summary }` object, see [`draft_json`].
+/// In a verify context it is the verify output instead, see [`verify_json`], in a
+/// draft-text context the `{ summary }` object, see [`draft_json`], and in a cluster
+/// context the cluster summary, see [`cluster_json`].
 fn findings_json() -> Result<String, String> {
     if let Ok(list) = std::fs::read_to_string("findings.json") {
         return verify_json(&list);
+    }
+    if let Ok(cluster) = std::fs::read_to_string("cluster.json") {
+        return cluster_json(&cluster);
     }
     if let Ok(drafts) = std::fs::read_to_string("drafts.json") {
         return draft_json(&drafts);

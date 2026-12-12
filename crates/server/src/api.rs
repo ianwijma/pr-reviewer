@@ -73,6 +73,10 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "badRequest", message)
     }
 
+    pub(crate) fn message(&self) -> &str {
+        &self.message
+    }
+
     fn no_account(forge: Forge) -> Self {
         Self::new(
             StatusCode::CONFLICT,
@@ -476,6 +480,7 @@ async fn get_inbox(
         &risk_settings,
     );
     tags::fill(&mut out, &tags_by_pr);
+    inbox::fill_clusters(&mut out, &st.db.cluster_badges().await?);
     Ok(Json(out))
 }
 

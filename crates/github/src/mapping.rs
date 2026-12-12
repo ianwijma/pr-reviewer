@@ -232,6 +232,7 @@ fn map_node(
         }),
         reviewed_head: None,
         reviewed_read_for: None,
+        clusters: vec![],
     })
 }
 

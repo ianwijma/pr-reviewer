@@ -2,8 +2,11 @@
 
 pub mod ai;
 pub mod ai_status;
+pub mod bulk;
+pub mod cluster;
 pub mod db;
 pub mod disclosure;
+pub mod equivalence;
 pub mod model;
 pub mod noise;
 pub mod paths;

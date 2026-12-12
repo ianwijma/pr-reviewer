@@ -634,38 +634,92 @@ async fn get_patch(
     }
     let cx = context(&st, &key).await?;
     let m = meta(&st, &cx, &key).await?;
+    patch_of(&st, &cx, &key, &m.head_sha, &m.base_sha, &q.path, from)
+        .await
+        .map(Json)
+        .map_err(forge_error)
+}
+
+/// Patch of one file at `head_sha`, cache first (`from` = base of a two-commit diff). A refused
+/// diff is cached too. Shared with the cluster equivalence check.
+pub(crate) async fn patch_of(
+    st: &AppState,
+    cx: &Ctx,
+    key: &str,
+    head_sha: &str,
+    base_sha: &str,
+    path: &str,
+    from: Option<&str>,
+) -> Result<FileDiff, ForgeError> {
     let ck: PatchKey = (
-        key.clone(),
-        m.head_sha.clone(),
-        q.path.clone(),
+        key.to_owned(),
+        head_sha.to_owned(),
+        path.to_owned(),
         from.unwrap_or_default().to_owned(),
     );
     match st.review.get_patch(&ck) {
-        Some(PatchEntry::Patch(f)) => return Ok(Json(*f)),
-        Some(PatchEntry::TooLarge) => return Err(forge_error(ForgeError::DiffTooLarge)),
+        Some(PatchEntry::Patch(f)) => return Ok(*f),
+        Some(PatchEntry::TooLarge) => return Err(ForgeError::DiffTooLarge),
         None => {}
     }
     let fetched = cx
         .adapter
-        .file_patch(&cx.pr, &m.head_sha, from.unwrap_or(&m.base_sha), &q.path)
+        .file_patch(&cx.pr, head_sha, from.unwrap_or(base_sha), path)
         .await;
-    note_budget(&st, &cx);
+    note_budget(st, cx);
     match fetched {
         Ok(f) if f.too_large => {
             st.review.put_patch(cx.account_id, ck, PatchEntry::TooLarge);
-            Err(forge_error(ForgeError::DiffTooLarge))
+            Err(ForgeError::DiffTooLarge)
         }
         Ok(f) => {
             st.review
                 .put_patch(cx.account_id, ck, PatchEntry::Patch(Box::new(f.clone())));
-            Ok(Json(f))
+            Ok(f)
         }
         Err(ForgeError::DiffTooLarge) => {
             st.review.put_patch(cx.account_id, ck, PatchEntry::TooLarge);
-            Err(forge_error(ForgeError::DiffTooLarge))
+            Err(ForgeError::DiffTooLarge)
         }
-        Err(e) => Err(forge_error(e)),
+        Err(e) => Err(e),
     }
+}
+
+/// File list of a cached inbox PR at its head with the viewed state of the review screen
+/// (GitHub native, Bitbucket local marks). For the cluster screens.
+pub(crate) async fn files_of_summary(
+    st: &AppState,
+    cx: &Ctx,
+    s: &PrSummary,
+) -> ApiResult<FilesResponse> {
+    let m = PrMeta {
+        head_sha: s.head_sha.clone(),
+        base_sha: s.base_sha.clone(),
+        node_id: s.id.clone(),
+        changed_files: s.files_count,
+        my_last_review_sha: None,
+    };
+    let mut resp = load_files(st, cx, &s.pr_key, &m, DiffRangeKind::All).await?;
+    if !cx.adapter.caps().viewed_files {
+        apply_local_viewed(st, cx, &s.pr_key, &m.head_sha, &mut resp.files).await?;
+    }
+    Ok(resp)
+}
+
+/// Changed paths of an inbox PR at its head straight from the forge. The list is not put into
+/// the 32-entry cache, so a big cluster cannot push out the lists other screens still need.
+pub(crate) async fn fetch_paths(st: &AppState, s: &PrSummary) -> Option<Vec<String>> {
+    let cx = context(st, &s.pr_key).await.ok()?;
+    let listed = cx.adapter.list_files(&cx.pr, &s.head_sha).await;
+    note_budget(st, &cx);
+    Some(listed.ok()?.into_iter().map(|f| f.path).collect())
+}
+
+/// The cached file list of a PR at `head_sha`, without a forge call (and without touching
+/// the viewed marks of forges that keep them locally).
+pub(crate) fn cached_files(st: &AppState, key: &str, head_sha: &str) -> Option<FilesResponse> {
+    st.review
+        .get_files(&(key.to_owned(), head_sha.to_owned(), DiffRangeKind::All))
 }
 
 #[derive(Deserialize)]

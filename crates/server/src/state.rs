@@ -2,7 +2,7 @@
 
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use prr_core::secrets::SecretStore;
 use tokio::sync::Notify;
@@ -22,6 +22,17 @@ impl Extensions {
         if let Ok(mut m) = self.0.write() {
             m.insert(TypeId::of::<T>(), Arc::new(value));
         }
+    }
+
+    /// The value of type `T`, made with `make` the first time it is asked for.
+    pub fn get_or_insert_with<T: Send + Sync + 'static>(&self, make: impl FnOnce() -> T) -> Arc<T> {
+        let fresh: Arc<T> = Arc::new(make());
+        let mut m = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        let any = m
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| fresh.clone() as Arc<dyn Any + Send + Sync>)
+            .clone();
+        any.downcast::<T>().unwrap_or(fresh)
     }
 
     pub fn get<T: Send + Sync + 'static>(&self) -> Option<Arc<T>> {

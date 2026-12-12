@@ -549,6 +549,10 @@ async fn fetch(
     db.replace_pr_cache(account.id, rows)
         .await
         .map_err(db_err)?;
+    // Every inbox row is clustered again (decision 175); a failure here must not fail the sync.
+    if let Err(e) = crate::clusters::recompute(db).await {
+        tracing::warn!("cluster recompute failed: {e}");
+    }
 
     // A done PR whose head moved is no longer done (spec 5.2).
     for local in db.list_pr_local().await.map_err(db_err)? {
@@ -943,6 +947,7 @@ mod tests {
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,
+            clusters: vec![],
         }
     }
 

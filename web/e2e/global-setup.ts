@@ -145,7 +145,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const aiRoot = fs.mkdtempSync(path.join(os.tmpdir(), shots ? "prr-shots-ai-" : "prr-e2e-ai-prr-"));
   const aiConfig = shots ? path.join(aiRoot, ".config", "prr") : aiRoot;
   const aiFake = spawn(fakeBin, [], { stdio: ["ignore", "pipe", "inherit"] });
-  const aiEnv = baseEnv(aiRoot, aiConfig, await firstLine(aiFake, "fake-github (ai)"), {
+  const aiFakeUrl = await firstLine(aiFake, "fake-github (ai)");
+  const aiEnv = baseEnv(aiRoot, aiConfig, aiFakeUrl, {
     PRR_CLAUDE_BIN: binary("PRR_CLAUDE_BIN", "fake-claude"),
     PRR_CODEX_BIN: binary("PRR_CODEX_BIN", "fake-codex"),
     PRR_FAKE_AI_FINDINGS_FILE: findingsFile,
@@ -168,6 +169,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.PRR_E2E_CONFIG = configDir;
   process.env.PRR_E2E_FAKE = fakeUrl;
   process.env.PRR_E2E_AI_URL = aiUrl;
+  process.env.PRR_E2E_AI_FAKE = aiFakeUrl;
   process.env.PRR_E2E_AI_SCENARIO_FILE = scenarioFile;
 
   return async () => {

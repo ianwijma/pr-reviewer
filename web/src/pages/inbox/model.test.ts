@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   NO_FILTERS,
   applyLocal,
+  clusterBadge,
   filterPrs,
+  groupByCluster,
   isStale,
   nextReviewable,
+  pruneSelection,
+  rangeKeys,
   repoCounts,
+  tagCalls,
   sectionCounts,
   shortAge,
   snoozeChoices,
@@ -216,5 +221,54 @@ describe("time helpers", () => {
     expect(shortAge(ago(12 * 60_000), NOW)).toBe("12 m");
     expect(shortAge(ago(5 * HOUR), NOW)).toBe("5 h");
     expect(shortAge(ago(3 * DAY_MS), NOW)).toBe("3 d");
+  });
+});
+
+describe("bulk helpers (M7)", () => {
+  const a = { id: 1, title: "A", kind: "bot_bump" } as const;
+  const b = { id: 2, title: "B", kind: "same_title" } as const;
+
+  it("clusterBadge: first title, count of the others, all titles", () => {
+    expect(clusterBadge(makePr(1))).toBeNull();
+    expect(clusterBadge(makePr(1, { clusters: [a, b] }))).toEqual({ text: "A", more: 1, all: "A\nB" });
+  });
+
+  it("clusterBadge in a cluster group leaves out the group's own cluster", () => {
+    expect(clusterBadge(makePr(1, { clusters: [a] }), a.id)).toBeNull();
+    expect(clusterBadge(makePr(1, { clusters: [a, b] }), a.id)).toEqual({ text: "B", more: 0, all: "B" });
+    expect(clusterBadge(makePr(1, { clusters: [a] }), null)).toEqual({ text: "A", more: 0, all: "A" });
+  });
+
+  it("groupByCluster lists a row under each cluster and the rest last", () => {
+    const groups = groupByCluster([makePr(1, { clusters: [a, b] }), makePr(2), makePr(3, { clusters: [b] })]);
+    expect(groups.map((g) => [g.id, g.title, keys(g.prs)])).toEqual([
+      [1, "A", [1]],
+      [2, "B", [1, 3]],
+      [null, "Not in a cluster", [2]],
+    ]);
+  });
+
+  it("rangeKeys and pruneSelection", () => {
+    const prs = [makePr(1), makePr(2), makePr(3)];
+    expect(rangeKeys(prs, prs[2]!.prKey, prs[0]!.prKey)).toEqual(prs.map((p) => p.prKey));
+    expect(rangeKeys(prs, null, prs[1]!.prKey)).toEqual([prs[1]!.prKey]);
+    const sel = new Set([prs[0]!.prKey, "gone"]);
+    expect([...pruneSelection(sel, prs)]).toEqual([prs[0]!.prKey]);
+    const same = new Set([prs[0]!.prKey]);
+    expect(pruneSelection(same, prs)).toBe(same);
+  });
+
+  it("tagCalls groups PRs with the same change", () => {
+    expect(
+      tagCalls([
+        { prKey: "p1", prev: ["x"], next: ["x", "bug"] },
+        { prKey: "p2", prev: [], next: ["bug"] },
+        { prKey: "p3", prev: ["x"], next: ["x"] },
+        { prKey: "p4", prev: ["old"], next: [] },
+      ]),
+    ).toEqual([
+      { prKeys: ["p1", "p2"], add: ["bug"], remove: [] },
+      { prKeys: ["p4"], add: [], remove: ["old"] },
+    ]);
   });
 });

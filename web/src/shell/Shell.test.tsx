@@ -57,13 +57,23 @@ describe("shell", () => {
   });
 
   it("renders the empty box on the later pages", async () => {
-    renderApp({ path: "/bulk" });
+    renderApp({ path: "/metrics" });
     expect(await screen.findByText("Comes in a later version")).toBeInTheDocument();
+  });
+
+  it("renders the Bulk screen, not the empty box, on /bulk and /bulk/:id", async () => {
+    renderApp({ path: "/bulk" });
+    expect(await screen.findByText("Select a cluster")).toBeInTheDocument();
+    expect(screen.queryByText("Comes in a later version")).toBeNull();
+    expect(document.querySelector('[data-prr="bulk.clusters"]')).not.toBeNull();
+    cleanup();
+    renderApp({ path: "/bulk/5" });
+    await waitFor(() => expect(document.querySelector('[data-prr="bulk.detail"]')).not.toBeNull());
   });
 
   it("every element rendered by the shell has data-prr", async () => {
     const { utils } = renderApp({ path: "/bulk" });
-    await screen.findByText("Comes in a later version");
+    await screen.findByText("Select a cluster");
     expectAllHooked(utils.container);
   });
 
@@ -167,7 +177,7 @@ describe("keys", () => {
     await waitFor(() => expect(document.querySelector('[data-prr="inbox.content"]')).not.toBeNull());
     press("g");
     press("b");
-    await waitFor(() => expect(document.querySelector('[data-prr="bulk.content"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-prr="bulk.clusters"]')).not.toBeNull());
   });
 
   it("`g r` posts /api/sync", async () => {
@@ -207,15 +217,15 @@ describe("keys", () => {
     press("g");
     press("b");
     await new Promise((r) => setTimeout(r, 20));
-    expect(document.querySelector('[data-prr="bulk.content"]')).toBeNull();
+    expect(document.querySelector('[data-prr="bulk.clusters"]')).toBeNull();
     press("Escape", {}, input);
     expect(ui.getState().paletteOpen).toBe(false);
     input.remove();
   });
 
   it("`/` focuses the element marked data-prr-focus=search", async () => {
-    // On a page without its own search field (the inbox has one).
-    renderApp({ path: "/bulk" });
+    // On a page without its own search field (the inbox and the bulk screen have one).
+    renderApp({ path: "/metrics" });
     await screen.findByText("Not synced yet");
     const input = document.createElement("input");
     input.setAttribute("data-prr-focus", "search");

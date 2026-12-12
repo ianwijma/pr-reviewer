@@ -47,6 +47,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/prs/{key}/summary", get(summary))
         .route("/api/prs/{key}/secrets", get(pr_secrets))
         .route("/api/prs/{key}/review-draft/ai", post(draft_review_text))
+        .route("/api/clusters/{id}/summary", post(summarize_cluster))
         .route("/api/findings/{id}/accept", post(accept))
         .route("/api/findings/{id}/dismiss", post(dismiss))
         .route("/api/findings/{id}/reopen", post(reopen))
@@ -177,6 +178,23 @@ async fn draft_review_text(
         .await
         .map_err(ai_error)?;
     Ok(Json(DraftTextStarted { run_id: run.id }))
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ClusterSummaryStarted {
+    #[ts(type = "number")]
+    pub run_id: i64,
+}
+
+/// Starts the "Summarize with AI" run of a cluster (M7 spec section 8).
+async fn summarize_cluster(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<ClusterSummaryStarted>> {
+    let run = st.ai.start_cluster_summary(id).await.map_err(ai_error)?;
+    Ok(Json(ClusterSummaryStarted { run_id: run.id }))
 }
 
 #[derive(Debug, Deserialize)]

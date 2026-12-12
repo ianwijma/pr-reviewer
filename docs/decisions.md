@@ -172,3 +172,21 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 166 | Watched people storage (confirms decision 156): two tables in migration V7. `watched_group` (account, name, enabled) and `watched_author` (group, user id, login, display name, avatar). Last-poll time and the Bitbucket members cache stay in memory (Ian, 2026-12-11). | `crates/core/migrations/V7__watched_people.sql` |
 | 167 | Bitbucket: each watched person is polled in every workspace that holds one of the account's watched repos. No workspace is stored per person (Ian, 2026-12-11). | `crates/bitbucket/src/inbox.rs` |
 | 168 | The M6b live check (decision 162) ran without a token on a public workspace; Ian declined to give a token on 2026-12-11. The call works; behaviour with a real token (repos the user cannot see, scopes) is not verified. A person who errors is skipped and never fails the inbox. | `docs/spikes/bitbucket-api.md` |
+| 169 | M7 cluster storage: migration V8 with `cluster` and `cluster_member`. `sample_viewed` is derived from the viewed state, not stored (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 170 | M7 bulk runs get their own tables (`bulk_run`, `bulk_item`), not memory plus `action_log` only (Ian, 2026-12-12). The exact columns are confirmed separately. | `docs/specs/m7-bulk.md` |
+| 171 | M7: the bulk hold ignores lockfile globs, so bot bump clusters can be bulk approved. Risk still counts lockfiles and the equivalence check still compares them. Other sensitive paths (decision 142) keep holding (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 172 | M7: no bulk approve from the inbox for PRs that are not in a cluster. They are left out with the reason "not in a cluster" (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 173 | M7 suggested sample size: 10 % of the group, minimum 2 (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 174 | M7: a PR can be in more than one cluster (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 175 | M7: every inbox row is clustered, including drafts, my own PRs and Done or Snoozed ones. Minimum cluster size 2 (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 176 | M7 builds the AI pattern summary for a cluster now, as a job I start by hand (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 177 | M7 automatic representative: smallest diff, then oldest (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 178 | M7 author batch without a known head branch: same author + same title template within 72 hours. Ian wants this configurable later (for example "all PRs of one author in the last two days"); that is a follow-up, not M7 (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 179 | M7 local bulk actions (Done, Snooze, Tag) act at once without a confirm dialog and are logged in `action_log` as `local.*` (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 180 | M7 equivalence compares lockfiles by exact normalized lines (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 181 | M7 schema (completes 169 and 170): migration V8 with five tables as in spec 4.1: `cluster` (with `summary_run_id`), `cluster_member`, `bulk_run`, `bulk_item`, `bulk_step`. Bulk has its own write path and never touches `submit_step`, `draft_review` or `draft_comment` (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 182 | M7: drafts are left out of bulk approve and bulk request changes on both forges, reason `draft` (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 183 | M7: Done or Snoozed cluster members stay eligible for bulk approve and are marked with a note in the confirm dialog (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 184 | M7: a PR in several clusters is eligible for bulk approve when any one of its clusters passes the checks (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 185 | M7: a PR that touches a lockfile is still forced into the sample. Decision 171 only lifts the bulk hold, not the forced sampling (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 186 | M7 AI pattern summary: one run per cluster, on the representative (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |

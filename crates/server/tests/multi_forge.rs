@@ -138,6 +138,7 @@ impl Fake {
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,
+            clusters: vec![],
         }
     }
 

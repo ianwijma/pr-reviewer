@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use jiff::Timestamp;
 use prr_bitbucket::{apply_last_reviewed, same_sha};
 use prr_core::db::{PrCacheRow, PrLocal};
-use prr_core::model::{Forge, InboxResponse, PrSummary, Section};
+use prr_core::model::{ClusterBadge, Forge, InboxResponse, PrSummary, Section};
 use prr_core::risk::{self, RiskInput};
 use prr_core::settings::RiskSettings;
 
@@ -180,6 +180,14 @@ pub fn build_with_paths(
     }
 }
 
+/// Put each PR's cluster badges on its row. `badges` come ordered by kind precedence, then size
+/// (`Db::cluster_badges`).
+pub fn fill_clusters(out: &mut InboxResponse, badges: &HashMap<String, Vec<ClusterBadge>>) {
+    for pr in &mut out.prs {
+        pr.clusters = badges.get(&pr.pr_key).cloned().unwrap_or_default();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +245,7 @@ mod tests {
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,
+            clusters: vec![],
         }
     }
 

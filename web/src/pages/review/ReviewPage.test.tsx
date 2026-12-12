@@ -246,6 +246,8 @@ function renderReview(opts: Opts = {}) {
         const b = body as { path: string; viewed: boolean };
         fileList = fileList.map((f) => (f.path === b.path ? { ...f, viewed: b.viewed ? "viewed" : "unviewed" } : f));
         data = { path: b.path, viewed: b.viewed ? "viewed" : "unviewed" };
+      } else if (method === "GET" && path === "/api/clusters/5") {
+        data = { summary: { id: 5, title: "Bump lodash 4.17.x" }, members: [] };
       }
       return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     }),
@@ -278,6 +280,29 @@ afterEach(() => {
   while (uiStore.closeTop());
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("cluster mode", () => {
+  it("?cluster=<id> shows the cluster title and a way back; tabs keep it", async () => {
+    const { router } = renderReview({ path: `/pr/${encodeURIComponent(KEY)}?cluster=5` });
+    await loaded();
+    const bar = await waitFor(() => {
+      const el = document.querySelector('[data-prr="review.header.cluster"]');
+      expect(el?.textContent).toContain("Cluster: Bump lodash 4.17.x");
+      return el as HTMLElement;
+    });
+    expect(bar.textContent).toContain("Back to cluster");
+    press("3");
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ tab: "conversation", cluster: 5 }));
+    fireEvent.click(within(bar).getByRole("button", { name: "Back to cluster" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/bulk/5"));
+  });
+
+  it("no cluster banner without ?cluster", async () => {
+    renderReview();
+    await loaded();
+    expect(document.querySelector('[data-prr="review.header.cluster"]')).toBeNull();
+  });
 });
 
 describe("opening", () => {
