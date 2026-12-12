@@ -4,6 +4,8 @@
 //! The engines read `PRR_CLAUDE_BIN` / `PRR_CODEX_BIN` from the process env, so the
 //! tests serialize on one lock. Fake secrets are built by string concatenation.
 
+mod common;
+
 use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -173,6 +175,7 @@ fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
         node_id: "1".into(),
         body: "A description.".into(),
         head_ref: "feature".into(),
+        source_repo: None,
         base_ref: "main".into(),
         head_sha: head.into(),
         base_sha: "base".into(),
@@ -242,6 +245,9 @@ struct Hx {
     db: Db,
     head: Arc<Mutex<String>>,
     dir: tempfile::TempDir,
+    _git: Option<common::GitFx>,
+    /// The worktree manager of `new_checkout`.
+    wt: Option<prr_server::checkout::WorktreeManager>,
     _guard: MutexGuard<'static, ()>,
 }
 
@@ -257,6 +263,16 @@ fn pr(path: &str) -> String {
 
 impl Hx {
     async fn new(claude: &str, codex: &str) -> Hx {
+        Self::build(claude, codex, false).await
+    }
+
+    /// With checkout mode: `o/r` is mapped to a real clone, and the worktree root is reached through
+    /// a symlink (the stored chat context dirs are canonical, the lease dirs are not).
+    async fn new_checkout(claude: &str, codex: &str) -> Hx {
+        Self::build(claude, codex, true).await
+    }
+
+    async fn build(claude: &str, codex: &str, checkout: bool) -> Hx {
         let guard = LOCK.lock().await;
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("bin");
@@ -302,7 +318,11 @@ impl Hx {
         )
         .await
         .unwrap();
-        let head = Arc::new(Mutex::new("head-1".to_owned()));
+        let git = checkout.then(|| common::fixture("o", "r", 1));
+        let head = Arc::new(Mutex::new(
+            git.as_ref()
+                .map_or_else(|| "head-1".to_owned(), |g| g.head.clone()),
+        ));
         let adapter: Arc<dyn ForgeAdapter> = Arc::new(FakeAdapter { head: head.clone() });
         let mut cfg = ServerConfig::new(
             0,
@@ -311,6 +331,20 @@ impl Hx {
             prr_core::paths::Paths::new(dir.path()),
             db.clone(),
         );
+        let mut wt = None;
+        if let Some(g) = &git {
+            std::fs::create_dir_all(dir.path().join("real")).unwrap();
+            std::os::unix::fs::symlink(dir.path().join("real"), dir.path().join("link")).unwrap();
+            let m = prr_server::checkout::WorktreeManager::new(dir.path().join("link/worktrees"))
+                .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
+                .with_sparse_threshold(0);
+            wt = Some(m.clone());
+            cfg.worktrees = Some(m);
+            let repo = db.list_watched_repos(account).await.unwrap().remove(0);
+            db.set_checkout_path(repo.id, g.user.to_str())
+                .await
+                .unwrap();
+        }
         cfg.secrets = Some(Box::new(store));
         cfg.adapters = Some(Arc::new(move |_forge, _secret| Ok(adapter.clone())));
         cfg.cache_dir = Some(dir.path().join("cache"));
@@ -322,6 +356,8 @@ impl Hx {
             db,
             head,
             dir,
+            _git: git,
+            wt,
             _guard: guard,
         }
     }
@@ -895,6 +931,256 @@ async fn chat_turns_resume_cost_switch_and_context_dir() {
     );
     let (s, _) = hx.delete(&format!("/api/chat/{sid}")).await;
     assert_eq!(s, 404);
+}
+
+/// The recorded turns (calls with a prompt on stdin) of the fake `claude`.
+fn claude_turns(hx: &Hx) -> Vec<Value> {
+    hx.records("claude")
+        .into_iter()
+        .filter(|r| r["stdin"].as_str().is_some_and(|s| !s.is_empty()))
+        .collect()
+}
+
+fn has_resume(turn: &Value) -> bool {
+    let argv: Vec<&str> = turn["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    argv.windows(2).any(|w| w == ["--resume", CLAUDE_SESSION])
+}
+
+fn canon(p: &Value) -> PathBuf {
+    std::fs::canonicalize(p.as_str().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn chat_in_checkout_mode_reuses_its_context_through_a_symlinked_cache() {
+    let hx = Hx::new_checkout("ok", "ok").await;
+    let s1 = hx
+        .ask(json!({ "text": "q1", "engine": "claude-code" }), 2)
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+    let ctx = PathBuf::from(s1["session"]["contextDir"].as_str().unwrap());
+    assert!(
+        ctx.parent().unwrap().ends_with(".prr-context"),
+        "context sits in the worktree: {ctx:?}"
+    );
+    std::fs::write(ctx.join("keep.txt"), "x").unwrap();
+
+    hx.ask(
+        json!({ "sessionId": sid, "text": "q2", "engine": "claude-code" }),
+        4,
+    )
+    .await;
+    // Not rebuilt: the file of the first turn is still there, and the engine session resumed.
+    assert!(ctx.join("keep.txt").is_file(), "the context was rebuilt");
+    let turns = claude_turns(&hx);
+    assert_eq!(turns.len(), 2);
+    assert!(has_resume(&turns[1]));
+    assert_eq!(turns[1]["stdin"], "q2");
+    assert_eq!(canon(&turns[0]["cwd"]), canon(&turns[1]["cwd"]));
+}
+
+#[tokio::test]
+async fn chat_that_changes_mode_starts_a_new_engine_session_with_the_full_prompt() {
+    let hx = Hx::new_checkout("ok", "ok").await;
+    let s1 = hx
+        .ask(json!({ "text": "q1", "engine": "claude-code" }), 2)
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+    let turns = claude_turns(&hx);
+    assert!(
+        turns[0]["stdin"]
+            .as_str()
+            .unwrap()
+            .contains(".prr-context/c"),
+        "checkout prompt: {}",
+        turns[0]["stdin"]
+    );
+
+    // Checkout is switched off: this turn runs API-only in another working dir.
+    prr_core::settings::Settings::set_checkout(
+        &hx.db,
+        &prr_core::settings::CheckoutSettings {
+            enabled: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let s2 = hx
+        .ask(
+            json!({ "sessionId": sid, "text": "q2", "engine": "claude-code" }),
+            4,
+        )
+        .await;
+    let turns = claude_turns(&hx);
+    assert_eq!(turns.len(), 2);
+    assert!(!has_resume(&turns[1]), "resume would use the wrong cwd");
+    assert_ne!(canon(&turns[0]["cwd"]), canon(&turns[1]["cwd"]));
+    let stdin = turns[1]["stdin"].as_str().unwrap();
+    assert!(stdin.contains("continues in a new session"), "{stdin}");
+    assert!(stdin.contains("q2"));
+    assert!(
+        !stdin.contains(".prr-context"),
+        "API-only prompt has no checkout line: {stdin}"
+    );
+    assert!(
+        !s2["session"]["contextDir"]
+            .as_str()
+            .unwrap()
+            .contains(".prr-context")
+    );
+    // The job log says why.
+    let (_, jobs) = hx.get(&format!("/api/ai/jobs?pr={}", enc(KEY))).await;
+    let mut logged = false;
+    for j in jobs.as_array().unwrap() {
+        let (_, d) = hx
+            .get(&format!("/api/ai/jobs/{}", j["id"].as_i64().unwrap()))
+            .await;
+        logged |= d["log"].as_array().is_some_and(|l| {
+            l.iter().any(|x| {
+                x.as_str()
+                    .is_some_and(|s| s.starts_with("Chat: working directory changed"))
+            })
+        });
+    }
+    assert!(logged, "{jobs}");
+
+    // Same mode again: the new engine session is resumed.
+    hx.ask(
+        json!({ "sessionId": sid, "text": "q3", "engine": "claude-code" }),
+        6,
+    )
+    .await;
+    let turns = claude_turns(&hx);
+    assert!(has_resume(&turns[2]));
+    assert_eq!(turns[2]["stdin"], "q3");
+}
+
+/// Sends a turn while the queue is paused, removes every worktree, then resumes the queue.
+/// Returns once the turn's answer is stored (`n` messages).
+async fn queued_turn_loses_its_worktree(hx: &Hx, sid: i64, text: &str, n: usize) {
+    let (s, _) = hx.post("/api/ai/queue/pause", &json!({})).await;
+    assert_eq!(s, 200);
+    let (s, v) = hx
+        .post(
+            &pr("/chat"),
+            &json!({ "sessionId": sid, "text": text, "engine": "claude-code" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let stats = hx.wt.as_ref().unwrap().clear_all().await;
+    assert_eq!((stats.removed, stats.skipped_in_use), (1, 0));
+    let (s, _) = hx.post("/api/ai/queue/resume", &json!({})).await;
+    assert_eq!(s, 200);
+    for _ in 0..400 {
+        if hx.session(sid).await["messages"].as_array().unwrap().len() >= n {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the turn never completed");
+}
+
+#[tokio::test]
+async fn a_queued_turn_whose_worktree_vanished_prepares_its_context_again() {
+    let hx = Hx::new_checkout("ok", "ok").await;
+    let s1 = hx
+        .ask(json!({ "text": "q1", "engine": "claude-code" }), 2)
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+
+    // Removed while queued, checkout still on: a new worktree, same dir, the session resumes.
+    queued_turn_loses_its_worktree(&hx, sid, "q2", 4).await;
+    let turns = claude_turns(&hx);
+    assert_eq!(turns.len(), 2);
+    assert!(has_resume(&turns[1]));
+    assert_eq!(turns[1]["stdin"], "q2");
+    assert_eq!(canon(&turns[0]["cwd"]), canon(&turns[1]["cwd"]));
+    assert!(hx.wt.as_ref().unwrap().exists(KEY));
+
+    // Removed while queued and checkout now off: API-only, a fresh session with the full prompt.
+    prr_core::settings::Settings::set_checkout(
+        &hx.db,
+        &prr_core::settings::CheckoutSettings {
+            enabled: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    queued_turn_loses_its_worktree(&hx, sid, "q3", 6).await;
+    let turns = claude_turns(&hx);
+    assert_eq!(turns.len(), 3);
+    assert!(!has_resume(&turns[2]));
+    // (The worktree of turn 2 is gone again, so compare the recorded strings.)
+    assert_ne!(turns[1]["cwd"], turns[2]["cwd"]);
+    let stdin = turns[2]["stdin"].as_str().unwrap();
+    assert!(stdin.contains("continues in a new session"), "{stdin}");
+    assert!(stdin.contains("q3"));
+    assert!(!stdin.contains(".prr-context"), "{stdin}");
+}
+
+#[tokio::test]
+async fn a_failed_fresh_turn_does_not_bring_the_old_engine_session_back() {
+    let hx = Hx::new_checkout("ok", "ok").await;
+    let s1 = hx
+        .ask(json!({ "text": "q1", "engine": "claude-code" }), 2)
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+
+    // Checkout is switched off and the fresh turn crashes.
+    prr_core::settings::Settings::set_checkout(
+        &hx.db,
+        &prr_core::settings::CheckoutSettings {
+            enabled: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let scenario = hx.dir.path().join("scenario");
+    std::fs::write(&scenario, "crash").unwrap();
+    // SAFETY: the test holds LOCK; the fake reads it only in processes this test starts.
+    unsafe { std::env::set_var("PRR_FAKE_AI_SCENARIO_FILE", &scenario) };
+    let (s, v) = hx
+        .post(
+            &pr("/chat"),
+            &json!({ "sessionId": sid, "text": "q2", "engine": "claude-code" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let mut failed = false;
+    for _ in 0..400 {
+        let (_, jobs) = hx.get(&format!("/api/ai/jobs?pr={}", enc(KEY))).await;
+        failed = jobs
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|j| j["state"] == "failed");
+        if failed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    unsafe { std::env::remove_var("PRR_FAKE_AI_SCENARIO_FILE") };
+    assert!(failed, "the crashing turn should fail");
+
+    // The next turn starts a fresh engine session again: no resume, full prompt.
+    hx.ask(
+        json!({ "sessionId": sid, "text": "q3", "engine": "claude-code" }),
+        // q1, a1, q2 (no answer), q3, a3.
+        5,
+    )
+    .await;
+    let turns = claude_turns(&hx);
+    let last = turns.last().unwrap();
+    assert!(!has_resume(last), "the old engine session was resumed");
+    let stdin = last["stdin"].as_str().unwrap();
+    assert!(stdin.contains("q3") && stdin.len() > "q3".len(), "{stdin}");
 }
 
 #[tokio::test]

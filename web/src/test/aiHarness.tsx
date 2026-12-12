@@ -9,7 +9,7 @@ import type { EnginesStatus } from "../generated/EnginesStatus";
 import type { ServerEvent } from "../generated/ServerEvent";
 import type { Settings } from "../generated/Settings";
 import { makeRouter } from "../router";
-import { baseSettings, baseState, emptyInbox, FakeEventSource } from "./harness";
+import { baseSettings, baseState, checkoutDefaults, emptyInbox, FakeEventSource } from "./harness";
 
 export const enginesOk: EnginesStatus = {
   engines: [
@@ -73,7 +73,7 @@ export function stubAiServer(opts: AiServerOpts = {}) {
       const method = init?.method ?? "GET";
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method, path, body });
-      let data: unknown = {};
+      let data: unknown = checkoutDefaults(method, path) ?? {};
       const extra = opts.extra?.(method, path, body);
       if (extra !== undefined) data = extra;
       else if (method === "GET" && path === "/api/state") data = { ...baseState, settings };

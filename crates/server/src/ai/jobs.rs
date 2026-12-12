@@ -31,7 +31,8 @@ use prr_ai::validate::{self, PrFile, PrFiles};
 use prr_ai::{Detect, Engine, EngineEvent, EngineJob, JobKind, ModelOption, Usage};
 use prr_core::ai::{
     AiFinding, AiJobSummary, AiRun, Anchor, Category, EngineId, ErrorKind, FindingStatus,
-    NewFinding, NewRun, RunDone, RunFailure, RunKind, RunState, RunUsage, Severity, Verdict,
+    NewFinding, NewRun, RunDone, RunFailure, RunKind, RunMode, RunState, RunUsage, Severity,
+    Verdict,
 };
 use prr_core::cluster::{ClusterInput, bump_info, choose_representative};
 use prr_core::db::Db;
@@ -51,6 +52,8 @@ use super::queue::{
     Pauses, Queue,
 };
 use super::secrets;
+use crate::checkout::WorktreeManager;
+use crate::checkout::wiring::{self, Placed};
 use crate::factory::Adapters;
 use crate::review::parse_pr_key;
 
@@ -237,6 +240,22 @@ pub struct ChatJobSpec {
     pub resume_session: Option<String>,
     /// Claude's running total of the session so far; the turn's cost is the difference.
     pub cost_baseline: Option<f64>,
+    /// The worktree this turn reads (`workdir` is then the worktree). The lease is taken when the
+    /// turn starts and held until it ends: a queued turn must not block other runs.
+    pub checkout: Option<wiring::PendingRun>,
+    /// Checkout log lines of this turn, written to the run's log when it starts.
+    pub checkout_log: Vec<String>,
+    /// What the full prompt is made of. With it a turn whose worktree vanished while it was queued
+    /// can rebuild its context and prompt when it starts; without it such a turn fails.
+    pub question: Option<ChatQuestion>,
+}
+
+/// The parts of a chat prompt (`prr_ai::schema::chat_prompt`).
+#[derive(Debug, Clone)]
+pub struct ChatQuestion {
+    pub text: String,
+    pub selection: Option<prr_ai::schema::ChatSelection>,
+    pub finding: Option<prr_ai::schema::ChatFinding>,
 }
 
 /// How a chat turn ended. Sent once on the handle's channel.
@@ -546,6 +565,11 @@ fn cluster_input(s: &PrSummary) -> ClusterInput {
     }
 }
 
+/// Name of a review run's context dir inside the worktree.
+fn review_ctx_key(run_id: i64) -> String {
+    format!("r{run_id}")
+}
+
 fn prompt_meta(pr: &ContextPr, rules_changed: bool) -> PromptMeta {
     PromptMeta {
         title: secrets::mask(&pr.title).0,
@@ -555,6 +579,7 @@ fn prompt_meta(pr: &ContextPr, rules_changed: bool) -> PromptMeta {
         description: secrets::mask(&pr.body).0,
         labels: pr.labels.clone(),
         rules_changed,
+        checkout: None,
     }
 }
 
@@ -667,6 +692,7 @@ fn make_engines() -> HashMap<EngineId, Arc<dyn Engine>> {
 pub struct AiCtx {
     db: Db,
     runs_root: PathBuf,
+    worktrees: WorktreeManager,
     loader: Arc<dyn PrLoader>,
     events: EventSink,
     engines: Mutex<HashMap<EngineId, Arc<dyn Engine>>>,
@@ -674,21 +700,46 @@ pub struct AiCtx {
 }
 
 impl AiCtx {
-    /// `cache_dir` is the user cache dir; runs live under `<cache>/prr/ai/runs`.
+    /// `cache_dir` is the user cache dir; runs live under `<cache>/prr/ai/runs`, worktrees
+    /// under `<cache>/prr/worktrees`.
     pub fn new(
         db: Db,
         cache_dir: &Path,
         loader: Arc<dyn PrLoader>,
         events: EventSink,
     ) -> Arc<Self> {
+        Self::with_worktrees(
+            db,
+            cache_dir,
+            WorktreeManager::in_cache_dir(cache_dir),
+            loader,
+            events,
+        )
+    }
+
+    /// Like [`AiCtx::new`] with a given worktree manager (tests, and the server so that the
+    /// routes and the runs share one).
+    pub fn with_worktrees(
+        db: Db,
+        cache_dir: &Path,
+        worktrees: WorktreeManager,
+        loader: Arc<dyn PrLoader>,
+        events: EventSink,
+    ) -> Arc<Self> {
         Arc::new(Self {
             db,
             runs_root: context::runs_root(cache_dir),
+            worktrees,
             loader,
             events,
             engines: Mutex::new(make_engines()),
             state: Mutex::new(State::default()),
         })
+    }
+
+    /// The worktree manager of checkout mode.
+    pub fn worktrees(&self) -> &WorktreeManager {
+        &self.worktrees
     }
 
     /// Call once at server start: queued and running rows from the last run become
@@ -1439,6 +1490,12 @@ impl AiCtx {
             // The context is for this run only (spec 6).
             let _ = context::delete(&context::run_dir(&self.runs_root, id));
         }
+        if run.kind == RunKind::Review
+            && let Some(dir) = self.worktrees.dir_of(&run.pr_key)
+        {
+            // The review's context in the worktree is for this run only.
+            context::delete_worktree_context(&dir, &review_ctx_key(id));
+        }
         self.finalize(&run, outcome).await;
     }
 
@@ -1938,6 +1995,18 @@ impl AiCtx {
         }
     }
 
+    /// Records that a run reads a worktree. API-only is the default and needs no write.
+    async fn set_mode(&self, run_id: i64, checkout: bool) {
+        if checkout
+            && matches!(
+                self.db.update_run_mode(run_id, RunMode::Checkout).await,
+                Ok(true)
+            )
+        {
+            self.emit_job(run_id).await;
+        }
+    }
+
     async fn run_review(self: &Arc<Self>, run: &AiRun, token: &CancellationToken) -> Outcome {
         let id = run.id;
         let settings = self.settings().await;
@@ -1949,10 +2018,36 @@ impl AiCtx {
             return Outcome::Cancelled;
         }
 
-        let prompt = review_prompt(&prompt_meta(&pr, report.rules_changed));
+        // Checkout mode: the engine works in a worktree of the PR head; the context moves in.
+        let mut log = Vec::new();
+        let placed = wiring::place(
+            &self.db,
+            &self.worktrees,
+            &run.pr_key,
+            &pr,
+            &report.ctx_dir,
+            &review_ctx_key(id),
+            &mut log,
+        )
+        .await;
+        for line in log {
+            self.log(id, line);
+        }
+        // Kept until the run ends: dropping it frees the worktree.
+        let (checkout, workdir) = match placed {
+            Placed::Checkout(c) => {
+                let dir = c.lease.dir.clone();
+                (Some(c), dir)
+            }
+            Placed::Api => (None, report.ctx_dir.clone()),
+        };
+        self.set_mode(id, checkout.is_some()).await;
+        let mut meta = prompt_meta(&pr, report.rules_changed);
+        meta.checkout = checkout.as_ref().map(|c| c.prompt.clone());
+        let prompt = review_prompt(&meta);
         let job = EngineJob {
             kind: JobKind::Review,
-            workdir: report.ctx_dir.clone(),
+            workdir,
             private_dir: report.private_dir.clone(),
             prompt,
             output_schema: Some(review_schema()),
@@ -2394,12 +2489,149 @@ impl AiCtx {
 
     // ---- chat ----
 
+    /// A queued chat turn lost its worktree (rebuilt for a new head, swept, removed). Prepares the
+    /// context again the way a new turn would: a worktree for the current head, else API-only
+    /// (`API only: <reason>` in the log). When the working dir changes, the engine session starts
+    /// fresh with the full prompt.
+    #[allow(clippy::result_large_err)]
+    async fn recover_chat(
+        &self,
+        spec: &ChatJobSpec,
+        settings: &AiSettings,
+    ) -> Result<(ChatJobSpec, Option<crate::checkout::CheckoutLease>), Failure> {
+        let fail = |m: String| Failure::new(ErrorKind::Process, m);
+        let Some(q) = spec.question.clone() else {
+            return Err(fail(
+                "the worktree changed while the turn was queued; ask again".to_owned(),
+            ));
+        };
+        let loaded = self
+            .loader
+            .load(&spec.pr_key)
+            .await
+            .map_err(|e| fail(format!("could not load the pull request: {e}")))?;
+        if loaded.detail.head_sha != spec.head_sha {
+            return Err(fail(
+                "the pull request head changed since this turn was queued; ask again".to_owned(),
+            ));
+        }
+        let sid = spec.chat_session_id;
+        let session = self
+            .db
+            .get_chat_session(sid)
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| fail("the chat was cleared".to_owned()))?;
+        if let Some(old) = &session.context_dir {
+            super::chat::remove_context(&self.runs_root, old);
+        }
+        let pr = ContextPr::from(&loaded.detail);
+        let rules = settings
+            .rules
+            .get(&repo_key(&pr.pr))
+            .cloned()
+            .unwrap_or_default();
+        let report = context::build(
+            loaded.adapter.as_ref(),
+            &self.runs_root,
+            super::chat::ctx_key(sid),
+            &pr,
+            &rules,
+        )
+        .await
+        .map_err(|e| fail(format!("could not build the context: {e:#}")))?;
+        let mut log = vec![
+            "Chat: the worktree changed while the turn was queued; preparing the context again"
+                .to_owned(),
+        ];
+        let mut ctx_dir = report.ctx_dir.clone();
+        let mut lease = None;
+        let mut checkout_prompt = None;
+        if let Placed::Checkout(c) = wiring::place(
+            &self.db,
+            &self.worktrees,
+            &spec.pr_key,
+            &pr,
+            &report.ctx_dir,
+            &super::chat::worktree_key(sid),
+            &mut log,
+        )
+        .await
+        {
+            let c = *c;
+            ctx_dir = c.ctx_dir;
+            checkout_prompt = Some(c.prompt);
+            lease = Some(c.lease);
+        }
+        let _ = self
+            .db
+            .set_chat_context_dir(
+                sid,
+                Some(ctx_dir.to_string_lossy().into_owned()),
+                &spec.head_sha,
+                Timestamp::now(),
+            )
+            .await;
+        let workdir = lease
+            .as_ref()
+            .map_or_else(|| ctx_dir.clone(), |l| l.dir.clone());
+        let private_dir = super::chat::private_dir_of(&self.runs_root, &ctx_dir);
+        let mut new = spec.clone();
+        new.private_dir = private_dir.clone();
+        // The old pending claim is useless; this turn holds the new lease itself.
+        new.checkout = None;
+        if !super::chat::same_dir(&spec.workdir, &workdir) {
+            // Another working dir: the engine session cannot be resumed from here, and the old
+            // prompt told the AI where the code was.
+            log.push(
+                "Chat: working directory changed since the last turn; starting a new engine session"
+                    .to_owned(),
+            );
+            let _ = self
+                .db
+                .set_chat_engine_session(sid, "", Timestamp::now())
+                .await;
+            let full = prr_ai::schema::chat_prompt(
+                &q.text,
+                q.selection.as_ref(),
+                q.finding.as_ref(),
+                context::rules_changed_in_private(&private_dir),
+                checkout_prompt.as_ref(),
+            );
+            new.prompt = format!(
+                "Note: this chat continues in a new session; earlier messages are not visible to you.\n\n{full}"
+            );
+            new.resume_session = None;
+            new.cost_baseline = None;
+        }
+        new.workdir = workdir;
+        new.checkout_log.extend(log);
+        Ok((new, lease))
+    }
+
     async fn run_chat(self: &Arc<Self>, run: &AiRun, token: &CancellationToken) -> Outcome {
         let id = run.id;
         let Some(spec) = self.st().chats.get(&id).map(|c| c.spec.clone()) else {
             return Outcome::Failed(Failure::new(ErrorKind::Process, "the chat turn was lost"));
         };
         let settings = self.settings().await;
+        // The worktree is held from here until the turn ends (dropped on every return). When it
+        // was rebuilt or removed while the turn waited, the context is prepared again.
+        let (spec, lease) = match &spec.checkout {
+            Some(p) => match self.worktrees.retake(&p.lease).await {
+                Some(l) if p.ctx_dir.is_dir() => (spec, Some(l)),
+                _ => match self.recover_chat(&spec, &settings).await {
+                    Ok(r) => r,
+                    Err(f) => return Outcome::Failed(f),
+                },
+            },
+            None => (spec, None),
+        };
+        for line in &spec.checkout_log {
+            self.log(id, line.clone());
+        }
+        self.set_mode(id, lease.is_some()).await;
         let job = EngineJob {
             kind: JobKind::Chat,
             workdir: spec.workdir.clone(),

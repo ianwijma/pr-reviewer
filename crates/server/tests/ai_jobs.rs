@@ -29,6 +29,8 @@ use prr_server::ai::jobs::{
 use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard};
 
+mod common;
+
 static LOCK: AsyncMutex<()> = AsyncMutex::const_new(());
 
 const CLAUDE_SESSION: &str = "11111111-1111-4111-8111-111111111111";
@@ -37,8 +39,15 @@ fn key(n: u32) -> String {
     format!("github:github.com/o/r#{n}")
 }
 
+/// Replaces the fake head sha (checkout tests need a commit that exists in a real repo).
+static REAL_HEAD: Mutex<Option<String>> = Mutex::new(None);
+
 fn head(n: u32) -> String {
-    format!("head-{n}")
+    REAL_HEAD
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap_or_else(|| format!("head-{n}"))
 }
 
 // ---- fake forge ----
@@ -199,6 +208,7 @@ impl PrLoader for FakeLoader {
             node_id: n.to_string(),
             body: "A description.".into(),
             head_ref: "feature".into(),
+            source_repo: None,
             base_ref: "main".into(),
             head_sha: head(n),
             base_sha: "base".into(),
@@ -255,6 +265,8 @@ struct Opts {
     /// Leave the verify pass switched on (the harness turns it off otherwise).
     verify: bool,
     logged_out: bool,
+    /// Replaces the worktree manager of the AI service (checkout mode tests).
+    worktrees: Option<prr_server::checkout::WorktreeManager>,
 }
 
 /// A shell wrapper that runs `real` with the scenario (and the recording) baked in.
@@ -318,6 +330,7 @@ impl Hx {
             std::env::set_var("PRR_GITHUB_TOKEN", "ghp_ai_jobs_test");
             std::env::set_var("BITBUCKET_TOKEN", "bb_ai_jobs_test");
         }
+        *REAL_HEAD.lock().unwrap() = None;
         let db = Db::open_in_memory().await.unwrap();
         if !opts.verify {
             // The default is on; the older tests count runs, so they start with it off.
@@ -330,12 +343,11 @@ impl Hx {
             let events = events.clone();
             Arc::new(move |ev| events.lock().unwrap().push(ev))
         };
-        let ai = AiCtx::new(
-            db.clone(),
-            &dir.path().join("cache"),
-            Arc::new(FakeLoader),
-            sink,
-        );
+        let cache = dir.path().join("cache");
+        let ai = match opts.worktrees.clone() {
+            Some(wt) => AiCtx::with_worktrees(db.clone(), &cache, wt, Arc::new(FakeLoader), sink),
+            None => AiCtx::new(db.clone(), &cache, Arc::new(FakeLoader), sink),
+        };
         Hx {
             ai,
             db,
@@ -1109,6 +1121,9 @@ async fn chat_turn_streams_and_reports() {
             private_dir: private.canonicalize().unwrap(),
             resume_session: Some("earlier-session".into()),
             cost_baseline: Some(0.004),
+            checkout: None,
+            checkout_log: Vec::new(),
+            question: None,
         })
         .await
         .unwrap();
@@ -1910,4 +1925,196 @@ async fn cluster_summary_restart_cancels_and_is_never_auto_started() {
     // Run again is allowed after the cancelled run.
     let again = hx.ai.start_cluster_summary(cid).await.unwrap();
     hx.wait_state(again.id, RunState::Done).await;
+}
+
+// ---- checkout mode (M8) ----
+
+/// A manager with a sparse threshold of 0 and plenty of free disk.
+fn test_worktrees(dir: &Path) -> prr_server::checkout::WorktreeManager {
+    prr_server::checkout::WorktreeManager::new(dir.join("cache/prr/worktrees"))
+        .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
+        .with_sparse_threshold(0)
+}
+
+/// Watches `o/r` with the given clone path.
+async fn map_clone(db: &Db, path: &Path) {
+    let account = db
+        .insert_account(prr_core::db::NewAccount {
+            forge: "github".into(),
+            host: "github.com".into(),
+            login: "me".into(),
+            user_id: "1".into(),
+            token_kind: "classic".into(),
+            keychain_ref: "k".into(),
+            created_at: Timestamp::now(),
+        })
+        .await
+        .unwrap();
+    db.replace_watched_repos(
+        account,
+        vec![prr_core::db::NewWatchedRepo {
+            owner: "o".into(),
+            repo: "r".into(),
+            enabled: true,
+        }],
+    )
+    .await
+    .unwrap();
+    let repo = db.list_watched_repos(account).await.unwrap().remove(0);
+    db.set_checkout_path(repo.id, path.to_str()).await.unwrap();
+}
+
+#[tokio::test]
+async fn checkout_run_reads_the_worktree_in_sparse_mode() {
+    let wt_dir = tempfile::tempdir().unwrap();
+    let wt = test_worktrees(wt_dir.path());
+    let hx = Hx::with(
+        "findings",
+        "findings",
+        Opts {
+            worktrees: Some(wt.clone()),
+            ..Opts::default()
+        },
+    )
+    .await;
+    let fx = common::fixture("o", "r", 1);
+    *REAL_HEAD.lock().unwrap() = Some(fx.head.clone());
+    map_clone(&hx.db, &fx.user).await;
+
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+
+    let run = hx.db.get_run(id).await.unwrap().unwrap();
+    assert_eq!(run.mode, prr_core::ai::RunMode::Checkout);
+    let dir = wt.dir_of(&key(1)).expect("worktree exists after the run");
+    let rec = hx.records("claude");
+    let cwd = rec[0]["cwd"].as_str().unwrap();
+    assert_eq!(
+        std::fs::canonicalize(cwd).unwrap(),
+        std::fs::canonicalize(&dir).unwrap()
+    );
+    // The sparse checkout holds the changed dir and the root files, not the others.
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
+        "pr lib\n"
+    );
+    assert!(dir.join("README.md").is_file());
+    assert!(!dir.join("other").exists());
+    // The context lived under `.prr-context/<key>/` and is gone after the review.
+    let left = std::fs::read_dir(dir.join(".prr-context"))
+        .map(|d| d.count())
+        .unwrap_or(0);
+    assert_eq!(left, 0);
+
+    let detail = hx.ai.job_detail(id).await.unwrap().unwrap();
+    assert!(
+        detail
+            .log
+            .iter()
+            .any(|l| l == "Checkout: preparing worktree"),
+        "{:?}",
+        detail.log
+    );
+    assert!(
+        detail
+            .log
+            .iter()
+            .any(|l| l.starts_with("Checkout ready (sparse: 1 dirs) at ")),
+        "{:?}",
+        detail.log
+    );
+    assert!(!detail.log.iter().any(|l| l.starts_with("API only")));
+    let summary = hx.db.list_runs(Default::default(), 10, 0).await.unwrap();
+    assert_eq!(
+        prr_core::ai::AiJobSummary::from(&summary[0]).mode,
+        prr_core::ai::RunMode::Checkout
+    );
+}
+
+#[tokio::test]
+async fn checkout_failure_falls_back_to_api_only_and_the_run_succeeds() {
+    let wt_dir = tempfile::tempdir().unwrap();
+    let wt = test_worktrees(wt_dir.path());
+    let hx = Hx::with(
+        "findings",
+        "findings",
+        Opts {
+            worktrees: Some(wt.clone()),
+            ..Opts::default()
+        },
+    )
+    .await;
+    // A clone of another repo: no remote matches github.com/o/r.
+    let fx = common::fixture("someone", "else", 1);
+    *REAL_HEAD.lock().unwrap() = Some(fx.head.clone());
+    map_clone(&hx.db, &fx.user).await;
+
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+
+    let run = hx.db.get_run(id).await.unwrap().unwrap();
+    assert_eq!(run.mode, prr_core::ai::RunMode::Api);
+    assert!(!wt.exists(&key(1)));
+    let detail = hx.ai.job_detail(id).await.unwrap().unwrap();
+    let line = detail
+        .log
+        .iter()
+        .find(|l| l.starts_with("API only: "))
+        .unwrap_or_else(|| panic!("no API only line: {:?}", detail.log));
+    assert!(line.contains("matches github.com/o/r"), "{line}");
+    assert_eq!(
+        wt.reason(&key(1)).as_deref(),
+        line.strip_prefix("API only: ")
+    );
+    // Findings still arrived: the run is a normal API-only run.
+    assert_eq!(hx.db.list_findings(&key(1)).await.unwrap().len(), 3);
+    // The cwd is the run's own context dir, not a worktree.
+    let rec = hx.records("claude");
+    assert!(!rec[0]["cwd"].as_str().unwrap().contains("worktrees"));
+}
+
+#[tokio::test]
+async fn checkout_off_or_unmapped_says_why_in_the_log() {
+    let wt_dir = tempfile::tempdir().unwrap();
+    let hx = Hx::with(
+        "findings",
+        "findings",
+        Opts {
+            worktrees: Some(test_worktrees(wt_dir.path())),
+            ..Opts::default()
+        },
+    )
+    .await;
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+    let detail = hx.ai.job_detail(id).await.unwrap().unwrap();
+    assert!(
+        detail
+            .log
+            .iter()
+            .any(|l| l == "API only: no local checkout set for o/r"),
+        "{:?}",
+        detail.log
+    );
+
+    Settings::set_checkout(
+        &hx.db,
+        &prr_core::settings::CheckoutSettings {
+            enabled: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let id = hx.start(2, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+    let detail = hx.ai.job_detail(id).await.unwrap().unwrap();
+    assert!(
+        detail
+            .log
+            .iter()
+            .any(|l| l == "API only: Checkout mode is off"),
+        "{:?}",
+        detail.log
+    );
 }

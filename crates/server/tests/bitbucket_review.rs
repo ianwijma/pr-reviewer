@@ -239,6 +239,7 @@ impl ForgeAdapter for Fake {
             node_id: pr.number.to_string(),
             body: String::new(),
             head_ref: "feature".into(),
+            source_repo: None,
             base_ref: "main".into(),
             head_sha: summary.head_sha.clone(),
             base_sha: summary.base_sha.clone(),

@@ -86,7 +86,8 @@ async fn settings_round_trip() {
             "theme": "raycast", "modes": {}, "sort": "risk",
             "diffLayout": "unified", "diffContinuous": false,
             "hideNoise": true, "hideWhitespace": false, "fileOrder": "concern", "ai": ai,
-            "risk": {"repos": {}}, "riskDefaults": defaults
+            "risk": {"repos": {}}, "riskDefaults": defaults,
+            "checkout": {"enabled": true, "cleanupDays": 7}
         })
     );
 
@@ -101,6 +102,7 @@ async fn settings_round_trip() {
     body["ai"] = ai;
     body["risk"] = json!({"repos": {}});
     body["riskDefaults"] = defaults;
+    body["checkout"] = json!({"enabled": true, "cleanupDays": 7});
     assert_eq!(r.json::<Value>().await.unwrap(), body);
 
     let v: Value = e

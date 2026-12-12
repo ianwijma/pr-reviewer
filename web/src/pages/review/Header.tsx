@@ -1,5 +1,6 @@
 import { usePrAiStatus } from "../../api/ai";
 import { ENGINE_LABEL } from "../../api/aiChoice";
+import { modeTooltip, useCheckoutStatus } from "../../api/checkout";
 import type { PrDetail } from "../../generated/PrDetail";
 import { aiRunText } from "../ai/jobFormat";
 import { relativeAgo } from "../../shell/time";
@@ -55,6 +56,7 @@ export function Header({ detail, prKey, tab, onTab, cluster, now, viewed, update
   const ci = ciHeadline(detail.checks);
   const ai = usePrAiStatus().status(prKey);
   const aiText = aiRunText(ai);
+  const checkout = useCheckoutStatus(prKey).data;
   const pct = viewed.total > 0 ? Math.round((viewed.done / viewed.total) * 100) : 0;
   const tabHref = (t: ReviewTab) => `/pr/${encodeURIComponent(prKey)}?tab=${t}`;
   return (
@@ -89,7 +91,15 @@ export function Header({ detail, prKey, tab, onTab, cluster, now, viewed, update
           </button>
         )}
         <span className={`chip ${RISK_CHIP[detail.risk.tier].cls}`} data-ui="chip" data-tone={RISK_CHIP[detail.risk.tier].cls} title={riskTitle(detail.risk)} data-prr="review.header.risk">{RISK_CHIP[detail.risk.tier].long} risk</span>
-        <span className="chip outline" data-ui="chip" data-tone="outline" title="No checkout: AI reads diff and fetched files only" data-prr="review.header.mode">API only</span>
+        <span
+          className={`chip ${checkout?.mode === "checkout" ? "low" : "outline"}`}
+          data-ui="chip"
+          data-tone={checkout?.mode === "checkout" ? "low" : "outline"}
+          title={checkout ? modeTooltip(checkout) : "API only"}
+          data-prr="review.header.mode"
+        >
+          {checkout?.mode === "checkout" ? "Checkout" : "API only"}
+        </span>
         <span className="spacer" data-prr="review.header.spacer" />
         <ActionButton prr="review.header.action.approve" variant="ok" keyHint="⇧A" disabled={!open || own} title={own ? OWN_PR_TIP : undefined} onClick={onApprove}>Approve…</ActionButton>
         <ActionButton prr="review.header.action.request-changes" variant="danger" keyHint="⇧R" disabled={!open || own} title={own ? OWN_PR_TIP : undefined} onClick={onRequestChanges}>Request changes…</ActionButton>

@@ -6,6 +6,7 @@ pub mod api;
 pub mod assets;
 pub mod audit;
 pub mod bulk;
+pub mod checkout;
 pub mod clusters;
 pub mod factory;
 mod hunks;
@@ -73,6 +74,10 @@ pub struct ServerConfig {
     /// User cache dir for AI run contexts (`<cache>/prr/ai/runs`). `None` uses
     /// `$XDG_CACHE_HOME`, else `$HOME/.cache`, else `<config dir>/cache`.
     pub cache_dir: Option<std::path::PathBuf>,
+    /// The clone `prr start` was run in, when it is a git work tree (M8 spec 4.7).
+    pub detected_checkout: Option<checkout::DetectedCheckout>,
+    /// Replaces the worktree manager (tests: other timeouts, thresholds, free space).
+    pub worktrees: Option<checkout::WorktreeManager>,
 }
 
 /// The cache dir when the config names none.
@@ -106,6 +111,8 @@ impl ServerConfig {
             adapters: None,
             poll_interval: sync::DEFAULT_POLL_INTERVAL,
             cache_dir: None,
+            detected_checkout: None,
+            worktrees: None,
         }
     }
 }
@@ -127,6 +134,7 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(metrics::routes())
         .merge(ai::routes::routes())
         .merge(ai::status::routes())
+        .merge(checkout::routes::routes())
         .merge(extra)
         .fallback(themes::fallback)
         .layer(middleware::from_fn_with_state(
@@ -189,9 +197,13 @@ pub async fn serve(
         .cache_dir
         .clone()
         .unwrap_or_else(|| default_cache_dir(&cfg.paths));
-    let ai = ai::AiCtx::new(
+    let worktrees = cfg
+        .worktrees
+        .unwrap_or_else(|| checkout::WorktreeManager::in_cache_dir(&cache_dir));
+    let ai = ai::AiCtx::with_worktrees(
         cfg.db.clone(),
         &cache_dir,
+        worktrees.clone(),
         Arc::new(ai::ForgeLoader::new(
             cfg.db.clone(),
             secrets.clone(),
@@ -217,7 +229,14 @@ pub async fn serve(
     }
     // Chat context dirs idle for 7 days are deleted, now and hourly (decision 122).
     let chat_sweeper = ai::chat::spawn_sweeper(cfg.db.clone(), ai.runs_root().to_path_buf());
+    // Worktrees of closed PRs and idle ones are removed: at start, hourly, after each sync cycle.
+    let worktree_sweeper =
+        checkout::wiring::spawn_sweeper(cfg.db.clone(), worktrees, sync_ctx.clone());
+    if let Some(d) = &cfg.detected_checkout {
+        tracing::info!(path = %d.toplevel.display(), "started inside a git clone; offering it for checkout mode");
+    }
     let state = AppState {
+        detected_checkout: cfg.detected_checkout.map(Arc::new),
         port: addr.port(),
         token: cfg.token.into(),
         assets: cfg.assets,
@@ -263,6 +282,7 @@ pub async fn serve(
         };
         scheduler.abort();
         chat_sweeper.abort();
+        worktree_sweeper.abort();
         res
     });
     tracing::info!(port = addr.port(), "listening on 127.0.0.1");

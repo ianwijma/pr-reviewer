@@ -35,7 +35,19 @@ export const baseSettings: Settings = {
   ai: baseAi,
   risk: { repos: {} },
   riskDefaults: ["word:auth", "infra/**", "**/go.sum"],
+  checkout: { enabled: true, cleanupDays: 7 },
 };
+
+/** Default answers of the checkout routes (M8): no clones, no worktrees, every PR API-only. */
+export function checkoutDefaults(method: string, path: string): unknown {
+  if (method !== "GET") return undefined;
+  if (path === "/api/checkout/repos") return [];
+  if (path === "/api/worktrees") return { count: 0, bytes: 0, root: "/cache/prr/worktrees" };
+  if (/^\/api\/prs\/[^/]+\/checkout$/.test(path)) {
+    return { mode: "api", reason: "no local checkout set for acme/web", sparse: false, path: null };
+  }
+  return undefined;
+}
 
 export const baseState: AppState = {
   accounts: [{ id: 1, forge: "github", host: "github.com", login: "octo", tokenKind: "classic", createdAt: "2026-01-01T00:00:00Z" }],
@@ -93,7 +105,7 @@ export function renderApp(opts: {
       const method = init?.method ?? "GET";
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method, path, body });
-      let data: unknown = {};
+      let data: unknown = checkoutDefaults(method, path) ?? {};
       if (method === "GET" && path === "/api/state") data = opts.state ?? baseState;
       else if (method === "GET" && path === "/api/inbox") data = opts.inbox ?? emptyInbox;
       else if (method === "PUT" && path === "/api/settings") data = body;

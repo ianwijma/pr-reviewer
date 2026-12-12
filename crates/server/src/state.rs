@@ -71,4 +71,6 @@ pub struct AppState {
     pub review: Arc<ReviewCache>,
     /// AI job service: queue, engines, run pipeline (M5).
     pub ai: Arc<AiCtx>,
+    /// The clone `prr start` ran in (M8 spec 4.7). Offered, never set by itself.
+    pub detected_checkout: Option<Arc<crate::checkout::DetectedCheckout>>,
 }

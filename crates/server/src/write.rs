@@ -1359,6 +1359,7 @@ async fn merge(
                 }
             };
             done(&st, &cx, &key, AuditAction::PrMerge, summary, None).await;
+            drop_worktree(&st, &key);
             Ok(Json(WriteOk {
                 ok: true,
                 url: None,
@@ -1426,10 +1427,23 @@ async fn set_state(
     match result {
         Ok(()) => {
             done(&st, &cx, &key, action, summary.to_owned(), None).await;
+            if close {
+                drop_worktree(&st, &key);
+            }
             Ok(ok_reply())
         }
         Err(e) => Err(failed(&st, &cx, action, summary.to_owned(), e).await),
     }
+}
+
+/// Removes the checkout worktree of a merged or closed PR in the background (M8 spec 4.8).
+/// A worktree a run still uses stays; the sweeper takes it later.
+fn drop_worktree(st: &AppState, key: &str) {
+    let wt = st.ai.worktrees().clone();
+    let key = key.to_owned();
+    tokio::spawn(async move {
+        wt.remove_pr(&key).await;
+    });
 }
 
 // ---- file content (read only) ----

@@ -68,6 +68,7 @@ pub(crate) fn to_wire(s: store::Settings) -> Settings {
         ai: Some(s.ai),
         risk: Some(s.risk),
         risk_defaults: Some(prr_core::risk::default_sensitive()),
+        checkout: Some(s.checkout),
     }
 }
 
@@ -147,6 +148,13 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
     if body.risk.as_ref().is_some_and(|r| !valid_risk(r)) {
         return (StatusCode::BAD_REQUEST, "invalid risk settings\n").into_response();
     }
+    if body
+        .checkout
+        .as_ref()
+        .is_some_and(|c| !(1..=365).contains(&c.cleanup_days))
+    {
+        return (StatusCode::BAD_REQUEST, "invalid checkout settings\n").into_response();
+    }
     let sort = match body.sort {
         InboxSort::Risk => store::InboxSort::Risk,
         InboxSort::NewestActivity => store::InboxSort::Newest,
@@ -174,6 +182,9 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
         }
         if let Some(risk) = &body.risk {
             store::Settings::set_risk(&st.db, risk).await?;
+        }
+        if let Some(checkout) = &body.checkout {
+            store::Settings::set_checkout(&st.db, checkout).await?;
         }
         store::Settings::load(&st.db).await
     }

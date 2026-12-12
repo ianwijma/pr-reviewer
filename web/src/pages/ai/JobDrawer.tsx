@@ -4,7 +4,7 @@ import { useAiStream } from "../../api/events";
 import type { AiJobSummary } from "../../generated/AiJobSummary";
 import { displayKeys } from "../../keys/registry";
 import { clockTime } from "../../shell/time";
-import { ERROR_TITLE, KIND_LABEL, STATE_LABEL, STATE_TONE, cost, duration, engineModel, tokens, type PrLabel } from "./jobFormat";
+import { ERROR_TITLE, KIND_LABEL, MODE_LABEL, STATE_LABEL, STATE_TONE, cost, duration, engineModel, tokens, type PrLabel } from "./jobFormat";
 
 const LOG_MAX = 500;
 
@@ -68,7 +68,7 @@ export function JobDrawer({ job, label, canRunAgain, now, busy, onClose, onCance
       </div>
       <div className="ctx" data-ui="subbar" data-prr="ai-jobs.drawer.meta">
         <span className="chip" data-ui="chip" data-prr="ai-jobs.drawer.meta.item">{engineModel(job)}</span>
-        <span className="chip" data-ui="chip" data-prr="ai-jobs.drawer.meta.item">API only</span>
+        <span className="chip" data-ui="chip" data-prr="ai-jobs.drawer.meta.item">{MODE_LABEL[job.mode] ?? MODE_LABEL.api}</span>
         {ran && (
           <span className="chip" data-ui="chip" data-prr="ai-jobs.drawer.meta.item">
             {live ? `Running ${ran}` : `Ran ${ran}${ended ? ` · ended ${ended}` : ""}`}

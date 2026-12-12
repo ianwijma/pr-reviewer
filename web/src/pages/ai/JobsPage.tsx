@@ -10,7 +10,7 @@ import { useNow } from "../../shell/time";
 import { ForgeLogo } from "../inbox/ForgeLogo";
 import "./ai.css";
 import { JobDrawer } from "./JobDrawer";
-import { KIND_LABEL, STATE_LABEL, STATE_TONE, cost, duration, engineModel, prLabel, queuePositions, tokens } from "./jobFormat";
+import { KIND_LABEL, MODE_LABEL, STATE_LABEL, STATE_TONE, cost, duration, engineModel, prLabel, queuePositions, tokens } from "./jobFormat";
 import { StartAiDialog } from "./StartAiDialog";
 
 const HEADERS: ReadonlyArray<[string, boolean]> = [
@@ -196,7 +196,7 @@ export function JobsPage() {
                       </td>
                       <td data-ui="cell" data-prr="ai-jobs.table.cell">{KIND_LABEL[j.kind]}</td>
                       <td data-ui="cell" data-prr="ai-jobs.table.cell">{engineModel(j)}</td>
-                      <td data-ui="cell" data-prr="ai-jobs.table.cell">API only</td>
+                      <td data-ui="cell" data-prr="ai-jobs.table.cell">{MODE_LABEL[j.mode] ?? MODE_LABEL.api}</td>
                       <td data-ui="cell" data-prr="ai-jobs.table.cell">
                         <span className={`chip ${STATE_TONE[j.state]}`} data-ui="chip" data-tone={STATE_TONE[j.state]} data-prr="ai-jobs.table.state">
                           {STATE_LABEL[j.state]}

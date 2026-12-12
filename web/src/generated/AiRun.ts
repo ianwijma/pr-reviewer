@@ -3,7 +3,8 @@ import type { ContextFile } from "./ContextFile";
 import type { EngineId } from "./EngineId";
 import type { ErrorKind } from "./ErrorKind";
 import type { RunKind } from "./RunKind";
+import type { RunMode } from "./RunMode";
 import type { RunState } from "./RunState";
 import type { RunUsage } from "./RunUsage";
 
-export type AiRun = { id: number, prKey: string, headSha: string, engine: EngineId, model?: string, kind: RunKind, priority: number, state: RunState, chatSessionId?: number, retryOf?: number, handedOverFrom?: EngineId, queuedAt: string, startedAt?: string, finishedAt?: string, usage: RunUsage, sessionId?: string, summary?: string, errorKind?: ErrorKind, error?: string, contextFiles?: Array<ContextFile>, };
+export type AiRun = { id: number, prKey: string, headSha: string, engine: EngineId, model?: string, kind: RunKind, priority: number, state: RunState, chatSessionId?: number, retryOf?: number, handedOverFrom?: EngineId, queuedAt: string, startedAt?: string, finishedAt?: string, usage: RunUsage, sessionId?: string, summary?: string, errorKind?: ErrorKind, error?: string, contextFiles?: Array<ContextFile>, mode: RunMode, };

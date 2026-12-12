@@ -210,6 +210,11 @@ pub struct PrDetail {
     pub body: String,
     pub head_ref: String,
     pub base_ref: String,
+    /// `owner/repo` of the repository the head branch lives in. Set on Bitbucket (forks);
+    /// empty on GitHub. Not stored; read live for checkout mode.
+    #[serde(default)]
+    #[ts(optional)]
+    pub source_repo: Option<String>,
     pub head_sha: String,
     pub base_sha: String,
     pub mergeable: Mergeable,

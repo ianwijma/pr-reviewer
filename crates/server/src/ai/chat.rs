@@ -25,9 +25,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::context::{self, ContextPr};
-use super::jobs::{AiCtx, ChatJobSpec, ChatOutcome, repo_key};
+use super::jobs::{AiCtx, ChatJobSpec, ChatOutcome, ChatQuestion, repo_key};
 use super::routes::{ai_error, check_model};
 use crate::api::{ApiError, ApiResult};
+use crate::checkout::wiring::{self, CheckoutRun};
 use crate::review::{context as pr_context, detail_of, live_meta, not_found};
 use crate::state::AppState;
 use crate::write::check_summary;
@@ -52,13 +53,72 @@ pub fn routes() -> Router<AppState> {
 
 /// The key a chat session's context uses as its "run id": negative, so it can
 /// never collide with a review run's directory.
-fn ctx_key(session_id: i64) -> i64 {
+pub(super) fn ctx_key(session_id: i64) -> i64 {
     -session_id
 }
 
+/// Name of a chat context dir inside a worktree: `c<session id>`.
+pub(super) fn worktree_key(session_id: i64) -> String {
+    format!("c{session_id}")
+}
+
+/// The session id of a context dir inside a worktree
+/// (`<worktree>/.prr-context/c<id>`), `None` for any other dir.
+fn worktree_ctx_session(ctx_dir: &FsPath) -> Option<i64> {
+    let in_worktree = ctx_dir
+        .parent()
+        .and_then(FsPath::file_name)
+        .is_some_and(|n| n == context::WORKTREE_CONTEXT_DIR);
+    if !in_worktree {
+        return None;
+    }
+    ctx_dir
+        .file_name()?
+        .to_str()?
+        .strip_prefix('c')?
+        .parse::<i64>()
+        .ok()
+}
+
+/// The engine's working dir of a context dir: the worktree for a context inside one
+/// (`<worktree>/.prr-context/c<id>`), else the context dir itself.
+fn workdir_of(ctx_dir: &FsPath) -> PathBuf {
+    if worktree_ctx_session(ctx_dir).is_some()
+        && let Some(worktree) = ctx_dir.parent().and_then(FsPath::parent)
+    {
+        return worktree.to_path_buf();
+    }
+    ctx_dir.to_path_buf()
+}
+
+/// The private dir that belongs to a chat context dir.
+pub(super) fn private_dir_of(runs_root: &FsPath, ctx_dir: &FsPath) -> PathBuf {
+    match worktree_ctx_session(ctx_dir) {
+        Some(id) => {
+            let run = context::run_dir(runs_root, ctx_key(id));
+            run.canonicalize().unwrap_or(run).join("private")
+        }
+        None => ctx_dir
+            .parent()
+            .map_or_else(|| ctx_dir.join("private"), |p| p.join("private")),
+    }
+}
+
+/// Two dirs are the same one (canonical paths when they resolve, else as given).
+pub(super) fn same_dir(a: &FsPath, b: &FsPath) -> bool {
+    let canon = |p: &FsPath| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    canon(a) == canon(b)
+}
+
 /// Deletes the run dir that holds `ctx_dir` (`<runs>/<key>/ctx`), only when it
-/// really sits directly under the runs root.
+/// really sits directly under the runs root. A context in a worktree is deleted
+/// itself, and so is the private dir of its session.
 pub fn remove_context(runs_root: &FsPath, ctx_dir: &str) {
+    if let Some(session) = worktree_ctx_session(FsPath::new(ctx_dir)) {
+        let _ = context::delete(FsPath::new(ctx_dir));
+        let _ = context::delete(&context::run_dir(runs_root, ctx_key(session)));
+        return;
+    }
     let Some(run) = FsPath::new(ctx_dir).parent() else {
         return;
     };
@@ -351,20 +411,47 @@ async fn send(
     };
 
     // The context dir: built once per session, rebuilt (same path) when the PR has a new head.
-    let first_turn = session.engine_session_id.is_none();
+    // An empty id marks a session whose engine session was dropped (see `moved` below).
+    let first_turn = session
+        .engine_session_id
+        .as_deref()
+        .is_none_or(str::is_empty);
+    let old_workdir = session
+        .context_dir
+        .as_deref()
+        .map(|d| workdir_of(FsPath::new(d)));
     let kept = session
         .context_dir
         .as_deref()
         .map(PathBuf::from)
         .filter(|p| p.is_dir() && session.head_sha == head);
     let mut refreshed = false;
+    let pr = ContextPr::from(&detail);
+    let mut checkout_log: Vec<String> = Vec::new();
+    let mut checkout: Option<CheckoutRun> = None;
+    // A context that already sits in a worktree needs the worktree again for this turn.
+    let kept = match kept {
+        Some(dir) if worktree_ctx_session(&dir).is_some() => {
+            checkout = wiring::reacquire(
+                &st.db,
+                st.ai.worktrees(),
+                &key,
+                &pr,
+                &dir,
+                &worktree_key(session.id),
+                &mut checkout_log,
+            )
+            .await;
+            checkout.is_some().then_some(dir)
+        }
+        other => other,
+    };
     let ctx_dir = match kept {
         Some(dir) => dir,
         None => {
             if let Some(old) = &session.context_dir {
                 remove_context(st.ai.runs_root(), old);
             }
-            let pr = ContextPr::from(&detail);
             let rules = settings
                 .rules
                 .get(&repo_key(&pr.pr))
@@ -386,18 +473,62 @@ async fn send(
                     "could not build the chat context",
                 )
             })?;
-            let dir = report.ctx_dir.to_string_lossy().into_owned();
+            let mut dir = report.ctx_dir.clone();
+            checkout_log.clear();
+            if let wiring::Placed::Checkout(c) = wiring::place(
+                &st.db,
+                st.ai.worktrees(),
+                &key,
+                &pr,
+                &report.ctx_dir,
+                &worktree_key(session.id),
+                &mut checkout_log,
+            )
+            .await
+            {
+                dir.clone_from(&c.ctx_dir);
+                checkout = Some(*c);
+            }
             st.db
-                .set_chat_context_dir(session.id, Some(dir), &head, now)
+                .set_chat_context_dir(
+                    session.id,
+                    Some(dir.to_string_lossy().into_owned()),
+                    &head,
+                    now,
+                )
                 .await?;
             refreshed = session.context_dir.is_some() || session.head_sha != head;
             session.head_sha.clone_from(&head);
-            report.ctx_dir
+            dir
         }
     };
-    let private_dir = ctx_dir
-        .parent()
-        .map_or_else(|| ctx_dir.join("private"), |p| p.join("private"));
+    let private_dir = private_dir_of(st.ai.runs_root(), &ctx_dir);
+
+    // The engine keeps its sessions per working dir (Claude Code) and the prompt tells the AI where
+    // the code is. When the dir changed since the last turn (API and checkout mode switched, or the
+    // worktree moved), resuming would use a wrong cwd and a stale prompt: start a new engine session
+    // with the full prompt instead.
+    let workdir = checkout
+        .as_ref()
+        .map_or_else(|| ctx_dir.clone(), |c| c.lease.dir.clone());
+    let moved = !first_turn
+        && old_workdir
+            .as_deref()
+            .is_some_and(|old| !same_dir(old, &workdir));
+    if moved {
+        checkout_log.push(
+            "Chat: working directory changed since the last turn; starting a new engine session"
+                .to_owned(),
+        );
+    }
+    let fresh = first_turn || moved;
+    if moved {
+        // Forget the old engine session now: if this turn fails, the next one must not resume it
+        // from the wrong working dir. A successful turn stores the new id.
+        st.db
+            .set_chat_engine_session(session.id, "", Timestamp::now())
+            .await?;
+    }
 
     // The prompt: the full preamble on the first turn or with fenced context, else the plain question.
     let prompt_selection = req.selection.as_ref().map(|s| PromptSelection {
@@ -413,17 +544,22 @@ async fn send(
         title: f.title.clone(),
         body: f.body.clone(),
     });
-    let mut prompt = if first_turn || prompt_selection.is_some() || prompt_finding.is_some() {
+    let mut prompt = if fresh || prompt_selection.is_some() || prompt_finding.is_some() {
         chat_prompt(
             &text,
             prompt_selection.as_ref(),
             prompt_finding.as_ref(),
-            context::rules_changed_in(&ctx_dir),
+            context::rules_changed_in_private(&private_dir),
+            checkout.as_ref().map(|c| &c.prompt),
         )
     } else {
         text.clone()
     };
-    if refreshed && !first_turn {
+    if moved {
+        prompt = format!(
+            "Note: this chat continues in a new session; earlier messages are not visible to you.\n\n{prompt}"
+        );
+    } else if refreshed && !first_turn {
         prompt = format!(
             "Note: the pull request has new commits. The files under ./ were refreshed.\n\n{prompt}"
         );
@@ -438,10 +574,26 @@ async fn send(
             model,
             chat_session_id: session.id,
             prompt,
-            workdir: ctx_dir,
+            workdir,
             private_dir,
-            resume_session: session.engine_session_id.clone(),
-            cost_baseline: session.last_total_cost_usd,
+            resume_session: if fresh {
+                None
+            } else {
+                session.engine_session_id.clone()
+            },
+            // A new engine session counts its cost from zero.
+            cost_baseline: if fresh {
+                None
+            } else {
+                session.last_total_cost_usd
+            },
+            checkout: checkout.map(CheckoutRun::into_pending),
+            checkout_log,
+            question: Some(ChatQuestion {
+                text: text.clone(),
+                selection: prompt_selection,
+                finding: prompt_finding,
+            }),
         })
         .await
         .map_err(ai_error)?;
