@@ -160,7 +160,12 @@ async fn start(no_open: bool) -> Result<()> {
         .context("open database")?;
     let token = new_token();
     let signals = shutdown_signal().await?;
-    let cfg = prr_server::ServerConfig::new(0, token.clone(), Arc::new(ui::EmbeddedUi), paths, db);
+    let mut cfg =
+        prr_server::ServerConfig::new(0, token.clone(), Arc::new(ui::EmbeddedUi), paths, db);
+    // Started inside a git clone: offer it for checkout mode (M8 spec 4.7).
+    if let Ok(cwd) = std::env::current_dir() {
+        cfg.detected_checkout = prr_server::checkout::detect_checkout(&cwd).await;
+    }
     let (addr, handle) = prr_server::serve(cfg, signals).await?;
     let mine = Lock {
         port: addr.port(),

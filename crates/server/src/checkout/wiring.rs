@@ -284,12 +284,19 @@ pub async fn sweep_once(db: &Db, wt: &WorktreeManager) {
     }
 }
 
-/// Sweeper: now, then hourly. Also called after each sync cycle through [`sweep_once`].
-pub fn spawn_sweeper(db: Db, wt: WorktreeManager) -> tokio::task::JoinHandle<()> {
+/// Sweeper: at start, hourly, and after each sync cycle.
+pub fn spawn_sweeper(
+    db: Db,
+    wt: WorktreeManager,
+    sync: std::sync::Arc<crate::sync::SyncCtx>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         loop {
             sweep_once(&db, &wt).await;
-            tokio::time::sleep(SWEEP_EVERY).await;
+            tokio::select! {
+                () = tokio::time::sleep(SWEEP_EVERY) => {}
+                () = sync.cycle_done() => {}
+            }
         }
     })
 }

@@ -110,6 +110,8 @@ pub struct SyncCtx {
     /// while `status` is locked.
     generation: AtomicU64,
     wake: Notify,
+    /// Notified after every scheduler cycle (the worktree sweeper runs then).
+    cycle_done: Notify,
     interval: Duration,
 }
 
@@ -121,8 +123,14 @@ impl SyncCtx {
             status: Mutex::new(SyncStatus::default()),
             generation: AtomicU64::new(0),
             wake: Notify::new(),
+            cycle_done: Notify::new(),
             interval,
         })
+    }
+
+    /// Resolves after the next scheduler cycle ended.
+    pub async fn cycle_done(&self) {
+        self.cycle_done.notified().await;
     }
 
     pub fn interval(&self) -> Duration {
@@ -213,6 +221,7 @@ pub fn spawn(
                 &mut schedule,
             )
             .await;
+            ctx.cycle_done.notify_waiters();
             tokio::select! {
                 () = tokio::time::sleep(delay) => manual = false,
                 () = ctx.wake.notified() => manual = true,
