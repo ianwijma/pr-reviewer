@@ -1,0 +1,16 @@
+/* Deliberately broken theme: the theme matrix and the asset check MUST fail on it (test of the test).
+   scripts/check-themes-app.sh --self-test runs it. Never copy this into a real theme. */
+
+/* asset check: a font file, a vendor logo as an image */
+@font-face { font-family: "Vendor Sans"; src: url("fonts/vendor-sans.woff2") format("woff2"); }
+:root { --vendor-logo: url("https://example.invalid/logo.png"); }
+
+/* contrast: grey text on a grey surface, light and dark */
+[data-ui="button"], [data-ui="chip"], [data-prr="inbox.list.row"] { color: #7a7a7a !important; background-color: #808080 !important; }
+
+/* clipping: a chip that cuts its own text, no ellipsis */
+[data-ui="chip"] { max-width: 14px !important; overflow: hidden !important; text-overflow: clip !important; white-space: nowrap !important; }
+
+/* layout: buttons and rows grow, so boxes move against Raycast */
+[data-ui="button"] { padding: 16px 40px !important; }
+[data-prr="inbox.list.row"] { padding-top: 18px !important; padding-bottom: 18px !important; }

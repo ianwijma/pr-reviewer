@@ -51,6 +51,11 @@
 //   node check-theme.mjs ../raycast.css review,chat --compare --block-fonts --out /tmp/rf.txt --out-dir=/tmp/shots
 //   node check-theme.mjs ../raycast.css settings-appearance ./shots
 //
+// App matrix (M10, decisions 202 and 205):  node check-theme.mjs --url <app url> [--themes dir|a.css,b.css] [--app-screens all|a,b] [--report-dir dir]
+//   checks the REAL app instead of the mockups: contrast, clipping (0 and 12 px for --app-inset / --pane-gap themes), layout vs Raycast and
+//   hook coverage, for every theme x light/dark x screen of app-screens.mjs. Needs a seeded server: run it through scripts/check-themes-app.sh.
+//   Details: see the "App matrix (--url)" comment above runApp().
+//
 // Setup (once):  cd themes/tools && npm install && npx playwright-core install chromium
 // The tool finds playwright-core and Chromium itself (see findPlaywright/findChrome). Overrides:
 //   PLAYWRIGHT_CORE=<path to playwright-core module>   CHROME_PATH=<path to a Chrome/Chromium binary>
@@ -108,7 +113,7 @@ function findChrome(chromium) {
 const rawArgs = process.argv.slice(2);
 const argv = [];
 for (let i = 0; i < rawArgs.length; i++) {
-  if ((rawArgs[i] === '--out' || rawArgs[i] === '--out-dir') && i + 1 < rawArgs.length) argv.push(rawArgs[i] + '=' + rawArgs[++i]);
+  if (['--out', '--out-dir', '--url', '--themes', '--app-screens', '--report-dir', '--reference'].includes(rawArgs[i]) && i + 1 < rawArgs.length) argv.push(rawArgs[i] + '=' + rawArgs[++i]);
   else argv.push(rawArgs[i]);
 }
 const flags = argv.filter(a => a.startsWith('--'));
@@ -136,20 +141,21 @@ const STATE_SAMPLE = [['[data-ui="button"]', 4], ['[data-ui="nav-item"]', 3], ['
   ['[data-ui="search"]', 1], ['[data-prr="review.findings.item"]', 2]];
 const STATES = ['hover', 'active', 'focus', 'focus-visible'];
 if (has('--list-states')) { console.log(STATE_SAMPLE.map(([s, n]) => `${n} x ${s}`).join('\n') + '\nstates: ' + STATES.join(', ')); process.exit(0); }
-if (!themeArg) { console.error('usage: node check-theme.mjs <theme.css> [screen|a,b|all] [outDir] [--out file] [--out-dir dir] [--states] [--compare[=ref.css]] [--all-fails] [--scrollbars] [--block-fonts]'); process.exit(2); }
+const appMode = has('--url');                          // real app instead of the mockups, see "App matrix" at the top
+if (!themeArg && !appMode) { console.error('usage: node check-theme.mjs <theme.css> [screen|a,b|all] [outDir] [--out file] [--out-dir dir] [--states] [--compare[=ref.css]] [--all-fails] [--scrollbars] [--block-fonts]\n   or: node check-theme.mjs --url <app url> [--themes dir|a.css,b.css] [--app-screens all|a,b] [--report-dir dir] (app matrix)'); process.exit(2); }
 const chromium = findPlaywright();
 const chromePath = findChrome(chromium);
-const themeFile = path.resolve(themeArg);
-if (!fs.existsSync(themeFile)) { console.error('check-theme: theme file not found: ' + themeFile); process.exit(2); }
-const themeName = path.basename(themeFile, '.css');
+const themeFile = themeArg ? path.resolve(themeArg) : null;
+if (themeFile && !fs.existsSync(themeFile)) { console.error('check-theme: theme file not found: ' + themeFile); process.exit(2); }
+const themeName = themeFile ? path.basename(themeFile, '.css') : 'app';
 
 const allScreens = fs.readdirSync(designs).filter(f => f.endsWith('.html') && f !== 'index.html' && !f.startsWith('_')).map(f => f.replace(/\.html$/, '')).sort();
 const screens = screenArg === 'all' ? allScreens : screenArg.split(',').map(s => s.trim()).filter(Boolean);
 const allMode = screens.length > 1;                   // several screens: quiet per-screen output and one summary table
-for (const s of screens) if (!allScreens.includes(s)) fail2('check-theme: no such screen: "' + s + '". Screens: ' + allScreens.join(', ') + ', or "all", or a comma list.');
+if (!appMode) for (const s of screens) if (!allScreens.includes(s)) fail2('check-theme: no such screen: "' + s + '". Screens: ' + allScreens.join(', ') + ', or "all", or a comma list.');
 if (outArg && !/[\\/]/.test(outArg)) fail2('check-theme: 3rd argument "' + outArg + '" is not a directory (no path separator). Did you mistype a screen name? Use --out-dir=<dir> or ./' + outArg);
 const outDir = path.resolve(flagVal('--out-dir') || outArg || path.join(designs, 'screenshots', 'themes', themeName));
-fs.mkdirSync(outDir, { recursive: true });
+if (!appMode) fs.mkdirSync(outDir, { recursive: true });
 
 // One browser per scrollbar mode (the "states" screen needs real scrollbars, the others hide them as before).
 const browsers = {};
@@ -388,7 +394,9 @@ const measureClip = page => page.evaluate((CONTROLS) => {
     if (cs.position === 'absolute') { for (let a = el.parentElement; a; a = a.parentElement) { const c = getComputedStyle(a); if (c.position !== 'static' || moves(c)) return a; } return null; }
     return el.parentElement;
   };
-  const invisible = el => { for (let n = el; n; n = n.parentElement) { const c = getComputedStyle(n); if (c.display === 'none' || c.visibility === 'hidden' || parseFloat(c.opacity) === 0) return true; } return false; };
+  // also: a box of 1px or less that clips (the usual visually-hidden / sr-only pattern) is not on screen
+  const invisible = el => { for (let n = el; n; n = n.parentElement) { const c = getComputedStyle(n); if (c.display === 'none' || c.visibility === 'hidden' || parseFloat(c.opacity) === 0) return true;
+    if (c.overflowX !== 'visible' || c.clip !== 'auto') { const r = n.getBoundingClientRect(); if (r.width <= 1 && r.height <= 1) return true; } } return false; };
   const fails = new Map(), info = new Map();
   // rect: {left, top, right, bottom}; startAtSelf: a text element's own overflow clips its own text
   const check = (el, rect, startAtSelf, label, isControl = false) => {
@@ -439,6 +447,193 @@ const measureClip = page => page.evaluate((CONTROLS) => {
   }
   return { fails: [...fails.keys()], info: [...info.keys()] };
 }, CLIP_CONTROLS);
+
+// ---- App matrix (--url) ------------------------------------------------------------------------------------------------------------
+// Runs the REAL app (built binary + fake forges, see scripts/check-themes-app.sh) under every theme, light and dark, on every screen
+// in app-screens.mjs. Checks per theme x mode x screen:
+//   contrast  real-pixel text contrast >= 4.5 (measurePixels)
+//   clip      text or a control cut off (measureClip). Themes that mention --app-inset or --pane-gap run twice, with both tokens forced
+//             to 0px and to 12px (check "clip0" / "clip12"); every other theme runs once ("clip").
+//   layout    box of every [data-prr] hook compared with the SAME screen under the reference theme (default raycast.css next to the
+//             themes, slot tokens copied like --compare); a move of more than 1px fails. Not run for the reference itself.
+//   hooks     an element in <body> without data-prr (theme independent: checked once per screen, under the first theme, light; reported as theme "(app)")
+//   setup     the screen could not be reached (hook renamed, flow changed)
+// The theme file is served in place of the app's main-frame theme request /themes/<id>.css (theme-card preview frames keep their own).
+// Foreign requests (web fonts, avatars) are aborted, so the fallback font renders the same everywhere. Time is fixed (2026-12-09T15:00Z).
+//   --url <url>           the app URL with ?t=<token> (first run exchanges it for the session cookie)
+//   --themes <dir|a.css,b.css>   default: web/public/themes next to the repo root. A comma list may mix files.
+//   --reference <theme.css>      layout reference (default: raycast.css in the themes dir, else the first theme)
+//   --app-screens all|a,b        default all (names in app-screens.mjs)
+//   --report-dir <dir>    writes failures.json, failures.md (one table per theme) and matrix.log there. Default: <tmp>/prr-themes-app
+// Exit 1 on any failure.
+const failKey = f => [f.theme, f.mode, f.screen, f.check, f.element].join('|');
+const hookGaps = page => page.evaluate(() => {
+  const out = [];
+  const label = el => el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/)[0] : '');
+  for (const el of document.querySelectorAll('body *')) {
+    const t = el.tagName.toLowerCase();
+    if (['script', 'style', 'noscript', 'br'].includes(t)) continue;
+    if (el.closest('svg') && t !== 'svg') continue;
+    if (el.hasAttribute('data-prr')) continue;
+    out.push(`${label(el)} in ${el.parentElement?.closest('[data-prr]')?.getAttribute('data-prr') ?? '(none)'} "${(el.textContent || '').trim().slice(0, 20)}"`);
+  }
+  return [...new Set(out)];
+});
+
+async function runApp() {
+  const t0 = Date.now();
+  const repoRoot = path.resolve(designs, '..', '..');
+  const { SCREENS, seed, FIXED_NOW } = await import(pathToFileURL(path.join(here, 'app-screens.mjs')).href);
+  const reportDir = path.resolve(flagVal('--report-dir') || path.join(os.tmpdir(), 'prr-themes-app'));
+  fs.mkdirSync(reportDir, { recursive: true });
+  const logFile = path.join(reportDir, 'matrix.log');
+  fs.writeFileSync(logFile, '');
+  const log = (...a) => { console.log(...a); fs.appendFileSync(logFile, util.format(...a) + '\n'); };
+
+  const themesArg = flagVal('--themes') || path.join(repoRoot, 'web', 'public', 'themes');
+  const themes = themesArg.split(',').flatMap(p => fs.statSync(p).isDirectory()
+    ? fs.readdirSync(p).filter(f => f.endsWith('.css')).sort().map(f => path.join(p, f)) : [p]).map(f => path.resolve(f));
+  const shippedRaycast = path.join(repoRoot, 'web', 'public', 'themes', 'raycast.css');
+  const refFile = path.resolve(flagVal('--reference') || themes.find(f => path.basename(f) === 'raycast.css') || (fs.existsSync(shippedRaycast) ? shippedRaycast : themes[0]));
+  const want = (flagVal('--app-screens') || 'all');
+  const screensToRun = want === 'all' ? SCREENS : want.split(',').map(n => {
+    const s = SCREENS.find(x => x.name === n.trim());
+    if (!s) fail2('check-theme: no such app screen: "' + n + '". Screens: ' + SCREENS.map(x => x.name).join(', '));
+    return s;
+  });
+
+  const browser = await getBrowser(false);
+  const boot = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const bp = await boot.newPage();
+  await bp.goto(flagVal('--url'));
+  const base = new URL(bp.url()).origin;
+  const state = await boot.storageState();
+  await seed(boot.request, base);
+  await boot.close();
+
+  const themeCss = new Map();
+  const cssOf = f => themeCss.get(f) ?? themeCss.set(f, fs.readFileSync(f, 'utf8')).get(f);
+  const open = async (file, scheme) => {
+    const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 }, colorScheme: scheme, storageState: state });
+    await ctx.route('**/*', route => {
+      const req = route.request(), u = new URL(req.url());
+      if (/^(data|blob|about):/.test(u.protocol)) return route.continue();
+      if (u.origin !== base) return route.abort();
+      if (/^\/themes\/[^/]+\.css$/.test(u.pathname) && req.frame().parentFrame() === null) return route.fulfill({ contentType: 'text/css', body: cssOf(file) });
+      return route.continue();
+    });
+    const page = await ctx.newPage();
+    await page.clock.setFixedTime(FIXED_NOW);
+    return { ctx, page };
+  };
+  const refs = {};                                         // scheme -> page under the reference theme
+  const refBoxes = new Map();                              // scheme|screen|slots -> boxes
+
+  const failures = [];
+  const seen = new Set();
+  const add = (theme, mode, screen, check, element, detail = '') => {
+    const f = { theme, mode, screen, check, element, detail };
+    if (!seen.has(failKey(f))) { seen.add(failKey(f)); failures.push(f); }
+  };
+  const hooksDone = new Set();
+  const setup = async (page, s, theme, mode) => {
+    try { await s.run(page); await page.waitForTimeout(350); return true; }
+    catch (e) {
+      if (/ERR_CONNECTION_REFUSED/.test(e.message)) { console.error('check-theme: the app is gone (connection refused). Aborting, the result would be meaningless.'); process.exit(2); }
+      add(theme, mode, s.name, 'setup', s.name, String(e.message).split('\n')[0].slice(0, 160));
+      await page.screenshot({ path: path.join(reportDir, `setup-${theme}-${mode}-${s.name}.png`) }).catch(() => {});   // what the page showed instead
+      return false;
+    }
+  };
+
+  const perTheme = [];
+  for (const file of themes) {
+    const theme = path.basename(file, '.css');
+    const tt = Date.now();
+    const css = cssOf(file);
+    const tokened = /--app-inset|--pane-gap/.test(css);
+    for (const mode of ['light', 'dark']) {
+      const { ctx, page } = await open(file, mode);
+      if (file !== refFile && !refs[mode]) refs[mode] = await open(refFile, mode);
+      for (const s of screensToRun) {
+        if (!(await setup(page, s, theme, mode))) continue;
+        // An overlay with a scrim darkens everything behind it: measure and compare only what the overlay owns (its hooks start with `<ns>.`).
+        const ns = s.overlay ? s.overlay + '.' : null;
+        const mine = k => !ns || k.startsWith(ns);
+        const rows = (await measurePixels(page, s.overlay ? [{ sel: `[data-prr="${s.overlay}.stage"]`, n: 0 }] : null)).filter(r => r.ratio < 4.5).sort((p, q) => p.ratio - q.ratio);
+        for (const r of rows) add(theme, mode, s.name, 'contrast', r.hook, `${r.ratio.toFixed(2)} fg(${r.fg}) bg(${r.bg}) "${r.text}"`);   // worst row of a hook first, the rest dedupe away
+        const passes = tokened ? [['clip0', ':root{--app-inset:0px !important;--pane-gap:0px !important}'], ['clip12', ':root{--app-inset:12px !important;--pane-gap:12px !important}']] : [['clip', null]];
+        for (const [check, forced] of passes) {
+          const tag = forced ? await page.addStyleTag({ content: forced }) : null;
+          if (tag) await page.waitForTimeout(150);
+          for (const c of (await measureClip(page)).fails) {   // "<hook>  clipped by <by>  <n>px  "<text>"": one failure per hook and clipper
+            const m = c.match(/^(.*?)  clipped by (.*?)  (\d+px)  (".*")$/s);
+            if (m && mine(m[1])) add(theme, mode, s.name, check, `${m[1]} clipped by ${m[2]}`, `${m[3]} ${m[4]}`);
+            else if (!m) add(theme, mode, s.name, check, c);
+          }
+          if (tag) await tag.evaluate(n => n.remove());
+        }
+        if (file !== refFile) {
+          // The reference reserves exactly the slots of the theme under test. A slot the theme leaves unset is reset to `initial` (unset)
+          // on the reference, or Raycast's own --app-inset and --pane-gap would move every box of a theme that has none.
+          const set = await slotTokens(page);
+          const slots = Object.fromEntries(LAYOUT_SLOT_TOKENS.map(k => [k, set[k] ?? 'initial']));
+          const key = `${mode}|${s.name}|${JSON.stringify(slots)}`;
+          if (!refBoxes.has(key)) {
+            let b = null;
+            if (await setup(refs[mode].page, s, '(reference)', mode)) {
+              if (Object.keys(slots).length) await refs[mode].page.addStyleTag({ content: ':root{' + Object.entries(slots).map(([k, v]) => `${k}:${v} !important`).join(';') + '}' });
+              await refs[mode].page.waitForTimeout(150);
+              b = await boxes(refs[mode].page);
+            }
+            refBoxes.set(key, b);
+          }
+          const b = refBoxes.get(key), a = await boxes(page);
+          if (b) for (const k of Object.keys(a)) {
+            const x = a[k], y = b[k]; if (!mine(k) || !y || !x.some((v, i) => Math.abs(v - y[i]) > 1)) continue;
+            const kind = Math.abs(x[0] - y[0]) <= 1 && Math.abs(x[1] - y[1]) <= 1 ? 'size-only' : 'moved';
+            add(theme, mode, s.name, 'layout', `${k.replace(/#\d+$/, '')} [${kind}]`, `${y.join(',')} -> ${x.join(',')}`);
+          }
+        }
+        if (mode === 'light' && !hooksDone.has(s.name)) {
+          hooksDone.add(s.name);
+          for (const g of await hookGaps(page)) add('(app)', 'any', s.name, 'hooks', g);
+        }
+      }
+      await ctx.close();
+    }
+    const n = failures.filter(f => f.theme === theme).length;
+    perTheme.push({ theme, seconds: (Date.now() - tt) / 1000, failures: n });
+    log(`${theme.padEnd(10)} ${((Date.now() - tt) / 1000).toFixed(1).padStart(6)} s  ${String(n).padStart(4)} failures`);
+  }
+  for (const r of Object.values(refs)) await r.ctx.close();
+
+  // Reports: JSON for tools, Markdown for the job summary (first 8 rows per theme x mode x screen x check, all in the JSON).
+  fs.writeFileSync(path.join(reportDir, 'failures.json'), JSON.stringify(failures, null, 2) + '\n');
+  const total = (Date.now() - t0) / 1000;
+  const checks = ['contrast', 'clip', 'clip0', 'clip12', 'layout', 'hooks', 'setup'];
+  const md = [`## Theme matrix (app): ${failures.length ? failures.length + ' failures' : 'pass'}`, '',
+    `${themes.length} themes x light/dark x ${screensToRun.length} screens, ${total.toFixed(0)} s (reference for layout: ${path.basename(refFile)})`, '',
+    ['theme', ...checks, 'total', 'seconds'].join(' | ').replace(/^/, '| ').replace(/$/, ' |'), '|' + ' --- |'.repeat(checks.length + 3)];
+  for (const t of [...perTheme.map(p => p.theme), '(app)']) {
+    const mine = failures.filter(f => f.theme === t);
+    if (t === '(app)' && !mine.length) continue;
+    md.push(`| ${t} | ${checks.map(c => mine.filter(f => f.check === c).length || '-').join(' | ')} | ${mine.length} | ${perTheme.find(p => p.theme === t)?.seconds.toFixed(0) ?? '-'} |`);
+  }
+  const groups = new Map();
+  for (const f of failures) { const k = `${f.theme} / ${f.mode} / ${f.screen} / ${f.check}`; (groups.get(k) ?? groups.set(k, []).get(k)).push(f); }
+  if (groups.size) md.push('', '### Failures (theme / mode / screen / check: element)', '');
+  for (const [k, list] of groups) {
+    md.push(`- **${k}** (${list.length})`);
+    for (const f of list.slice(0, 8)) md.push(`  - ${f.element}${f.detail ? '  ' + f.detail : ''}`);
+    if (list.length > 8) md.push(`  - ... ${list.length - 8} more in failures.json`);
+  }
+  fs.writeFileSync(path.join(reportDir, 'failures.md'), md.join('\n') + '\n');
+  log(`\nAPP MATRIX ${themes.length} themes x 2 modes x ${screensToRun.length} screens: ${failures.length} failures in ${total.toFixed(1)} s -> ${failures.length ? 'FAIL' : 'PASS'}  (${reportDir})`);
+  for (const b of Object.values(browsers)) await b.close();
+  process.exit(failures.length ? 1 : 0);
+}
+if (appMode) await runApp();
 
 const summary = [];
 let anyFail = false;

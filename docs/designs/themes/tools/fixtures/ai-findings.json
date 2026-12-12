@@ -1,0 +1,47 @@
+{
+  "summary": "The row change is small and mostly fine: one missing guard, one caller that drops the error, and no module docs.",
+  "concerns": ["Row markup and the repo label", "Inbox page wiring"],
+  "concern_files": [["web/src/pages/inbox/Row.tsx"], ["web/src/pages/inbox/InboxPage.tsx"]],
+  "intent": { "verdict": "matches", "note": "The diff does what the title says." },
+  "findings": [
+    {
+      "path": "web/src/pages/inbox/Row.tsx",
+      "side": "RIGHT",
+      "start_line": 72,
+      "end_line": 73,
+      "severity": "high",
+      "category": "correctness",
+      "title": "Missing guard on the repo label",
+      "body": "The repo label is rendered before the PR is known to have one.",
+      "evidence": "<span className=\"repo\">",
+      "confidence": 0.9,
+      "related": []
+    },
+    {
+      "path": "web/src/pages/inbox/Row.tsx",
+      "side": "RIGHT",
+      "start_line": 20,
+      "end_line": 21,
+      "severity": "medium",
+      "category": "error-handling",
+      "title": "Caller outside the diff ignores the new wrapper",
+      "body": "This code outside the diff still assumes the old title markup.",
+      "evidence": "pr.title",
+      "confidence": 0.7,
+      "related": [{ "start_line": 72, "end_line": 73 }]
+    },
+    {
+      "path": "web/src/pages/inbox/Row.tsx",
+      "side": "RIGHT",
+      "start_line": null,
+      "end_line": null,
+      "severity": "low",
+      "category": "docs",
+      "title": "Row component lacks documentation",
+      "body": "The file has no comment saying what a row shows.",
+      "evidence": "file start",
+      "confidence": 0.5,
+      "related": []
+    }
+  ]
+}

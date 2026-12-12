@@ -157,3 +157,33 @@ Section 3 items done except the real update run (WP10); section 8 table complete
 | 10 Data leaving | Holds (update check added by decision 196, WP9b) | Outbound: forge APIs (`api.github.com` or the configured GHE base, `api.bitbucket.org`), `git` to the user's own remotes (https/ssh only), the user's AI CLI (its own network), the browser loading GitHub avatars (CSP), and from WP9b `api.github.com/.../releases/latest` (decision 196). No telemetry. GitHub follows redirects with reqwest defaults, which drop `Authorization` on a changed origin; Bitbucket follows by hand and adds auth only to its own host. Paging links are followed only when `is_own_url`. The server holds no HTTP client (reqwest is a dev dependency), so it cannot fetch URLs from PR content. Observation, not a leak: Bitbucket avatar hosts are not in the CSP `img-src`, so those avatars do not load | `crates/github/tests/security.rs`, `crates/bitbucket/tests/security.rs` (cross-host redirect, httpmock); existing `own_url_*` unit tests |
 
 ## 9. Large-input measurements (filled by WP3)
+
+Fixtures are generated in `crates/testkit/src/large.rs` (no committed blobs). Times: laptop, debug build unless noted, fake forges on loopback. Print them with `cargo test ... -- --nocapture` (lines start with `LARGE`).
+
+| Case | Test | Measured | Result |
+|---|---|---|---|
+| Inbox 5,000 PRs, 200 repos | `crates/server/tests/large.rs::inbox_of_5000_prs_over_200_repos_syncs_and_lists_fast` | sync 1.1 s (release 0.64 s), 7 GraphQL requests (16 repo chunks of at most 256 chars page together, 50 PRs per page), cache read 54 ms, `/api/inbox` 0.85 s debug / 0.32 s release (5.8 MB body) | Holds. Budget in the test: under 1 s release, under 2 s debug (an unoptimised serializer is about 3x slower; the spec's 1 s is met in release) |
+| Inbox in the browser | `web/e2e/large.spec.ts` | first row and full count 2.1 s, DOM rows under 200, scroll to the end 68 ms | Holds (virtualized) |
+| GitHub PR 3,001 files | `large.rs::pr_with_3001_files_lists_the_first_3000_and_says_so`, e2e | files route 0.33 s (30 REST pages), UI "3,000 of 3,001 files shown", screen ready 1.4 s | Holds. Note: the file tree is not virtualized, 3,000 rows are in the DOM (no jank measured; candidate for a later change) |
+| File without patch (diff too large) | `large.rs::file_without_patch_*`, e2e | n/a | Holds: `truncated` set, other files keep their patch, notice shown |
+| 350 files (past the 300 compare cap) | `large.rs::pr_with_350_files_*` | n/a | Holds. The adapter reads files from REST `/pulls/N/files` pages, never from `.diff`, so there is no `.diff` fallback to test; the 300 cap only applies to compare and has its own notice (`PR1_CAPPED_SHA`) |
+| Bitbucket 555 and diffstat paging | existing: `crates/bitbucket/tests/contract.rs` (520 files over two pages at `pagelen=500`, `file_patch_returns_hunks_and_maps_555`), `crates/server/tests/bitbucket_review.rs` ("555 cached") | n/a | Holds, no new test needed |
+| One 20,000-line file (1.2 MB patch) | `large.rs::one_20000_line_file_*`, e2e | files route 70 ms, first lines 0.44 s, under 200 line elements, scroll to the end 40 ms | Holds |
+| 500 review threads | `large.rs::detail_with_500_review_threads`, e2e | detail route 62 ms, first thread in the UI 0.7 s, all 500 thread elements in the DOM (annotations are not lazy) | Holds |
+| Checkout, 100,000 files | `crates/server/src/checkout/tests.rs::sparse_checkout_of_a_100000_file_repo_*` | fixture (generate, commit, push) 6.5 s, sparse acquire 0.13 s, 251 files written (the one changed dir plus root files). 5,000 file variant: 0.06 s, 101 files | Holds. Runs with the normal tests (7 s), no env gate needed. Disk-too-small degrading to API-only has its own test (`not enough disk space`) |
+| AI context, 3,000 files (decision 113) | `crates/server/src/ai/context.rs::a_3000_file_pr_builds_the_whole_context` | 2.4 s (debug), 6,001 forge calls, every file written, RSS grew 6 MiB beside 24 MiB of fake file text | Holds, no limit added |
+| e2e `large.spec.ts` total | | 8 s (5 tests) | Under the 2 min limit |
+
+Found and fixed while writing these: the first draft of the 3,001 file fixture used `generated/` paths, which the noise rules hide (all 3,000 files became "hidden as noise"); fixture paths moved to `modules/`. Nothing in product code needed a fix.
+
+### Theme matrix time (WP6, decision 202)
+
+Command: `bash scripts/check-themes-app.sh` (built debug binary, fake GitHub with clusters, fake claude; one node process, one Chromium, no parallelism, like a CI runner step). Matrix: 11 themes x light/dark x 31 screens and overlays (connect, inbox x4, review x5, submit, merge, AI confirm x2, chat, palette x2, shortcuts, 9 settings tabs, bulk x2, jobs, metrics, audit), each with contrast, clipping (0 and 12 px for the two themes that set `--app-inset` or `--pane-gap`, arc and raycast), layout against Raycast and hook coverage. Forced hover/focus states are not in the matrix (the mockup tool still has `--states`).
+
+| Where | Time |
+|---|---|
+| Matrix only, this machine (16 cores, 5 busy with other agents) | 641 s (10.7 min); 42 s for most themes, 65 to 113 s for arc and raycast (clipping measured twice) and the first themes (aqua, chatgpt, browser warm-up) |
+| Plus asset check | under 1 s |
+| Estimate on a GitHub runner | 17 to 22 min matrix (2 to 4 vCPU, Chromium about 1.5 to 2 times slower than here) plus 6 to 9 min for web build, cargo build and Chromium install: about 25 to 30 min per run |
+
+Over the 3 minute line of decision 202, so the CI `themes` job runs the full matrix only on PRs (and pushes to main) that touch `web/**` or `docs/designs/themes/**`, and nightly at 03:00 UTC. Other PRs run the job's first step (a few seconds) and skip the rest. The deliberately broken fixture (`docs/designs/themes/tools/fixtures/broken.css`) is checked first by `check-themes-app.sh --self-test` and must fail the asset check, contrast, clipping and layout. The first run found 1,508 failures (theme, mode, screen, check, element rows); about half are the same app-level problems in all 11 themes (for example `settings.content` has `overflow: hidden` and cuts the Repos and Keyboard tabs), the rest are theme contrast. The list is in the WP6 hand-off.
