@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::cluster::{
-    BumpInfo, ClusterCandidate, ClusterKind, ExcludeReason, MIN_MEMBERS, StoredGroup,
+    BumpInfo, ClusterCandidate, ClusterKind, ClusterPattern, ExcludeReason, MIN_MEMBERS,
+    StoredGroup,
 };
 use crate::db::{Db, DbResult, ts_col, ts_col_opt, ts_text};
 use crate::equivalence::Equivalence;
@@ -371,6 +372,8 @@ pub struct ClusterDetail {
     pub sample_done: bool,
     #[ts(optional)]
     pub bump: Option<BumpInfo>,
+    /// What the members share: files, title template, diff shape.
+    pub pattern: ClusterPattern,
     #[ts(type = "number", optional)]
     pub summary_run_id: Option<i64>,
     pub safety: Vec<SafetyCheck>,

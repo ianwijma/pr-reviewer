@@ -191,7 +191,14 @@ describe("pattern box", () => {
     expect(one("bulk.detail.summary.body.empty").textContent).toContain("only starts when you press the button");
     expect(q("bulk.detail.summary.header.badge")).toHaveLength(0);
     expect(one("bulk.detail.summary")).not.toHaveAttribute("data-author");
-    expect(q("bulk.detail.summary.signature.item").map((e) => e.textContent)).toEqual(["bot bump: lodash@4.17.21", "3 PRs in 1 repo"]);
+    expect(q("bulk.detail.summary.signature.item").map((e) => e.textContent)).toEqual([
+      "bot bump: lodash@4.17.21",
+      "3 PRs in 1 repo",
+      "files: *lock, package.json",
+      "title: bump lodash from * to *",
+      "diff shape: ±3 lines",
+    ]);
+    expect(q("bulk.detail.summary.signature.item").map((e) => e.getAttribute("data-kind"))).toEqual(["key", "size", "files", "title", "diff"]);
     // never started by opening the screen
     expect(q("ai-confirm.dialog")).toHaveLength(0);
   });

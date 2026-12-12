@@ -78,8 +78,8 @@ export function PatternBox({ detail }: { detail: ClusterDetail }) {
           </div>
         )}
         <div className="sig" data-prr="bulk.detail.summary.signature">
-          {signatureChips(detail).map((t) => (
-            <span key={t} className="chip outline" data-ui="chip" data-tone="outline" data-prr="bulk.detail.summary.signature.item">{t}</span>
+          {signatureChips(detail).map((c) => (
+            <span key={c.kind} className="chip outline" data-ui="chip" data-tone="outline" data-kind={c.kind} data-prr="bulk.detail.summary.signature.item">{c.text}</span>
           ))}
         </div>
       </div>

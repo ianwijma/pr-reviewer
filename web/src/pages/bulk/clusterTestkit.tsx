@@ -63,6 +63,7 @@ export const detail = (over: Partial<ClusterDetail> = {}): ClusterDetail => ({
   samplePool: 2,
   sampleForced: 0,
   sampleDone: false,
+  pattern: { files: ["*lock", "package.json"], title: "bump lodash from * to *", diffShape: "±3 lines" },
   safety: [
     { id: "representative", ok: true, detail: "2 of 2 files viewed" },
     { id: "equivalence", ok: true },

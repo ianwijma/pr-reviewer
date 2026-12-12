@@ -268,6 +268,105 @@ pub fn bump_info(titles: &[&str]) -> Option<BumpInfo> {
     })
 }
 
+/// The pattern the members of a cluster share (spec A10): the files they touch, the title
+/// template and the size of the diff. Deterministic, no AI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ClusterPattern {
+    /// Common file names or globs (`package.json`, `*lock`, `*.rs`); empty when the paths are not known.
+    pub files: Vec<String>,
+    /// The most common [`title_template`] of the members.
+    pub title: String,
+    /// Changed lines per PR as `±3 lines` or `±3–5 lines`; empty without members.
+    pub diff_shape: String,
+}
+
+const MAX_PATTERN_FILES: usize = 4;
+
+/// The file name of a path; every lock file (`yarn.lock`, `package-lock.json`, ...) is `*lock`.
+fn base_name(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if name.to_lowercase().contains("lock") {
+        "*lock"
+    } else {
+        name
+    }
+}
+
+/// Files pattern: the file names every member touches (lock files folded into `*lock`), else
+/// the extensions every member touches as `*.ext`.
+fn files_pattern(inputs: &[&ClusterInput]) -> Vec<String> {
+    let sets: Vec<BTreeSet<&str>> = inputs
+        .iter()
+        .filter_map(|i| i.paths.as_ref())
+        .map(|p| p.iter().map(|x| base_name(x)).collect())
+        .collect();
+    let Some((first, rest)) = sets.split_first() else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = Vec::new();
+    fn push(out: &mut Vec<String>, s: String) {
+        if !out.contains(&s) {
+            out.push(s);
+        }
+    }
+    for name in first
+        .iter()
+        .filter(|n| rest.iter().all(|s| s.contains(**n)))
+    {
+        push(&mut out, (*name).to_owned());
+    }
+    if out.is_empty() {
+        let ext = |n: &&str| {
+            n.rsplit_once('.')
+                .map(|(_, e)| e.to_owned())
+                .filter(|e| !e.is_empty())
+        };
+        let exts: Vec<BTreeSet<String>> = sets
+            .iter()
+            .map(|s| s.iter().filter_map(ext).collect())
+            .collect();
+        if let Some((f, r)) = exts.split_first() {
+            for e in f.iter().filter(|e| r.iter().all(|s| s.contains(*e))) {
+                push(&mut out, format!("*.{e}"));
+            }
+        }
+    }
+    out.truncate(MAX_PATTERN_FILES);
+    out
+}
+
+/// The shared pattern of a cluster's members.
+pub fn cluster_pattern(inputs: &[&ClusterInput]) -> ClusterPattern {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for i in inputs {
+        *counts.entry(title_template(&i.title)).or_default() += 1;
+    }
+    // Most common template; ties go to the first alphabetically (BTreeMap order).
+    let title = counts
+        .into_iter()
+        .fold(
+            (String::new(), 0),
+            |best, (t, n)| if n > best.1 { (t, n) } else { best },
+        )
+        .0;
+    let sizes: Vec<u64> = inputs
+        .iter()
+        .map(|i| u64::from(i.additions) + u64::from(i.deletions))
+        .collect();
+    let diff_shape = match (sizes.iter().min(), sizes.iter().max()) {
+        (Some(lo), Some(hi)) if lo == hi => format!("±{lo} lines"),
+        (Some(lo), Some(hi)) => format!("±{lo}–{hi} lines"),
+        _ => String::new(),
+    };
+    ClusterPattern {
+        files: files_pattern(inputs),
+        title,
+        diff_shape,
+    }
+}
+
 /// First URL in a PR body that contains `releases` or `changelog` (case-insensitive).
 pub fn changelog_link(body: &str) -> Option<String> {
     let mut rest = body;
@@ -937,6 +1036,52 @@ mod tests {
             is_bot: true,
             ..pr(key, repo, title, "dependabot[bot]")
         }
+    }
+
+    // ---- pattern ----
+
+    fn with_paths(mut p: ClusterInput, paths: &[&str], add: u32, del: u32) -> ClusterInput {
+        p.paths = Some(paths.iter().map(|s| (*s).to_owned()).collect());
+        p.additions = add;
+        p.deletions = del;
+        p
+    }
+
+    #[test]
+    fn pattern_files_title_and_diff_shape() {
+        let a = with_paths(
+            bot("a#1", "a", "Bump lodash from 4.17.20 to 4.17.21"),
+            &["package.json", "yarn.lock"],
+            2,
+            1,
+        );
+        let b = with_paths(
+            bot("b#2", "b", "Bump lodash from 4.17.19 to 4.17.21"),
+            &["web/package.json", "web/package-lock.json"],
+            2,
+            1,
+        );
+        let p = cluster_pattern(&[&a, &b]);
+        assert_eq!(p.files, vec!["*lock".to_owned(), "package.json".to_owned()]);
+        assert_eq!(p.title, "bump lodash from * to *");
+        assert_eq!(p.diff_shape, "±3 lines");
+    }
+
+    #[test]
+    fn pattern_falls_back_to_extensions_and_a_range() {
+        let a = with_paths(pr("a#1", "a", "Fix x", "u"), &["src/a.rs"], 1, 1);
+        let b = with_paths(
+            pr("b#2", "b", "Fix x", "u"),
+            &["lib/b.rs", "README.md"],
+            3,
+            2,
+        );
+        let p = cluster_pattern(&[&a, &b]);
+        assert_eq!(p.files, vec!["*.rs".to_owned()]);
+        assert_eq!(p.diff_shape, "±2–5 lines");
+        // no known paths: no files, the rest still works
+        let c = pr("c#3", "c", "Fix x", "u");
+        assert!(cluster_pattern(&[&c]).files.is_empty());
     }
 
     // ---- bump ----

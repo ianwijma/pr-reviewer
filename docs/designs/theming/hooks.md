@@ -242,7 +242,7 @@ Built from `bulk.html`; the hooks of that mockup are unchanged. Added by the app
 | `bulk.detail.summary.body` -> `.text` `.differences` (`.item` `.item.ref`) `.empty` `.working` `.error` | the AI answer and its states | |
 | `bulk.detail.summary.meta` | "AI · engine · model · age" line | |
 | `bulk.detail.summary.stale` | stale marker: the representative moved after the run | `[data-tone="warn"]` chip |
-| `bulk.detail.summary.signature` -> `.item` | deterministic signature chips (outline) | |
+| `bulk.detail.summary.signature` -> `.item` | deterministic signature chips (outline): the cluster key and size, then the shared pattern (`files: ...`, `title: <template>`, `diff shape: ±N lines`; a chip is left out when its part is unknown) | `data-kind` = `key size files title diff` |
 | `bulk.detail.sampling.stepper.minus` `.plus` | now real buttons | `:disabled` |
 | `bulk.detail.sampling.suggested.action` `bulk.detail.sampling.picked.repick` | Use suggested, Re-pick | |
 | `bulk.detail.members.header.check` | Check equivalence button | |

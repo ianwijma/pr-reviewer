@@ -138,12 +138,26 @@ export function samplingHint(d: ClusterDetail): string {
   return `Open some of the other ${others} before acting`;
 }
 
-/** Signature chips: the key of the signature and the size of the group. Deterministic, no AI. */
-export function signatureChips(d: ClusterDetail): string[] {
+export interface SignatureChip {
+  text: string;
+  /** Which part of the pattern: the group itself, or the files / title / diff shape the members share. */
+  kind: "key" | "size" | "files" | "title" | "diff";
+}
+
+/** Signature chips: the key and size of the group, then the shared pattern. Deterministic, no AI. */
+export function signatureChips(d: ClusterDetail): SignatureChip[] {
   const s = d.summary;
   const key = s.signature.includes(":") ? s.signature.slice(s.signature.indexOf(":") + 1) : s.signature;
   const repos = new Set(d.members.map((m) => m.repo)).size;
-  return [`${KIND_LABEL[s.kind]}: ${key}`, `${d.members.length} PRs in ${repos} ${repos === 1 ? "repo" : "repos"}`];
+  const chips: SignatureChip[] = [
+    { kind: "key", text: `${KIND_LABEL[s.kind]}: ${key}` },
+    { kind: "size", text: `${d.members.length} PRs in ${repos} ${repos === 1 ? "repo" : "repos"}` },
+  ];
+  const p = d.pattern;
+  if (p.files.length > 0) chips.push({ kind: "files", text: `files: ${p.files.join(", ")}` });
+  if (p.title) chips.push({ kind: "title", text: `title: ${p.title}` });
+  if (p.diffShape) chips.push({ kind: "diff", text: `diff shape: ${p.diffShape}` });
+  return chips;
 }
 
 /** `from → to` of a bump header. */

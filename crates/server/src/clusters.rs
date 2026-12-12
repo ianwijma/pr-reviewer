@@ -16,8 +16,9 @@ use prr_core::bulk::ClusterRow;
 use prr_core::cluster::fresh_equivalence;
 use prr_core::cluster::{
     ClusterFacts, ClusterInput, ClusterKind, Excluded, MemberFacts, SampleCandidate, bump_info,
-    changelog_link, choose_representative, compute_clusters, eligibility, forced_by_sensitive,
-    pick_sample, sample_done, sample_pool, sensitive_hold, suggested_sample_size,
+    changelog_link, choose_representative, cluster_pattern, compute_clusters, eligibility,
+    forced_by_sensitive, pick_sample, sample_done, sample_pool, sensitive_hold,
+    suggested_sample_size,
 };
 use prr_core::db::{Db, DbError};
 use prr_core::equivalence::{
@@ -732,7 +733,23 @@ async fn detail_view(
         None
     };
 
+    let inputs: Vec<ClusterInput> = ev
+        .members
+        .iter()
+        .filter_map(|m| live.prs.get(&m.key))
+        .map(|p| ClusterInput {
+            paths: live
+                .paths
+                .get(&p.pr_key)
+                .cloned()
+                .or_else(|| p.paths.clone()),
+            ..input_of(p)
+        })
+        .collect();
+    let refs: Vec<&ClusterInput> = inputs.iter().collect();
+
     Ok(ClusterDetail {
+        pattern: cluster_pattern(&refs),
         summary: summary_of(live, ev),
         representative: ev.rep.clone(),
         representative_progress: ev.rep_progress,
