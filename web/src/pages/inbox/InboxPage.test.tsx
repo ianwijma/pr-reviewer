@@ -805,4 +805,71 @@ describe("inbox bulk (M7)", () => {
     press("c");
     await waitFor(() => expect(router.state.location.pathname).toBe("/bulk/5"));
   });
+
+  it("Shift+G opens the focused row's first cluster; with none it shows a hint", async () => {
+    const { router } = renderInbox({
+      prs: byOthers([makePr(1, { title: "Two clusters", clusters: [lodash, same], updatedAt: new Date(Date.now() - HOUR).toISOString() }), makePr(2, { title: "No cluster", updatedAt: new Date(Date.now() - 5 * HOUR).toISOString() })]),
+    });
+    await screen.findByText("Two clusters");
+    press("j");
+    await waitFor(() => expect(focusedTitle()).toBe("No cluster"));
+    fireEvent.keyDown(document.body, { key: "G", code: "KeyG", shiftKey: true });
+    expect(await screen.findByText("This PR is not in a cluster")).toBeInTheDocument();
+    press("k");
+    await waitFor(() => expect(focusedTitle()).toBe("Two clusters"));
+    fireEvent.keyDown(document.body, { key: "G", code: "KeyG", shiftKey: true });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/bulk/5"));
+  });
+
+  describe("cluster group headers", () => {
+    const six = () => Array.from({ length: 6 }, (_, i) => makePr(i + 1, { title: `Member ${i + 1}`, clusters: [lodash] }));
+    const header = (cluster: string) => document.querySelector<HTMLElement>(`[data-prr="inbox.list.cluster"][data-cluster="${cluster}"]`)!;
+    const group = async (prs = six()) => {
+      const r = renderInbox({ prs: byOthers(prs) });
+      await screen.findByText("Member 1");
+      fireEvent.click(screen.getByRole("button", { name: /Cluster ▾/ }));
+      await waitFor(() => expect(header("5")).not.toBeNull());
+      return r;
+    };
+
+    it("shows Review as group, the c key and open, and the first four rows with a see-all line", async () => {
+      const { router } = await group();
+      const h = header("5");
+      expect(h.querySelector('[data-prr="inbox.list.cluster.action"]')).toHaveTextContent("Review as group… ⇧G");
+      expect(h.querySelector('[data-prr="inbox.list.cluster.key"]')).toHaveTextContent("c");
+      expect(rowEls()).toHaveLength(4);
+      const more = document.querySelector('[data-prr="inbox.list.cluster-more"]')!;
+      expect(more).toHaveTextContent("+ 2 more in this cluster");
+      expect(more).toHaveTextContent("see all 6");
+      fireEvent.click(more.querySelector('[data-prr="inbox.list.cluster-more.action"]')!);
+      await waitFor(() => expect(router.state.location.pathname).toBe("/bulk/5"));
+    });
+
+    it("Review as group and open both go to /bulk/<id>", async () => {
+      const { router } = await group();
+      fireEvent.click(header("5").querySelector('[data-prr="inbox.list.cluster.action"]')!);
+      await waitFor(() => expect(router.state.location.pathname).toBe("/bulk/5"));
+    });
+
+    it("open goes to /bulk/<id>", async () => {
+      const { router } = await group();
+      fireEvent.click(header("5").querySelector('[data-prr="inbox.list.cluster.state"]')!);
+      await waitFor(() => expect(router.state.location.pathname).toBe("/bulk/5"));
+    });
+
+    it("no see-all line when the group fits", async () => {
+      await group(six().slice(0, 4));
+      expect(document.querySelector('[data-prr="inbox.list.cluster-more"]')).toBeNull();
+    });
+
+    it("the chevron collapses and expands the group", async () => {
+      await group();
+      fireEvent.click(header("5").querySelector('[data-prr="inbox.list.cluster.toggle"]')!);
+      await waitFor(() => expect(rowEls()).toHaveLength(0));
+      expect(header("5")).toHaveTextContent("6 PRs · collapsed");
+      expect(document.querySelector('[data-prr="inbox.list.cluster-more"]')).toBeNull();
+      fireEvent.click(header("5").querySelector('[data-prr="inbox.list.cluster.toggle"]')!);
+      await waitFor(() => expect(rowEls()).toHaveLength(4));
+    });
+  });
 });

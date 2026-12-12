@@ -100,6 +100,7 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   // Bulk (M7, spec A1 and A4): `x` ticks the current row, `c` opens the row's first cluster.
   { id: "inbox.select", keys: "x", label: "Select PR", scope: "inbox", group: INBOX_GROUP },
   { id: "inbox.cluster", keys: "c", label: "Open the PR's cluster", scope: "inbox", group: INBOX_GROUP },
+  { id: "inbox.cluster-review", keys: "Shift+G", label: "Review the PR's cluster as a group", scope: "inbox", group: INBOX_GROUP },
 
   // Later keys: listed as "later", never bound.
   ...(

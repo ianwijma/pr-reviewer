@@ -72,7 +72,13 @@ const tagTarget = (pr: PrSummary): TagTarget => ({
 });
 
 /** One line of the list: a cluster heading (group-by Cluster) or a PR row. `list` indexes the PR rows only. */
-type Entry = { type: "header"; group: ClusterGroup } | { type: "row"; pr: PrSummary; list: number; group: number | null | undefined };
+type Entry =
+  | { type: "header"; group: ClusterGroup; collapsed: boolean }
+  | { type: "row"; pr: PrSummary; list: number; group: number | null | undefined }
+  | { type: "more"; group: ClusterGroup; hidden: number };
+
+/** Rows a cluster group shows before the "+ N more in this cluster" line (docs/designs/inbox.html). */
+const GROUP_LIMIT = 4;
 
 const BULK_FORGE: ReadonlyArray<{ id: BulkForgeAction; label: string }> = [
   { id: "approve", label: "Approve…" },
@@ -154,16 +160,29 @@ export function InboxPage() {
 
   // Group by Cluster (A4): a PR is listed under each of its clusters, so `list` (what j/k walk) can hold a PR twice.
   const [groupCluster, setGroupCluster] = useState(false);
+  // Collapsed groups (chevron) are page state; "none" is the Not in a cluster group.
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<number | "none">>(() => new Set());
+  const toggleGroup = (id: number | null) =>
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      const key = id ?? "none";
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const entries = useMemo<Entry[]>(() => {
     if (!groupCluster) return rows.map((pr, i) => ({ type: "row", pr, list: i, group: undefined }));
     const out: Entry[] = [];
     let n = 0;
     for (const group of groupByCluster(rows)) {
-      out.push({ type: "header", group });
-      for (const pr of group.prs) out.push({ type: "row", pr, list: n++, group: group.id });
+      const collapsed = collapsedGroups.has(group.id ?? "none");
+      out.push({ type: "header", group, collapsed });
+      if (collapsed) continue;
+      const shown = group.id === null ? group.prs : group.prs.slice(0, GROUP_LIMIT);
+      for (const pr of shown) out.push({ type: "row", pr, list: n++, group: group.id });
+      if (shown.length < group.prs.length) out.push({ type: "more", group, hidden: group.prs.length - shown.length });
     }
     return out;
-  }, [rows, groupCluster]);
+  }, [rows, groupCluster, collapsedGroups]);
   const list = useMemo(() => entries.flatMap((e) => (e.type === "row" ? [e.pr] : [])), [entries]);
   const entryOfList = useMemo(() => entries.flatMap((e, i) => (e.type === "row" ? [i] : [])), [entries]);
 
@@ -305,6 +324,14 @@ export function InboxPage() {
       if (focused) tickRow(focused.prKey, false);
     },
     "inbox.cluster": () => {
+      if (!focused) return;
+      if (focusedCluster === undefined) {
+        setHint("This PR is not in a cluster");
+        return;
+      }
+      void navigate({ to: `/bulk/${focusedCluster}` } as never);
+    },
+    "inbox.cluster-review": () => {
       if (!focused) return;
       if (focusedCluster === undefined) {
         setHint("This PR is not in a cluster");
@@ -510,13 +537,61 @@ export function InboxPage() {
                       const style = { position: "absolute", top: 0, left: 0, right: 0, height: ROW_H, transform: `translateY(${v.start}px)` } as const;
                       if (entry.type === "header") {
                         const g = entry.group;
+                        const open = () => void navigate({ to: `/bulk/${g.id}` } as never);
                         return (
-                          <div key={`h:${g.id ?? "none"}`} className="gh-row" style={style} data-cluster={g.id ?? "none"} data-prr="inbox.list.cluster">
+                          <div
+                            key={`h:${g.id ?? "none"}`}
+                            className="gh-row"
+                            style={style}
+                            data-cluster={g.id ?? "none"}
+                            data-expanded={entry.collapsed ? undefined : ""}
+                            data-prr="inbox.list.cluster"
+                          >
+                            <button
+                              type="button"
+                              className="cursor-pointer"
+                              aria-expanded={!entry.collapsed}
+                              aria-label={`${entry.collapsed ? "Expand" : "Collapse"} ${g.title}`}
+                              onClick={() => toggleGroup(g.id)}
+                              data-prr="inbox.list.cluster.toggle"
+                            >
+                              {entry.collapsed ? "▸" : "▾"}
+                            </button>
                             <span className="chip acc" data-ui="chip" data-tone="accent" data-prr="inbox.list.cluster.badge">Cluster</span>
                             <span data-prr="inbox.list.cluster.title">{g.title}</span>
-                            <span className="mini" data-text="secondary" data-prr="inbox.list.cluster.meta">{g.prs.length} {g.prs.length === 1 ? "PR" : "PRs"}</span>
+                            <span className="mini" data-text="secondary" data-prr="inbox.list.cluster.meta">
+                              {g.prs.length} {g.prs.length === 1 ? "PR" : "PRs"}{entry.collapsed ? " · collapsed" : ""}
+                            </span>
                             <span className="spacer flex-1" data-prr="inbox.list.cluster.spacer" />
-                            {g.id !== null && <span className="kbd" data-ui="keycap" data-prr="inbox.list.cluster.key">c</span>}
+                            {g.id !== null && (
+                              <>
+                                <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={open} data-prr="inbox.list.cluster.action">
+                                  Review as group… <span className="kbd" data-ui="keycap" data-prr="inbox.list.cluster.action.key">⇧G</span>
+                                </button>
+                                <span className="kbd" data-ui="keycap" data-prr="inbox.list.cluster.key">c</span>
+                                <button type="button" className="mini cursor-pointer" data-text="secondary" onClick={open} data-prr="inbox.list.cluster.state">open</button>
+                              </>
+                            )}
+                          </div>
+                        );
+                      }
+                      if (entry.type === "more") {
+                        const g = entry.group;
+                        return (
+                          <div
+                            key={`m:${g.id ?? "none"}`}
+                            className="gh-row"
+                            style={{ ...style, fontWeight: 500 }}
+                            data-cluster={g.id ?? "none"}
+                            data-prr="inbox.list.cluster-more"
+                          >
+                            <span style={{ width: 18 }} data-prr="inbox.list.cluster-more.indent" />
+                            <span data-prr="inbox.list.cluster-more.label">+ {entry.hidden} more in this cluster</span>
+                            <span className="spacer flex-1" data-prr="inbox.list.cluster-more.spacer" />
+                            <span className="kbd" data-ui="keycap" data-prr="inbox.list.cluster-more.key">c</span>
+                            <button type="button" className="mini cursor-pointer" onClick={() => void navigate({ to: `/bulk/${g.id}` } as never)} data-prr="inbox.list.cluster-more.action">
+                              see all {g.prs.length}
+                            </button>
                           </div>
                         );
                       }

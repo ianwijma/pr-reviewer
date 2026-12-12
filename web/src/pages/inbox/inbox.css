@@ -4,7 +4,15 @@
    inbox screen (.cb, .row, .list, .content also exist on connect, settings and the palette).
    Left out on purpose: .prev, .find, .sumbox, .reasons, .actions, .airun (the preview pane, decision 74:
    the list takes the space the preview would use). Imported unlayered so it beats Tailwind's preflight. */
-:root { --cols: 18px 22px minmax(0, 1fr) 88px 70px 50px 16px 196px 38px 38px; }
+/* Column widths as in the mockup (the AI column is 142px there; it gave the title room). */
+:root { --cols: 18px 22px minmax(0, 1fr) 88px 70px 50px 16px 142px 28px 38px; }
+/* The AI cell: the "not reviewed" text gives way, the flag chip stays whole. */
+[data-screen="inbox"] .row > div[data-prr="inbox.list.row.ai"] { display: flex; align-items: center; gap: 6px; overflow: hidden; }
+[data-screen="inbox"] .row > div[data-prr="inbox.list.row.ai"] .chip { flex: none; }
+[data-screen="inbox"] .row .noai { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-left: 0; }
+/* Header "select all" box: the theme's checkbox surface can match the header, so the edge uses a text token. */
+[data-screen="inbox"] .colh .cb:not(.on) { border-color: var(--text-3); }
+[data-screen="inbox"] .gh-row button:not(.btn) { color: inherit; font: inherit; }
 [data-screen="inbox"] .side { width: 208px; margin-left: calc(var(--app-inset, 6px) - var(--app-inset, 0px)); padding: 10px 5px; }
 [data-screen="inbox"] .side a { gap: 6px; padding: 5px 6px; }
 [data-screen="inbox"] .nextup .kbd { flex: none; }
