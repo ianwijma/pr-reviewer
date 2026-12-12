@@ -16,7 +16,8 @@ export const FAKE_TOKEN = "ghp_FAKEclassic000000000000000000000000";
 export const FAKE_BB_EMAIL = "tester@example.invalid";
 export const FAKE_BB_TOKEN = "ATATT-FAKEvalid00000000000000000000000";
 
-const AVATAR_HOST = "avatars.githubusercontent.com";
+/** The image hosts the CSP allows (GitHub avatars; Atlassian avatars for Bitbucket, decision 209). */
+const AVATAR_HOSTS = ["avatars.githubusercontent.com", "avatar-management--avatars.us-west-2.prod.public.atl-paas.net"];
 
 export interface Watch {
   consoleErrors: string[];
@@ -31,7 +32,7 @@ export async function watch(context: BrowserContext, url: string = appUrl()): Pr
     const u = new URL(route.request().url());
     if (u.protocol === "data:" || u.protocol === "blob:" || u.protocol === "about:") return route.continue();
     if (u.host === local) return route.continue();
-    if (u.hostname === AVATAR_HOST) return route.abort();
+    if (AVATAR_HOSTS.includes(u.hostname)) return route.abort();
     w.foreignRequests.push(route.request().url());
     return route.abort();
   });

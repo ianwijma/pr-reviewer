@@ -258,6 +258,7 @@ describe("keys", () => {
       risk: { repos: {} },
       riskDefaults: baseSettings.riskDefaults,
       checkout: baseSettings.checkout,
+      update: baseSettings.update,
     });
     press("T", { shiftKey: true, code: "KeyT" });
     await waitFor(() => expect(document.documentElement.hasAttribute("data-theme")).toBe(false));

@@ -845,6 +845,7 @@ impl AiCtx {
                 kind,
                 message,
                 url: None,
+                forge: None,
             });
         }
     }
@@ -865,6 +866,7 @@ impl AiCtx {
                 kind,
                 message,
                 url: None,
+                forge: None,
             }),
             None => self.emit(ServerEvent::BannerCleared),
         }

@@ -1,6 +1,7 @@
 import type { Check, } from "../../generated/Check";
 import type { FileDiff } from "../../generated/FileDiff";
 import type { PrDetail } from "../../generated/PrDetail";
+import { StaleMarker, type Freshness } from "../../shell/StaleMarker";
 import { checkSummary, checksHeadline, duration, requiredText, sortChecks, testEvidence } from "./model";
 import { ActionLink } from "./parts";
 
@@ -40,10 +41,12 @@ export interface ChecksTabProps {
   detail: PrDetail;
   /** Changed files of the PR (all of them, not the visible subset). */
   files: FileDiff[];
+  /** Checks refresh with the PR detail; the stale marker shows in the panel header. */
+  fresh?: Freshness;
   onOpenFile: (path: string) => void;
 }
 
-export function ChecksTab({ detail, files, onOpenFile }: ChecksTabProps) {
+export function ChecksTab({ detail, files, fresh, onOpenFile }: ChecksTabProps) {
   const checks = sortChecks(detail.checks);
   const sum = checkSummary(detail.checks);
   const head = checksHeadline(sum);
@@ -56,6 +59,7 @@ export function ChecksTab({ detail, files, onOpenFile }: ChecksTabProps) {
           <h2 data-prr="review.checks.header.title">Checks</h2>
           <span className={`chip ${head.tone}`} data-ui="chip" data-tone={head.tone} data-prr="review.checks.header.state">{head.text}</span>
           <span className="spacer flex-1" data-prr="review.checks.header.spacer" />
+          {fresh && <StaleMarker fresh={fresh} prr="review.checks.header.stale" />}
           <span data-text="secondary" style={{ fontSize: 12 }} data-prr="review.checks.header.hint">
             Failing first · commit <span className="mono" data-prr="review.checks.header.hint.sha">{detail.headSha.slice(0, 7)}</span>
           </span>

@@ -44,6 +44,11 @@ pub struct GitFx {
 
 /// Origin with `main` and one PR head (touching `src/lib.rs`), and a user clone of it.
 pub fn fixture(owner: &str, repo: &str, number: u32) -> GitFx {
+    fixture_with_lib(owner, repo, number, "pr lib\n")
+}
+
+/// Like [`fixture`], with the content `src/lib.rs` has at the PR head.
+pub fn fixture_with_lib(owner: &str, repo: &str, number: u32, lib: &str) -> GitFx {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().to_path_buf();
     let work = root.join("work");
@@ -63,7 +68,7 @@ pub fn fixture(owner: &str, repo: &str, number: u32) -> GitFx {
     git(&root, &["clone", "-q", o, "user"]);
 
     git(&work, &["checkout", "-q", "-b", "pr", "main"]);
-    write(&work, "src/lib.rs", "pr lib\n");
+    write(&work, "src/lib.rs", lib);
     git(&work, &["add", "-A"]);
     git(&work, &["commit", "-q", "-m", "pr"]);
     let head = git(&work, &["rev-parse", "HEAD"]);

@@ -166,6 +166,7 @@ fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
         risk: None,
         paths: None,
         first_time_author: None,
+        external_contributor: false,
         lockfile_lines: None,
         reviewed_head: None,
         reviewed_read_for: None,
@@ -336,6 +337,10 @@ impl Hx {
             std::fs::create_dir_all(dir.path().join("real")).unwrap();
             std::os::unix::fs::symlink(dir.path().join("real"), dir.path().join("link")).unwrap();
             let m = prr_server::checkout::WorktreeManager::new(dir.path().join("link/worktrees"))
+                .with_git(prr_server::checkout::Git {
+                    allow_local_remotes: true,
+                    ..Default::default()
+                })
                 .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
                 .with_sparse_threshold(0);
             wt = Some(m.clone());

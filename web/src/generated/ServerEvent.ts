@@ -2,9 +2,14 @@
 import type { AiJobSummary } from "./AiJobSummary";
 import type { BannerKind } from "./BannerKind";
 import type { BulkRunState } from "./BulkRunState";
+import type { Forge } from "./Forge";
 import type { RateBudget } from "./RateBudget";
 
 /**
  * Server-sent events on `GET /api/events`; `type` is the SSE discriminator.
  */
-export type ServerEvent = { "type": "syncStarted" } | { "type": "syncDone" } | { "type": "syncError", message: string, } | { "type": "inboxChanged" } | { "type": "budget", budget: RateBudget, } | { "type": "banner", kind: BannerKind, message: string, url?: string, } | { "type": "bannerCleared" } | { "type": "prChanged", key: string, } | { "type": "aiJob", job: AiJobSummary, } | { "type": "aiJobLog", id: number, line: string, } | { "type": "aiFindings", prKey: string, } | { "type": "aiChatDelta", sessionId: number, delta: string, tool?: string, } | { "type": "aiEngines" } | { "type": "clusterCheck", clusterId: number, done: number, total: number, } | { "type": "bulkProgress", runId: number, prKey?: string, done: number, total: number, state: BulkRunState, };
+export type ServerEvent = { "type": "syncStarted" } | { "type": "syncDone" } | { "type": "syncError", message: string, } | { "type": "inboxChanged" } | { "type": "budget", budget: RateBudget, } | { "type": "banner", kind: BannerKind, message: string, url?: string, 
+/**
+ * The forge the banner is about; absent for AI banners.
+ */
+forge?: Forge, } | { "type": "bannerCleared" } | { "type": "prChanged", key: string, } | { "type": "aiJob", job: AiJobSummary, } | { "type": "aiJobLog", id: number, line: string, } | { "type": "aiFindings", prKey: string, } | { "type": "aiChatDelta", sessionId: number, delta: string, tool?: string, } | { "type": "aiEngines" } | { "type": "clusterCheck", clusterId: number, done: number, total: number, } | { "type": "bulkProgress", runId: number, prKey?: string, done: number, total: number, state: BulkRunState, };

@@ -102,6 +102,7 @@
   --ok:    light-dark(#126236, #6fd49a);  --ok-bg:   light-dark(#e8f5ee, #1c3527);
   --warn:  light-dark(#8a5300, #f0c070);  --warn-bg: light-dark(#fbf2df, #3a2f18);
   --bad:   light-dark(#b42318, #ff9d94);  --bad-bg:  light-dark(#fdeceb, #432223);
+  --on-bad-fill:  light-dark(#ffffff, #2a0a08);   /* glyph on a --bad fill (the dark --bad is light, so white fails) */
   /* AI: one muted violet (apps-sdk "discovery" purple) */
   --ai:    light-dark(#6b3ab4, #c4b5ec);  --ai-bg:   light-dark(#f3eefc, #2e2a3a);
 
@@ -184,6 +185,8 @@
 [data-ui="nav-item"][data-current] { color: var(--text); background: var(--sel-bg); box-shadow: none; }
 [data-ui="nav-item"]:hover:not([data-current]) { background: light-dark(rgb(0 0 0 / .05), rgb(255 255 255 / .06)); }
 [data-prr="app.sidebar.heading"] { color: var(--text-3); }
+/* the submit dialog's disabled verdict (own PR): the app dims it with opacity; muted text only, so keep it at full opacity */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 [data-prr="app.sidebar.item.count"] { color: var(--text-2); }
 
 /* ===================================================================

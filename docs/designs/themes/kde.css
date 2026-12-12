@@ -117,7 +117,7 @@
   --on-accent-bg: light-dark(#10506f, #fcfcfc);
   --sel-bg:       light-dark(#cde9f8, #183f54);
   --sel-ring:     #3daee9;
-  --focus:        #3daee9;
+  --focus:        light-dark(#1c75a8, #3daee9);
   --mark-fg:      light-dark(#1b1e20, #141618);
 
   /* row states: tinted fill + accent outline */
@@ -129,6 +129,7 @@
   --ok:    light-dark(#176839, #3fc97d);  --ok-bg:   light-dark(#d9f2e3, #15301f);
   --warn:  light-dark(#964500, #ff9340);  --warn-bg: light-dark(#fdebd3, #3a2410);
   --bad:   light-dark(#b03745, #f58c97);  --bad-bg:  light-dark(#fbe3e6, #3d1c22);
+  --on-bad-fill:  light-dark(#ffffff, #1b1e20);   /* glyph on a --bad fill (the dark --bad is light, so white fails) */
   --ai:    light-dark(#7a3d94, #d2a6e6);  --ai-bg:   light-dark(#f0e3f6, #2d2038);   /* Breeze "visited" purple family */
 
   /* forge badges */
@@ -384,7 +385,7 @@
 [data-prr="review.header.meta-row"] { color: var(--text-2); }
 [data-prr="review.tabs"] { background: var(--surface); }
 [data-prr="review.files"], [data-prr="bulk.clusters"] { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: var(--r-md); box-shadow: var(--bar-shadow); }
-[data-prr="review.files.group.step"] { border-radius: 50%; background: var(--accent-bg); color: var(--on-accent-bg); }
+[data-prr="review.files.group.step"], [data-prr="review.overview.summary.concern.step"] { border-radius: 50%; background: var(--accent-bg); color: var(--on-accent-bg); }
 [data-prr="review.files.group.note.text"] { color: var(--text-2); }
 [data-prr="review.files.file"] { color: var(--text); border-radius: var(--r-row); }
 [data-prr="review.files.file"]:hover:not([data-current]) { background: var(--row-hover); box-shadow: inset 0 0 0 1px var(--hl-soft); }
@@ -509,6 +510,8 @@
    =================================================================== */
 [data-prr="settings.content"] { background: transparent; }
 [data-prr$="option.hint"] { color: var(--text-3); }
+/* the submit dialog's disabled verdict (own PR): the app dims it with opacity; muted text only, so keep it at full opacity */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 [data-prr$="option.value"] { color: var(--text-2); }
 [data-prr="settings.ai.engine.item"] { background: var(--surface); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--frame); }
 [data-prr="settings.ai.engine.item"]:hover:not([data-selected]) { box-shadow: inset 0 0 0 1px var(--kde-blue); }

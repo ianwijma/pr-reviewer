@@ -246,6 +246,11 @@ pub struct PrSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub first_time_author: Option<bool>,
+    /// The author comes from outside the repo: GitHub `authorAssociation` in FIRST_TIME_CONTRIBUTOR,
+    /// FIRST_TIMER, CONTRIBUTOR or NONE, or a cross-repository PR; Bitbucket source repo differs from
+    /// the destination repo (decision 203). Always sent; the UI shows the "external contributor" chip.
+    #[serde(default)]
+    pub external_contributor: bool,
     /// Added plus removed lines in lockfiles, stored like `paths` (decision 147). The inbox
     /// leaves them out of the risk size. `None` = not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -416,6 +421,10 @@ pub enum BannerKind {
     TokenInvalid,
     RateLimited,
     Offline,
+    /// The forge answered with a server error (5xx): it is down, prr's network is fine.
+    ForgeDown,
+    /// A sync failed for another reason (an unexpected answer, a local error); the message says why.
+    SyncFailed,
     SsoRequired,
     /// An AI engine is not installed or not logged in (M5).
     AiEngineMissing,
@@ -443,6 +452,10 @@ pub enum ServerEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         url: Option<String>,
+        /// The forge the banner is about; absent for AI banners.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        forge: Option<Forge>,
     },
     BannerCleared,
     /// A write changed this PR on the forge; the UI refetches it.
@@ -582,6 +595,10 @@ pub struct Settings {
     #[serde(default)]
     #[ts(as = "crate::settings::CheckoutSettings")]
     pub checkout: Option<crate::settings::CheckoutSettings>,
+    /// Update check (decision 196). A PUT without it leaves the switch alone; `skippedVersion` is read-only.
+    #[serde(default)]
+    #[ts(as = "crate::settings::UpdateSettings")]
+    pub update: Option<crate::settings::UpdateSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -745,6 +762,7 @@ mod tests {
             risk: None,
             paths: None,
             first_time_author: None,
+            external_contributor: false,
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,
@@ -816,6 +834,7 @@ mod tests {
             kind: BannerKind::SsoRequired,
             message: "sso".into(),
             url: None,
+            forge: None,
         };
         assert_eq!(
             serde_json::to_value(e).unwrap(),

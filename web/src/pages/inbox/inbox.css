@@ -5,7 +5,7 @@
    Left out on purpose: .prev, .find, .sumbox, .reasons, .actions, .airun (the preview pane, decision 74:
    the list takes the space the preview would use). Imported unlayered so it beats Tailwind's preflight. */
 /* Column widths as in the mockup, except the AI column (142px there): 196px keeps "not reviewed by AI yet" and the flag chip whole at 1440px. */
-:root { --cols: 18px 22px minmax(0, 1fr) 88px 70px 50px 16px 196px 28px 38px; }
+:root { --cols: 18px 22px minmax(0, 1fr) 128px 70px 50px 16px 196px 28px 38px; }
 /* The AI cell: the "not reviewed" text gives way, the flag chip stays whole. */
 [data-screen="inbox"] .row > div[data-prr="inbox.list.row.ai"] { display: flex; align-items: center; gap: 6px; overflow: hidden; }
 [data-screen="inbox"] .row > div[data-prr="inbox.list.row.ai"] .chip { flex: none; }
@@ -46,6 +46,12 @@
 [data-screen="inbox"] .row .title b { font-weight: 500; }
 [data-screen="inbox"] .row .who { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 [data-screen="inbox"] .row .who .avatar { margin-right: 5px; vertical-align: middle; margin-top: -2px; }
+/* Author chips (decisions 203, 207, 208): icon-only chips after the name. The Author column is wide enough for a name like
+   "dependabot" plus two icons; a longer name gives way with an ellipsis, the icons stay whole. */
+[data-screen="inbox"] .row .who { display: flex; align-items: center; }
+[data-screen="inbox"] .row .who .avatar { flex: none; }
+[data-screen="inbox"] .row .who .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+[data-screen="inbox"] .row .who .chip.icon { flex: none; margin-left: 4px; }
 [data-screen="inbox"] .row .sz { overflow: hidden; text-overflow: ellipsis; }
 [data-screen="inbox"] .cb { width: 14px; height: 14px; border: 1.5px solid transparent; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; }
 [data-screen="inbox"] .age { text-align: right; font-size: 12px; white-space: nowrap; }

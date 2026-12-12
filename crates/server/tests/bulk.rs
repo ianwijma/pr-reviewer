@@ -126,6 +126,7 @@ fn pr_on(forge: Forge, n: u32, title: &str) -> PrSummary {
         risk: None,
         paths: Some(vec!["package.json".into()]),
         first_time_author: None,
+        external_contributor: false,
         lockfile_lines: None,
         reviewed_head: None,
         reviewed_read_for: None,

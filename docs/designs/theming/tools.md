@@ -2,9 +2,27 @@
 
 Back to [THEMING.md](../THEMING.md).
 
-Contents: [Setup](#setup) | [check-theme](#check-theme) | [Reading the output](#reading-the-output) | [check-hooks](#check-hooks) | [build-manifest](#build-manifest) | [Recipes](#recipes) | [Theme folders and the picker](#theme-folders-and-the-picker)
+Contents: [App tools](#app-tools-prr-theme-check-and-the-matrix) | [Setup](#setup) | [check-theme](#check-theme) | [Reading the output](#reading-the-output) | [check-hooks](#check-hooks) | [build-manifest](#build-manifest) | [Recipes](#recipes) | [Theme folders and the picker](#theme-folders-and-the-picker)
 
-Paths are relative to `docs/designs/` (D). **No shell redirects anywhere**: every tool has `--out <file>` and writes the file itself.
+Paths are relative to `docs/designs/` (D), unless they start with `scripts/` (repo root). **No shell redirects anywhere**: every tool has `--out <file>` and writes the file itself.
+
+## App tools: prr theme check and the matrix
+
+Two kinds of tool. The **mockup tools** below (`check-theme`, `check-hooks`, `build-manifest`) render `docs/designs/*.html`. The **app tools** check the real app and the binary.
+
+| Tool | Checks | Needs |
+|---|---|---|
+| `prr theme check <file>...` | Static: required tokens, contrast of token pairs (light and dark), layout properties, remote CSS, layout tokens are lengths, hook names the app does not render. `FAIL` = hard rule (exit 1), `WARN` = advice. Full table: [THEMING.md](../THEMING.md#prr-theme-check) | the `prr` binary only |
+| `bash scripts/check-themes-app.sh` | The matrix: every theme x light/dark x 33 screens and overlays against the running app (fake GitHub with look-alike PRs, fake claude): contrast on real pixels, clipping, layout vs Raycast (`--reference`), hook coverage, and the asset check | `target/debug/{prr,fake-github,fake-claude}`, a built web UI, `npm ci --prefix docs/designs/themes/tools`, Chromium |
+| `node docs/designs/themes/tools/check-theme-assets.mjs <file>...` | Asset rule (decision 205): no `@font-face`, `@import`, external `url()`, large or text-carrying inline SVG | node |
+| `bash scripts/check-hooks-app.sh` | Every element of the running app has a valid hook; then `check-hooks-doc.mjs` | same as the matrix |
+| `node scripts/check-hooks-doc.mjs [--list]` | [hooks.md](hooks.md) names every hook area of the app and no area the app and the mockups both lack. `--list` prints the app's areas | node |
+
+`check-themes-app.sh` flags: `--themes a.css,b.css` (files or folders; default `web/public/themes`), `--screens a,b` (default `all`), `--shots DIR` (a PNG of every screen: `<theme>-<screen>-<mode>.png`), `--report-dir DIR` (default `target/themes-app`: `failures.json`, `failures.md`, `matrix.log`, `assets.txt`), `--reference file.css` (layout reference, default Raycast), `--self-test` (the broken fixture `themes/tools/fixtures/broken.css` must fail the asset check, contrast, clipping and layout). Screen names are in `themes/tools/app-screens.mjs`. A full run takes about 11 minutes on one process; use `--themes` and `--screens` while you work.
+
+Reading the report: `failures.md` has one row per theme with the failure count per check (`contrast`, `clip` with `clip0` and `clip12`, `layout`, `hooks`, `setup`), then a list `theme / mode / screen / check` with the elements and details (first 8 per group; all of them in `failures.json`). The asset check writes `assets.txt`. The table also goes to the job summary in CI.
+
+**CI** (`.github/workflows/ci.yml`): job `themes` runs `--self-test`, then the full matrix. It runs on a pull request or a push to `main` that touches `web/**` or `docs/designs/themes/**`, and nightly. Job `hooks` runs `check-hooks-app.sh`. Job `binary` runs `prr theme check` on the shipped themes. The report folder is uploaded as the artifact `theme-matrix`.
 
 ## Setup
 
@@ -178,7 +196,7 @@ done; wait; grep -h "^   [0-9]\|layout.*: [1-9]" <scratch>/mine/run-*.txt
 | Folder | Source | Notes |
 |---|---|---|
 | `themes/` | built-in | files starting with `_` are not themes (`_starter.css`); `active.css`, `base.css`, `prr.css` are not themes |
-| `themes/user/` (product: the user's themes folder) | `user` | a user theme with the same id as a built-in one replaces it |
+| `themes/user/` (mockup only) | `user` | a user theme with the same id as a built-in one replaces it. **In the app** the user's folder is `~/.config/prr/themes/` and the **file name is the theme name** (no `@name`); a user theme never replaces a built-in one, it is listed next to it |
 | `themes/archive/` | none | never scanned. Frozen reference only. Never edit |
 
 - **id** = file name without `.css`.

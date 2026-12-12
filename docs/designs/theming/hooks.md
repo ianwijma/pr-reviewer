@@ -2,7 +2,7 @@
 
 Back to [THEMING.md](../THEMING.md).
 
-Contents: [Scheme](#scheme-and-hook-map-command) | [data-ui kinds](#data-ui-kinds) | [Tag selectors](#tag-selectors-base-still-uses) | [State attributes](#state-and-variant-attributes-never-classes) | [data-author](#data-author-who-wrote-it) | [data-surface](#data-surface) | [Selection model](#selection-model) | [Hook map](#hook-map-prefixes) | [Slots and pseudo-elements](#slots-and-allowed-pseudo-elements)
+Contents: [Scheme](#scheme-and-hook-map-command) | [data-ui kinds](#data-ui-kinds) | [Tag selectors](#tag-selectors-base-still-uses) | [State attributes](#state-and-variant-attributes-never-classes) | [data-author](#data-author-who-wrote-it) | [data-surface](#data-surface) | [Selection model](#selection-model) | [Hook map](#hook-map-prefixes) | [Slots and pseudo-elements](#slots-and-allowed-pseudo-elements) | [App-only hook areas](#hook-areas-added-by-the-app-m2-m10)
 
 ## Scheme and hook map command
 
@@ -105,6 +105,8 @@ A theme should target the kinds above instead; base keeps these for older themes
 
 Which chip tone means what: `high/med/low` = risk, `ai` = AI content, `accent` = a count or selection hint, `outline` = neutral label ("Yours", "Built-in"), `filter` = a toggle-like filter, `info` = the "In use" chip, `warn` = an expiry or caution.
 
+**`data-disabled="false"` is not disabled.** Some components (the command palette) set the attribute to `"false"` when the item is enabled. Base matches `[data-disabled]:where(:not([data-disabled="false"]))`; write your own disabled rules the same way (or `:not([data-disabled="false"])`), otherwise every palette item looks disabled. Disabled controls use the tokens `--disabled-bg` / `--disabled-fg`, never `opacity`.
+
 **Disabled and variants.** `data-disabled` rules may need extra specificity to beat your own variant rules (a `[data-variant="ai"]` background wins over base's disabled look). Pattern: `[data-ui="button"][data-variant][data-disabled]`.
 
 ## data-author: who wrote it
@@ -128,7 +130,7 @@ A second, shared kind next to `data-ui`. Base paints nothing from it; it lets on
 
 | Value | Meaning | Hooks |
 |---|---|---|
-| `panel` | floating or side framed region | `bulk.clusters`, `bulk.confirm`, `chat.drawer`, `chat.viewer`, `inbox.preview`, `review.drafts`, `review.files`, `review.findings`, `review.viewer` |
+| `panel` | floating or side framed region | `bulk.clusters`, `bulk.confirm`, `chat.drawer`, `inbox.preview`, `review.drafts`, `review.files`, `review.findings`, `review.viewer` |
 | `well` | search or input well | `app.topbar.search`, `chat.drawer.composer.input`, `palette.input`, `shortcuts.header.search`, `states.disabled.search.*` |
 
 `palette.input` is a **well**, not a dialog-header.
@@ -153,7 +155,7 @@ A second, shared kind next to `data-ui`. Base paints nothing from it; it lets on
 | review | Files | `review.files` -> `.group` (`.step` `.title` `.count` `.note`) `.file` (`.status` `.name` `.viewed` `.ai-dot` `.added` `.comments`) `.filter` `.notice` |
 | review | Viewer | `review.viewer` -> `.toolbar` `.file-header` `.diff` (`.line` + `.old-number` `.new-number` `.sign` `.code`) `.ai-comment` (`inline-comment`) `.thread` (`inline-comment`) `.posted` (`inline-comment`) |
 | review | Findings, drafts | `review.findings` -> `.header` `.engine-row` `.filters` `.list` `.item` (`tile`) `.notice` `.rejected` `.footer`; `review.drafts` -> `.title` `.list` `.item` (`draft`) `.discard` `.submit` |
-| chat | | `chat.header` `chat.viewer` `chat.file-header` `chat.diff` `chat.drawer` -> `.header` `.context` `.engine-note` `.messages` `.message` (`.author` `.activity` `.text` with `.code` and `.code-block`) `.composer` (`.suggestions` `.input` `.footer`) |
+| chat | | `chat.header` `chat.file-header` `chat.diff` `chat.drawer` -> `.header` `.context` `.engine-note` `.messages` `.message` (`.author` `.activity` `.text` with `.code` and `.code-block`) `.composer` (`.suggestions` `.input` `.footer`) |
 | bulk | | `bulk.clusters` -> `.header` `.item` (`.bar` `.bar.segment` `.title` `.meta` `.status` `.kind`); `bulk.detail` -> `.header` `.steps` `.step` `.summary` `.representative` `.sampling` `.members` (`.table` `.row` `.cell`); `bulk.confirm` -> `.rule` `.targets` `.held` `.comment` `.actions` |
 | dialogs | | `palette.*` `palette-theme.*` `shortcuts.*` `confirm.*` `ai-confirm.*`, each with `.scrim` `.stage` `.dialog` `.header` `.body` `.footer` |
 | settings | | `settings.content`; `settings.accounts.*` `settings.ai.*` `settings.repos.*` `settings.appearance.*` -> cards (`.header` `.body`), `.option` (`.text` `.hint` `.toggle` `.meter` `.value`), `.themes.item` (`.preview` `.name` `.source` `.mode` `.use`; a `theme-card`, not a `tile`) |
@@ -169,7 +171,7 @@ A second, shared kind next to `data-ui`. Base paints nothing from it; it lets on
 | palette (M1 app) | | `palette.scrim` `.stage` `.dialog` `.title` `.input` (`.query` `.shortcut` `.close-key`) `.context` (`.badge`) `.list` `.group-title` `.item` (`.icon` `.label` `.match` `.ref` `.forge` `.badge` `.keys`) `.empty` `.footer` (`.item` `.close`, each with `.key` `.label`) |
 | shortcuts (M1 app) | | `shortcuts.scrim` `.stage` `.dialog` `.header` (`.title` `.scope` `.context` `.search` `.spacer` `.close-key`) `.groups` -> `.group` (`.title` `.rows` `.row` + `.label` `.keys` `.later`) `.empty` `.footer` (`.search` `.close`) |
 | settings (M1 app) | | `settings.content` (with `data-tab`); `settings.accounts` -> `.connected.account` (`.forge` `.name` `.host` `.token` `.scopes` `.status`) `.add` `.storage`; `settings.repos` -> `.watched` (`.header` `.body` `.item` + `.forge` `.name` `.open` `.remove` `.empty`) `.picker` (`.filter` `.list` `.group` `.item` `.actions`); `settings.appearance` -> `.themes.item` (`.preview.frame` `.mode.option` `.use` `.source`) `.folder` `.guide`; `settings.keyboard.<group>` -> `.row` (`.label` `.keys` `.later`); `settings.<slug>` empty "later" box for ai, review, disclosure, data, repos.checkout, repos.rules (`.header.title` `.body.text`) |
-| app shell (M1 app) | | `app.topbar.status.github-rate` (`.dot` `.label` `.popover` -> `.title` `.remaining` `.reset` `.note`), `.sync`, `.theme-toggle` (`.label` `.key`), `app.topbar.nav.item.key`, `app.hintbar.item`, `app.error` (`.title`), `app.header`; empty pages `bulk.content`, `jobs.content`, `metrics.content`, `audit.content` -> `.empty` (`.header.title` `.body.text`); dev `preview.card.*` |
+| app shell (M1 app) | | `app.topbar.status.github-rate` (`.dot` `.label` `.popover` -> `.title` `.remaining` `.reset` `.note`), `.sync`, `.theme-toggle` (`.label` `.key`), `app.topbar.nav.item.key`, `app.hintbar.item`, `app.error` (`.title`), `app.header`; dev `preview.card.*` |
 | banners (M1 app) | | `app.banners` -> `.item` (`.title` `.text` `.body` `.actions` `.actions.main`), `data-ui="banner"`, `data-tone` per kind (token-invalid, rate-limited, offline, sso-required) |
 | review (M2 app) | Header, tabs | `review.header` also has `.updated` (button), `.risk`, `.mode`, `.draft`, `.state`, `.forge`, `.ref`, `.author`, `.mergeable`, `.reviewers` (`.item` `.avatar` `.name` `.state` `.none`); `review.tabs.tab` -> `.label` `.count` `.key`; `review.body` and `review.grid` wrap the active tab. Top bar on review: `app.topbar.status.queue` `.prev` `.next` (disabled, later) |
 | review (M2 app) | Files, viewer | `review.files` -> `.mode` (`.switch` `.option`, Folder / Concern, the selected one has `data-selected`) `.folder` `.group` `.file` (+ `.viewed` `.status` `.name` `.added` `.removed` `.comments` `.note`) `.filter` (`.input` `.key`) `.notice` (`.key` `.text` `.action`) `.empty`; `review.viewer` -> `.toolbar` (`.layout` `.range` `.whitespace` `.noise` `.continuous`, each option or chip with `.key`) `.range-notice` `.paging-notice` `.notice` (`.title` `.hint` `.action`) `.file-header` (`.dismissed`) `.outdated` (`.thread`) `.diff` (`.view` wrapper, `.layer` scroll layers and `.file` per-file `diffs-container`, both built by `@pierre/diffs` and tagged in `DiffView`) |
@@ -188,6 +190,7 @@ A second, shared kind next to `data-ui`. Base paints nothing from it; it lets on
 | Path rules (M6 app, WP9) | Settings > Repos | `settings.repos.rules` (decision 142; one card per watched repo, `data-forge`): `.header.title` "Path rules for <repo>"; `.body` -> `.sensitive` (`.label` `.globs` (`.item` chip with `title` = raw glob, `.item.remove` button; `.add` chip button; `.input` shown while adding) `.reset` button "Reset to defaults"). `word:auth` shows as "auth (word)" |
 | Verify note (M6 app, WP9) | PR screen findings rail, diff | `.verify-note` (decision 143): under the header of the rail card (`review.findings.item.verify-note`) and first in the inline body (`review.viewer.ai-comment.verify-note`); secondary text, 2-line clamp, full text in `title`; absent without a note |
 | AI engines (M5 app, WP11) | Banners | `app.banners.item` with `data-kind="aiEngineMissing"` (`data-tone="warn"`; actions `.settings` link, `.main` Re-check) and `data-kind="aiLimit"` (`data-tone="warn"`; action `.main` links to AI jobs); title and body as for the other banners |
+| Update notice (M10 app, WP9b) | Banners, Settings > Data | `app.banners.update` (`data-ui="banner"` `data-tone="info"` `data-kind="update"`, next to `app.banners.item`) -> `.text` (`.title` `.body` `.notes` link) `.actions` -> `.install` (primary) `.skip` `.later` for a new version; `.restart` (primary) `.later` after the install; no buttons while it says "Restarting prr". Settings > Data: `settings.data.updates` (`.header.title`, `.item` -> `.text` `.hint` `.toggle` (a `role="switch"`), `.version` -> `.number` `.command`, `.error`) |
 | AI confirm (M5 app, WP12) | `ai-confirm` dialog (inbox bulk bar, `Shift+I` on the PR screen, Run again in the jobs drawer) | Hooks as `ai-confirm.html`, plus: `ai-confirm.title` (sr-only dialog title); `.engine.row` (engine control + model select) `.engine.model` (native select, `data-ui="select"`) with `.model.option`; `.prs.list.item.secrets` (`data-ui="notice"` `data-tone="warn"`, one per PR with hits; no value, only paths) with `.title` `.text` `.files`; `.reviewed` -> `.label` `.list` `.item` (`.tick` native `data-ui="checkbox"`, `.ref` `.title` `.spacer` `.action`) for PRs already reviewed at their head ("Run again" tick); `.error` (`data-tone="bad"`) with `.title` `.message`; `.footer.problem` (engine cannot run, replaces `.footer.note`). After start the body is `.result` -> `.label` `.facts` `.queued` `.skipped` (each `.label` `.value`) `.list.item` (`.ref` `.spacer` `.reason`) and the footer has `.jobs` (Open AI jobs) and `.close` (with `.key`) instead of `.cancel` / `.start` |
 | AI jobs (M5 app, WP12) | `ai-jobs` panel and drawer | Hooks as `ai-jobs.html`, plus: `ai-jobs.header.pause` (label flips to Resume queue); a fourth `ai-jobs.summary.item` (Uses today: "N runs today", no cap); `ai-jobs.table-wrap` (scroll wrapper of the table); `ai-jobs.table.error` (`data-tone="bad"`; `.title` `.message` `.action`) `ai-jobs.table.empty`; `ai-jobs.table.row` carries `data-current` and `data-job`; `ai-jobs.table.retry` on failed / cancelled rows; drawer: `ai-jobs.drawer.header.close-key` is a button, `ai-jobs.drawer.counts` -> `.masked` `.dropped` (chips), `ai-jobs.drawer.context.empty`, `ai-jobs.drawer.stream.empty` (-> `.text`, "Logs are not kept after a run." after a restart, decision 125), `ai-jobs.drawer.footer` -> `.cancel` (with `.key`) `.retry` `.run-again` |
 | Inbox bulk bar (M5 app, WP12) | `inbox.bulkbar` | `inbox.bulkbar.action.ai-review` is live (selection or whole list); `inbox.list.row.checkbox` is a clickable `data-ui="checkbox"` (`data-checked` when ticked) with `.glyph` |
@@ -261,3 +264,40 @@ Built from `bulk.html`; the hooks of that mockup are unchanged. Added by the app
 `app.topbar.search` also shows on `/bulk` (placeholder "Filter clusters…", `/` focuses it; filters `bulk.clusters.item` by title, kind, signature and forge). `bulk.detail.members.table.cell` of the Note column has class `note-cell` and wraps. `bulk-confirm.stage` and `bulk-run.stage` carry class `bstage` (90px from the top, as in the mockups). The pacing line `bulk.confirm.pacing` says the shared comment is entered in the confirm step.
 
 `bulk.confirm.held` and `bulk.confirm.targets.item` now list the real held and eligible members. The shared-comment box of the mockup (`bulk.confirm.comment`) is not on the screen: the comment is typed in the bulk confirm dialog (`bulk-confirm`).
+
+## Hook areas added by the app (M2-M10)
+
+The app has more hooks than the mockups. This table lists every area a mockup does not cover (first two segments, then the parts). **`node scripts/check-hooks-doc.mjs` fails (CI `hooks` job) when this file and the app differ**: an app area that this file never writes in backticks, or a documented area the app does not render. After you add a hook in `web/src`, add its area here. `check-hooks --map` and `scripts/check-hooks-app.sh` check the other half: every element carries a hook.
+
+| Area | Where | Parts |
+| --- | --- | --- |
+| `bulk-confirm.header` | bulk confirm dialog, header | `.title` `.count` `.gh-count` `.bb-count` `.forge-gh` `.forge-bb` `.spacer` |
+| `bulk-confirm.targets` | eligible members | `.label` `.empty` `.list`; `.table` -> `.head` (`.row` `.cell`) `.body` `.row` `.cell` `.forge` `.risk` `.risk-none` `.ci` |
+| `bulk-confirm.excluded` | members left out | `.label` `.none` `.list` `.item` (`.forge` `.ref` `.reason` `.spacer`) |
+| `bulk-confirm.posts` | what will be posted | `.label` `.none` `.list` `.item` (`.forge` `.text`) |
+| `bulk-confirm.comment` | shared comment box | `.label` `.input` (`.text` `.disclosure`) |
+| `bulk-confirm.typed` | typed confirmation | `.label` (`.code`) `.input` |
+| `bulk-run.header` | bulk run dialog, header | `.title` `.done` `.failed` `.unknown` `.spacer` |
+| `bulk-run.results` | result table | `.table` -> `.head` `.body` `.row` `.cell` `.forge` `.result` (`.check` `.chip` `.detail`) |
+| `bulk-run.held` `bulk-run.failed` `bulk-run.interrupted` | held list, failed block, interrupted notice | `.held.item`; `.failed` -> `.title` `.text` `.retry` (`.key`) `.spacer`; `.interrupted` -> `.title` `.text` |
+| `bulk-run.footer` | footer actions | `.audit` (`.key`) `.close` (`.key`) `.note` `.spacer` |
+| `confirm-progress.header` | submit progress dialog | `.title` `.forge` `.state` `.spacer` |
+| `confirm-progress.summary` | progress summary | `.count` `.note` `.bar` (`.fill`) |
+| `confirm-progress.error` | load error | `.title` `.message` `.reload` |
+| `confirm-progress.footer` | footer | `.close` (`.key`) `.retry` (`.key`) `.link` `.note` `.spacer` |
+| `merge.header` `merge.footer` | merge dialog | `.header` -> `.title` `.forge`; `.footer` -> `.cancel` `.merge` (`.key`) `.spacer` |
+| `merge.error` `merge.result` | merge dialog states | `.error` -> `.title` `.message` `.retry` `.reload`; `.result` -> `.title` `.warning` |
+| `connect.topbar` | first-run top bar | `.badge` |
+| `inbox.truncated` | notice when the list was cut | `.title` `.text` `.body` |
+| `review.composer` | inline comment composer | `.title.text` `.input.field` `.gutter` `.suggest` `.disclosure` `.error` `.action` (`.cancel` `.draft` `.post`) |
+| `review.file` | viewer file actions (not the tree `review.files`) | `.action.comment` (`.key`) `.action.fullfile` `.fullfile-error` |
+| `review.freshness` | header freshness marker | `.stale` (the stale marker) |
+| `review.stale` | stale-drafts block | `.title` `.text` `.body` `.list` `.item` (`.location` `.text`) `.move` `.discard` (`.ask` `.yes` `.no`) `.actions` `.result` `.error` |
+| `metrics.toolbar` | metrics filters | `.title` `.period` (`.option`) `.range` `.repo` (`.select` `.option`) `.spacer` `.stale` `.key` `.export` and one `.<filter>` (`.label` `.select` `.option`) per filter |
+| `metrics.tile` | KPI tile | `.label` `.value` `.delta` |
+| `metrics.trend` | trend chart | `.chart` `.legend` `.tooltip` (`.day` `.p50` `.p75`) |
+| `metrics.depth` | review depth chart | `.chart` `.tooltip` (`.title` `.ref` `.time` `.comments` `.depth`) |
+| `metrics.precision` | AI precision | `.engine` `.cat` `.rows` `.bar` (`.fill`) `.value` (`.n`) `.gap` `.alarm` `.none` |
+| `metrics.reverts` | reverted merges | `.summary` (`.text` `.value` `.pending`) `.list` (`.item` -> `.title` `.kind` `.when` `.other` `.spacer`) `.window` (`.item`, `.window-title`, `.more`) |
+| `metrics.state` | empty and error state | `.empty` (`.title` `.hint`) `.error` (`.title` `.message` `.action`) |
+| `metrics.loading` | loading skeleton | `.card` (`.header.title` `.body.row`) `.tile` (`.label` `.value` `.delta`) |

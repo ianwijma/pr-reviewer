@@ -945,6 +945,59 @@ mod tests {
         fs::read_to_string(report.ctx_dir.join(rel)).unwrap()
     }
 
+    /// Resident set size of this process in KiB (Linux), 0 elsewhere.
+    fn rss_kib() -> u64 {
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find_map(|l| l.strip_prefix("VmRSS:"))
+                    .and_then(|v| v.split_whitespace().next()?.parse().ok())
+            })
+            .unwrap_or(0)
+    }
+
+    /// WP3, decision 113: no limit on what the AI gets. A 3,000 file PR builds the whole context, in time,
+    /// without memory growing with the number of files (one file at a time, 4 KiB each side).
+    #[tokio::test]
+    async fn a_3000_file_pr_builds_the_whole_context() {
+        const N: usize = 3000;
+        let body = "let value = compute(1, 2, 3);\n".repeat(140);
+        let mut fake = Fake::default();
+        for i in 0..N {
+            let path = format!("gen/part_{i:04}.rs");
+            fake.files
+                .push(fd(&path, FileStatus::Modified, Some(PATCH)));
+            fake.contents
+                .push((("aaaa".into(), path.clone()), body.clone()));
+            fake.contents.push((("bbbb".into(), path), body.clone()));
+        }
+        let before = rss_kib();
+        let started = std::time::Instant::now();
+        let (_tmp, r) = run(&fake, &AiRepoRules::default()).await;
+        let took = started.elapsed();
+        let grew = rss_kib().saturating_sub(before);
+        // 3,000 x (head + base) + diff + meta, nothing cut, nothing skipped.
+        assert_eq!(r.files.len(), N * 2 + 2);
+        assert_eq!(r.forge_calls as usize, 1 + N * 2);
+        assert!(
+            !r.notes.iter().any(|n| n.starts_with("skipped")),
+            "{:?}",
+            r.notes.first()
+        );
+        assert_eq!(read(&r, "pr/diff.patch").matches("diff --git").count(), N);
+        assert_eq!(r.pr_files.0.len(), N);
+        eprintln!(
+            "LARGE ai context {N} files: {took:?}, {} forge calls, rss grew {} MiB (test data {} MiB)",
+            r.forge_calls,
+            grew / 1024,
+            N * 2 * body.len() / (1024 * 1024)
+        );
+        assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+        // The fake holds the file texts itself; the build must not add a multiple of them.
+        assert!(grew < 200 * 1024, "rss grew {grew} KiB");
+    }
+
     #[tokio::test]
     async fn layout_and_report() {
         let fake = Fake {

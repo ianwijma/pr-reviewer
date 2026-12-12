@@ -35,9 +35,15 @@ first_line() { # file
   printf '%s' "$v"
 }
 
+# Guide vs app (WP8): docs/designs/theming/hooks.md names every hook area the app renders, and only real ones.
+echo "== hooks.md vs the app"
+node "$root/scripts/check-hooks-doc.mjs"
+
 "$fake_bin" >"$tmp/fake.out" 2>"$tmp/fake.err" &
 fake_pid=$!
-PRR_GITHUB_API_URL="$(first_line "$tmp/fake.out")" "$prr_bin" --no-open >"$tmp/prr.out" 2>"$tmp/prr.err" &
+fake_url="$(first_line "$tmp/fake.out")"
+# PRR_RELEASES_API_URL (test-only): the update check asks the fake, never the real GitHub.
+PRR_GITHUB_API_URL="$fake_url" PRR_RELEASES_API_URL="$fake_url" "$prr_bin" --no-open >"$tmp/prr.out" 2>"$tmp/prr.err" &
 url="$(first_line "$tmp/prr.out")"
 base="${url%%/\?t=*}"
 

@@ -157,8 +157,17 @@ fn fixture() -> Fx {
     }
 }
 
+/// The fixture remotes are local bare repos (through `insteadOf`).
+fn local_git() -> Git {
+    Git {
+        allow_local_remotes: true,
+        ..Git::default()
+    }
+}
+
 fn manager(fx: &Fx) -> WorktreeManager {
     WorktreeManager::new(fx.tmp.path().join("cache/prr/worktrees"))
+        .with_git(local_git())
         .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
 }
 
@@ -430,6 +439,7 @@ impl WorktreeManager {
     /// Same root, a different sparse threshold (tests).
     fn clone_with_threshold(&self, bytes: u64) -> Self {
         WorktreeManager::new(self.root().to_path_buf())
+            .with_git(local_git())
             .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
             .with_sparse_threshold(bytes)
     }
@@ -606,6 +616,7 @@ async fn a_slow_fetch_times_out() {
     let m = manager(&fx).with_git(Git {
         timeout: Duration::from_secs(60),
         fetch_timeout: Duration::from_millis(1),
+        allow_local_remotes: true,
     });
     let reason = m.acquire(req(&fx, 7, &fx.head7, &[])).await.unwrap_err();
     assert!(reason.starts_with("timed out after "), "{reason}");
@@ -742,4 +753,213 @@ async fn usage_and_clear_all() {
     assert!(stats.bytes_freed >= u.bytes);
     assert_eq!(m.usage().count, 0);
     assert_eq!(admin_entries(&fx.user), 0);
+}
+
+/// Plan 4.9 "local data": the worktree cache dirs are private even under umask 022.
+#[tokio::test]
+async fn cache_dirs_are_0700_under_a_permissive_umask() {
+    use std::os::unix::fs::PermissionsExt;
+    // SAFETY: umask only changes this process's creation mask; 022 is the common default.
+    unsafe { libc::umask(0o022) };
+    let fx = fixture();
+    let m = manager(&fx);
+    let lease = m.acquire(req(&fx, 7, &fx.head7, &[])).await.unwrap();
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(m.root()), 0o700);
+    let repo_dir = lease.dir.parent().unwrap();
+    assert_eq!(mode(repo_dir), 0o700, "{}", repo_dir.display());
+}
+
+/// Plan 4.9 "git runs hooks": a hook in the user's clone does not run during checkout.
+#[tokio::test]
+async fn hooks_of_the_user_clone_never_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = fixture();
+    let marker = fx.tmp.path().join("hook-ran");
+    let hooks = fx.user.join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    for name in [
+        "post-checkout",
+        "post-merge",
+        "reference-transaction",
+        "post-index-change",
+    ] {
+        let h = hooks.join(name);
+        std::fs::write(&h, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(&h, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // A repo config that tries every other way to run something.
+    git(
+        &fx.user,
+        &[
+            "config",
+            "core.fsmonitor",
+            &format!("touch {}", marker.display()),
+        ],
+    );
+    git(
+        &fx.user,
+        &[
+            "config",
+            "core.sshCommand",
+            &format!("touch {}", marker.display()),
+        ],
+    );
+    let m = manager(&fx);
+    drop(
+        m.acquire(req(&fx, 7, &fx.head7, &["src/lib.rs"]))
+            .await
+            .unwrap(),
+    );
+    assert!(
+        !marker.exists(),
+        "something from the user's clone config ran"
+    );
+}
+
+/// Plan 4.9: a PR's `.gitattributes` names a `filter.<name>` driver from the user's git config;
+/// writing the PR's files must not run it (smudge, clean, process).
+#[tokio::test]
+async fn filter_drivers_of_the_user_config_never_run() {
+    let fx = fixture();
+    let work = fx.tmp.path().join("work");
+    git(&work, &["checkout", "-q", "-b", "pr10", "main"]);
+    write(&work, ".gitattributes", "src/lib.rs filter=evil\n");
+    write(&work, "src/lib.rs", "pr10 lib\n");
+    let head10 = commit_all(&work, "pr10");
+    git(
+        &work,
+        &[
+            "push",
+            "-q",
+            fx.origin.to_str().unwrap(),
+            &format!("{head10}:refs/pull/10/head"),
+        ],
+    );
+    let marker = fx.tmp.path().join("filter-ran");
+    let cmd = format!("touch '{}'; cat", marker.display());
+    git(&fx.user, &["config", "filter.evil.smudge", &cmd]);
+    git(&fx.user, &["config", "filter.evil.clean", &cmd]);
+    git(&fx.user, &["config", "filter.evil.process", &cmd]);
+    git(&fx.user, &["config", "filter.evil.required", "true"]);
+    let m = manager(&fx);
+    let lease = m
+        .acquire(req(&fx, 10, &head10, &["src/lib.rs"]))
+        .await
+        .unwrap();
+    assert_eq!(read(&lease.dir, "src/lib.rs").unwrap(), "pr10 lib\n");
+    drop(lease);
+    assert!(!marker.exists(), "a filter driver of the user config ran");
+}
+
+/// WP3: a repo of `dirs * per_dir` generated files (`pkg0000/f0000.rs` ...) with a PR that changes one file of
+/// `pkg0007`. Same `insteadOf` wiring as [`fixture`]. Returns the fixture and the head of PR 1.
+fn big_fixture(dirs: usize, per_dir: usize) -> (Fx, String) {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().to_path_buf();
+    let work = root.join("work");
+    let origin = root.join("origin.git");
+    let user = root.join("user");
+    std::fs::create_dir_all(&work).unwrap();
+    git(&work, &["init", "-q", "-b", "main"]);
+    for d in 0..dirs {
+        let dir = work.join(format!("pkg{d:04}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in 0..per_dir {
+            std::fs::write(dir.join(format!("f{f:04}.rs")), format!("// {d} {f}\n")).unwrap();
+        }
+    }
+    write(&work, "README.md", "readme\n");
+    commit_all(&work, "base");
+    git(&root, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    let o = origin.to_str().unwrap();
+    git(&work, &["push", "-q", o, "main"]);
+    git(&root, &["clone", "-q", "--no-checkout", o, "user"]);
+    git(&work, &["checkout", "-q", "-b", "pr1", "main"]);
+    write(&work, "pkg0007/f0001.rs", "// changed\n");
+    let head = commit_all(&work, "pr1");
+    git(
+        &work,
+        &["push", "-q", o, &format!("{head}:refs/pull/1/head")],
+    );
+    git(
+        &user,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://github.com/acme/api.git",
+        ],
+    );
+    git(
+        &user,
+        &[
+            "config",
+            "--add",
+            &format!("url.{o}.insteadOf"),
+            "https://github.com/acme/api.git",
+        ],
+    );
+    let fx = Fx {
+        tmp,
+        origin,
+        user,
+        head7: String::new(),
+        head8: String::new(),
+        head9: String::new(),
+        feature: String::new(),
+        fork: String::new(),
+    };
+    (fx, head)
+}
+
+fn count_files(dir: &Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, |rd| {
+        rd.flatten()
+            .filter(|e| e.file_name() != ".git")
+            .map(|e| match e.file_type() {
+                Ok(t) if t.is_dir() => count_files(&e.path()),
+                _ => 1,
+            })
+            .sum()
+    })
+}
+
+/// Sparse checkout only writes the changed directories (plus root files), however many files the repo holds.
+async fn sparse_checkout_of_big_repo(dirs: usize, per_dir: usize) {
+    let t = std::time::Instant::now();
+    let (fx, head) = big_fixture(dirs, per_dir);
+    let built = t.elapsed();
+    let m = manager(&fx).with_sparse_threshold(0);
+    let t = std::time::Instant::now();
+    let lease = m
+        .acquire(req(&fx, 1, &head, &["pkg0007/f0001.rs"]))
+        .await
+        .unwrap();
+    let took = t.elapsed();
+    assert!(lease.sparse);
+    assert_eq!(lease.sparse_dirs, vec!["pkg0007"]);
+    assert_eq!(
+        read(&lease.dir, "pkg0007/f0001.rs").unwrap(),
+        "// changed\n"
+    );
+    assert_eq!(read(&lease.dir, "README.md").unwrap(), "readme\n");
+    assert!(read(&lease.dir, "pkg0008/f0000.rs").is_none());
+    let written = count_files(&lease.dir);
+    assert!(written <= per_dir + 2, "{written} files written");
+    eprintln!(
+        "LARGE checkout {} files: fixture {built:?}, sparse acquire {took:?}, {written} files in the worktree",
+        dirs * per_dir
+    );
+}
+
+#[tokio::test]
+async fn sparse_checkout_of_a_5000_file_repo_touches_only_the_changed_dir() {
+    sparse_checkout_of_big_repo(50, 100).await;
+}
+
+/// 100,000 files: about 7 s to generate and check out on a laptop, so it runs with the rest.
+#[tokio::test]
+async fn sparse_checkout_of_a_100000_file_repo_touches_only_the_changed_dir() {
+    sparse_checkout_of_big_repo(400, 250).await;
 }

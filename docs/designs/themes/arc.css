@@ -123,6 +123,7 @@
   --ok:    light-dark(#1f4d24, #7ddba0);  --ok-bg:   light-dark(#d7f0d2, #1d3a38);
   --warn:  light-dark(#7a5a00, #ffd28a);  --warn-bg: light-dark(#fff1a8, #483a1a);
   --bad:   light-dark(#a8112a, #ffb0b8);  --bad-bg:  light-dark(#ffe3e6, #4a2538);
+  --on-bad-fill:  light-dark(#ffffff, #2a0a14);   /* glyph on a --bad fill (the dark --bad is light, so white fails) */
   /* AI: violet, apart from azure accent and from status */
   --ai:    light-dark(#6a2fc4, #dcc2ff);  --ai-bg:   light-dark(#eadfff, #3a2a62);
 
@@ -397,6 +398,8 @@
 [data-ui="banner"][data-tone="info"] { background: var(--accent-bg); color: var(--text); }
 [data-ui="banner"][data-tone="warn"] { background: light-dark(color-mix(in srgb, var(--warn-bg) 45%, #fffefa), #4f3d1c); color: var(--text); box-shadow: inset 0 0 0 1px light-dark(color-mix(in srgb, var(--warn) 22%, transparent), rgb(255 200 110 / .30)); }   /* softer than the sourced chip yellow */
 [data-prr$="option.hint"] { color: var(--text-3); }
+/* the submit dialog's disabled verdict (own PR): the app dims it with opacity; muted text only, so keep it at full opacity */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 
 /* states: empty, loading, error */
 [data-ui="empty"] { background: var(--surface-2); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--border); }

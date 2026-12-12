@@ -3,6 +3,7 @@ import { useLive, type BannerState } from "../api/events";
 import { useEngines, useRefreshEngines } from "../api/ai";
 import { useSettings, useSync } from "../api/hooks";
 import { clockTime, relativeIn, useNow } from "./time";
+import { UpdateNotice } from "./UpdateNotice";
 
 type Tone = "bad" | "warn" | "muted";
 
@@ -54,6 +55,14 @@ function view(b: BannerState, resetAt: string | undefined, now: number, ai: AiIn
     }
     case "offline":
       return { tone: "muted", role: "status", title: `Offline: ${f.host} is not answering`, body: b.message };
+    case "forgeDown":
+      return { tone: "muted", role: "status", title: `${f.name} is down: ${f.host} answered with a server error`, body: `${b.message} prr tries again on its own. Posting is off until it is back.` };
+    case "syncFailed": {
+      // The server's text starts with the title ("Sync with GitHub failed: http 422..."): show the title once, the detail below.
+      const title = `Sync with ${f.name} failed`;
+      const detail = b.message.startsWith(title) ? b.message.slice(title.length).replace(/^[\s:.,-]+/, "") : b.message;
+      return { tone: "bad", role: "alert", title, body: detail };
+    }
     case "ssoRequired":
       return { tone: "warn", role: "status", title: "SAML SSO authorisation needed", body: b.message };
   }
@@ -68,7 +77,13 @@ export function Banners() {
   const engines = useEngines(isAi);
   const settings = useSettings();
   const recheck = useRefreshEngines();
-  if (!banner) return <div data-prr="app.banners" />;
+  if (!banner) {
+    return (
+      <div data-prr="app.banners">
+        <UpdateNotice />
+      </div>
+    );
+  }
   const limited = (engines.data?.engines ?? []).find((e) => e.pauseReason === "limit" && e.pausedUntil);
   const v = view(banner, budgets[banner.forge]?.resetAt, now, {
     pausedUntil: limited?.pausedUntil,
@@ -88,8 +103,8 @@ export function Banners() {
               Fix in Settings
             </Link>
           )}
-          {banner.kind === "offline" && (
-            <button type="button" className={btn} data-ui="button" data-variant="primary" data-size="sm" onClick={() => sync.mutate()} data-prr="app.banners.item.actions.main">
+          {(banner.kind === "offline" || banner.kind === "forgeDown" || banner.kind === "syncFailed") && (
+            <button type="button" className={btn} data-ui="button" data-variant="primary" data-size="sm" disabled={sync.isPending} onClick={() => sync.mutate()} data-prr="app.banners.item.actions.main">
               Retry now
             </button>
           )}
@@ -115,6 +130,7 @@ export function Banners() {
           )}
         </div>
       </div>
+      <UpdateNotice />
     </div>
   );
 }

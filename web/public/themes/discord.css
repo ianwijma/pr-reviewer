@@ -80,7 +80,7 @@
   --gutter-text:  var(--text-2);
   --diff-sel:     color-mix(in srgb, var(--accent-fill) 22%, var(--surface));
   --on-sel:       var(--text);
-  --disabled-fg:  light-dark(#5c5e66, #949ba4);
+  --disabled-fg:  light-dark(#565860, #949ba4);   /* >= 4.5:1 on --disabled-bg and on the stepper --track */
   --disabled-bg:  light-dark(#ebedef, #2b2d31);
 
   --border:        light-dark(rgb(6 6 7 / .08), rgb(0 0 0 / .20));
@@ -123,6 +123,7 @@
   --ok:    light-dark(#0b6b34, #57d28a);  --ok-bg:   light-dark(#d8f1e2, #1f3d2d);
   --warn:  light-dark(#6e4a00, #f5c451);  --warn-bg: light-dark(#fbefcf, #473a1a);
   --bad:   light-dark(#b01b1f, #ffa0a2);  --bad-bg:  light-dark(#fde4e4, #4a2427);
+  --on-bad-fill:  light-dark(#ffffff, #2a0a0b);   /* glyph on a --bad fill (the dark --bad is light, so white fails) */
   /* AI: one cyan-blue, never used for accent, selection or status */
   --ai:    light-dark(#006585, #62d2f5);  --ai-bg:   light-dark(#d6f0f9, #1d3d4b);
 
@@ -282,6 +283,7 @@
 [data-ui="progress-fill"] { background: var(--ok-fill); border-radius: var(--r-pill); }
 [data-prr="review.files"], [data-prr="bulk.clusters"] { background: var(--sidebar-fill); border-radius: var(--r-md); box-shadow: none; }
 [data-prr="review.files.group.step"] { background: var(--surface-3); color: var(--text); border-radius: 50%; }
+[data-prr="review.overview.summary.concern.step"] { color: var(--on-accent-bg); }
 [data-prr="review.files.group.title"] { color: var(--text); }
 [data-prr="review.files.group.count"], [data-prr="review.files.group.note.text"] { color: var(--text-3); }
 [data-prr="review.files.file"] { color: var(--text-2); border-radius: var(--r); }
@@ -445,6 +447,8 @@
 [data-prr$="option.meter"] [data-ui="progress-fill"], [data-prr$="option.meter.fill"] { background: var(--accent-fill); border-radius: var(--r-pill); }
 [data-ui="progress"] { background: var(--surface-3); }
 [data-prr$="option.hint"] { color: var(--text-3); }
+/* the submit dialog's disabled verdict (own PR): the app dims it with opacity; muted text only, so keep it at full opacity */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 [data-prr="settings.ai.engine.item.badge"] { background: var(--ai-bg); color: var(--ai); }
 [data-prr="settings.ai.engine.item.warning"] { color: var(--warn); }
 [data-ui="table"] th { color: var(--text-3); }

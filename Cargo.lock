@@ -1863,9 +1863,11 @@ name = "prr-cli"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "async-trait",
  "base64 0.22.1",
  "clap",
  "futures-util",
+ "httpmock",
  "jiff",
  "libc",
  "open",
@@ -1880,13 +1882,16 @@ dependencies = [
  "reqwest",
  "rpassword",
  "rust-embed",
+ "semver",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "url",
 ]
 
 [[package]]

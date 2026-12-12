@@ -108,6 +108,7 @@
   --ok-fill:   light-dark(#008000, #2fb04a);
   --warn-fill: light-dark(#c08000, #d8a020);
   --bad-fill:  light-dark(#c00000, #d84040);
+  --on-bad-fill: light-dark(#ffffff, #000000);   /* glyph on the --bad fill (dark --bad is a light pink) */
 
   /* lines (structure draws them: keep them quiet, the bevels do the work) */
   --border:        light-dark(rgb(0 0 0 / .14), rgb(255 255 255 / .14));
@@ -415,6 +416,11 @@
 [data-ui="dialog-header"] :is(h1, h2, b, [data-text]), [data-ui="panel-header"] :is(h1, h2, b, [data-text]), [data-prr="bulk.detail.header"] :is(h1, h2, b, [data-text]), [data-prr="palette.input"] :is(h1, h2, b, [data-text]) { color: #ffffff; }
 :is([data-ui="dialog-header"], [data-ui="panel-header"], [data-ui="card-header"], [data-prr="bulk.detail.header"], [data-prr="palette.input"]) [data-ui="chip"][data-tone="outline"],
 [data-prr="bulk.clusters.header"] [data-ui="chip"] { color: var(--text); background: var(--w-btn); box-shadow: var(--bv-raised); }
+/* keycaps and ghost buttons in a navy title bar: silver key, white glyph (black on navy is 1.3:1) */
+:is([data-ui="dialog-header"], [data-ui="panel-header"], [data-prr="bulk.detail.header"], [data-prr="palette.input"]) [data-ui="keycap"]:not([data-never]) { background: var(--w-btn); color: var(--text); box-shadow: var(--bv-raised); }
+:is([data-ui="dialog-header"], [data-ui="panel-header"], [data-prr="bulk.detail.header"], [data-prr="palette.input"]) [data-ui="button"][data-variant="ghost"]:not([data-never]) { color: #ffffff; }
+/* an outline chip is transparent: on a navy selected row it would be black on navy, so it becomes a silver button */
+:is([data-prr="inbox.list.row"], [data-prr="review.files.file"], [data-prr="bulk.clusters.item"])[data-current] [data-ui="chip"][data-tone="outline"] { color: var(--text); background: var(--w-btn); box-shadow: var(--bv-raised); }
 
 /* ---------- dialogs: real Windows 95 dialog boxes ---------- */
 [data-ui="scrim"] { background: repeating-conic-gradient(rgb(0 0 0 / .3) 0 25%, transparent 0 50%) 0 0 / 2px 2px; }   /* a 2px dither instead of a dim (--scrim stays transparent) */
@@ -448,6 +454,12 @@
 [data-ui="palette-item"][data-current] :is([data-prr$="item.icon"], [data-prr$="item.ref"], [data-ui="match"]) { color: #ffffff; }
 [data-ui="palette-item"][data-current] [data-ui="chip"][data-tone="outline"] { color: var(--text); background: var(--w-btn); box-shadow: var(--bv-raised); }   /* a transparent outline chip would be black on navy */
 [data-ui="palette-item"]:hover:not([data-current]) { background: var(--row-hover); }
+/* cmdk writes data-disabled="false" on every palette item and base reads the bare attribute as disabled: put the normal look back (four :not() beat base's three-attribute rules) */
+[data-ui="palette-item"][data-disabled="false"]:not([data-never]):not([data-never]):not([data-never]):not([data-never]) { background: transparent; color: var(--text); box-shadow: none; }
+[data-ui="palette-item"][data-disabled="false"]:not([data-never]):not([data-never]):not([data-never]):not([data-never]):hover:not([data-current]) { background: var(--row-hover); }
+[data-ui="palette-item"][data-disabled="false"]:not([data-never]):not([data-never]):not([data-never]):not([data-never])[data-current] { background: var(--w-navy); color: #ffffff; box-shadow: none; }
+/* the verdict option dims itself with opacity .55 (structure CSS), which defeats --disabled-fg: opacity 1 as base intends */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 [data-prr="palette.item.icon"] { color: var(--text-3); }
 [data-ui="match"] { color: var(--accent); background: transparent; text-decoration: underline; }
 [data-prr="palette.body"], [data-prr="palette.list"] { background: var(--surface); }
@@ -513,6 +525,7 @@
 [data-prr="review.files.file"]:hover:not([data-current]) { background: var(--row-hover); }
 [data-prr="review.files.file"][data-current] { background: var(--w-navy); color: #ffffff; box-shadow: none; outline: 1px dotted #ffffff; outline-offset: -1px; }
 [data-prr="review.files.file"][data-current] :is([data-prr="review.files.file.name"], [data-prr="review.files.file.status"], [data-prr="review.files.file.added"], [data-prr="review.files.file.comments"], [data-prr="review.files.file.viewed"]) { color: #ffffff; }
+[data-prr="review.files.file"][data-current] [data-prr="review.files.file.removed"] { color: #ffb4b4; }
 [data-prr="review.files.file"][data-current] [data-prr="review.files.file.ai-dot"] { background: var(--ai-bg); box-shadow: none; }
 [data-prr="review.files.file.viewed"] { color: var(--ok); }
 [data-prr="review.files.file.ai-dot"] { border-radius: 0; background: var(--ai); }
@@ -551,7 +564,7 @@
 [data-prr="bulk.clusters.item"] { border-radius: 0; border-bottom-color: transparent; color: var(--text); }
 [data-prr="bulk.clusters.item"]:hover:not([data-current]) { background: var(--row-hover); }
 [data-prr="bulk.clusters.item"][data-current] { box-shadow: none; outline: 1px dotted #ffffff; outline-offset: -2px; }
-[data-prr="bulk.clusters.item"][data-current] :is([data-prr$="item.meta"], [data-prr$="item.status"]) { color: #ffffff; }
+[data-prr="bulk.clusters.item"][data-current] :is([data-prr$="item.title"], [data-prr$="item.meta"], [data-prr$="item.status"]) { color: #ffffff; }
 [data-prr="bulk.clusters.item.meta"], [data-prr="bulk.clusters.item.status"] { color: var(--text-2); }
 [data-prr="bulk.clusters.item.bar.segment"][data-tone="none"] { background: var(--surface-3); }
 [data-prr="bulk.detail.steps"] { background: var(--w-btn); box-shadow: var(--bv-out); }
@@ -560,6 +573,7 @@
 [data-prr="bulk.detail.steps.step.number"] { border-radius: 0; background: var(--surface-3); box-shadow: var(--bv-in); color: var(--text); }
 [data-prr="bulk.detail.steps.step"][data-state="done"] [data-prr$="step.number"] { box-shadow: none; }
 [data-prr="bulk.detail.steps.step"][data-state="current"] [data-prr$="step.number"] { background: var(--w-navy); color: #ffffff; box-shadow: none; }
+[data-prr$="steps.step"][data-state="current"] [data-prr$="step.number"] { background: var(--w-navy); color: #ffffff; }   /* connect page: base paints --accent (pale in dark) with white */
 [data-prr="bulk.confirm"] { background: var(--w-btn); }
 [data-prr="bulk.confirm.section-title"] { color: var(--text); font-weight: 700; }
 [data-prr="bulk.confirm.targets"] { border-color: transparent; box-shadow: var(--bv-field); border-radius: 0; background: var(--field); }

@@ -178,6 +178,7 @@ pub async fn place(
             return Placed::Api;
         }
     };
+    mask_changed_files(&lease.dir, &changed_paths_of(ctx_dir), log);
     let moved = match crate::ai::context::move_into_worktree(ctx_dir, &lease.dir, key) {
         Ok(d) => d,
         Err(e) => {
@@ -234,6 +235,48 @@ fn changed_paths_of(ctx_dir: &Path) -> Vec<String> {
     out.into_iter().collect()
 }
 
+/// Masks obvious secrets (decision 127) in the changed files of a prr-owned worktree, the same
+/// way the context builder masks the API-mode copies. The engine reads these files directly in
+/// checkout mode. Only regular UTF-8 files inside `dir` are touched; the user's own clone is
+/// never passed here. Returns how many secrets were masked (also logged when above zero).
+pub fn mask_changed_files(dir: &Path, changed: &[String], log: &mut Vec<String>) -> usize {
+    let mut total = 0;
+    for rel in changed {
+        let rel = Path::new(rel);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
+        let path = dir.join(rel);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let (masked, hits) = crate::ai::secrets::mask(&text);
+        if hits.is_empty() {
+            continue;
+        }
+        if std::fs::write(&path, masked).is_ok() {
+            total += hits.len();
+        } else {
+            // Better no checkout than an unmasked one.
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    if total > 0 {
+        log.push(format!("{total} secret(s) masked in the checkout"));
+    }
+    total
+}
+
 /// `path` lies under `dir`. The stored context dir is canonical, the lease dir may go through a
 /// symlinked cache dir: compare canonical paths (raw ones when canonicalizing fails).
 fn inside(path: &Path, dir: &Path) -> bool {
@@ -264,6 +307,7 @@ pub async fn reacquire(
     let req = request_for(pr_key, pr, path, changed_paths_of(ctx_dir));
     match wt.acquire(req).await {
         Ok(lease) if ctx_dir.is_dir() && inside(ctx_dir, &lease.dir) => {
+            mask_changed_files(&lease.dir, &changed_paths_of(ctx_dir), log);
             Some(run_of(lease, ctx_dir.to_path_buf(), key, log))
         }
         Ok(_) => None,
@@ -323,4 +367,68 @@ pub fn spawn_sweeper(
             }
         }
     })
+}
+
+#[cfg(test)]
+mod mask_tests {
+    use super::*;
+
+    #[test]
+    fn changed_files_are_masked_in_place_and_others_are_left() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path();
+        let key = ["AK", "IA", "ABCDEFGHIJKLMNOP"].concat();
+        std::fs::create_dir_all(d.join("src")).unwrap();
+        std::fs::write(d.join("src/a.env"), format!("a\nK={key}\nb\n")).unwrap();
+        std::fs::write(d.join("untouched.env"), format!("K={key}\n")).unwrap();
+        std::fs::write(d.join("bin.dat"), [0xff, 0xfe, 0x00]).unwrap();
+        std::fs::write(d.join("clean.txt"), "nothing here\n").unwrap();
+        let outside = tmp.path().join("outside.env");
+        std::fs::create_dir_all(d.join("wt")).unwrap();
+        std::fs::write(&outside, format!("K={key}\n")).unwrap();
+        std::os::unix::fs::symlink(&outside, d.join("wt/link.env")).unwrap();
+        std::fs::write(d.join("wt/own.env"), format!("K={key}\n")).unwrap();
+
+        let wt = d.join("wt");
+        let mut log = Vec::new();
+        let n = mask_changed_files(
+            &wt,
+            &[
+                "own.env".to_owned(),
+                "link.env".to_owned(),
+                "missing.env".to_owned(),
+                "../outside.env".to_owned(),
+                "/etc/passwd".to_owned(),
+            ],
+            &mut log,
+        );
+        assert_eq!(n, 1);
+        assert_eq!(log, vec!["1 secret(s) masked in the checkout"]);
+        let own = std::fs::read_to_string(wt.join("own.env")).unwrap();
+        assert!(!own.contains(&key) && own.contains("[masked by prr: aws-access-key-id]"));
+        // A symlink and a path outside the worktree are never followed.
+        assert!(std::fs::read_to_string(&outside).unwrap().contains(&key));
+
+        let n = mask_changed_files(
+            d,
+            &["src/a.env".into(), "bin.dat".into(), "clean.txt".into()],
+            &mut log,
+        );
+        assert_eq!(n, 1);
+        let a = std::fs::read_to_string(d.join("src/a.env")).unwrap();
+        assert_eq!(a, "a\nK=[masked by prr: aws-access-key-id]\nb\n");
+        assert!(
+            std::fs::read_to_string(d.join("untouched.env"))
+                .unwrap()
+                .contains(&key)
+        );
+        assert_eq!(
+            std::fs::read(d.join("bin.dat")).unwrap(),
+            [0xff, 0xfe, 0x00]
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.join("clean.txt")).unwrap(),
+            "nothing here\n"
+        );
+    }
 }

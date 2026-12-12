@@ -202,6 +202,47 @@ describe("sidebar and sections", () => {
     await waitFor(() => expect(rowTitles()).toEqual(["PR number 2", "PR number 1"]));
   });
 
+  it("an external contributor gets a chip in the author cell, others do not", async () => {
+    const utils = renderInbox({ prs: [makePr(1, { externalContributor: true }), makePr(2)] });
+    await screen.findByText("PR number 1");
+    const chips = document.querySelectorAll('[data-prr="inbox.list.row.author.external"]');
+    expect(chips).toHaveLength(1);
+    expect(chips[0]).toHaveAttribute("aria-label", "External contributor");
+    expect(chips[0]).toHaveTextContent("");
+    expect(chips[0]?.closest('[data-prr="inbox.list.row"]')).toHaveAttribute("data-key", makePr(1).prKey);
+    expectAllHooked(utils.utils.container);
+  });
+
+  it("a bot gets the Bot icon chip and never the external chip; a known AI agent also gets the AI chip", async () => {
+    const bot = { login: "dependabot[bot]", isBot: true, avatarUrl: null };
+    const ai = { login: "copilot-swe-agent[bot]", isBot: true, avatarUrl: null };
+    const utils = renderInbox({ prs: [makePr(1, { author: bot, externalContributor: true }), makePr(2, { author: ai })] });
+    await screen.findByText("PR number 1");
+    const row = (n: number) => document.querySelector(`[data-key="${makePr(n).prKey}"]`)!;
+    expect(row(1).querySelector('[data-prr="inbox.list.row.author.bot"]')).toHaveAttribute("aria-label", "Bot");
+    expect(row(1).querySelector('[data-prr="inbox.list.row.author.external"]')).toBeNull();
+    expect(row(2).querySelector('[data-prr="inbox.list.row.author.ai"]')).toHaveAttribute("aria-label", "AI-assisted (detected)");
+    expectAllHooked(utils.utils.container);
+  });
+
+  it("icon chips add no tab stop; their names are part of the row's accessible name; hover shows the name", async () => {
+    renderInbox({ prs: [makePr(1, { externalContributor: true })] });
+    await screen.findByText("PR number 1");
+    const chip = document.querySelector<HTMLElement>('[data-prr="inbox.list.row.author.external"]')!;
+    expect(chip.hasAttribute("tabindex")).toBe(false);
+    expect(screen.getByRole("option", { name: /External contributor/ })).toBeInTheDocument();
+    fireEvent.pointerMove(chip, { pointerType: "mouse" });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("External contributor");
+  });
+
+  it("the full author name shows in a tooltip on hover (the cell cuts long names)", async () => {
+    const author = { login: "a-very-long-author-login-name", isBot: false, avatarUrl: null };
+    renderInbox({ prs: [makePr(1, { author })] });
+    await screen.findByText("PR number 1");
+    fireEvent.pointerMove(document.querySelector('[data-prr="inbox.list.row.author.name"]')!, { pointerType: "mouse" });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("a-very-long-author-login-name");
+  });
+
   it("clicking a repo filters the list", async () => {
     renderInbox({ prs: mixed() });
     await screen.findByText("PR number 2");

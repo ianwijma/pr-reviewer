@@ -208,7 +208,7 @@ fn find_draft_comment(
 /// 500 included, are refusals.
 pub(crate) fn outcome_unknown(e: &ForgeError) -> bool {
     match e {
-        ForgeError::Offline => true,
+        ForgeError::Offline | ForgeError::Timeout => true,
         ForgeError::Http { status, .. } => matches!(*status, 502..=504),
         _ => false,
     }

@@ -171,6 +171,13 @@ async fn inbox_maps_sections_my_state_and_fields() {
     assert_eq!(p12.sections, vec![Section::ReviewRequested]);
     assert!(!p12.author.is_bot);
 
+    // External contributor (decision 203), from `authorAssociation` in the fixtures. p5 is a bot: never external (decision 207).
+    let external: Vec<bool> = [p1, p2, p3, p4, p5, p12]
+        .iter()
+        .map(|p| p.external_contributor)
+        .collect();
+    assert_eq!(external, [false, false, false, true, false, true]);
+
     let b = page.budget.expect("budget from rateLimit");
     assert!(b.remaining <= 4990);
     assert_eq!(b.level, BudgetLevel::Green);
@@ -661,6 +668,28 @@ async fn sso_required_header_gives_sso_required_with_url() {
 async fn unreachable_host_is_offline() {
     let (a, _) = adapter("http://127.0.0.1:1", CLASSIC_TOKEN);
     assert!(matches!(a.viewer().await, Err(ForgeError::Offline)));
+}
+
+#[tokio::test]
+async fn a_slow_answer_is_a_timeout_not_offline() {
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET).path("/user");
+            then.status(200)
+                .delay(Duration::from_millis(1500))
+                .json_body(user_json());
+        })
+        .await;
+    let client = GitHubClient::with_request_timeout(
+        Some(&server.base_url()),
+        CLASSIC_TOKEN,
+        Arc::new(NoSleepClock::default()),
+        Duration::from_millis(200),
+    )
+    .unwrap();
+    let a = GitHubAdapter::new(client);
+    assert!(matches!(a.viewer().await, Err(ForgeError::Timeout)));
 }
 
 #[tokio::test]

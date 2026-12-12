@@ -454,7 +454,8 @@ impl WorktreeManager {
 
         // 5. Disk.
         let estimate = self.estimate(&top, &sha, sparse, &sparse_dirs).await?;
-        std::fs::create_dir_all(&self.inner.root).map_err(|e| format!("cache dir: {e}"))?;
+        // Private (0700): worktrees hold PR code and masked-but-sensitive context.
+        prr_core::paths::ensure_dir(&self.inner.root).map_err(|e| format!("cache dir: {e}"))?;
         let free =
             (self.inner.free_space)(&self.inner.root).map_err(|e| format!("free space: {e}"))?;
         if estimate.saturating_add(DISK_RESERVE_BYTES) > free {
@@ -472,7 +473,7 @@ impl WorktreeManager {
             &req.owner,
             &req.repo,
         ));
-        std::fs::create_dir_all(&repo_dir).map_err(|e| format!("cache dir: {e}"))?;
+        prr_core::paths::ensure_dir(&repo_dir).map_err(|e| format!("cache dir: {e}"))?;
         let key_file = repo_dir.join(".repo-key");
         if !key_file.exists() {
             let prefix = req.pr_key.rsplit_once('#').map_or(&*req.pr_key, |(p, _)| p);

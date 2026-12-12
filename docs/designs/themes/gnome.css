@@ -85,7 +85,7 @@
   --dialog-blur:  none;
   --scrim-blur:   none;
   --file-header-shadow: inset 0 -1px 0 var(--border);
-  --disabled-fg:  light-dark(#6a6a72, #9c9ca4);   /* Adwaita dims to 50%; that fails 4.5:1, so mute the colour and keep >= 4.5 */
+  --disabled-fg:  light-dark(#5c5c64, #a8a8b0);   /* Adwaita dims to 50%; that fails 4.5:1, so mute the colour and keep >= 4.5 */
   --disabled-bg:  light-dark(#efeff1, #2e2e32);
 
   /* ---- lines ---- */
@@ -127,6 +127,7 @@
   --ok:    light-dark(#0f6e3f, #8ff0a4);  --ok-bg:   light-dark(#ddf3e7, #1f3b2c);
   --warn:  light-dark(#7a5000, #f8e45c);  --warn-bg: light-dark(#fbf0cf, #403619);
   --bad:   light-dark(#a8141e, #ff9d90);  --bad-bg:  light-dark(#fbe2e3, #4a2622);
+  --on-bad-fill:  light-dark(#ffffff, #1d1d20);   /* glyph on a --bad fill (the dark --bad is light, so white fails) */
   --ai:    light-dark(#7a3592, #e6a0e7);  --ai-bg:   light-dark(#f6eef9, #2f2638);
 
   /* ---- forge badges ---- */
@@ -369,6 +370,7 @@
 [data-prr="review.files.file"] { border-radius: var(--r); color: var(--text); }
 [data-prr="review.files.file"]:hover:not([data-current]) { background: light-dark(#e1e1e5, #3a3a3f); }
 [data-prr="review.files.file"][data-current] { background: light-dark(#d3e2f7, #2f4a70); box-shadow: none; font-weight: var(--fw-heading); }
+[data-prr="review.files.file"][data-current] [data-prr="review.files.file.removed"] { color: light-dark(var(--bad), #ffb4a8); }
 [data-prr="review.files.file.ai-dot"] { background: var(--ai); }
 [data-prr="review.files.notice"], [data-prr="review.files.filter"] { border-color: transparent; background: var(--field); border-radius: var(--r); color: var(--text-2); }
 [data-prr="review.files.filter"]:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -486,6 +488,8 @@
    =================================================================== */
 [data-prr="settings.content"] { background: transparent; }
 [data-prr$="option.hint"] { color: var(--text-3); }
+/* the submit dialog's disabled verdict (own PR): the app dims it with opacity; muted text only, so keep it at full opacity */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 [data-prr^="settings."][data-prr$=".header"] { background: transparent; }
 [data-prr^="settings."][data-prr$=".header.title"] { font-weight: var(--fw-heading); }
 [data-prr="settings.ai.runs.option"]:not(:first-child), [data-prr="settings.ai.engine.item"]:not(:first-child) { box-shadow: inset 0 1px 0 var(--border); }

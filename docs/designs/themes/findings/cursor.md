@@ -50,3 +50,10 @@ Sourced: cursor.com `--color-theme-*` CSS (bg, fg, card ramp, borders, accent, f
 - Pitfall: `[data-ui="tab"]` base rule draws an all-around ring (`sel-ring`); replace with `inset 0 -2px 0` for an editor-tab underline.
 - Pitfall: dialogs in base.css have a hard 40px `backdrop-filter`; `--blur: none` does not reach it. Override `[data-ui="dialog"]` and `[data-ui="scrim"]`.
 - Pitfall: `[data-prr="review.viewer.file-header"]` in base has a heavy 10px drop shadow; flatten it for flat themes.
+
+## Real-app matrix round (M10 WP7)
+
+- Pitfall: `[data-prr$="diff"]` also matches the `settings.review.diff` section, so the mono font moved settings labels (8 layout moves vs Raycast). Name the real diff hooks (`review.viewer.diff`, `chat.diff`).
+- `opacity: .8` on a keycap in a button is text opacity: it failed 4.5:1 on the disabled Approve key. Keep the glyph at full strength, dim only the ring.
+- `write.css` dims the disabled verdict option with `opacity: .55`; theme sets `opacity: 1`. Better to drop it in structure.
+- Token `--on-bad-fill` added (dark glyph on the light dark-mode `--bad`).

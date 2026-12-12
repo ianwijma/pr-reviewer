@@ -89,6 +89,11 @@ Problems in the guide or migration note:
 - MIGRATION 2.2 line numbers are stale (as warned). Row "273 Yours repaint" is right; "In use" is now `info` (indigo tint), fine for Linear.
 - The check tool still shows keycap "spill" risk only for outer rings; I switched keycap rings to inset as advised.
 
+## 7. M10 hardening pass (app matrix)
+
+- Fixed (hard rules): disabled own-PR verdict option in the submit dialog (the app dims it with `opacity: .55`; the theme keeps it at full opacity so `--disabled-fg` is measured), and `--on-bad-fill` (dark glyph on the light dark-mode `--bad`).
+- Advice, left as is: `prr theme check` warns that dark `--row-hover` (#121314) is 1.02:1 against `--surface` (#0f1011) and there is no ring. Linear's own hover is that quiet; the neutral fill is the Linear look. A theme may break advice (decision 39); raise `--row-hover` a step if hover must be visible.
+
 ## Counts
 
 Hooks 10, tokens 8, doc 10, tool 7, tips 12 (items above).

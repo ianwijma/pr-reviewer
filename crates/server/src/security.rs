@@ -10,7 +10,7 @@ use crate::state::AppState;
 pub const COOKIE_NAME: &str = "prr_session";
 pub const TOKEN_HEADER: &str = "x-prr-token";
 
-pub const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'";
+pub const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /// Constant-time equality (length leaks, content does not).
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
@@ -62,6 +62,18 @@ fn query_token(query: &str) -> Option<&str> {
     query.split('&').find_map(|p| p.strip_prefix("t="))
 }
 
+/// `/pr/<key>` for a `next=<key>` query value that is a plain percent-encoded token: never another
+/// host, path or scheme, so the sign-in redirect cannot be turned into an open redirect.
+fn next_review_path(query: &str) -> Option<String> {
+    let key = query.split('&').find_map(|p| p.strip_prefix("next="))?;
+    let ok = !key.is_empty()
+        && key.len() <= 512
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'%' | b'.' | b'_' | b'-' | b'~'));
+    ok.then(|| format!("/pr/{key}"))
+}
+
 fn needs_cookie(path: &str) -> bool {
     // `/api/shutdown` also accepts the header; its handler checks both.
     if path == "/api/health" || path == "/api/shutdown" {
@@ -73,7 +85,7 @@ fn needs_cookie(path: &str) -> bool {
 pub async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response {
     let headers = req.headers();
     if !host_ok(headers, st.port) || !origin_ok(headers, st.port) {
-        return forbidden();
+        return harden(forbidden());
     }
     let path = req.uri().path();
 
@@ -82,7 +94,7 @@ pub async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Resp
         && let Some(t) = req.uri().query().and_then(query_token)
     {
         if !ct_eq(t.as_bytes(), st.token.as_bytes()) {
-            return forbidden();
+            return harden(forbidden());
         }
         let cookie = format!(
             "{COOKIE_NAME}={}; HttpOnly; SameSite=Strict; Path=/",
@@ -93,8 +105,14 @@ pub async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Resp
         if let Ok(v) = HeaderValue::from_str(&cookie) {
             res.headers_mut().insert(header::SET_COOKIE, v);
         }
-        res.headers_mut()
-            .insert(header::LOCATION, HeaderValue::from_static("/"));
+        // `prr open <pr-url>` adds `next=<percent-encoded PR key>`: land on the review screen.
+        let location = req
+            .uri()
+            .query()
+            .and_then(next_review_path)
+            .and_then(|p| HeaderValue::from_str(&p).ok())
+            .unwrap_or_else(|| HeaderValue::from_static("/"));
+        res.headers_mut().insert(header::LOCATION, location);
         return harden(res);
     }
 
@@ -126,4 +144,58 @@ fn harden(mut res: Response) -> Response {
         );
     }
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sign_in_redirect_only_goes_to_a_review_path() {
+        let ok = next_review_path("t=abc&next=github%3Agithub.com%2Fo%2Fr%2342");
+        assert_eq!(ok.as_deref(), Some("/pr/github%3Agithub.com%2Fo%2Fr%2342"));
+        for bad in [
+            "t=abc",
+            "t=abc&next=",
+            "t=abc&next=/evil",
+            "t=abc&next=//evil.example",
+            "t=abc&next=a/b",
+            "t=abc&next=a:b",
+            "t=abc&next=a\\b",
+            "t=abc&next=a b",
+            "t=abc&next=a\r\nSet-Cookie:x",
+        ] {
+            assert!(next_review_path(bad).is_none(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn ct_eq_compares_every_byte_and_the_length() {
+        assert!(ct_eq(b"", b""));
+        assert!(ct_eq(b"abc", b"abc"));
+        assert!(!ct_eq(b"abc", b"abd"));
+        assert!(!ct_eq(b"abc", b"ab"));
+        assert!(!ct_eq(b"ab", b"abc"));
+        assert!(!ct_eq(b"\x00bc", b"\x01bc"));
+        // A difference in the last byte only, in a long value.
+        let a = vec![7u8; 4096];
+        let mut b = a.clone();
+        assert!(ct_eq(&a, &b));
+        *b.last_mut().unwrap() ^= 1;
+        assert!(!ct_eq(&a, &b));
+    }
+
+    #[test]
+    fn csp_closes_base_and_form_targets() {
+        for d in [
+            "default-src 'self'",
+            "base-uri 'none'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+            "connect-src 'self'",
+        ] {
+            assert!(CSP.contains(d), "{d}");
+        }
+        assert!(!CSP.contains("unsafe-eval") && !CSP.contains("script-src"));
+    }
 }

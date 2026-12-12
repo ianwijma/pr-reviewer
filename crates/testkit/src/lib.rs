@@ -11,6 +11,7 @@ pub mod ai;
 pub mod bitbucket;
 pub mod clusters;
 mod comments;
+pub mod large;
 pub mod review;
 
 pub use bitbucket::FakeBitbucket;
@@ -58,7 +59,8 @@ pub fn try_pr_node(key: &str) -> Option<Value> {
         "ianwijma/prr-sandbox#5" => PR_DEPENDABOT,
         "acme/widgets#12" => PR_WIDGETS,
         // Look-alike PRs for the bulk screen, only with `PRR_FAKE_CLUSTERS=1`.
-        other => return clusters::node(other),
+        // Big PRs of the WP3 large-input tests (`large.rs`), reachable by key only.
+        other => return clusters::node(other).or_else(|| large::node(other)),
     };
     Some(parse(raw))
 }
@@ -206,6 +208,15 @@ impl FakeGitHub {
         Self { server, base }
     }
 
+    /// Like `start`, but the inbox is the generated large one (5,000 PRs over 200 repos, see `large`).
+    pub async fn start_large_inbox() -> Self {
+        let server = MockServer::start_async().await;
+        large::mount_inbox(&server).await;
+        Self::mount(&server, false).await;
+        let base = server.base_url();
+        Self { server, base }
+    }
+
     /// Start reachable on a fixed port. Runs until the process exits. A local
     /// mock server (it needs closures for the stateful viewed mutations) sits
     /// behind a plain TCP forwarder, since a remote one cannot run closures.
@@ -238,6 +249,11 @@ impl FakeGitHub {
 
     async fn mount(server: &MockServer, with_writes: bool) {
         let base = server.base_url();
+
+        // `PRR_FAKE_LARGE_INBOX=1`: the generated 5,000 PR inbox (first mock wins, so it goes first).
+        if large::inbox_enabled() {
+            large::mount_inbox(server).await;
+        }
 
         // /user: bad token, fine-grained token, then any other token (classic).
         server

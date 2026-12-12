@@ -1,6 +1,43 @@
 import { formatBytes, useClearWorktrees, useWorktrees } from "../../api/checkout";
+import { useUpdate, useUpdateSettings } from "../../api/update";
+import { Switch } from "../../components/AiEngineParts";
 
 const P = "settings.data";
+
+/** The update check (decision 196): on by default, one switch. */
+function UpdatesCard() {
+  const { update, setCheck, error } = useUpdateSettings();
+  const view = useUpdate(false);
+  const on = update?.check ?? true;
+  return (
+    <div className="card" data-ui="card" data-prr={`${P}.updates`}>
+      <div className="ch" data-ui="card-header" data-prr={`${P}.updates.header`}>
+        <h2 data-prr={`${P}.updates.header.title`}>Updates</h2>
+      </div>
+      <div className="cb" data-prr={`${P}.updates.body`}>
+        <div className="opt" data-prr={`${P}.updates.item`}>
+          <div className="d" data-prr={`${P}.updates.item.text`}>
+            Check for updates
+            <small data-text="secondary" data-prr={`${P}.updates.item.hint`}>
+              At start, prr asks GitHub for the latest release. No token and no data about you are sent. Off: prr makes no such request.
+            </small>
+          </div>
+          <Switch on={on} onChange={setCheck} label="Check for updates" prr={`${P}.updates.item.toggle`} />
+        </div>
+        {view.data?.current && (
+          <div data-text="secondary" style={{ fontSize: 12.5 }} data-prr={`${P}.updates.version`}>
+            You have prr <span className="mono" data-prr={`${P}.updates.version.number`}>{view.data.current}</span>. To update by hand, run <span className="mono" data-prr={`${P}.updates.version.command`}>prr update</span>.
+          </div>
+        )}
+        {error && (
+          <div role="alert" style={{ fontSize: 12, padding: "6px 10px" }} data-ui="notice" data-tone="bad" data-prr={`${P}.updates.error`}>
+            {error instanceof Error ? error.message : "Could not save the setting."}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** Settings > Data: only the worktree rows of settings-data.html (usage, path, clear). The other rows come later. */
 export function DataTab() {
@@ -11,6 +48,7 @@ export function DataTab() {
   const off = !u || u.count === 0 || clear.isPending;
   return (
     <div className="col" data-prr={`${P}.column`}>
+      <UpdatesCard />
       <div className="card" data-ui="card" data-prr={`${P}.db`}>
         <div className="ch" data-ui="card-header" data-prr={`${P}.db.header`}>
           <h2 data-prr={`${P}.db.header.title`}>Storage</h2>

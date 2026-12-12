@@ -22,6 +22,7 @@ pub mod submit;
 pub mod sync;
 pub mod tags;
 pub mod themes;
+pub mod update;
 pub mod write;
 
 use std::future::Future;
@@ -79,6 +80,8 @@ pub struct ServerConfig {
     pub detected_checkout: Option<checkout::DetectedCheckout>,
     /// Replaces the worktree manager (tests: other timeouts, thresholds, free space).
     pub worktrees: Option<checkout::WorktreeManager>,
+    /// Looks for, installs and restarts into a new release. `None`: no update routes work, no check runs.
+    pub updater: Option<Arc<dyn update::Updater>>,
 }
 
 /// The cache dir when the config names none.
@@ -114,6 +117,7 @@ impl ServerConfig {
             cache_dir: None,
             detected_checkout: None,
             worktrees: None,
+            updater: None,
         }
     }
 }
@@ -136,6 +140,7 @@ pub fn build_router(state: AppState, extra: Router<AppState>) -> Router {
         .merge(ai::routes::routes())
         .merge(ai::status::routes())
         .merge(checkout::routes::routes())
+        .merge(update::routes())
         .merge(extra)
         .fallback(themes::fallback)
         .layer(middleware::from_fn_with_state(
@@ -159,6 +164,18 @@ async fn shutdown(State(st): State<AppState>, headers: HeaderMap) -> Response {
     Json(serde_json::json!({ "ok": true })).into_response()
 }
 
+/// What to tell the user when the port cannot be bound.
+fn bind_message(port: u16, e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::AddrInUse {
+        format!(
+            "port {port} on 127.0.0.1 is already in use by another program. \
+             Stop that program, or leave the port unset so prr picks a free one"
+        )
+    } else {
+        format!("cannot listen on 127.0.0.1:{port}: {e}")
+    }
+}
+
 /// Bind 127.0.0.1 and serve until `shutdown` resolves or `POST /api/shutdown` is called.
 /// Returns the bound address and the server task.
 pub async fn serve(
@@ -167,7 +184,7 @@ pub async fn serve(
 ) -> Result<(SocketAddr, JoinHandle<Result<()>>)> {
     let listener = TcpListener::bind(("127.0.0.1", cfg.port))
         .await
-        .context("bind 127.0.0.1")?;
+        .map_err(|e| anyhow::anyhow!(bind_message(cfg.port, &e)))?;
     let addr = listener.local_addr()?;
     let stop = Arc::new(Notify::new());
     let (stopping_tx, stopping_rx) = tokio::sync::watch::channel(false);
@@ -179,6 +196,10 @@ pub async fn serve(
             (Arc::from(sel.store), sel.warning.map(Arc::<str>::from))
         }
     };
+    if let Some(w) = &secret_warning {
+        // The same text the app shows in its notice (stderr: stdout carries only the URL).
+        tracing::warn!("no system keychain, tokens are kept in a 0600 file: {w}");
+    }
     let factory = cfg.adapters.unwrap_or_else(|| {
         factory::default_factory(
             cfg.github_api_url.or_else(factory::github_api_url_from_env),
@@ -252,10 +273,12 @@ pub async fn serve(
         sync: sync_ctx,
         review: Arc::default(),
         ai,
+        update: Arc::new(update::UpdateCtx::new(cfg.updater)),
     };
     if let Some(init) = cfg.init {
         init(&state);
     }
+    let update_check = update::spawn_startup_check(&state);
     let app = build_router(state, cfg.routes);
     let handle = tokio::spawn(async move {
         let serving = axum::serve(listener, app).with_graceful_shutdown(async move {
@@ -284,8 +307,32 @@ pub async fn serve(
         scheduler.abort();
         chat_sweeper.abort();
         worktree_sweeper.abort();
+        if let Some(c) = update_check {
+            c.abort();
+        }
         res
     });
     tracing::info!(port = addr.port(), "listening on 127.0.0.1");
     Ok((addr, handle))
+}
+
+#[cfg(test)]
+mod bind_tests {
+    use super::bind_message;
+
+    #[tokio::test]
+    async fn a_busy_port_gets_a_plain_message() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        let err = tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .unwrap_err();
+        let m = bind_message(port, &err);
+        assert!(
+            m.contains(&port.to_string()) && m.contains("already in use"),
+            "{m}"
+        );
+        let other = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(bind_message(80, &other).starts_with("cannot listen on 127.0.0.1:80"));
+    }
 }

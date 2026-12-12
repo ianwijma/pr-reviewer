@@ -4,7 +4,7 @@ import { ApiError } from "../../api/client";
 import { useReviewSummary } from "../../api/ai";
 import { useCluster } from "../../api/clusters";
 import { useCommentWrites } from "../../api/comments";
-import { usePr, usePrFiles, useSaveSettings, useSetViewed, useSettings, useAppState } from "../../api/hooks";
+import { PR_POLL_MS, usePr, usePrFiles, useSaveSettings, useSetViewed, useSettings, useAppState } from "../../api/hooks";
 import type { DiffViewHandle } from "../../diff/DiffView";
 import { countHunks, hunkRanges, type HunkRanges } from "../../diff/patch";
 import type { DiffRangeKind } from "../../generated/DiffRangeKind";
@@ -13,6 +13,7 @@ import type { Settings } from "../../generated/Settings";
 import { useKeyHandlers, useScope } from "../../keys/KeysProvider";
 import { useMetrics } from "../../metrics/useMetrics";
 import { usePrefetchQueue, useQueueNav } from "../../queue/queue";
+import { StaleMarker, type Freshness } from "../../shell/StaleMarker";
 import { useNow } from "../../shell/time";
 import { ChecksTab } from "./ChecksTab";
 import { ConversationTab } from "./ConversationTab";
@@ -99,7 +100,13 @@ export function ReviewPage({ prKey }: { prKey: string }) {
   useKeyHandlers({ "review.back": back, "review.queue-next": queue.goNext, "review.queue-prev": queue.goPrev });
 
   let content: React.ReactNode;
-  if (pr.data) content = <ReviewLoaded key={prKey} prKey={prKey} detail={pr.data} />;
+  const fresh: Freshness = {
+    updatedAt: pr.dataUpdatedAt,
+    intervalMs: PR_POLL_MS,
+    failures: pr.isRefetchError ? Math.max(1, pr.errorUpdateCount) : 0,
+    onRefresh: () => void pr.refetch(),
+  };
+  if (pr.data) content = <ReviewLoaded key={prKey} prKey={prKey} detail={pr.data} fresh={fresh} />;
   else if (pr.isPending) content = <Loading />;
   else if (pr.error instanceof ApiError && pr.error.status === 404) content = <NotFound onBack={back} />;
   else content = <Failed error={pr.error} onRetry={() => void pr.refetch()} />;
@@ -111,7 +118,7 @@ export function ReviewPage({ prKey }: { prKey: string }) {
   );
 }
 
-function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
+function ReviewLoaded({ prKey, detail, fresh }: { prKey: string; detail: PrDetail; fresh: Freshness }) {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { tab?: unknown; cluster?: unknown };
   const tab: ReviewTab = reviewTabs(detail.caps).find((t) => t === search.tab) ?? DEFAULT_TAB;
@@ -378,6 +385,11 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
         onRequestChanges={() => openVerdict("requestChanges")}
         onMerge={openMerge}
       />
+      {tab !== "checks" && (
+        <div className="flex items-center gap-2 empty:hidden" data-prr="review.freshness">
+          <StaleMarker fresh={fresh} prr="review.freshness.stale" />
+        </div>
+      )}
       <CheckoutBanner prKey={prKey} />
       <SecretsWarning prKey={prKey} />
       {tab === "overview" && <OverviewTab detail={detail} now={now} prKey={prKey} />}
@@ -388,6 +400,7 @@ function ReviewLoaded({ prKey, detail }: { prKey: string; detail: PrDetail }) {
       {tab === "checks" && (
         <ChecksTab
           detail={detail}
+          fresh={fresh}
           files={allFiles}
           onOpenFile={(path) => {
             select(path);

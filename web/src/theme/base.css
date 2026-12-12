@@ -51,9 +51,9 @@ a:where([data-ui]) { color: inherit; }   /* beats the browser's own blue link co
 [data-prr$="gates.item"][data-tone="bad"] { background: var(--bad-bg); box-shadow: inset 4px 0 0 var(--bad-fill, var(--bad)); }
 /* submit progress: a failed post is tinted red like a blocking row; a waiting post has a neutral marker */
 [data-prr="confirm-progress.list.item"][data-tone="bad"] { background: var(--bad-bg); box-shadow: inset 4px 0 0 var(--bad-fill, var(--bad)); }
-[data-prr="confirm-progress.list.item"][data-tone="bad"] [data-ui="tick"] { background: var(--bad); color: var(--on-bad-fill, #fff); }
+[data-prr="confirm-progress.list.item"][data-tone="bad"] [data-ui="tick"] { background: var(--bad); color: var(--on-bad-fill, light-dark(#fff, #1a0508)); }
 [data-prr="confirm-progress.list.item"][data-tone="muted"] [data-ui="tick"] { background: var(--surface-3); color: var(--text-2, var(--text)); }
-[data-prr$="gates.item"][data-tone="bad"] [data-ui="ci"] { background: var(--bad); color: var(--on-bad-fill, #fff); border-radius: 999px; width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; }
+[data-prr$="gates.item"][data-tone="bad"] [data-ui="ci"] { background: var(--bad); color: var(--on-bad-fill, light-dark(#fff, #1a0508)); border-radius: 999px; width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; }
 /* charts (metrics): an <svg data-ui="chart"> sets the label colour; shapes read tokens only */
 [data-ui="chart"] { color: var(--text-3); }
 [data-ui="chart-grid"] { stroke: color-mix(in srgb, var(--text) 12%, transparent); }
@@ -305,29 +305,29 @@ a:where([data-ui]) { color: inherit; }   /* beats the browser's own blue link co
 
 /* ---------- states: disabled, empty, loading, error, focus (see states.html) ---------- */
 /* Readable defaults for every theme. No opacity: dimmed text would fail contrast, so disabled = muted colour. */
-[data-disabled] { color: var(--disabled-fg, var(--text-3)); cursor: default; }
-[data-ui="button"][data-disabled]:not([data-never]):not([data-never]), [data-ui="field"][data-disabled]:not([data-never]), [data-ui="search"][data-disabled]:not([data-never]),
-[data-ui="chip"][data-disabled]:not([data-never]), [data-ui="option"][data-disabled]:not([data-never]), [data-ui="tab"][data-disabled]:not([data-never]),
-[data-ui="palette-item"][data-disabled]:not([data-never]), [data-ui="segmented"] [data-disabled]:not([data-never]) {
+[data-disabled]:where(:not([data-disabled="false"])) { color: var(--disabled-fg, var(--text-3)); cursor: default; }
+[data-ui="button"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):not([data-never]), [data-ui="field"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]), [data-ui="search"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]),
+[data-ui="chip"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]), [data-ui="option"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]), [data-ui="tab"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]),
+[data-ui="palette-item"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]), [data-ui="segmented"] [data-disabled]:where(:not([data-disabled="false"])):not([data-never]) {
   background: var(--disabled-bg, var(--surface-3)); background-image: none; color: var(--disabled-fg, var(--text-3)); box-shadow: none; filter: none; opacity: 1;
 }
 /* a disabled control ignores hover and press: same look, one notch more specific than a theme's :hover / :active rule */
-[data-ui="button"][data-disabled]:not([data-never]):is(:hover, :active), [data-ui="field"][data-disabled]:not([data-never]):is(:hover, :active),
-[data-ui="search"][data-disabled]:not([data-never]):is(:hover, :active), [data-ui="chip"][data-disabled]:not([data-never]):is(:hover, :active),
-[data-ui="option"][data-disabled]:not([data-never]):is(:hover, :active), [data-ui="tab"][data-disabled]:not([data-never]):is(:hover, :active),
-[data-ui="palette-item"][data-disabled]:not([data-never]):is(:hover, :active), [data-ui="segmented"] [data-disabled]:not([data-never]):is(:hover, :active) {
+[data-ui="button"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):is(:hover, :active), [data-ui="field"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):is(:hover, :active),
+[data-ui="search"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):is(:hover, :active), [data-ui="chip"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):is(:hover, :active),
+[data-ui="option"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):is(:hover, :active), [data-ui="tab"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):is(:hover, :active),
+[data-ui="palette-item"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):is(:hover, :active), [data-ui="segmented"] [data-disabled]:where(:not([data-disabled="false"])):not([data-never]):is(:hover, :active) {
   background: var(--disabled-bg, var(--surface-3)); background-image: none; color: var(--disabled-fg, var(--text-3)); box-shadow: none; filter: none; opacity: 1;
 }
-[data-ui="nav-item"][data-disabled]:not([data-never]):is(:hover, :active) { background: transparent; color: var(--disabled-fg, var(--text-3)); }
-[data-ui="checkbox"][data-disabled]:not([data-never]), [data-ui="radio"][data-disabled]:not([data-never]) {
+[data-ui="nav-item"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):is(:hover, :active) { background: transparent; color: var(--disabled-fg, var(--text-3)); }
+[data-ui="checkbox"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]), [data-ui="radio"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]) {
   background: var(--disabled-bg, var(--surface-3)); border-color: var(--disabled-fg, var(--text-3)); color: var(--disabled-fg, var(--text-3)); box-shadow: none; opacity: 1;
 }
-[data-ui="radio"][data-checked][data-disabled]:not([data-never]) { box-shadow: inset 0 0 0 3px var(--disabled-bg, var(--surface-3)), inset 0 0 0 8px var(--disabled-fg, var(--text-3)); }
-[data-ui="nav-item"][data-disabled]:not([data-never]) { background: transparent; color: var(--disabled-fg, var(--text-3)); }
+[data-ui="radio"][data-checked][data-disabled]:where(:not([data-disabled="false"])):not([data-never]) { box-shadow: inset 0 0 0 3px var(--disabled-bg, var(--surface-3)), inset 0 0 0 8px var(--disabled-fg, var(--text-3)); }
+[data-ui="nav-item"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]) { background: transparent; color: var(--disabled-fg, var(--text-3)); }
 /* disabled toggle: flat track + flat thumb, checked or not, no glow. Tokens: --toggle-disabled-bg (track), --thumb-disabled (thumb).
    Selector is two :not() deep (specificity 0,4,0) so it also beats a theme's plain [data-ui="toggle"][data-checked] rule and its :hover. */
-[data-ui="toggle"][data-disabled]:not([data-never]):not([data-never]) { background: var(--toggle-disabled-bg, var(--disabled-bg, var(--surface-3))); background-image: none; box-shadow: none; opacity: 1; filter: none; }
-[data-ui="toggle"][data-disabled]:not([data-never]):not([data-never])::after { background: var(--thumb-disabled, var(--disabled-fg, var(--text-3))); background-image: none; box-shadow: none; }
+[data-ui="toggle"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):not([data-never]) { background: var(--toggle-disabled-bg, var(--disabled-bg, var(--surface-3))); background-image: none; box-shadow: none; opacity: 1; filter: none; }
+[data-ui="toggle"][data-disabled]:where(:not([data-disabled="false"])):not([data-never]):not([data-never])::after { background: var(--thumb-disabled, var(--disabled-fg, var(--text-3))); background-image: none; box-shadow: none; }
 [data-ui="empty"] { color: var(--text-2); }
 [data-ui="empty"] b, [data-ui="empty"] h3 { color: var(--text); }
 [data-ui="skeleton"] { background: var(--surface-3); border-radius: var(--r-sm); }

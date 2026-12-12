@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { StaleMarker, SYNC_POLL_MS } from "../../shell/StaleMarker";
 import { METRICS_PERIODS, useMetrics, type MetricsDays, type MetricsForge } from "../../api/metrics";
 import { ENGINE_LABEL } from "../../api/aiChoice";
 import type { MetricsReport } from "../../generated/MetricsReport";
@@ -307,6 +308,12 @@ export function MetricsPage() {
     <div className="mx" data-state={stale ? "stale" : undefined} aria-busy={stale || undefined} data-prr="metrics.content">
       <div className="bar4" data-prr="metrics.toolbar">
         <h1 data-prr="metrics.toolbar.title">Metrics</h1>
+        {report && (
+          <StaleMarker
+            fresh={{ updatedAt: metrics.dataUpdatedAt, intervalMs: SYNC_POLL_MS, failures: metrics.isRefetchError ? Math.max(1, metrics.errorUpdateCount) : 0, onRefresh: () => void metrics.refetch() }}
+            prr="metrics.toolbar.stale"
+          />
+        )}
         <div className="seg" role="radiogroup" aria-label="Period" data-ui="segmented" data-prr="metrics.toolbar.period">
           {METRICS_PERIODS.map((d) => (
             <span

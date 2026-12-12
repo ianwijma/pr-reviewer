@@ -6,6 +6,7 @@ import type { FileOrder } from "./FileOrder";
 import type { InboxSort } from "./InboxSort";
 import type { RiskSettings } from "./RiskSettings";
 import type { ThemeMode } from "./ThemeMode";
+import type { UpdateSettings } from "./UpdateSettings";
 
 export type Settings = { theme: string, 
 /**
@@ -27,4 +28,8 @@ riskDefaults: Array<string> | null,
 /**
  * Checkout mode settings (M8). A PUT without it leaves them alone.
  */
-checkout: CheckoutSettings, };
+checkout: CheckoutSettings, 
+/**
+ * Update check (decision 196). A PUT without it leaves the switch alone; `skippedVersion` is read-only.
+ */
+update: UpdateSettings, };

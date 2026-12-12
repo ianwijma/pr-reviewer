@@ -36,6 +36,7 @@ export function makePr(n: number, over: Partial<PrSummary> & { section?: Section
     sections: [section ?? "reviewRequested"],
     watchedBy: [],
     localTags: [],
+    externalContributor: false,
     ...rest,
   };
 }

@@ -199,6 +199,7 @@ impl PrLoader for FakeLoader {
             risk: None,
             paths: None,
             first_time_author: None,
+            external_contributor: false,
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,
@@ -1932,6 +1933,10 @@ async fn cluster_summary_restart_cancels_and_is_never_auto_started() {
 /// A manager with a sparse threshold of 0 and plenty of free disk.
 fn test_worktrees(dir: &Path) -> prr_server::checkout::WorktreeManager {
     prr_server::checkout::WorktreeManager::new(dir.join("cache/prr/worktrees"))
+        .with_git(prr_server::checkout::Git {
+            allow_local_remotes: true,
+            ..Default::default()
+        })
         .with_free_space(Arc::new(|_| Ok(u64::MAX / 2)))
         .with_sparse_threshold(0)
 }
@@ -2028,6 +2033,47 @@ async fn checkout_run_reads_the_worktree_in_sparse_mode() {
     assert_eq!(
         prr_core::ai::AiJobSummary::from(&summary[0]).mode,
         prr_core::ai::RunMode::Checkout
+    );
+}
+
+/// Decision 127 in checkout mode: the engine reads the worktree directly, so the changed files
+/// there are masked too (the worktree is prr's own copy, never the user's clone).
+#[tokio::test]
+async fn checkout_run_masks_secrets_in_the_changed_worktree_files() {
+    let wt_dir = tempfile::tempdir().unwrap();
+    let wt = test_worktrees(wt_dir.path());
+    let hx = Hx::with(
+        "findings",
+        "findings",
+        Opts {
+            worktrees: Some(wt.clone()),
+            ..Opts::default()
+        },
+    )
+    .await;
+    let key_id = ["AK", "IA", "ABCDEFGHIJKLMNOP"].concat();
+    let fx = common::fixture_with_lib("o", "r", 1, &format!("let k = \"{key_id}\";\n"));
+    *REAL_HEAD.lock().unwrap() = Some(fx.head.clone());
+    map_clone(&hx.db, &fx.user).await;
+
+    let id = hx.start(1, EngineId::ClaudeCode, Origin::Pr).await;
+    hx.wait_state(id, RunState::Done).await;
+
+    let dir = wt.dir_of(&key(1)).expect("worktree exists after the run");
+    let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
+    assert!(!lib.contains(&key_id), "{lib}");
+    assert!(lib.contains("[masked by prr: aws-access-key-id]"), "{lib}");
+    // The user's own clone is untouched.
+    let own = std::fs::read_to_string(fx.user.join("src/lib.rs")).unwrap_or_default();
+    assert!(!own.contains("masked by prr"));
+    let detail = hx.ai.job_detail(id).await.unwrap().unwrap();
+    assert!(
+        detail
+            .log
+            .iter()
+            .any(|l| l == "1 secret(s) masked in the checkout"),
+        "{:?}",
+        detail.log
     );
 }
 

@@ -87,7 +87,8 @@ async fn settings_round_trip() {
             "diffLayout": "unified", "diffContinuous": false,
             "hideNoise": true, "hideWhitespace": false, "fileOrder": "concern", "ai": ai,
             "risk": {"repos": {}}, "riskDefaults": defaults,
-            "checkout": {"enabled": true, "cleanupDays": 7}
+            "checkout": {"enabled": true, "cleanupDays": 7},
+            "update": {"check": true}
         })
     );
 
@@ -103,6 +104,7 @@ async fn settings_round_trip() {
     body["risk"] = json!({"repos": {}});
     body["riskDefaults"] = defaults;
     body["checkout"] = json!({"enabled": true, "cleanupDays": 7});
+    body["update"] = json!({"check": true});
     assert_eq!(r.json::<Value>().await.unwrap(), body);
 
     let v: Value = e
@@ -121,6 +123,43 @@ async fn settings_round_trip() {
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+}
+
+/// The update switch is saved by a PUT; a PUT without it leaves it alone; the skipped version cannot be written.
+#[tokio::test]
+async fn update_check_switch_round_trip_and_skipped_version_is_read_only() {
+    let e = start().await;
+    let put = |extra: Value| {
+        let mut body = json!({"theme": "raycast", "modes": {}, "sort": "risk"});
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        e.put_settings(&body)
+    };
+    let r = put(json!({"update": {"check": false, "skippedVersion": "9.9.9"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["update"],
+        json!({"check": false}),
+        "the switch is saved, the skipped version is not taken from a PUT"
+    );
+    // A PUT without `update` keeps the switch.
+    let r = put(json!({})).send().await.unwrap();
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["update"],
+        json!({"check": false})
+    );
+    let r = put(json!({"update": {"check": true}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["update"],
+        json!({"check": true})
+    );
 }
 
 #[tokio::test]

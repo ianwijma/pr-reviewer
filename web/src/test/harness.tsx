@@ -36,6 +36,7 @@ export const baseSettings: Settings = {
   risk: { repos: {} },
   riskDefaults: ["word:auth", "infra/**", "**/go.sum"],
   checkout: { enabled: true, cleanupDays: 7 },
+  update: { check: true },
 };
 
 /** Default answers of the checkout routes (M8): no clones, no worktrees, every PR API-only. */

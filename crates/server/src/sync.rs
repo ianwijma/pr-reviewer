@@ -42,6 +42,7 @@ pub struct BannerState {
     pub kind: BannerKind,
     pub message: String,
     pub url: Option<String>,
+    pub forge: Forge,
 }
 
 impl BannerState {
@@ -50,6 +51,7 @@ impl BannerState {
             kind: self.kind,
             message: self.message.clone(),
             url: self.url.clone(),
+            forge: Some(self.forge),
         }
     }
 }
@@ -331,6 +333,23 @@ fn banner_for(e: &ForgeError, forge: Forge) -> Option<BannerState> {
             format!("Cannot reach {name}. Showing the last synced data."),
             None,
         ),
+        // The host answered the connection but not the request: the forge is down, not the network.
+        ForgeError::Timeout => (
+            BannerKind::ForgeDown,
+            format!("{name} did not answer in time. Showing the last synced data."),
+            None,
+        ),
+        // A 5xx is the forge's fault, not the network's: say so (plan 3.14, "forge down").
+        ForgeError::Http { status, .. } if *status >= 500 => (
+            BannerKind::ForgeDown,
+            format!("{name} answered with an error ({status}). Showing the last synced data."),
+            None,
+        ),
+        ForgeError::Http { .. } | ForgeError::Decode(_) => (
+            BannerKind::SyncFailed,
+            format!("Sync with {name} failed: {e}"),
+            None,
+        ),
         ForgeError::SsoRequired { url } => (
             BannerKind::SsoRequired,
             "The token needs SSO authorization for an organization.".to_owned(),
@@ -343,7 +362,12 @@ fn banner_for(e: &ForgeError, forge: Forge) -> Option<BannerState> {
         ),
         _ => return None,
     };
-    Some(BannerState { kind, message, url })
+    Some(BannerState {
+        kind,
+        message,
+        url,
+        forge,
+    })
 }
 
 /// One cycle. A forge polls when it is due (`schedule`, `now` is the fake-able
@@ -438,7 +462,7 @@ pub async fn run_cycle(
     {
         ctx.set_banner(b);
     } else {
-        // Only forges without a banner kind (a 500) are failing: a banner left by a forge
+        // Only forges without a banner kind (a missing PR, say) are failing: a banner left by a forge
         // that has recovered since must not stay.
         ctx.clear_banner();
     }
@@ -974,6 +998,7 @@ mod tests {
             risk: None,
             paths: None,
             first_time_author: None,
+            external_contributor: false,
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,
@@ -1314,6 +1339,30 @@ mod tests {
             BannerKind::Offline
         );
         assert!(banner_for(&ForgeError::NotFound, gh).is_none());
+    }
+
+    #[test]
+    fn a_timeout_is_forge_down_not_offline() {
+        for forge in [Forge::Github, Forge::Bitbucket] {
+            let b = banner_for(&ForgeError::Timeout, forge).unwrap();
+            assert_eq!(b.kind, BannerKind::ForgeDown);
+        }
+    }
+
+    #[test]
+    fn a_5xx_is_forge_down_and_other_failures_say_why() {
+        let http = |status| ForgeError::Http {
+            status,
+            message: "boom".into(),
+        };
+        let down = banner_for(&http(503), Forge::Github).unwrap();
+        assert_eq!(down.kind, BannerKind::ForgeDown);
+        assert!(down.message.contains("GitHub") && down.message.contains("503"));
+        let failed = banner_for(&http(422), Forge::Bitbucket).unwrap();
+        assert_eq!(failed.kind, BannerKind::SyncFailed);
+        assert!(failed.message.contains("Bitbucket") && failed.message.contains("boom"));
+        let decode = banner_for(&ForgeError::Decode("bad json".into()), Forge::Github).unwrap();
+        assert_eq!(decode.kind, BannerKind::SyncFailed);
     }
 
     #[test]

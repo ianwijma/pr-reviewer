@@ -79,7 +79,7 @@ export class LiveStore {
         this.set({ budget: ev.budget, budgets: { ...this.state.budgets, [ev.budget.forge ?? "github"]: ev.budget } });
         break;
       case "banner": {
-        const forge = (ev as { forge?: Forge }).forge === "bitbucket" ? "bitbucket" : "github";
+        const forge: Forge = ev.forge === "bitbucket" ? "bitbucket" : "github";
         this.set({ banner: { kind: ev.kind, message: ev.message, url: ev.url, forge } });
         break;
       }
@@ -192,6 +192,8 @@ export function useServerEvents(path = "/api/events") {
       if (ev.type === "syncDone") {
         // Clusters are recomputed after each sync.
         void qcRef.current.invalidateQueries({ queryKey: clusterKeys.list });
+        // The metrics panel refreshes with the sync too (its stale marker counts from the last refresh).
+        void qcRef.current.invalidateQueries({ queryKey: ["metrics"] });
       }
       if (ev.type === "clusterCheck") {
         void qcRef.current.invalidateQueries({ queryKey: clusterKeys.list });

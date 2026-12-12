@@ -110,7 +110,8 @@
   --ctl-edge:     var(--ink-rim);
   --ok-solid:     linear-gradient(180deg, #1a8a3c 0%, #14803a 49%, #0c6428 50%, #127530 100%), #0d6b2d;   /* deep green gel: white glyph passes in both modes */
   --on-ok-solid:  #ffffff;
-  --disabled-fg:  light-dark(#565656, #b8bbc2);
+  --disabled-fg:  light-dark(#484848, #c6c9cf);   /* >= 4.5:1 also on the mid-grey half of a disabled stepper gel */
+  --on-bad-fill:  light-dark(#ffffff, #3a0a0e);   /* glyph on the --bad fill: dark --bad is a light red, so the dark glyph is dark */
   --disabled-bg:  light-dark(#e6e6e6, #3c3f44);
   --bubble-me-bg: var(--g-sel-gel) #2a65cc;
   --bubble-me-fg: #ffffff;
@@ -245,9 +246,18 @@
   :not([data-ui="chip"], [data-ui="forge"], [data-ui="keycap"], [data-ui="avatar"], [data-ui="ci"], [data-ui="checkbox"], [data-ui="radio"], [data-ui="dot"], [data-ui="stat-add"], [data-ui="stat-del"], [data-status], [data-ui="match"]) { color: inherit; }
 [data-ui="tab"][data-current] [data-ui="keycap"], [data-prr^="app.topbar.nav.item"][data-current] [data-ui="keycap"] { background: transparent; color: #ffffff; box-shadow: 0 0 0 1px rgb(255 255 255 / .8); }
 [data-ui="tab"][data-current] [data-ui="chip"] { background: rgb(255 255 255 / .92); color: #0e3f8a; box-shadow: none; }
-:is([data-ui="option"][data-selected], [data-ui="tile"][data-selected], [data-prr="bulk.clusters.item"][data-current], [data-prr="review.files.file"][data-current], [data-ui="palette-item"][data-current]) [data-ui="chip"]:is([data-tone="outline"], [data-tone="filter"]) { background: rgb(255 255 255 / .94); color: #0e3f8a; box-shadow: 0 0 0 1px rgb(255 255 255 / .6); }
+:is([data-ui="option"][data-selected], [data-ui="tile"][data-selected], [data-prr="bulk.clusters.item"][data-current], [data-prr="review.files.file"][data-current], [data-ui="palette-item"][data-current], [data-prr="inbox.list.row"][data-current]) [data-ui="chip"]:is([data-tone="outline"], [data-tone="filter"]) { background: rgb(255 255 255 / .94); color: #0e3f8a; box-shadow: 0 0 0 1px rgb(255 255 255 / .6); }
 [data-ui="palette-item"][data-current] [data-ui="match"], [data-prr="review.files.file"][data-current] [data-status] { color: #ffffff; text-decoration-color: #ffffff; }
 [data-prr="review.files.file"][data-current] [data-status] { background: transparent; }
+[data-prr="review.files.file"][data-current] [data-prr="review.files.file.added"] { color: #d8ffe3; }
+[data-prr="review.files.file"][data-current] [data-prr="review.files.file.removed"] { color: #fff0f0; }
+[data-prr="review.header.reviewers.item"] { color: var(--text); }
+/* cmdk writes data-disabled="false" on every palette item and base reads the bare attribute as disabled: put the normal look back (four :not() beat base's three-attribute rules) */
+[data-ui="palette-item"][data-disabled="false"]:not([data-never]):not([data-never]):not([data-never]):not([data-never]) { background: transparent; color: var(--text); box-shadow: none; }
+[data-ui="palette-item"][data-disabled="false"]:not([data-never]):not([data-never]):not([data-never]):not([data-never]):hover:not([data-current]) { background: var(--row-hover); }
+[data-ui="palette-item"][data-disabled="false"]:not([data-never]):not([data-never]):not([data-never]):not([data-never])[data-current] { background: var(--g-sel); background-color: var(--row-current); color: #ffffff; box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 0 0 1px rgb(10 40 110 / .55); }
+/* the verdict option dims itself with opacity .55 (structure CSS), which defeats --disabled-fg: opacity 1 as base intends */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 [data-ui="palette-item"][data-current] [data-prr="palette.item.icon"] { color: #ffffff; }
 [data-ui="palette-item"][data-current] [data-ui="keycap"] { background: transparent; color: #ffffff; box-shadow: 0 0 0 1px rgb(255 255 255 / .8); }
 
@@ -292,7 +302,7 @@
 [data-ui="ci"][data-ci="pass"] { color: var(--ok); }
 [data-ui="ci"][data-ci="fail"] { color: var(--bad); }
 [data-ui="ci"][data-ci="run"]  { color: var(--warn); }
-[data-ui="avatar"] { border-radius: 50%; background: radial-gradient(ellipse 60% 40% at 50% 25%, light-dark(rgb(255 255 255 / .8), rgb(255 255 255 / .18)), transparent), var(--surface-3); background-color: var(--surface-3); color: var(--text); box-shadow: 0 0 0 1px var(--border-strong); }
+[data-ui="avatar"] { border-radius: 50%; background: radial-gradient(ellipse 60% 40% at 50% 25%, light-dark(rgb(255 255 255 / .8), rgb(255 255 255 / .06)), transparent), var(--surface-3); background-color: var(--surface-3); color: var(--text); box-shadow: 0 0 0 1px var(--border-strong); }
 [data-ui="avatar"][data-kind="bot"] { border-radius: var(--r-sm); background: var(--accent-bg); color: var(--on-accent-bg); }
 /* candy dots: status LEDs as glossy balls (status colours only) */
 [data-ui="dot"] { border-radius: 50%; background: radial-gradient(ellipse 60% 40% at 50% 26%, rgb(255 255 255 / .85), rgb(255 255 255 / 0)), var(--ok-fill); background-color: var(--ok-fill); box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }

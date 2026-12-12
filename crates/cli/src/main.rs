@@ -4,7 +4,10 @@ mod auth;
 mod doctor;
 mod live;
 mod lock;
+mod open_pr;
+mod theme_check;
 mod ui;
+mod update;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,6 +40,41 @@ enum Cmd {
     },
     /// Check the setup.
     Doctor,
+    /// Work with themes.
+    Theme {
+        #[command(subcommand)]
+        command: ThemeCmd,
+    },
+    /// Update prr to the latest release (checks the SHA256SUMS, backs up the database first).
+    Update {
+        /// Only say whether a newer version exists.
+        #[arg(long)]
+        check: bool,
+        /// Also consider pre-releases.
+        #[arg(long)]
+        pre: bool,
+    },
+    /// Open a GitHub or Bitbucket pull request in prr (starts prr when it is not running).
+    Open {
+        /// The pull request URL, e.g. https://github.com/owner/repo/pull/12.
+        url: String,
+    },
+    /// Internal: start the server again on the same port with the session token from stdin (restart after an update).
+    #[command(name = "__resume", hide = true)]
+    Resume {
+        #[arg(long)]
+        port: u16,
+    },
+}
+
+#[derive(Subcommand)]
+enum ThemeCmd {
+    /// Check theme CSS files: contrast (WCAG AA), states, hook coverage and the hard rules.
+    Check {
+        /// One or more theme .css files.
+        #[arg(required = true)]
+        files: Vec<std::path::PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -76,14 +114,30 @@ async fn main() {
 
 async fn run(cli: Cli) -> Result<()> {
     match cli.command {
-        None => start(cli.no_open).await,
+        None => start(cli.no_open, None).await,
         Some(Cmd::Stop) => stop().await,
+        Some(Cmd::Update { check, pre }) => update::run(check, pre).await,
+        Some(Cmd::Open { url }) => {
+            // Parse first: an unknown URL must not start a server.
+            let key = open_pr::parse_pr_url(&url)?;
+            start(cli.no_open, Some(key)).await
+        }
+        Some(Cmd::Resume { port }) => resume(port).await,
         Some(Cmd::Auth {
             command: AuthCmd::Add { forge },
         }) => match forge {
             Forge::Github => auth::add_github().await,
             Forge::Bitbucket { email } => auth::add_bitbucket(email).await,
         },
+        Some(Cmd::Theme {
+            command: ThemeCmd::Check { files },
+        }) => {
+            if theme_check::run(&files)? {
+                Ok(())
+            } else {
+                std::process::exit(1)
+            }
+        }
         Some(Cmd::Doctor) => {
             if doctor::run().await? {
                 Ok(())
@@ -143,25 +197,27 @@ async fn shutdown_signal() -> Result<impl std::future::Future<Output = ()> + Sen
     })
 }
 
-async fn start(no_open: bool) -> Result<()> {
-    let paths = prr_core::paths::Paths::from_env()?;
-    let dir = paths.dir().to_path_buf();
-    if let Some(existing) = lock::read(&dir) {
-        if lock::pid_alive(existing.pid) && healthy(existing.port).await {
-            announce(&existing.url(), no_open);
-            return Ok(());
-        }
-        tracing::info!("replacing stale lock file");
-    }
+/// The address to show: the start page, or the review screen of `pr_key` (`prr open`).
+fn address(l: &Lock, pr_key: Option<&str>) -> String {
+    pr_key.map_or_else(|| l.url(), |k| l.url_for_pr(k))
+}
 
-    paths.ensure()?;
-    let db = prr_core::db::Db::open(paths.db())
-        .await
-        .context("open database")?;
-    let token = new_token();
+/// Start the server on `port` (0 picks a free one) with `token` and write the lock.
+async fn launch(
+    paths: &prr_core::paths::Paths,
+    db: &prr_core::db::Db,
+    port: u16,
+    token: String,
+) -> Result<(Lock, tokio::task::JoinHandle<Result<()>>)> {
     let signals = shutdown_signal().await?;
-    let mut cfg =
-        prr_server::ServerConfig::new(0, token.clone(), Arc::new(ui::EmbeddedUi), paths, db);
+    let mut cfg = prr_server::ServerConfig::new(
+        port,
+        token.clone(),
+        Arc::new(ui::EmbeddedUi),
+        paths.clone(),
+        db.clone(),
+    );
+    cfg.updater = Some(Arc::new(update::Engine::live(paths.dir())));
     // Started inside a git clone: offer it for checkout mode (M8 spec 4.7).
     if let Ok(cwd) = std::env::current_dir() {
         cfg.detected_checkout = prr_server::checkout::detect_checkout(&cwd).await;
@@ -172,15 +228,130 @@ async fn start(no_open: bool) -> Result<()> {
         pid: std::process::id(),
         token,
     };
-    if let Err(e) = lock::write(&dir, &mine) {
+    if let Err(e) = lock::write(paths.dir(), &mine) {
         handle.abort();
         return Err(e);
     }
-    announce(&mine.url(), no_open);
+    Ok((mine, handle))
+}
+
+/// How long a restarted prr waits for the old process to let go of the port.
+const RESUME_WAIT: Duration = Duration::from_secs(20);
+
+/// `prr __resume --port <port>`, started by the old process after an update: the session token is on
+/// stdin. Serves on the same port with the same token, so the open tab keeps working. If the port stays
+/// taken, it starts on a free one instead (the lock names it; `prr` opens it).
+async fn resume(port: u16) -> Result<()> {
+    use tokio::io::AsyncBufReadExt as _;
+    let mut line = String::new();
+    let read = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::io::BufReader::new(tokio::io::stdin()).read_line(&mut line),
+    )
+    .await;
+    let token = line.trim().to_owned();
+    if read.is_err()
+        || token.is_empty()
+        || token.len() > 128
+        || !token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        anyhow::bail!("no session token on stdin");
+    }
+    let paths = prr_core::paths::Paths::from_env()?;
+    paths.ensure()?;
+    // The old server wrote the lock; its pid is the process that must be gone before migrations touch the database.
+    let old_pid = lock::read(paths.dir())
+        .map(|l| l.pid)
+        .filter(|p| *p != std::process::id());
+    wait_for_handover(port, old_pid, RESUME_WAIT, lock::pid_alive).await;
+    let db = prr_core::db::Db::open(paths.db())
+        .await
+        .context("open database")?;
+    let (mine, handle) = match launch(&paths, &db, port, token.clone()).await {
+        Ok(x) => x,
+        Err(e) => {
+            tracing::warn!("could not take port {port} again ({e:#}); using a free port");
+            launch(&paths, &db, 0, token).await?
+        }
+    };
+    let res = handle.await.context("server task");
+    close_db(&db).await;
+    lock::remove_if_pid(paths.dir(), mine.pid);
+    res?
+}
+
+/// Wait (up to `max`) until the old process let go of `port` and, when its pid is known, has exited, so the new
+/// process never opens or migrates the database while the old one still has it open.
+async fn wait_for_handover(
+    port: u16,
+    old_pid: Option<u32>,
+    max: Duration,
+    alive: impl Fn(u32) -> bool,
+) {
+    let deadline = tokio::time::Instant::now() + max;
+    loop {
+        let port_taken = std::net::TcpListener::bind(("127.0.0.1", port)).is_err();
+        let old_running = old_pid.is_some_and(&alive);
+        if (!port_taken && !old_running) || tokio::time::Instant::now() >= deadline {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+async fn start(no_open: bool, pr_key: Option<String>) -> Result<()> {
+    let paths = prr_core::paths::Paths::from_env()?;
+    let dir = paths.dir().to_path_buf();
+    if let Some(existing) = lock::read(&dir) {
+        if lock::pid_alive(existing.pid) && healthy(existing.port).await {
+            announce(&address(&existing, pr_key.as_deref()), no_open);
+            return Ok(());
+        }
+        eprintln!(
+            "prr: {}",
+            stale_lock_note(&existing, lock::pid_alive(existing.pid))
+        );
+    }
+    if let Some(note) = ui::missing_note(&ui::EmbeddedUi) {
+        eprintln!("prr: warning: {note}");
+    }
+
+    paths.ensure()?;
+    let db = prr_core::db::Db::open(paths.db())
+        .await
+        .context("open database")?;
+    let (mine, handle) = launch(&paths, &db, 0, new_token()).await?;
+    announce(&address(&mine, pr_key.as_deref()), no_open);
 
     let res = handle.await.context("server task");
+    close_db(&db).await;
     lock::remove_if_pid(&dir, mine.pid);
     res?
+}
+
+/// After the server task ended: close the database and wait, so its WAL is folded into the file before the
+/// process exits (a bare drop only asks the connection threads to close, and exit can win that race).
+async fn close_db(db: &prr_core::db::Db) {
+    if let Err(e) = db.close().await {
+        tracing::warn!("closing the database: {e}");
+    }
+}
+
+/// What to say when `start` finds a lock it cannot reuse and replaces.
+fn stale_lock_note(l: &Lock, pid_alive: bool) -> String {
+    if pid_alive {
+        format!(
+            "the lock file names pid {} on port {}, which is alive but does not answer as prr; replacing the lock",
+            l.pid, l.port
+        )
+    } else {
+        format!(
+            "the lock file belongs to pid {}, which is no longer running (prr was killed or crashed); replaced it",
+            l.pid
+        )
+    }
 }
 
 async fn stop() -> Result<()> {
@@ -323,6 +494,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_stale_lock_note_names_the_dead_pid() {
+        let l = Lock {
+            port: 4321,
+            pid: 77,
+            token: "tok-FAKE".into(),
+        };
+        let dead = stale_lock_note(&l, false);
+        assert!(
+            dead.contains("pid 77") && dead.contains("no longer running"),
+            "{dead}"
+        );
+        assert!(!dead.contains("tok-FAKE"));
+        assert!(stale_lock_note(&l, true).contains("does not answer"));
+    }
+
+    #[test]
     fn dead_pid_is_stale_whatever_the_port_says() {
         for p in [Probe::Ours, Probe::Foreign, Probe::Silent] {
             assert_eq!(plan_stop(false, p), StopPlan::Stale);
@@ -362,5 +549,41 @@ mod tests {
     fn not_gone_while_the_server_still_answers_or_holds_its_lock() {
         assert!(!is_gone(Probe::Ours, false, false));
         assert!(!is_gone(Probe::Silent, true, true));
+    }
+
+    fn free_port() -> u16 {
+        std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    }
+
+    #[tokio::test]
+    async fn the_restart_waits_for_the_old_pid_even_when_the_port_is_free() {
+        let asked = std::sync::atomic::AtomicU32::new(0);
+        wait_for_handover(free_port(), Some(4242), Duration::from_secs(5), |pid| {
+            assert_eq!(pid, 4242);
+            // Alive for the first three looks, gone after that.
+            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 3
+        })
+        .await;
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 4);
+    }
+
+    #[tokio::test]
+    async fn the_restart_waits_for_the_port_and_gives_up_at_the_deadline() {
+        let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = held.local_addr().unwrap().port();
+        let t = std::time::Instant::now();
+        wait_for_handover(port, None, Duration::from_millis(300), |_| false).await;
+        assert!(t.elapsed() >= Duration::from_millis(300));
+        drop(held);
+        let t = std::time::Instant::now();
+        wait_for_handover(port, None, Duration::from_secs(5), |_| false).await;
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "free port, no old pid: no wait"
+        );
     }
 }

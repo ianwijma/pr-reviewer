@@ -85,6 +85,9 @@ button { font: inherit; color: inherit; }
   font-size: 11.5px; font-weight: var(--fw-semibold); white-space: nowrap;
 }
 .chip.filter { font-weight: var(--fw-medium); }
+/* Icon-only chip (author chips, decision 208): a square, no text. Keyboard focus shows the tooltip, so it can be focused. */
+.chip.icon { justify-content: center; width: 18px; padding: 0; gap: 0; }
+.chip.icon svg { flex: none; }
 
 .forge { display: inline-grid; place-items: center; width: 20px; height: 16px; font: 700 9.5px/1 var(--mono, ui-monospace, monospace); letter-spacing: 0; flex: none; }
 .ci { font: 700 12px/1 var(--mono, ui-monospace, monospace); width: 16px; text-align: center; }
@@ -98,7 +101,10 @@ button { font: inherit; color: inherit; }
 .side a { white-space: nowrap; display: flex; align-items: center; gap: 8px; padding: 5px 8px; }
 .side a .n { margin-left: auto; font-variant-numeric: tabular-nums; }
 .side a[aria-current="true"] { font-weight: var(--fw-heading); }
-.side a .kbd { font-size: 10px; line-height: 15px; }
+.side a .kbd { font-size: 10px; line-height: 15px; flex: none; }
+/* A wider fallback font must not push the count and key out of the sidebar: the label gives way, the count and key stay. */
+.side a > [data-prr="app.sidebar.item.label"] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.side a .n { flex: none; }
 .pane { border-left: 1px solid var(--border); overflow: hidden; }
 .pane-h { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-weight: 650; }
 .sec-h { font-size: 11px; text-transform: uppercase; letter-spacing: var(--ls-caps); font-weight: var(--fw-bold); margin: 12px 0 5px; }

@@ -178,6 +178,7 @@ fn fatal(e: &ForgeError) -> bool {
             | ForgeError::RateLimited { .. }
             | ForgeError::SecondaryLimit { .. }
             | ForgeError::Offline
+            | ForgeError::Timeout
     )
 }
 

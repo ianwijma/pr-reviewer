@@ -55,6 +55,32 @@ fn by_key<'a>(prs: &'a [PrSummary], key: &str) -> &'a PrSummary {
 // ---- viewer, token, repos, caps ----
 
 #[tokio::test]
+async fn a_slow_answer_is_a_timeout_and_a_refused_connection_is_offline() {
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET);
+            then.status(200)
+                .delay(std::time::Duration::from_millis(1500))
+                .body("{}");
+        })
+        .await;
+    let client = BitbucketClient::with_request_timeout(
+        Some(&server.base_url()),
+        EMAIL,
+        VALID_TOKEN,
+        Arc::new(NoSleepClock::default()),
+        std::time::Duration::from_millis(200),
+    )
+    .unwrap();
+    let a = BitbucketAdapter::new(client);
+    assert!(matches!(a.viewer().await, Err(ForgeError::Timeout)));
+
+    let a = adapter_for("http://127.0.0.1:1", VALID_TOKEN);
+    assert!(matches!(a.viewer().await, Err(ForgeError::Offline)));
+}
+
+#[tokio::test]
 async fn viewer_and_token_test() {
     let (_f, a) = setup().await;
     let v = a.viewer().await.unwrap();
@@ -190,6 +216,9 @@ async fn inbox_sections() {
     let api2 = by_key(&page.prs, "bitbucket:bitbucket.org/prr-sandbox/api#2");
     assert!(api2.draft);
     assert_eq!(api2.sections, vec![Section::Watched]);
+    // api#2 comes from a fork (source repo != destination repo): external (decision 203).
+    assert!(api2.external_contributor);
+    assert!(!api1.external_contributor);
 
     // The viewer's own PR: Mine from the workspace call, Watched from the repo call.
     let web1 = by_key(&page.prs, "bitbucket:bitbucket.org/prr-sandbox/web#1");

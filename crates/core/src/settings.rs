@@ -22,6 +22,8 @@ const KEY_INBOX_SORT: &str = "inbox_sort";
 const KEY_AI: &str = "ai";
 const KEY_RISK: &str = "risk";
 const KEY_CHECKOUT: &str = "checkout";
+const KEY_UPDATE_CHECK: &str = "update_check";
+const KEY_UPDATE_SKIPPED: &str = "update_skipped";
 
 /// Light/dark choice per theme (decision 78).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -177,6 +179,29 @@ impl Default for CheckoutSettings {
     }
 }
 
+/// Update check settings (decision 196). Stored under the keys `update_check` and `update_skipped`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct UpdateSettings {
+    /// Look for a new release at start (on by default). Off: prr makes no request to GitHub releases.
+    pub check: bool,
+    /// The version the user chose to skip; a newer one is offered again. Read-only on PUT: it is set by
+    /// `POST /api/update/skip`.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped_version: Option<String>,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            check: true,
+            skipped_version: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     pub theme: String,
@@ -191,6 +216,7 @@ pub struct Settings {
     pub ai: AiSettings,
     pub risk: RiskSettings,
     pub checkout: CheckoutSettings,
+    pub update: UpdateSettings,
 }
 
 impl Default for Settings {
@@ -207,6 +233,7 @@ impl Default for Settings {
             ai: AiSettings::default(),
             risk: RiskSettings::default(),
             checkout: CheckoutSettings::default(),
+            update: UpdateSettings::default(),
         }
     }
 }
@@ -231,7 +258,27 @@ impl Settings {
             ai: get_or(db, KEY_AI, d.ai).await?,
             risk: get_or(db, KEY_RISK, d.risk).await?,
             checkout: get_or(db, KEY_CHECKOUT, d.checkout).await?,
+            update: Self::load_update(db).await?,
         })
+    }
+
+    pub async fn load_update(db: &Db) -> DbResult<UpdateSettings> {
+        let d = UpdateSettings::default();
+        Ok(UpdateSettings {
+            check: get_or(db, KEY_UPDATE_CHECK, d.check).await?,
+            skipped_version: get_or(db, KEY_UPDATE_SKIPPED, d.skipped_version).await?,
+        })
+    }
+
+    pub async fn set_update_check(db: &Db, on: bool) -> DbResult<()> {
+        db.set_setting(KEY_UPDATE_CHECK, &serde_json::json!(on))
+            .await
+    }
+
+    /// Remember the version the user skipped (`None` forgets it).
+    pub async fn set_update_skipped(db: &Db, version: Option<&str>) -> DbResult<()> {
+        db.set_setting(KEY_UPDATE_SKIPPED, &serde_json::json!(version))
+            .await
     }
 
     /// Persist the four diff view settings.
@@ -459,6 +506,26 @@ mod tests {
         let p = Settings::load(&db).await.unwrap().checkout;
         assert!(p.enabled);
         assert_eq!(p.cleanup_days, 3);
+    }
+
+    #[tokio::test]
+    async fn update_settings_default_on_and_round_trip() {
+        let db = Db::open_in_memory().await.unwrap();
+        let u = Settings::load(&db).await.unwrap().update;
+        assert!(u.check, "the check is on by default");
+        assert_eq!(u.skipped_version, None);
+        Settings::set_update_check(&db, false).await.unwrap();
+        Settings::set_update_skipped(&db, Some("0.2.0"))
+            .await
+            .unwrap();
+        let u = Settings::load(&db).await.unwrap().update;
+        assert!(!u.check);
+        assert_eq!(u.skipped_version.as_deref(), Some("0.2.0"));
+        Settings::set_update_skipped(&db, None).await.unwrap();
+        assert_eq!(
+            Settings::load(&db).await.unwrap().update.skipped_version,
+            None
+        );
     }
 
     #[tokio::test]
