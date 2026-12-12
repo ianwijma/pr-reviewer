@@ -24,6 +24,13 @@ const base = () => new URL(aiAppUrl()).origin;
 const api = (page: Page, method: string, url: string, data?: unknown) =>
   page.request.fetch(`${base()}${url}`, { method, data, headers: { Origin: base() } });
 
+// The next write to this PR answers with `status` once (see the fail-once control of the fake forge).
+const FAIL_PR = "acme/web#2301";
+const failOnce = async (page: Page, pr: string | null, status = 500) => {
+  const res = await page.request.post(`${process.env.PRR_E2E_AI_FAKE}/__control/fail-once`, { data: { pr, status } });
+  if (res.status() !== 204) throw new Error(`fail-once: ${res.status()}`);
+};
+
 const shot = async (page: Page, name: string, theme: string) => {
   fs.mkdirSync(dir, { recursive: true });
   await page.evaluate(() => document.fonts.ready);
@@ -107,10 +114,17 @@ for (const theme of ["light", "dark"] as const) {
       await q(p, "bulk.confirm.action.approve").click();
       await q(p, "bulk-confirm.footer.run").waitFor({ timeout: 15_000 });
       await shot(p, "bulk-confirm", theme);
+      // The first write to one PR fails once: a 502 leaves an unknown step.
+      await failOnce(p, FAIL_PR, 502);
       await q(p, "bulk-confirm.footer.run").click();
       await q(p, "bulk-run.footer.audit").waitFor({ timeout: 30_000 });
-      await q(p, "bulk-run.header.title").filter({ hasText: "finished" }).waitFor({ timeout: 60_000 }).catch(() => {});
-      await shot(p, "bulk-run", theme);
+      await q(p, "bulk-run.header.title").filter({ hasText: "finished" }).waitFor({ timeout: 60_000 });
+      await q(p, "bulk-run.results.table.result.check").first().waitFor({ timeout: 10_000 });
+      await shot(p, "bulk-run-unknown", theme);
+      // Check finds nothing on the PR: the step becomes failed, with Retry.
+      await q(p, "bulk-run.results.table.result.check").first().click();
+      await q(p, "bulk-run.failed.retry").waitFor({ timeout: 20_000 });
+      await shot(p, "bulk-run-failed", theme);
       await q(p, "bulk-run.footer.audit").click();
     } else {
       await p.goto("/audit");
@@ -118,6 +132,18 @@ for (const theme of ["light", "dark"] as const) {
 
     // 4. Audit log (filtered on the run when there is one)
     await q(p, "audit.header.title").waitFor({ timeout: 15_000 });
+    if (CLUSTERS) {
+      // The run still has a failed step: its Retry button sits in the header.
+      await q(p, "audit.header.retry").waitFor({ timeout: 15_000 });
+      await shot(p, "audit-retry", theme);
+      await q(p, "audit.header.retry").click();
+      await q(p, "bulk-run.failed.retry").click();
+      await q(p, "bulk-run.header.title").filter({ hasText: "finished" }).waitFor({ timeout: 60_000 });
+      await q(p, "bulk-run.failed").waitFor({ state: "detached", timeout: 30_000 });
+      await shot(p, "bulk-run-retried", theme);
+      await p.keyboard.press("Escape");
+      await q(p, "bulk-run.content").waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+    }
     await shot(p, "audit", theme);
 
     // 5. AI jobs panel
