@@ -190,3 +190,4 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 184 | M7: a PR in several clusters is eligible for bulk approve when any one of its clusters passes the checks (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
 | 185 | M7: a PR that touches a lockfile is still forced into the sample. Decision 171 only lifts the bulk hold, not the forced sampling (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
 | 186 | M7 AI pattern summary: one run per cluster, on the representative (Ian, 2026-12-12). | `docs/specs/m7-bulk.md` |
+| 187 | M8 Start AI dialog: when the selected PRs are a mix of checkout and API-only, show one line, "Checkout for N of M" (Ian, 2026-12-12). | `docs/specs/m8-checkout.md` |
