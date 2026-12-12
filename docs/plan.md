@@ -21,7 +21,7 @@ Working product name and CLI command: **`prr`** (decision 9). This plan uses `pr
 - AI runs through the user's own **Claude Code CLI** or **Codex CLI** (decision 4).
 - AI advises and drafts. The human posts. Every posted comment carries a disclosure note (decisions 8, 10).
 - Open source from the start, license AGPL-3.0 (decisions 20, 23). No telemetry (decision 21).
-- v1 runs on Linux and macOS; Windows through WSL (decision 19).
+- v1 runs on Linux and macOS; Windows through WSL (decision 19). Native Windows binaries get their own milestone after M10 (decision 206).
 
 ### Core loop
 1. Inbox shows all PRs that need me, across both forges, newest activity first (ranked by risk and age from M6, decision 54).
@@ -770,7 +770,7 @@ type EngineEvent =
 | Secrets in diffs sent to AI | Code goes only to the user's own CLI (decision 6). Still mask obvious secrets (key patterns) in the context dir as a should-have |
 | Fork PRs / outside contributors | Same read-only rules; "external contributor" badge in UI |
 | Local data | DB in user config dir with `0600`; holds no tokens |
-| Data leaving the machine | No telemetry or crash reports (decision 21). Network calls go only to the forges and to the user's own AI CLI |
+| Data leaving the machine | No telemetry or crash reports (decision 21). Network calls go only to the forges, to the user's own AI CLI, and to github.com releases for the update check (on by default, off switch in Settings, no token and no user data; decision 196) |
 
 ### 4.10 Theming (decisions 28-38, 41-43)
 The 11 themes and the theming system are locked as the design base (decision 42).
@@ -831,7 +831,7 @@ Full rules: `docs/designs/THEMING.md`. Reference pages: `docs/designs/theming/` 
 | Tests (UI) | Vitest, Playwright | Unit and end-to-end; unchanged |
 | CI | GitHub Actions: `cargo clippy`, `cargo test`, UI build and tests, Linux and macOS (decision 49); `cargo deny check licenses advisories bans sources` with a committed `deny.toml` (advisories also weekly); `pnpm licenses list --prod --json` + `jq` allow-list (M0: answered, see [spikes/licenses](spikes/licenses.md)) | Same shape as vpr, plus license and advisory gates |
 | Theme checks | Own scripts from `docs/designs/themes/tools/` (`check-theme`, `check-hooks`, `build-manifest`), run in CI. Repo tool until M10; then contrast, states and hook coverage ship inside the binary as `prr theme check` (decisions 51, 57). The layout compare needs a browser and stays a repo tool | Contrast (WCAG AA), states, layout compare (no moves, no clipping), hook coverage, theme list in sync |
-| Packaging | One binary per target as GitHub release assets (`prr-<version>-<target-triple>.tar.gz` + `SHA256SUMS`), install script, self-update with `self_update` 1.3 (GitHub backend, `checksums` and `signatures` features) (decisions 47, 64; M0: answered, see [spikes/rust-stack](spikes/rust-stack.md), [spikes/packaging](spikes/packaging.md)) | Release assets, install script and self-update follow vpr. No `cargo install`, no crates.io publishing (decision 64); no npm package. Name `prr` stays, clash with `danobi/prr` accepted (decision 63). A real update on a real release is not yet run (M10) |
+| Packaging | One binary per target as GitHub release assets (`prr-<version>-<target-triple>.tar.gz` + `SHA256SUMS`), install script, self-update with `self_update` 1.3 (GitHub backend, `checksums` feature; no signatures and no code signing, decisions 197, 198) (decisions 47, 64; M0: answered, see [spikes/rust-stack](spikes/rust-stack.md), [spikes/packaging](spikes/packaging.md)) | Release assets, install script and self-update follow vpr. No `cargo install`, no crates.io publishing (decision 64); no npm package. Name `prr` stays, clash with `danobi/prr` accepted (decision 63). A real update on a real release is not yet run (M10) |
 
 License check (decision 23, AGPL-3.0): the UI picks are MIT or Apache-2.0 (for example the Apache-2.0 diff library `@pierre/diffs`, Playwright). Checked in M0 ([spikes/licenses](spikes/licenses.md)): 265 Rust crates, all AGPL-compatible; `aws-lc-sys` carries OpenSSL-lineage code that is Apache-2.0, not the old advertising license. CI checks new dependencies with `cargo deny` and `pnpm licenses`. The GitHub and Bitbucket logos are trademarks and are not covered by the AGPL; follow each brand guideline.
 
@@ -855,7 +855,7 @@ Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 6
 | M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L | Done (2026-12-12, [PR #20](https://github.com/ianwijma/pr-reviewer/pull/20)) |
 | M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M | Done (2026-12-12, [PR #23](https://github.com/ianwijma/pr-reviewer/pull/23)) |
 | M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M | Done (2026-12-13, [PR #25](https://github.com/ianwijma/pr-reviewer/pull/25)) |
-| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update; no `cargo install` and no crates.io publishing, decisions 47 and 64), macOS signing check (risk 37), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M | Next |
+| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update; no `cargo install` and no crates.io publishing, decisions 47 and 64; Linux and macOS, SHA256SUMS, no code signing, update check on by default, decisions 196-201), docs, open-source release files (license, contributing, security). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool. No trademark review of the look-alike themes (decisions 53, 205); only a check that themes ship no vendor logos, fonts or images. Spec: [specs/m10-hardening.md](specs/m10-hardening.md) | M | Next |
 
 **M6b Watched people (decisions 152-165)**
 Own small step right after M6 (decision 152). Status: done (2026-12-11, [PR #18](https://github.com/ianwijma/pr-reviewer/pull/18)). Next milestone: M7 Bulk.
@@ -910,7 +910,7 @@ The thread that builds a milestone does 2 and 3 itself, right after the merge, b
 | --- | --- |
 | Codex `codex exec` live run (`--json`, `--output-schema`, `resume`, permission profile) and the config-override test (`sandbox_mode` in user config, `--ignore-user-config`) | Open; does not block M5 (decision 132). Whoever uses Codex runs it |
 | Bitbucket real-token checks: scopes, authenticated 429 shape, file-level comments, drafts, diffstat `pagelen` (scopes and test data in [spikes/bitbucket-api](spikes/bitbucket-api.md#re-check-with-a-real-token)) | After all milestones (decision 107) |
-| macOS: keyring, signing and notarization, a real self-update run | M10 |
+| macOS: keyring, keychain prompts after an update of an unsigned binary (decision 198), a real self-update run | First real releases after M10 (no tags in the M10 build) |
 | Fine-grained GitHub PAT checks; SSO and PAT-approval org behaviour | M1 |
 | Claude usage-limit error shape; symlinks, MCP servers and hooks in the context dir | M5 |
 | Build times | M1 |
@@ -963,7 +963,7 @@ The screens that had no mockup are now designed and approved (decisions 44, 60),
 | 34 | Test access: agents need real logins and a test repo | Tests blocked | Agents use the GitHub, Claude Code and Codex logins already on Ian's machine and a throwaway test repo under his GitHub account; he gives a Bitbucket token when M0 needs it (decision 45) |
 | 35 | Without real CLIs in CI, fake CLIs drift from the real ones | Engine breaks unseen | Real-CLI runs by hand before each milestone closes; contract tests pinned to recorded output (decision 49) |
 | 36 | Self-update crate (`self_update` 1.3.4 picked) | A real update on a real release is not yet run | Run it on the first real release (M10); `axoupdater` rejected (needs cargo-dist). M0: answered, see [spikes/rust-stack](spikes/rust-stack.md). |
-| 37 | An unsigned macOS binary may trigger keychain access prompts after every update | Annoying prompts, user distrust | M10 looks at signing (and notarization) |
+| 37 | An unsigned macOS binary may trigger keychain access prompts after every update | Annoying prompts, user distrust | No code signing in M10 (decision 198); the first real update run records whether prompts appear |
 | 38 | `cargo install` may not work (UI outside the crate folder, several crates to publish) | No crates.io install | **Closed** by decision 64: `cargo install` is dropped; install script, downloads and self-update only. M0: answered, see [spikes/packaging](spikes/packaging.md). |
 
 ---
