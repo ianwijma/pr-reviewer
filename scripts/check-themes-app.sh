@@ -5,7 +5,8 @@
 #   scripts/check-themes-app.sh                      full matrix over web/public/themes/*.css
 #   scripts/check-themes-app.sh --self-test          test of the test: the deliberately broken fixture MUST fail every check
 #   scripts/check-themes-app.sh --themes a.css,b.css --screens inbox,review-files   a subset (passed on to check-theme.mjs)
-#   --report-dir DIR   where failures.json, failures.md and matrix.log go (default: target/themes-app)
+#   --shots DIR        also save a PNG of every screen reached (<theme>-<screen>-<mode>.png)
+#   --report-dir DIR  where failures.json, failures.md and matrix.log go (default: target/themes-app)
 #
 # Needs: target/debug/{prr,fake-github,fake-claude} (or PRR_BIN, FAKE_GITHUB_BIN, FAKE_CLAUDE_BIN), a built web UI (crates/cli/ui-dist),
 # `npm ci --prefix docs/designs/themes/tools` and a Chromium for playwright-core. Starts fake-github (with the look-alike PRs of
@@ -22,6 +23,7 @@ report="$root/target/themes-app"
 themes="$root/web/public/themes"
 screens="all"
 reference=""
+shots=""
 self_test=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -30,6 +32,7 @@ while [ $# -gt 0 ]; do
     --screens) screens="$2"; shift ;;
     --report-dir) report="$2"; shift ;;
     --reference) reference="$2"; shift ;;
+    --shots) shots="$2"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -106,7 +109,7 @@ url="$(first_line "$tmp/prr.out")"
 echo "== app matrix"
 matrix_status=0
 node "$tools/check-theme.mjs" --url "$url" --themes "$themes" --app-screens "$screens" --report-dir "$report" \
-  ${reference:+--reference "$reference"} || matrix_status=$?
+  ${reference:+--reference "$reference"} ${shots:+--shots "$shots"} || matrix_status=$?
 summary "$report/failures.md"
 if [ "$asset_status" != 0 ]; then
   { echo "## Theme assets"; echo; echo '```'; cat "$report/assets.txt"; echo '```'; } > "$report/assets.md"

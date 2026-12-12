@@ -10,7 +10,7 @@
 [data-screen="review"] .phead { border-bottom: 1px solid var(--border); padding: 8px 12px 0; }
 [data-screen="review"] .l1 { display: flex; align-items: center; gap: 8px; }
 [data-screen="review"] .l1 h1 { font-size: 15px; font-weight: 650; }
-[data-screen="review"] .l2 { display: flex; align-items: center; gap: 12px; margin: 4px 0 6px; font-size: 12px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+[data-screen="review"] .l2 { display: flex; align-items: center; gap: 12px; margin: 4px 0 6px; font-size: 12px; flex-wrap: wrap; row-gap: 2px; white-space: nowrap; overflow: hidden; /* wraps instead of cutting off reviewers and AI status when the chat drawer narrows the header */ }
 [data-screen="review"] .tabs { display: flex; gap: 2px; }
 [data-screen="review"] .tabs a { padding: 6px 12px; border-bottom: 2px solid transparent; font-weight: 500; display: flex; gap: 6px; align-items: center; }
 [data-screen="review"] .tabs a[aria-current="true"] { font-weight: 650; }
@@ -55,7 +55,7 @@
 [data-screen="review"] .inl .h { display: flex; align-items: center; gap: 6px; padding: 5px 10px; }
 [data-screen="review"] .inl .b { padding: 0 10px 8px; }
 [data-screen="review"] .inl .b .md { gap: 4px; }
-[data-screen="review"] .inl .f { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); align-items: center; }
+[data-screen="review"] .inl .f { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); align-items: center; }
 [data-screen="review"] .rail { width: 330px; flex: none; display: flex; flex-direction: column; }
 [data-screen="review"] .rail[data-collapsed] { width: auto; align-self: flex-start; }
 [data-screen="review"] .rail .list { padding: 8px; overflow: auto; flex: 1; }

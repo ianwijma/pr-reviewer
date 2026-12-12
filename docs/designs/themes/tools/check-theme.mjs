@@ -113,7 +113,7 @@ function findChrome(chromium) {
 const rawArgs = process.argv.slice(2);
 const argv = [];
 for (let i = 0; i < rawArgs.length; i++) {
-  if (['--out', '--out-dir', '--url', '--themes', '--app-screens', '--report-dir', '--reference'].includes(rawArgs[i]) && i + 1 < rawArgs.length) argv.push(rawArgs[i] + '=' + rawArgs[++i]);
+  if (['--out', '--out-dir', '--url', '--themes', '--app-screens', '--report-dir', '--reference', '--shots'].includes(rawArgs[i]) && i + 1 < rawArgs.length) argv.push(rawArgs[i] + '=' + rawArgs[++i]);
   else argv.push(rawArgs[i]);
 }
 const flags = argv.filter(a => a.startsWith('--'));
@@ -464,6 +464,7 @@ const measureClip = page => page.evaluate((CONTROLS) => {
 //   --themes <dir|a.css,b.css>   default: web/public/themes next to the repo root. A comma list may mix files.
 //   --reference <theme.css>      layout reference (default: raycast.css in the themes dir, else the first theme)
 //   --app-screens all|a,b        default all (names in app-screens.mjs)
+//   --shots <dir>                also save <theme>-<screen>-<mode>.png of every screen reached
 //   --report-dir <dir>    writes failures.json, failures.md (one table per theme) and matrix.log there. Default: <tmp>/prr-themes-app
 // Exit 1 on any failure.
 const failKey = f => [f.theme, f.mode, f.screen, f.check, f.element].join('|');
@@ -475,6 +476,8 @@ const hookGaps = page => page.evaluate(() => {
     if (['script', 'style', 'noscript', 'br'].includes(t)) continue;
     if (el.closest('svg') && t !== 'svg') continue;
     if (el.hasAttribute('data-prr')) continue;
+    // Radix puts two empty focus-guard spans next to a modal's portal in <body>. Third-party, invisible (0x0, no text), not themeable.
+    if (el.hasAttribute('data-radix-focus-guard')) continue;
     out.push(`${label(el)} in ${el.parentElement?.closest('[data-prr]')?.getAttribute('data-prr') ?? '(none)'} "${(el.textContent || '').trim().slice(0, 20)}"`);
   }
   return [...new Set(out)];
@@ -557,6 +560,10 @@ async function runApp() {
       if (file !== refFile && !refs[mode]) refs[mode] = await open(refFile, mode);
       for (const s of screensToRun) {
         if (!(await setup(page, s, theme, mode))) continue;
+        if (flagVal('--shots')) {   // --shots <dir>: a PNG of every screen reached (before/after comparisons)
+          fs.mkdirSync(path.resolve(flagVal('--shots')), { recursive: true });
+          await page.screenshot({ path: path.join(path.resolve(flagVal('--shots')), `${theme}-${s.name}-${mode}.png`) });
+        }
         // An overlay with a scrim darkens everything behind it: measure and compare only what the overlay owns (its hooks start with `<ns>.`).
         const ns = s.overlay ? s.overlay + '.' : null;
         const mine = k => !ns || k.startsWith(ns);

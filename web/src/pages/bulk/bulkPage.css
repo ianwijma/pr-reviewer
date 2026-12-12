@@ -39,7 +39,7 @@
 [data-screen="bulk"] .held-b { padding: 6px 8px; font-size: 12px; }
 [data-screen="bulk"] .stepper { display: inline-flex; align-items: center; overflow: hidden; }
 [data-screen="bulk"] .stepper .sb { width: 26px; text-align: center; font-weight: 700; line-height: 26px; padding: 0; border: 0; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
-[data-screen="bulk"] .stepper .sb:disabled { opacity: 0.4; cursor: not-allowed; }
+[data-screen="bulk"] .stepper .sb:disabled { color: var(--disabled-fg, var(--text-3)); /* no opacity: dimmed text fails contrast (see base.css) */ cursor: not-allowed; }
 [data-screen="bulk"] .stepper .sv { width: 34px; text-align: center; font-weight: 700; font-size: 14px; line-height: 26px; }
 [data-screen="bulk"] .runbtn { justify-content: center; width: 100%; height: 34px; font-size: 14px; }
 [data-screen="bulk"] .linkbtn { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; color: var(--accent); }
