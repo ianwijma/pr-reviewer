@@ -10,6 +10,10 @@ export type MetricsTiles = {
  */
 p75ReviewMs: number | null, 
 /**
+ * P50 of focused review time per PR, milliseconds (the trend chart legend).
+ */
+p50ReviewMs: number | null, 
+/**
  * P75 of time to first action (decision 189), milliseconds.
  */
 p75FirstActionMs: number | null, prsReviewed: number, prsReviewedByForge: MetricsByForge, 

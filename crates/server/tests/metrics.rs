@@ -223,6 +223,7 @@ async fn report_holds_the_tiles_precision_and_reverts() {
         json!({"github": 1, "bitbucket": 1})
     );
     assert_eq!(t["p75ReviewMs"], 180_000.0);
+    assert_eq!(t["p50ReviewMs"], 180_000.0);
     assert_eq!(t["medianDepth"], 0.5);
     // One comment over 400 lines of the two reviewed PRs.
     assert_eq!(t["commentsPer100Lines"], 0.25);

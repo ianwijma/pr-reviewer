@@ -44,6 +44,8 @@ pub struct MetricsByForge {
 pub struct MetricsTiles {
     /// P75 of focused review time per PR (decision 188), milliseconds.
     pub p75_review_ms: Option<f64>,
+    /// P50 of focused review time per PR, milliseconds (the trend chart legend).
+    pub p50_review_ms: Option<f64>,
     /// P75 of time to first action (decision 189), milliseconds.
     pub p75_first_action_ms: Option<f64>,
     pub prs_reviewed: u32,
@@ -106,6 +108,8 @@ pub struct FollowupItem {
     pub pr_key: String,
     pub title: String,
     pub kind: FollowupKind,
+    /// When the approved PR merged (the "N days after" of a row counts from here).
+    pub merged_at: Timestamp,
     pub other_title: String,
     pub other_url: Option<String>,
     pub other_created_at: Timestamp,
@@ -493,6 +497,7 @@ fn tiles(p: &Period<'_>, prs: &HashMap<&str, &PrRow>) -> MetricsTiles {
     }
     MetricsTiles {
         p75_review_ms: percentile(&focus, 75.0),
+        p50_review_ms: percentile(&focus, 50.0),
         p75_first_action_ms: percentile(&p.first_action_ms, 75.0),
         prs_reviewed: u32::try_from(p.reviewed.len()).unwrap_or(u32::MAX),
         prs_reviewed_by_forge: by_forge,
@@ -602,16 +607,17 @@ pub fn build_report(input: &MetricsInput, filter: &MetricsFilter, now: Timestamp
         .followups
         .iter()
         .filter(|f| merged_in_period.contains(f.pr_key.as_str()))
-        .map(|f| FollowupItem {
-            pr_key: f.pr_key.clone(),
-            title: prs
-                .get(f.pr_key.as_str())
-                .map(|p| p.title.clone())
-                .unwrap_or_default(),
-            kind: f.kind,
-            other_title: f.other_title.clone(),
-            other_url: f.other_url.clone(),
-            other_created_at: f.other_created_at,
+        .filter_map(|f| {
+            let pr = prs.get(f.pr_key.as_str())?;
+            Some(FollowupItem {
+                pr_key: f.pr_key.clone(),
+                title: pr.title.clone(),
+                kind: f.kind,
+                merged_at: pr.merged_at?,
+                other_title: f.other_title.clone(),
+                other_url: f.other_url.clone(),
+                other_created_at: f.other_created_at,
+            })
         })
         .collect();
     followups.sort_by(|a, b| {
@@ -1457,6 +1463,7 @@ mod tests {
             }
         );
         assert_eq!(r.tiles.p75_review_ms, Some(180_000.0));
+        assert_eq!(r.tiles.p50_review_ms, Some(180_000.0));
         assert_eq!(r.tiles.median_depth, Some(0.5));
         // 1 comment over 400 lines of two PRs: only lines of reviewed PRs count.
         assert!((r.tiles.comments_per100_lines.unwrap() - 0.25).abs() < 1e-9);
@@ -1639,6 +1646,7 @@ mod tests {
         assert_eq!(r.reverts.approved_not_merged, 1);
         assert_eq!(r.reverts.followups.len(), 1);
         assert_eq!(r.reverts.followups[0].kind, FollowupKind::Fixup);
+        assert_eq!(r.reverts.followups[0].merged_at, ts("2026-12-09T10:00:00Z"));
         assert_eq!(r.reverts.in_window.len(), 1);
         assert_eq!(
             r.reverts.in_window[0].window_ends,

@@ -91,23 +91,32 @@ function TrendTip({ active, payload }: { active?: boolean; payload?: ReadonlyArr
 }
 
 /** P50 (dashed, muted) and P75 (solid, accent) of focused time per PR, in hours. A bucket without samples is a gap. */
-export function TrendChart({ points, days }: { points: ReadonlyArray<TimeInReviewPoint>; days: number }) {
+export function TrendChart({
+  points,
+  days,
+  p75Ms,
+  p50Ms,
+}: {
+  points: ReadonlyArray<TimeInReviewPoint>;
+  days: number;
+  /** The period's overall P75 and P50 (the tile values), for the legend. */
+  p75Ms: number | null;
+  p50Ms: number | null;
+}) {
   const data: TrendRow[] = points.map((p) => ({
     day: p.day,
     p50: p.p50Ms == null ? null : p.p50Ms / HOUR,
     p75: p.p75Ms == null ? null : p.p75Ms / HOUR,
   }));
-  const last = (k: "p50" | "p75") => [...data].reverse().find((d) => d[k] != null)?.[k] ?? null;
-  const p75 = last("p75");
-  const p50 = last("p50");
+  const axis = timeAxis(Math.max(0, ...data.flatMap((d) => [d.p50 ?? 0, d.p75 ?? 0])) * HOUR);
   const label = `P50 and P75 focused time in review per ${days === 90 ? "week" : "day"} over the last ${days} days`;
   return (
     <>
       <Legend
         prr="metrics.trend"
         items={[
-          { key: "p75", label: `P75 · ${p75 == null ? "–" : `${p75.toFixed(1)} h`}` },
-          { key: "p50", label: `P50 · ${p50 == null ? "–" : `${p50.toFixed(1)} h`}`, muted: true },
+          { key: "p75", label: `P75 · ${formatDuration(p75Ms)}` },
+          { key: "p50", label: `P50 · ${formatDuration(p50Ms)}`, muted: true },
         ]}
       />
       <ChartFrame prr="metrics.trend.chart" label={label}>
@@ -115,7 +124,7 @@ export function TrendChart({ points, days }: { points: ReadonlyArray<TimeInRevie
           <LineChart data={data} margin={MARGIN}>
             <CartesianGrid data-ui="chart-grid" vertical={false} />
             <XAxis dataKey="day" tickFormatter={formatDay} tick={TICK} axisLine={false} tickLine={false} minTickGap={24} />
-            <YAxis tickFormatter={(v: number) => `${Math.round(v * 10) / 10} h`} tick={TICK} axisLine={false} tickLine={false} width={44} />
+            <YAxis domain={[0, axis.top / HOUR]} ticks={axis.ticks.map((t) => t / HOUR)} tickFormatter={(v: number) => axis.format(v * HOUR)} tick={TICK} axisLine={false} tickLine={false} width={44} />
             <Tooltip content={<TrendTip />} />
             <Line dataKey="p50" data-ui="chart-line" data-tone="muted" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
             <Line dataKey="p75" data-ui="chart-line" strokeWidth={2.5} dot={false} isAnimationActive={false} />
