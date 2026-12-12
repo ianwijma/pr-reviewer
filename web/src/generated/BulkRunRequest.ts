@@ -6,15 +6,15 @@ import type { BulkRunTarget } from "./BulkRunTarget";
 /**
  * `POST /api/bulk/runs`.
  */
-export type BulkRunRequest = { action: BulkAction, clusterId?: number, targets: Array<BulkRunTarget>,
+export type BulkRunRequest = { action: BulkAction, clusterId?: number, targets: Array<BulkRunTarget>, 
 /**
  * The preview's left-outs, kept on the run so the result can say what was held back.
  */
-leftOut?: Array<BulkRunLeftOut>,
+leftOut?: Array<BulkRunLeftOut>, 
 /**
  * Shared text as typed, before the disclosure footer.
  */
-body?: string,
+body?: string, 
 /**
  * `approve N` above 10 targets.
  */
