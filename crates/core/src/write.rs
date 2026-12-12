@@ -736,7 +736,10 @@ impl Db {
                     e.url,
                 ],
             )?;
-            Ok(c.last_insert_rowid())
+            let id = c.last_insert_rowid();
+            // M9: an ok row also feeds the metrics (spec 4.2).
+            crate::metrics::record_for_audit(c, &e)?;
+            Ok(id)
         })
         .await
     }

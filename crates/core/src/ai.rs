@@ -1558,7 +1558,7 @@ mod tests {
             .unwrap();
         }
         let db = Db::open(&path).await.unwrap();
-        assert_eq!(db.schema_version().await.unwrap(), 9);
+        assert_eq!(db.schema_version().await.unwrap(), 10);
         assert_eq!(
             db.get_setting("theme").await.unwrap(),
             Some(serde_json::json!("github"))
