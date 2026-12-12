@@ -16,9 +16,11 @@ export interface MemberTableProps {
 }
 
 function EquivalenceCell({ m }: { m: ClusterMemberView }) {
-  if (m.equivalence === undefined)
+  // The server sends `null` (not a missing key) for "no result", and never compares the
+  // representative with itself: it is the baseline, so it is always "Same".
+  if (!m.isRepresentative && m.equivalence == null)
     return <span data-text="tertiary" data-prr="bulk.detail.members.table.equivalence">{m.stale ? "stale" : "not checked"}</span>;
-  const same = m.equivalence === "same";
+  const same = m.isRepresentative || m.equivalence === "same";
   return (
     <>
       <span className={same ? "eq-same" : "eq-dev"} data-ui="status-text" data-tone={same ? "ok" : "bad"} title={m.reason} data-prr="bulk.detail.members.table.equivalence">

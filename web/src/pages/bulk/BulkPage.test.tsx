@@ -149,6 +149,18 @@ describe("members table", () => {
     expect(q("bulk.detail.members.table.tick")).toHaveLength(1);
   });
 
+  it("the representative is Same (rep) when the server sends null, and null elsewhere is not checked", async () => {
+    // The server has no result for the representative (it is never compared with itself).
+    const nul = null as unknown as undefined;
+    renderClusters({ detail: detail({ members: [member(1, { isRepresentative: true, equivalence: nul }), member(2, { equivalence: nul })] }) });
+    await ready();
+    const rows = q("bulk.detail.members.table.row");
+    const text = (i: number) => within(rows[i]!).getByText((_, el) => el?.getAttribute("data-prr") === "bulk.detail.members.table.equivalence").textContent;
+    expect(text(0)).toBe("Same");
+    expect(rows[0]!.textContent).toContain("(rep)");
+    expect(text(1)).toBe("not checked");
+  });
+
   it("notes: draft, mine, Done, Snoozed and also in N clusters", async () => {
     const badge = (id: number) => ({ id, title: "Other", kind: "same_title" as const });
     const ms = [
