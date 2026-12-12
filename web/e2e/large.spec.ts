@@ -85,10 +85,10 @@ test.describe("inbox with 5,000 PRs over 200 repos", () => {
     await page.locator('[data-prr="app.sidebar.item"]').filter({ hasText: "Watched" }).first().click();
     const rows = page.locator('[data-prr="inbox.list.row"]');
     const t = Date.now();
-    await expect(rows.first()).toBeVisible({ timeout: 25_000 });
+    await expect(rows.first()).toBeVisible({ timeout: 60_000 });
     // The sync fills the cache in about a second; wait for all of it, not only the first page.
     await expect
-      .poll(async () => numbers(await page.locator('[data-prr="app.sidebar.item"]').filter({ hasText: "Watched" }).first().innerText()), { timeout: 25_000 })
+      .poll(async () => numbers(await page.locator('[data-prr="app.sidebar.item"]').filter({ hasText: "Watched" }).first().innerText()), { timeout: 60_000 })
       .toBeGreaterThanOrEqual(5000);
     console.log(`LARGE e2e inbox: first row and 5,000 count after ${Date.now() - t} ms`);
     expect(await rows.count()).toBeLessThan(200);
@@ -154,7 +154,7 @@ test.describe("big PRs on the review screen", () => {
     const t = Date.now();
     await page.goto(`/pr/${key(20000)}?tab=files`);
     await expect(q("review.header.title")).toBeVisible();
-    await expect(lines().first()).toBeVisible({ timeout: 20_000 });
+    await expect(lines().first()).toBeVisible({ timeout: 60_000 });
     console.log(`LARGE e2e 20,000-line file: first lines after ${Date.now() - t} ms`);
     expect(await lines().count()).toBeLessThan(200);
     const t2 = Date.now();
@@ -169,7 +169,7 @@ test.describe("big PRs on the review screen", () => {
       return 0;
     });
     expect(scrolled).toBeGreaterThan(20_000 * 10);
-    await expect(page.locator("diffs-container").getByText("ROW_20000").first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("diffs-container").getByText("ROW_20000").first()).toBeVisible({ timeout: 30_000 });
     console.log(`LARGE e2e 20,000-line file: scrolled to the end in ${Date.now() - t2} ms`);
     expect(await lines().count()).toBeLessThan(200);
   });
@@ -178,8 +178,8 @@ test.describe("big PRs on the review screen", () => {
     const t = Date.now();
     await page.goto(`/pr/${key(500)}?tab=files`);
     await expect(q("review.header.title")).toBeVisible();
-    await expect(lines().first()).toBeVisible({ timeout: 20_000 });
-    await expect(q("review.viewer.thread").first()).toBeVisible({ timeout: 20_000 });
+    await expect(lines().first()).toBeVisible({ timeout: 60_000 });
+    await expect(q("review.viewer.thread").first()).toBeVisible({ timeout: 60_000 });
     console.log(`LARGE e2e 500 threads: first thread after ${Date.now() - t} ms, ${await q("review.viewer.thread").count()} thread elements in the DOM`);
     expect(w.consoleErrors).toEqual([]);
   });

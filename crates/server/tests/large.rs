@@ -150,7 +150,7 @@ async fn inbox_of_5000_prs_over_200_repos_syncs_and_lists_fast() {
 
     let account = env.db.list_accounts().await.unwrap().remove(0);
     let mut cached = 0;
-    while started.elapsed() < Duration::from_secs(25) {
+    while started.elapsed() < Duration::from_secs(90) {
         cached = env.db.list_pr_cache(account.id).await.unwrap().len();
         if cached == INBOX_PRS {
             break;
@@ -177,9 +177,11 @@ async fn inbox_of_5000_prs_over_200_repos_syncs_and_lists_fast() {
     let inbox: Value = serde_json::from_str(&text).unwrap();
     eprintln!("LARGE inbox body {} bytes", text.len());
     assert_eq!(inbox["prs"].as_array().map_or(0, Vec::len), INBOX_PRS);
-    // Under 1 s in a release build (measured 0.3 s); an unoptimised build serializes 5.8 MB about three
-    // times slower (measured 0.85 s), so the debug budget is wider.
-    let budget = if cfg!(debug_assertions) { 2 } else { 1 };
+    // Measured 0.3 s in a release build and 0.85 s in a debug build on a dev machine; a loaded shared
+    // CI runner took 2.4 s (debug). The ceiling only catches a gross regression (per-row queries,
+    // quadratic work), so it is several times the worst observed time. The row count above is the
+    // speed-independent check.
+    let budget = if cfg!(debug_assertions) { 12 } else { 5 };
     assert!(
         route < Duration::from_secs(budget),
         "inbox route took {route:?}"
@@ -202,7 +204,7 @@ async fn pr_with_3001_files_lists_the_first_3000_and_says_so() {
     assert_eq!(v["shown"], large::GITHUB_FILE_CAP);
     assert_eq!(v["changedFiles"], large::CAPPED_FILES);
     assert_eq!(v["files"].as_array().unwrap().len(), large::GITHUB_FILE_CAP);
-    assert!(took < Duration::from_secs(20), "{took:?}");
+    assert!(took < Duration::from_secs(60), "{took:?}");
     eprintln!("LARGE 3001 files: files route {took:?}");
 }
 
