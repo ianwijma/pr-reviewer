@@ -18,12 +18,16 @@ describe("authorChips", () => {
 
   it("adds the AI chip for a known AI agent, also when it is a bot", () => {
     expect(authorChips(pr("copilot-swe-agent[bot]", true, true))).toEqual(["bot", "ai"]);
-    expect(authorChips(pr("Claude", false, true))).toEqual(["ai", "external"]);
+    expect(authorChips(pr("Claude", true, false))).toEqual(["bot", "ai"]);
+  });
+
+  it("a human named Claude (or Codex, Cursor, Copilot) gets no AI chip", () => {
+    for (const n of ["Claude", "codex", "cursor", "copilot"]) expect(authorChips(pr(n, false, true))).toEqual(["external"]);
   });
 
   it("matches the login whole, not by prefix or substring", () => {
-    expect(isAiAuthor("copilot-swe-agent[bot]")).toBe(true);
-    expect(isAiAuthor("claudette")).toBe(false);
-    expect(isAiAuthor("dependabot[bot]")).toBe(false);
+    expect(isAiAuthor({ login: "copilot-swe-agent[bot]", isBot: false })).toBe(true);
+    expect(isAiAuthor({ login: "claudette", isBot: true })).toBe(false);
+    expect(isAiAuthor({ login: "dependabot[bot]", isBot: true })).toBe(false);
   });
 });

@@ -64,6 +64,16 @@ test("@shots author chips: inbox rows, tooltip and review header", async ({ brow
       await page.screenshot({ path: name("hover"), clip: { x: box.x, y: Math.max(0, box.y - 40), width: box.width, height: box.height + 50 } });
     }
 
+    // A long author name: cut with an ellipsis, the full login in a hover tooltip.
+    if (phase === "after") {
+      const long = page.locator('[data-prr="inbox.list.row"]').filter({ hasText: "Small change" });
+      await long.locator('[data-prr="inbox.list.row.author.name"]').hover();
+      await expect(page.locator('[data-prr="inbox.list.row.author.name.tooltip"]')).toBeVisible();
+      await page.waitForTimeout(250);
+      const box = (await long.boundingBox())!;
+      await page.screenshot({ path: name("hover-longname"), clip: { x: box.x, y: Math.max(0, box.y - 40), width: box.width, height: box.height + 50 } });
+    }
+
     const header = async (key: string, what: string, flag: boolean) => {
       const handler = async (route: import("@playwright/test").Route) => {
         if (route.request().url().includes("/files") || route.request().method() !== "GET") return route.continue();

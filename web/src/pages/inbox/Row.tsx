@@ -4,7 +4,7 @@ import type { MyState } from "../../generated/MyState";
 import type { PrAiStatus } from "../../generated/PrAiStatus";
 import type { PrSummary } from "../../generated/PrSummary";
 import type { ReviewDecision } from "../../generated/ReviewDecision";
-import { AuthorChip } from "../../chips/AuthorChip";
+import { AuthorChip, Tip } from "../../chips/AuthorChip";
 import { authorChips } from "../../chips/authorChips";
 import { RowTags } from "../../tags/TagChips";
 import { aiRunText } from "../ai/jobFormat";
@@ -146,7 +146,9 @@ export function Row({
       </div>
       <div className="who" data-prr="inbox.list.row.author">
         <span className={bot ? "avatar bot" : "avatar"} data-ui="avatar" data-kind={bot ? "bot" : undefined} data-prr="inbox.list.row.author.avatar">{initials(pr.author.login)}</span>
-        <span className="nm" title={pr.author.login} data-prr="inbox.list.row.author.name">{bot ? pr.author.login.replace(/\[bot\]$/, "") : pr.author.login}</span>
+        <Tip label={pr.author.login} prr="inbox.list.row.author.name">
+          <span className="nm" data-prr="inbox.list.row.author.name">{bot ? pr.author.login.replace(/\[bot\]$/, "") : pr.author.login}</span>
+        </Tip>
         {authorChips(pr).map((kind) => (
           <AuthorChip key={kind} kind={kind} variant="icon" prr={`inbox.list.row.author.${kind}`} />
         ))}

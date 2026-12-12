@@ -18,9 +18,14 @@ const AI_AUTHORS = new Set([
   "openhands-agent",
 ]);
 
-/** True when the login is a known AI agent. A guess from the login, so the UI says "(detected)". */
-export function isAiAuthor(login: string): boolean {
-  return AI_AUTHORS.has(login.trim().toLowerCase().replace(/\[bot\]$/, ""));
+/**
+ * True when the author is a known AI agent. A guess from the login, so the UI says "(detected)".
+ * Only a bot account counts (`isBot` or a `[bot]` suffix): a person called "Claude" is not an AI.
+ */
+export function isAiAuthor(author: { login: string; isBot: boolean }): boolean {
+  const login = author.login.trim().toLowerCase();
+  if (!author.isBot && !login.endsWith("[bot]")) return false;
+  return AI_AUTHORS.has(login.replace(/\[bot\]$/, ""));
 }
 
 /**
@@ -30,7 +35,7 @@ export function isAiAuthor(login: string): boolean {
 export function authorChips(pr: { author: { login: string; isBot: boolean }; externalContributor: boolean }): AuthorChipKind[] {
   const out: AuthorChipKind[] = [];
   if (pr.author.isBot) out.push("bot");
-  if (isAiAuthor(pr.author.login)) out.push("ai");
+  if (isAiAuthor(pr.author)) out.push("ai");
   if (pr.externalContributor && !pr.author.isBot) out.push("external");
   return out;
 }

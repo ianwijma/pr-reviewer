@@ -225,14 +225,22 @@ describe("sidebar and sections", () => {
     expectAllHooked(utils.utils.container);
   });
 
-  it("an icon chip is focusable and its name shows in a tooltip on keyboard focus", async () => {
+  it("icon chips add no tab stop; their names are part of the row's accessible name; hover shows the name", async () => {
     renderInbox({ prs: [makePr(1, { externalContributor: true })] });
     await screen.findByText("PR number 1");
     const chip = document.querySelector<HTMLElement>('[data-prr="inbox.list.row.author.external"]')!;
-    expect(chip.tabIndex).toBe(0);
-    chip.focus();
-    const tip = await screen.findByRole("tooltip");
-    expect(tip).toHaveTextContent("External contributor");
+    expect(chip.hasAttribute("tabindex")).toBe(false);
+    expect(screen.getByRole("option", { name: /External contributor/ })).toBeInTheDocument();
+    fireEvent.pointerMove(chip, { pointerType: "mouse" });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("External contributor");
+  });
+
+  it("the full author name shows in a tooltip on hover (the cell cuts long names)", async () => {
+    const author = { login: "a-very-long-author-login-name", isBot: false, avatarUrl: null };
+    renderInbox({ prs: [makePr(1, { author })] });
+    await screen.findByText("PR number 1");
+    fireEvent.pointerMove(document.querySelector('[data-prr="inbox.list.row.author.name"]')!, { pointerType: "mouse" });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("a-very-long-author-login-name");
   });
 
   it("clicking a repo filters the list", async () => {

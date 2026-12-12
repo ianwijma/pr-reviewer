@@ -1,4 +1,5 @@
 import * as Tooltip from "@radix-ui/react-tooltip";
+import type { ReactElement } from "react";
 import type { AuthorChipKind } from "./authorChips";
 
 /** Name and one-line meaning of each chip, plus its icon (one outline path, 24 x 24). The name is the tooltip and the accessible label. */
@@ -61,33 +62,25 @@ export function AuthorChip({ kind, variant, prr }: { kind: AuthorChipKind; varia
       </span>
     );
   }
+  // No tab stop: the chip sits inside a listbox row, which is one stop. Its aria-label is part of the row's accessible name.
+  return (
+    <Tip label={c.label} prr={prr}>
+      <span className={`chip ${c.tone} icon`} data-ui="chip" data-tone={c.tone} data-chip-kind={kind} role="img" aria-label={c.label} data-prr={prr}>
+        <Icon kind={kind} prr={prr} />
+      </span>
+    </Tip>
+  );
+}
+
+/** Hover tooltip (Radix) around one element. The tooltip hook is `${prr}.tooltip`. */
+export function Tip({ label, prr, children }: { label: string; prr: string; children: ReactElement }) {
   return (
     <Tooltip.Provider delayDuration={200} skipDelayDuration={100}>
       <Tooltip.Root>
-        <Tooltip.Trigger asChild>
-          <span
-            className={`chip ${c.tone} icon`}
-            data-ui="chip"
-            data-tone={c.tone}
-            data-chip-kind={kind}
-            role="img"
-            aria-label={c.label}
-            tabIndex={0}
-            data-prr={prr}
-          >
-            <Icon kind={kind} prr={prr} />
-          </span>
-        </Tooltip.Trigger>
+        <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
         <Tooltip.Portal>
-          <Tooltip.Content
-            side="top"
-            sideOffset={6}
-            className="z-50 px-2 py-1 text-xs"
-            data-ui="card"
-            data-surface="raised"
-            data-prr={`${prr}.tooltip`}
-          >
-            {c.label}
+          <Tooltip.Content side="top" sideOffset={6} className="z-50 px-2 py-1 text-xs" data-ui="card" data-surface="raised" data-prr={`${prr}.tooltip`}>
+            {label}
           </Tooltip.Content>
         </Tooltip.Portal>
       </Tooltip.Root>
