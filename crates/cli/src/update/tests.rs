@@ -83,6 +83,30 @@ fn stable_users_get_the_newest_stable_release() {
 }
 
 #[test]
+fn a_release_candidate_ranks_below_its_final_release() {
+    let rs = vec![
+        rel("v1.3.0", false, false, T),
+        rel("v1.3.0-rc.1", true, false, T),
+        rel("v1.3.0-rc.10", true, false, T),
+        rel("v1.3.0-rc.2", true, false, T),
+    ];
+    assert_eq!(
+        select(&rs, &v("1.2.0"), true, T).unwrap().version,
+        v("1.3.0"),
+        "pre-releases allowed: the final release still wins"
+    );
+    let rcs = &rs[1..];
+    assert_eq!(
+        select(rcs, &v("1.2.0"), true, T).unwrap().version,
+        v("1.3.0-rc.10")
+    );
+    assert!(
+        select(&rs[..2], &v("1.3.0"), true, T).is_none(),
+        "running the final release, its rc is not newer"
+    );
+}
+
+#[test]
 fn prereleases_only_when_allowed_or_already_running_one() {
     let rs = vec![
         rel("v0.6.0", false, false, T),
@@ -180,6 +204,10 @@ fn the_test_override_takes_only_loopback_http() {
         "http://evil.example",
         "http://127.0.0.1.evil.example/x",
         "http://localhostx",
+        "http://localhost:1@evil.example",
+        "http://localhost:1@evil.example/x",
+        "http://127.0.0.1@evil.example",
+        "http://user@localhost:1",
         "file:///etc",
         "",
     ] {

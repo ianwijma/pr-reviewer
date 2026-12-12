@@ -6,7 +6,8 @@ on:
   schedule:
     # Weekly advisory check (Monday 06:00 UTC). Only the deny job runs on schedule.
     - cron: "0 6 * * 1"
-    # Nightly theme matrix (decision 202: the full matrix is too slow for every PR). Only the themes job runs on this one.
+    # Nightly theme matrix (decision 202: the full matrix is too slow for every PR). Only the themes job runs on this one
+    # (deny runs on the weekly cron only; every other job is skipped on any schedule).
     - cron: "0 3 * * *"
 
 permissions:
@@ -40,6 +41,8 @@ jobs:
       - run: bash scripts/check-types.sh
 
   deny:
+    # Push, pull request and the weekly schedule; not the nightly theme schedule.
+    if: github.event_name != 'schedule' || github.event.schedule == '0 6 * * 1'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

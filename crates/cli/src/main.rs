@@ -277,8 +277,8 @@ async fn resume(port: u16) -> Result<()> {
             launch(&paths, &db, 0, token).await?
         }
     };
-    drop(db);
     let res = handle.await.context("server task");
+    close_db(&db).await;
     lock::remove_if_pid(paths.dir(), mine.pid);
     res?
 }
@@ -305,14 +305,20 @@ async fn start(no_open: bool, pr_key: Option<String>) -> Result<()> {
         .await
         .context("open database")?;
     let (mine, handle) = launch(&paths, &db, 0, new_token()).await?;
-    // The server holds its own handles. Closing this one now means the database closes (and folds its WAL)
-    // when the server task ends, before the process exits.
-    drop(db);
     announce(&address(&mine, pr_key.as_deref()), no_open);
 
     let res = handle.await.context("server task");
+    close_db(&db).await;
     lock::remove_if_pid(&dir, mine.pid);
     res?
+}
+
+/// After the server task ended: close the database and wait, so its WAL is folded into the file before the
+/// process exits (a bare drop only asks the connection threads to close, and exit can win that race).
+async fn close_db(db: &prr_core::db::Db) {
+    if let Err(e) = db.close().await {
+        tracing::warn!("closing the database: {e}");
+    }
 }
 
 /// What to say when `start` finds a lock it cannot reuse and replaces.

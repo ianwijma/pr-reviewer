@@ -306,6 +306,16 @@ impl Db {
         res
     }
 
+    /// Close both connections now and wait for it: SQLite folds the WAL into the file and removes the
+    /// `-wal` and `-shm` files when the last connection closes. Dropping the handles only asks the
+    /// connection threads to close, and a process that exits right after can beat them. Every clone of
+    /// this handle fails afterwards, so call it only when the process is about to end.
+    pub async fn close(&self) -> DbResult<()> {
+        self.writer.clone().close().await?;
+        self.reader.clone().close().await?;
+        Ok(())
+    }
+
     /// Applied migration version (`PRAGMA user_version`).
     pub async fn schema_version(&self) -> DbResult<i64> {
         self.read(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0)))

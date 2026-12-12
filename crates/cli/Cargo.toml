@@ -37,6 +37,7 @@ libc.workspace = true
 async-trait.workspace = true
 sha2.workspace = true
 semver.workspace = true
+url.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]

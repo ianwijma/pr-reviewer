@@ -174,8 +174,9 @@ latest() {
 
 # Sorts semver lines ascending; a pre-release sorts before its release (1.3.0-rc.1 < 1.3.0).
 sort_versions() {
-  awk '{ v = $0; core = v; pre = "~"; i = index(v, "-"); if (i) { core = substr(v, 1, i - 1); pre = substr(v, i + 1) }
-         split(core, p, "."); printf "%09d.%09d.%09d %s %s\n", p[1], p[2], p[3], pre, v }' | LC_ALL=C sort -k1,1 -k2,2V | awk '{print $3}'
+  # Fields: padded core, final flag (0 pre-release, 1 final), pre-release text, original. Version sort never ranks "~" last.
+  awk '{ v = $0; core = v; flag = 1; pre = "-"; i = index(v, "-"); if (i) { core = substr(v, 1, i - 1); pre = substr(v, i + 1); flag = 0 }
+         split(core, p, "."); printf "%09d.%09d.%09d %d %s %s\n", p[1], p[2], p[3], flag, pre, v }' | LC_ALL=C sort -k1,1 -k2,2n -k3,3V | awk '{print $4}'
 }
 
 main "$@"

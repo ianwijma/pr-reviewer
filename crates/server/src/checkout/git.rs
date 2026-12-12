@@ -69,8 +69,11 @@ impl Default for Git {
 }
 
 /// The only variables a git child inherits (plan 4.9: no tokens, no `GIT_*` of the user, no
-/// proxy or credential variables of other tools). `SSH_AUTH_SOCK` lets an ssh remote use the
-/// user's agent; it is a socket path, not a secret.
+/// tokens, no credential variables of other tools). Only locations and network settings that git needs to find credentials and reach the
+/// forge: `SSH_AUTH_SOCK` (the user's ssh agent socket), `DBUS_SESSION_BUS_ADDRESS` and
+/// `XDG_RUNTIME_DIR` (secret-service credential helpers), the proxy variables (both cases) and the
+/// TLS certificate locations. A proxy URL may carry the user's own proxy login; it is what the
+/// user's git would use anyway. No `*_TOKEN` variable is ever allowed.
 const ENV_ALLOW: &[&str] = &[
     "PATH",
     "HOME",
@@ -83,6 +86,19 @@ const ENV_ALLOW: &[&str] = &[
     "TMPDIR",
     "XDG_CONFIG_HOME",
     "SSH_AUTH_SOCK",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XDG_RUNTIME_DIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "all_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "GIT_SSL_CAINFO",
 ];
 
 /// Removes what must never reach the browser from git's own words: credentials inside URLs
@@ -284,6 +300,36 @@ mod tests {
                 "unexpected variable {k}"
             );
         }
+    }
+
+    #[test]
+    fn allow_list_has_credential_and_network_locations_but_no_tokens() {
+        for k in [
+            "SSH_AUTH_SOCK",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "NO_PROXY",
+            "all_proxy",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+            "GIT_SSL_CAINFO",
+        ] {
+            assert!(ENV_ALLOW.contains(&k), "{k} must be allowed");
+        }
+        for k in ENV_ALLOW {
+            let up = k.to_ascii_uppercase();
+            assert!(
+                !["TOKEN", "SECRET", "PASSWORD", "KEY"]
+                    .iter()
+                    .any(|w| up.contains(w)),
+                "{k} looks like a secret"
+            );
+        }
+        // Set in the child when present in the parent (PATH always is).
+        let cmd = Git::default().command(Path::new("."), &["status"], &[]);
+        assert!(cmd.as_std().get_envs().any(|(k, _)| k == "PATH"));
     }
 
     #[tokio::test]

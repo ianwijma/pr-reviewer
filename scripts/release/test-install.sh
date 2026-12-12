@@ -109,6 +109,21 @@ else
   bad "default picked the wrong version"; cat "$work/out"
 fi
 
+# 4b2. Version order (semver): a final release ranks above its own pre-releases, numbers compare as numbers.
+eval "$(sed -n '/^sort_versions() {/,/^}/p' "$root/install.sh")"
+want="1.2.9
+1.3.0-rc.2
+1.3.0-rc.10
+1.3.0
+1.10.0-rc.0
+1.10.0"
+got="$(printf '%s\n' 1.10.0 1.3.0 1.3.0-rc.10 1.10.0-rc.0 1.2.9 1.3.0-rc.2 | sort_versions)"
+if [[ "$got" == "$want" && "$(printf '%s\n' 1.3.0-rc.1 1.3.0 | sort_versions | tail -n 1)" == "1.3.0" ]]; then
+  ok "version order: 1.3.0-rc.1 < 1.3.0"
+else
+  bad "version order"; echo "$got"
+fi
+
 # 4c. --pre (and PRR_PRE=1) take the highest version in the release list, the pre-release here.
 dir="$work/bin7"
 if run_install --pre --dir "$dir" && [[ "$("$dir/prr" --version)" == "prr ${pre}" ]]; then

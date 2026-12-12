@@ -171,15 +171,21 @@ impl Endpoints {
     }
 }
 
-/// `http://127.0.0.1[:port][/...]`, `http://localhost[...]` or `http://[::1][...]`: the host must end there.
+/// `http://127.0.0.1[:port][/...]`, `http://localhost[...]` or `http://[::1][...]`: the parsed host must be loopback,
+/// and the URL must carry no user info (`http://localhost:1@evil.example` has the host `evil.example`).
 fn is_loopback_http(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("http://") else {
+    let Ok(u) = url::Url::parse(url) else {
         return false;
     };
-    ["127.0.0.1", "localhost", "[::1]"].iter().any(|h| {
-        rest.strip_prefix(h)
-            .is_some_and(|r| r.is_empty() || r.starts_with(':') || r.starts_with('/'))
-    })
+    u.scheme() == "http"
+        && u.username().is_empty()
+        && u.password().is_none()
+        && match u.host() {
+            Some(url::Host::Domain(d)) => d == "localhost",
+            Some(url::Host::Ipv4(ip)) => ip == std::net::Ipv4Addr::LOCALHOST,
+            Some(url::Host::Ipv6(ip)) => ip == std::net::Ipv6Addr::LOCALHOST,
+            None => false,
+        }
 }
 
 fn client(ep: &Endpoints) -> Result<reqwest::Client> {
