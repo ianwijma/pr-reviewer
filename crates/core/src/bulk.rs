@@ -422,8 +422,16 @@ pub struct NewBulkRun {
 /// Result of a step call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepOutcome {
-    Posted { remote_id: Option<String> },
-    Failed { error: String },
+    Posted {
+        remote_id: Option<String>,
+    },
+    Failed {
+        error: String,
+    },
+    /// The call may have reached the forge (timeout, gateway error): the retry checks first.
+    Unknown {
+        error: String,
+    },
 }
 
 /// What the start-up pass changed.
@@ -973,6 +981,7 @@ impl Db {
             let (state, remote, error) = match outcome {
                 StepOutcome::Posted { remote_id } => ("posted", remote_id, None),
                 StepOutcome::Failed { error } => ("failed", None, Some(error)),
+                StepOutcome::Unknown { error } => ("unknown", None, Some(error)),
             };
             let tx = c.transaction()?;
             let n = tx.execute(

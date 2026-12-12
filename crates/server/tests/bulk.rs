@@ -1405,8 +1405,8 @@ async fn retry_twice_never_posts_a_step_twice() {
     env.world.fail_next(
         "submit_review",
         vec![ForgeError::Http {
-            status: 502,
-            message: "bad gateway".into(),
+            status: 500,
+            message: "boom".into(),
         }],
     );
     let id = env
@@ -1554,6 +1554,52 @@ async fn only_one_forge_run_at_a_time() {
         .await;
     assert_eq!(s, 200);
     assert_eq!(env.run_view(id).await["state"], "running");
+}
+
+#[tokio::test]
+async fn a_gateway_error_is_unknown_and_stops_the_item_and_the_retry_confirms_first() {
+    let env = start(bb_three()).await;
+    let cluster = env.ready(&bb_key(1)).await;
+    env.world.fail_next(
+        "set_verdict",
+        vec![ForgeError::Http {
+            status: 504,
+            message: "gateway timeout".into(),
+        }],
+    );
+    let k = bb_key(2);
+    let id = env
+        .run_ok("approve", std::slice::from_ref(&k), Some(cluster), None)
+        .await;
+    let run = env.wait_run(id).await;
+    // The forge may have applied it: unknown, not failed, and the note does not follow.
+    assert_eq!(step(&run, &k, "verdict")["state"], "unknown", "{run}");
+    assert_eq!(step(&run, &k, "note")["state"], "pending", "{run}");
+    assert_eq!(env.world.calls_named("post_comment").len(), 0);
+
+    // The PR cannot be read: the retry sends nothing, not even the note.
+    let (s, _) = env.retry(id).await;
+    assert_eq!(s, 202);
+    let run = env.wait_run(id).await;
+    assert_eq!(step(&run, &k, "verdict")["state"], "unknown", "{run}");
+    assert_eq!(env.world.calls_named("set_verdict").len(), 1);
+    assert_eq!(env.world.calls_named("post_comment").len(), 0);
+
+    // The PR shows the verdict: confirmed, then the note goes out; the verdict is not resent.
+    let mut d = detail_of(&bb(2));
+    d.reviewers = vec![Reviewer {
+        login: "octo".into(),
+        is_bot: false,
+        state: ReviewerState::Approved,
+        is_me: true,
+    }];
+    env.world.details.lock().unwrap().insert(k.clone(), d);
+    let (s, _) = env.retry(id).await;
+    assert_eq!(s, 202);
+    let run = env.wait_run(id).await;
+    assert_eq!(item(&run, &k)["state"], "posted", "{run}");
+    assert_eq!(env.world.calls_named("set_verdict").len(), 1);
+    assert_eq!(env.world.calls_named("post_comment").len(), 1);
 }
 
 // ---- restart and the check of unknown steps ----

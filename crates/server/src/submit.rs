@@ -206,7 +206,7 @@ fn find_draft_comment(
 /// A failed post whose outcome is unknown: the forge may have applied it and lost the
 /// answer (timeout, dropped connection, gateway error 502 to 504). Other errors, a plain
 /// 500 included, are refusals.
-fn outcome_unknown(e: &ForgeError) -> bool {
+pub(crate) fn outcome_unknown(e: &ForgeError) -> bool {
     match e {
         ForgeError::Offline => true,
         ForgeError::Http { status, .. } => matches!(*status, 502..=504),

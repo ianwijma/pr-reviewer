@@ -34,6 +34,7 @@ use crate::clusters::{self, PrChecks};
 use crate::pacer::{MAX_WAIT, Pacer, rate_wait};
 use crate::review::{self, Ctx, detail_of, not_found, note_budget, parse_pr_key};
 use crate::state::AppState;
+use crate::submit::outcome_unknown;
 use crate::write::{check_summary, review_action};
 
 /// Most PRs one bulk request names.
@@ -853,16 +854,17 @@ impl Engine {
         let Some(forge) = forge_of_key(&item.pr_key) else {
             return;
         };
-        let unsent: Vec<BulkStepKind> = step_order(run.action, forge)
-            .iter()
-            .copied()
-            .filter(|k| {
-                item.steps.iter().any(|s| {
-                    s.kind == *k
-                        && matches!(s.state, BulkStepState::Pending | BulkStepState::Failed)
-                })
-            })
-            .collect();
+        // In order; the item stops at the first `unknown` step as it does at a failed one: what
+        // follows must not go out before the PR shows whether that step was applied.
+        let mut unsent: Vec<BulkStepKind> = Vec::new();
+        for kind in step_order(run.action, forge).iter().copied() {
+            let state = item.steps.iter().find(|s| s.kind == kind).map(|s| s.state);
+            match state {
+                Some(BulkStepState::Unknown) => break,
+                Some(BulkStepState::Pending | BulkStepState::Failed) => unsent.push(kind),
+                _ => {}
+            }
+        }
         let Some(first) = unsent.first().copied() else {
             return;
         };
@@ -1048,17 +1050,20 @@ impl Engine {
             }
             Err(e) => {
                 let error = one_line(&forge_message(&e));
+                // A timeout or gateway error may have been applied: `unknown`, so the retry
+                // looks at the PR before it sends again (spec 4.2).
+                let outcome = if outcome_unknown(&e) {
+                    StepOutcome::Unknown {
+                        error: error.clone(),
+                    }
+                } else {
+                    StepOutcome::Failed {
+                        error: error.clone(),
+                    }
+                };
                 if let Err(db) = st
                     .db
-                    .finish_bulk_step(
-                        self.run_id,
-                        key,
-                        kind,
-                        StepOutcome::Failed {
-                            error: error.clone(),
-                        },
-                        now,
-                    )
+                    .finish_bulk_step(self.run_id, key, kind, outcome, now)
                     .await
                 {
                     tracing::warn!("could not record a failed bulk step: {db}");
