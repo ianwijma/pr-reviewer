@@ -887,8 +887,9 @@ Status: done (2026-12-12, [PR #20](https://github.com/ianwijma/pr-reviewer/pull/
 - **Built, differs from the plan text above:** the suggested sample is 10 % of the group, minimum 2 (173). A PR can be in many clusters (174, 184). Every inbox row is clustered, minimum size 2 (175). The AI pattern summary is built, one run per cluster on the representative (176, 186). Lockfiles do not hold bulk approve, but a PR touching one is still forced into the sample (171, 185). Bulk runs are stored in `bulk_run`, `bulk_item` and `bulk_step` (170, 181).
 - **Follow-ups:** author-batch rule configurable (178); run id in the confirm dialog; bulk snooze "until it updates"; repo field in the cluster filter.
 
-**M8 Checkout mode**
+**M8 Checkout mode (decision 187)**
 Status: done (2026-12-12, [PR #23](https://github.com/ianwijma/pr-reviewer/pull/23)). Next milestone: M9 Metrics.
+- **Built, differs from the plan text above:** a worktree that is in use is never replaced; a run that needs another head goes API-only instead. Worktree folder names carry a hash so two repos cannot collide; old-style folders are swept, never reused. PR symlinks are checked out as plain files; fetch runs with auto gc and maintenance off in the user's clone. Cleanup runs on PR merge/close, hourly, and after each sync cycle. The Start AI dialog shows "Checkout for N of M" for a mixed selection (187).
 
 **When a milestone is done**
 A milestone counts as done only when all three are true:
