@@ -11,6 +11,7 @@ fn fixture(name: &str) -> PathBuf {
 
 fn check(files: &[PathBuf]) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_prr"))
+        .env("PRR_RELEASES_API_URL", "http://127.0.0.1:1")
         .args(["theme", "check"])
         .args(files)
         .output()

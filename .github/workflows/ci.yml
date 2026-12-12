@@ -13,9 +13,11 @@ on:
 permissions:
   contents: read
 
+# A push to main must not cancel the nightly theme run (both have github.ref = the default branch), so every
+# schedule has its own group and is never cancelled.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'schedule' && format('ci-schedule-{0}', github.event.schedule) || format('ci-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -33,7 +35,7 @@ jobs:
       # Toolchain and components come from rust-toolchain.toml.
       - name: Install toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # No UI build here: rust-embed has allow_missing.
@@ -46,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
           command: check licenses advisories bans sources
 
@@ -60,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Version comes from web/package.json "packageManager" when set, else 10.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
       - uses: actions/setup-node@v4
@@ -88,7 +90,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
       - uses: actions/setup-node@v4
@@ -100,7 +102,7 @@ jobs:
       - run: pnpm -C web build
       - name: Install toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo build --release -p prr-cli
       # The shipped themes must pass the same check users run on their own themes (WP5, decision 82).
       - name: prr theme check (shipped themes)
@@ -111,6 +113,8 @@ jobs:
         env:
           PRR_CONFIG_DIR: ${{ runner.temp }}/prr
           PRR_SECRETS: file
+          # Never ask the real GitHub for updates in CI (test-only variable): a loopback port nobody listens on.
+          PRR_RELEASES_API_URL: http://127.0.0.1:1
         run: |
           set -euo pipefail
           mkdir -p "$PRR_CONFIG_DIR"
@@ -139,7 +143,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
       - uses: actions/setup-node@v4
@@ -151,7 +155,7 @@ jobs:
       - run: pnpm -C web build
       - name: Install toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo build -p prr-cli -p prr-testkit
       - run: pnpm -C web exec playwright install --with-deps chromium
       - run: pnpm -C web exec playwright test
@@ -171,7 +175,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
       - uses: actions/setup-node@v4
@@ -183,7 +187,7 @@ jobs:
       - run: pnpm -C web build
       - name: Install toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo build -p prr-cli -p prr-testkit
       - run: npm ci --prefix docs/designs/themes/tools
       - run: npx --prefix docs/designs/themes/tools playwright-core install --with-deps chromium
@@ -248,7 +252,7 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "theme matrix: $run" >> "$GITHUB_STEP_SUMMARY"
       - if: steps.scope.outputs.run == 'true'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
       - if: steps.scope.outputs.run == 'true'
@@ -265,7 +269,7 @@ jobs:
         name: Install toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - if: steps.scope.outputs.run == 'true'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - if: steps.scope.outputs.run == 'true'
         run: cargo build -p prr-cli -p prr-testkit
       - if: steps.scope.outputs.run == 'true'

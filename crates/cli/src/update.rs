@@ -329,6 +329,8 @@ pub struct Engine {
     cache_file: PathBuf,
     /// The running executable; `None` when the OS cannot tell.
     exe: Option<PathBuf>,
+    /// Result of the write probe of the install folder, made once (see [`writable_dir`]).
+    writable: std::sync::OnceLock<Result<(), String>>,
     state: Mutex<State>,
 }
 
@@ -359,6 +361,7 @@ impl Engine {
             current,
             cache_file,
             exe,
+            writable: std::sync::OnceLock::new(),
             state: Mutex::default(),
         }
     }
@@ -415,9 +418,10 @@ impl Updater for Engine {
         let (can_install, reason) = match (&offer, self.exe.as_deref()) {
             (None, _) => (true, None),
             (Some(_), None) => (false, Some(cannot_tell_hint())),
-            (Some(_), Some(exe)) => match writable_dir(exe) {
+            // The probe creates a file, so run it once per process, not on every poll of `GET /api/update`.
+            (Some(_), Some(exe)) => match self.writable.get_or_init(|| writable_dir(exe)) {
                 Ok(()) => (true, None),
-                Err(why) => (false, Some(why)),
+                Err(why) => (false, Some(why.clone())),
             },
         };
         UpdaterStatus {
@@ -569,10 +573,15 @@ pub async fn install_to(
     exe: &Path,
     backup: impl std::future::Future<Output = Result<PathBuf>>,
 ) -> Result<()> {
+    // Work inside the install folder, not the system temp dir: that may be mounted noexec, which would stop the
+    // smoke test. `TempDir` removes the folder on every exit path (success, error, panic).
+    let parent = exe
+        .parent()
+        .ok_or_else(|| anyhow!("prr cannot tell where it is installed"))?;
     let tmp = tempfile::Builder::new()
-        .prefix("prr-update-")
-        .tempdir()
-        .context("could not create a temporary directory")?;
+        .prefix(".prr-update-")
+        .tempdir_in(parent)
+        .context("could not create a temporary directory next to prr")?;
     let dir = tmp.path();
     download(ep, &cand.tag, &cand.asset, &dir.join(&cand.asset)).await?;
     download(ep, &cand.tag, SUMS_NAME, &dir.join(SUMS_NAME)).await?;

@@ -143,10 +143,12 @@ async fn html_has_csp_and_hardening_headers() {
     let csp = r.headers()["content-security-policy"].to_str().unwrap();
     assert!(csp.starts_with("default-src 'self'; style-src 'self' 'unsafe-inline'"));
     assert!(csp.ends_with("frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
-    // Avatars are shown (inbox rows, review header), so the GitHub avatar host stays; no other
-    // remote origin may be listed.
-    assert!(csp.contains("img-src 'self' data: https://avatars.githubusercontent.com;"));
-    assert_eq!(csp.matches("https://").count(), 1, "{csp}");
+    // Avatars are shown (inbox rows, review header): GitHub's avatar host and Atlassian's avatar host for Bitbucket
+    // (decision 209). No other remote origin may be listed.
+    assert!(csp.contains(
+        "img-src 'self' data: https://avatars.githubusercontent.com https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net;"
+    ));
+    assert_eq!(csp.matches("https://").count(), 2, "{csp}");
     assert_eq!(r.headers()["x-content-type-options"], "nosniff");
     assert_eq!(r.headers()["referrer-policy"], "no-referrer");
     assert!(

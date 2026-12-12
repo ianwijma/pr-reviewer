@@ -4,7 +4,9 @@ use std::process::{Child, Command, Stdio};
 
 fn prr(dir: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_prr"));
+    // Never reach the real api.github.com: the update check goes to a loopback port nobody listens on.
     c.env("PRR_CONFIG_DIR", dir)
+        .env("PRR_RELEASES_API_URL", "http://127.0.0.1:1")
         .env_remove("RUST_LOG")
         .stdin(Stdio::null())
         .stderr(Stdio::null());

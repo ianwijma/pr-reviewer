@@ -25,6 +25,8 @@ fn prr(dir: &Path, github: &str) -> Command {
         .env_remove("PRR_LIVE_AI")
         .env_remove("PRR_LIVE_AI_CODEX");
     c.env("PRR_CONFIG_DIR", dir)
+        // Never reach the real api.github.com: a loopback port nobody listens on.
+        .env("PRR_RELEASES_API_URL", "http://127.0.0.1:1")
         .env("PRR_SECRETS", "file")
         .env("PRR_GITHUB_API_URL", github)
         .env_remove("PRR_LIVE_GITHUB_TOKEN")

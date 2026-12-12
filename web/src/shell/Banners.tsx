@@ -57,8 +57,12 @@ function view(b: BannerState, resetAt: string | undefined, now: number, ai: AiIn
       return { tone: "muted", role: "status", title: `Offline: ${f.host} is not answering`, body: b.message };
     case "forgeDown":
       return { tone: "muted", role: "status", title: `${f.name} is down: ${f.host} answered with a server error`, body: `${b.message} prr tries again on its own. Posting is off until it is back.` };
-    case "syncFailed":
-      return { tone: "bad", role: "alert", title: `Sync with ${f.name} failed`, body: b.message };
+    case "syncFailed": {
+      // The server's text starts with the title ("Sync with GitHub failed: http 422..."): show the title once, the detail below.
+      const title = `Sync with ${f.name} failed`;
+      const detail = b.message.startsWith(title) ? b.message.slice(title.length).replace(/^[\s:.,-]+/, "") : b.message;
+      return { tone: "bad", role: "alert", title, body: detail };
+    }
     case "ssoRequired":
       return { tone: "warn", role: "status", title: "SAML SSO authorisation needed", body: b.message };
   }

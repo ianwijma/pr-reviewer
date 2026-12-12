@@ -770,7 +770,7 @@ type EngineEvent =
 | Secrets in diffs sent to AI | Code goes only to the user's own CLI (decision 6). Still mask obvious secrets (key patterns) in the context dir as a should-have |
 | Fork PRs / outside contributors | Same read-only rules; "external contributor" badge in UI |
 | Local data | DB in user config dir with `0600`; holds no tokens |
-| Data leaving the machine | No telemetry or crash reports (decision 21). Network calls go only to the forges, to the user's own AI CLI, and to github.com releases for the update check (on by default, off switch in Settings, no token and no user data; decision 196) |
+| Data leaving the machine | No telemetry or crash reports (decision 21). Network calls go only to the forges, to the user's own AI CLI, and to github.com releases for the update check (on by default, off switch in Settings, no token and no user data; decision 196). The browser also loads avatar images (the page's `img-src`) from `avatars.githubusercontent.com` (GitHub) and Atlassian's avatar host `avatar-management--avatars.us-west-2.prod.public.atl-paas.net` (Bitbucket; decision 209); those requests carry no token and no prr data, and no other image host is allowed |
 
 ### 4.10 Theming (decisions 28-38, 41-43)
 The 11 themes and the theming system are locked as the design base (decision 42).

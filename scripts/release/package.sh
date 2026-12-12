@@ -73,6 +73,8 @@ fi
 # Smoke test: start the server, fetch `/` with the session cookie, check the UI is served.
 cfg="$(mktemp -d)"
 export PRR_CONFIG_DIR="$cfg" PRR_SECRETS=file
+# The smoke test never asks the real GitHub for updates: a loopback port nobody listens on (test-only variable).
+export PRR_RELEASES_API_URL="http://127.0.0.1:1"
 "$stage/prr" --no-open > "$cfg/out" 2> "$cfg/err" &
 url=""
 for _ in $(seq 1 50); do

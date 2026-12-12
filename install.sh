@@ -81,8 +81,11 @@ main() {
 
   local asset="prr-${version}-${target}.tar.gz"
   local base="${download_base}/v${version}"
+  # Work inside the install directory, not the system temp dir: /tmp may be mounted noexec, which would stop the
+  # smoke test below. The folder is removed on every exit path.
+  mkdir -p "$dir"
   local tmp
-  tmp="$(mktemp -d)"
+  tmp="$(mktemp -d "${dir%/}/.prr-install.XXXXXX")"
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp'" EXIT
 
@@ -103,7 +106,6 @@ main() {
   said="$("$tmp/out/prr" --version 2>/dev/null || true)"
   [[ "$said" == "prr ${version}" ]] || die "the downloaded prr does not run here or reports \"${said}\"; nothing was installed"
 
-  mkdir -p "$dir"
   # Copy next to the destination, then rename: an existing prr is replaced in one step, also while it is running.
   cp "$tmp/out/prr" "$dir/.prr.new.$$"
   mv -f "$dir/.prr.new.$$" "$dir/prr"
@@ -130,7 +132,12 @@ need() { command -v "$1" >/dev/null 2>&1 || die "\`$1\` is required"; }
 add_to_path() {
   local d="$1" shell rc line shown
   shell="$(basename "${SHELL:-}")"
-  shown="${d/#$HOME/\$HOME}"
+  # Only the "$HOME/" prefix (or HOME itself) becomes $HOME; /home/ian2/bin must stay as it is when HOME=/home/ian.
+  shown="$d"
+  if [[ -n "${HOME:-}" && "$HOME" != "/" ]]; then
+    if [[ "$d" == "$HOME" ]]; then shown='$HOME'
+    elif [[ "$d" == "${HOME%/}/"* ]]; then shown="\$HOME/${d#"${HOME%/}"/}"; fi
+  fi
   case "$shell" in
     zsh) rc="${ZDOTDIR:-$HOME}/.zshrc"; line="export PATH=\"${shown}:\$PATH\"" ;;
     bash)
@@ -155,7 +162,7 @@ add_to_path() {
 }
 
 # fetch <url> <file>: https only (proto is relaxed by the test override only).
-fetch() { curl -fsSL --proto "$proto" --proto-redir "$proto" --retry 2 -o "$2" "$1"; }
+fetch() { curl -fsSL --proto "$proto" --proto-redir "$proto" --tlsv1.2 --retry 2 -o "$2" "$1"; }
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -167,7 +174,7 @@ sha256() {
 # release (the API skips pre-releases and drafts); with the release list URL (--pre) it is the highest version in the list.
 latest() {
   local json
-  json="$(curl -fsSL --proto "$proto" -H 'Accept: application/vnd.github+json' -H 'User-Agent: prr-install' "$1" 2>/dev/null)" || return 1
+  json="$(curl -fsSL --proto "$proto" --proto-redir "$proto" --tlsv1.2 -H 'Accept: application/vnd.github+json' -H 'User-Agent: prr-install' "$1" 2>/dev/null)" || return 1
   # Tags look like v1.2.3 or v1.2.3-rc.0; take the highest version, not the most recently created one.
   printf '%s' "$json" | grep -oE '"tag_name": *"v[0-9][^"]*"' | sed -E 's/.*"v([^"]*)"/\1/' | sort_versions | tail -n 1
 }

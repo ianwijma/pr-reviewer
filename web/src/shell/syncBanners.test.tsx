@@ -35,6 +35,8 @@ describe("sync banners", () => {
     expect(el).toHaveAttribute("role", "alert");
     expect(el).toHaveAttribute("data-tone", "bad");
     expect(el).toHaveTextContent("http 422: bad query");
+    // The title shows once: the body is only the detail.
+    expect(el.textContent?.match(/Sync with GitHub failed/g)).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Retry now" })).toBeInTheDocument();
   });
 });

@@ -10,7 +10,7 @@ use crate::state::AppState;
 pub const COOKIE_NAME: &str = "prr_session";
 pub const TOKEN_HEADER: &str = "x-prr-token";
 
-pub const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+pub const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://avatars.githubusercontent.com https://avatar-management--avatars.us-west-2.prod.public.atl-paas.net; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /// Constant-time equality (length leaks, content does not).
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {

@@ -71,6 +71,8 @@ const env = (): NodeJS.ProcessEnv => ({
   PRR_CONFIG_DIR: configDir,
   PRR_SECRETS: "file",
   PRR_GITHUB_API_URL: base,
+  // The update check asks the fake, never the real GitHub (test-only variable, decision 196).
+  PRR_RELEASES_API_URL: base,
   PRR_BITBUCKET_API_URL: process.env.PRR_E2E_FAKE_BB,
   PRR_CLAUDE_BIN: path.join(configDir, "no-such-claude"),
   PRR_CODEX_BIN: path.join(configDir, "no-such-codex"),

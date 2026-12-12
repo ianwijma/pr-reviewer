@@ -261,12 +261,11 @@ async fn resume(port: u16) -> Result<()> {
     }
     let paths = prr_core::paths::Paths::from_env()?;
     paths.ensure()?;
-    let deadline = tokio::time::Instant::now() + RESUME_WAIT;
-    while std::net::TcpListener::bind(("127.0.0.1", port)).is_err()
-        && tokio::time::Instant::now() < deadline
-    {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    // The old server wrote the lock; its pid is the process that must be gone before migrations touch the database.
+    let old_pid = lock::read(paths.dir())
+        .map(|l| l.pid)
+        .filter(|p| *p != std::process::id());
+    wait_for_handover(port, old_pid, RESUME_WAIT, lock::pid_alive).await;
     let db = prr_core::db::Db::open(paths.db())
         .await
         .context("open database")?;
@@ -281,6 +280,25 @@ async fn resume(port: u16) -> Result<()> {
     close_db(&db).await;
     lock::remove_if_pid(paths.dir(), mine.pid);
     res?
+}
+
+/// Wait (up to `max`) until the old process let go of `port` and, when its pid is known, has exited, so the new
+/// process never opens or migrates the database while the old one still has it open.
+async fn wait_for_handover(
+    port: u16,
+    old_pid: Option<u32>,
+    max: Duration,
+    alive: impl Fn(u32) -> bool,
+) {
+    let deadline = tokio::time::Instant::now() + max;
+    loop {
+        let port_taken = std::net::TcpListener::bind(("127.0.0.1", port)).is_err();
+        let old_running = old_pid.is_some_and(&alive);
+        if (!port_taken && !old_running) || tokio::time::Instant::now() >= deadline {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 async fn start(no_open: bool, pr_key: Option<String>) -> Result<()> {
@@ -531,5 +549,41 @@ mod tests {
     fn not_gone_while_the_server_still_answers_or_holds_its_lock() {
         assert!(!is_gone(Probe::Ours, false, false));
         assert!(!is_gone(Probe::Silent, true, true));
+    }
+
+    fn free_port() -> u16 {
+        std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    }
+
+    #[tokio::test]
+    async fn the_restart_waits_for_the_old_pid_even_when_the_port_is_free() {
+        let asked = std::sync::atomic::AtomicU32::new(0);
+        wait_for_handover(free_port(), Some(4242), Duration::from_secs(5), |pid| {
+            assert_eq!(pid, 4242);
+            // Alive for the first three looks, gone after that.
+            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 3
+        })
+        .await;
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 4);
+    }
+
+    #[tokio::test]
+    async fn the_restart_waits_for_the_port_and_gives_up_at_the_deadline() {
+        let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = held.local_addr().unwrap().port();
+        let t = std::time::Instant::now();
+        wait_for_handover(port, None, Duration::from_millis(300), |_| false).await;
+        assert!(t.elapsed() >= Duration::from_millis(300));
+        drop(held);
+        let t = std::time::Instant::now();
+        wait_for_handover(port, None, Duration::from_secs(5), |_| false).await;
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "free port, no old pid: no wait"
+        );
     }
 }

@@ -912,9 +912,10 @@ async fn an_unwritable_binary_directory_shows_the_offer_with_the_hint_and_refuse
         return;
     }
     let app = App::start(Fake::start(NEW, None, None).await).await;
-    app.wait_for_offer().await;
+    // The write probe is made once and remembered, so the folder is locked before the first view that has an offer.
     let bin_dir = app.exe.parent().unwrap().to_path_buf();
     std::fs::set_permissions(&bin_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    app.wait_for_offer().await;
     let view = app.view().await;
     let (code, body) = app.post("/api/update/install").await;
     std::fs::set_permissions(&bin_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -929,4 +930,20 @@ async fn an_unwritable_binary_directory_shows_the_offer_with_the_hint_and_refuse
         body["error"].as_str().unwrap().contains("cannot write to"),
         "{body}"
     );
+}
+
+#[tokio::test]
+async fn the_write_probe_runs_once_not_on_every_poll() {
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let app = App::start(Fake::start(NEW, None, None).await).await;
+    assert_eq!(app.wait_for_offer().await["canInstall"], true);
+    // If every poll probed again, a folder locked now would flip the answer.
+    let bin_dir = app.exe.parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&bin_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let view = app.view().await;
+    std::fs::set_permissions(&bin_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(view["canInstall"], true, "the first answer is remembered");
 }

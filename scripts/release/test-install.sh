@@ -199,10 +199,43 @@ chmod +x "$stub/curl"
 if CURL_LOG="$work/curl.log" HOME="$work/home" PATH="$stub:$PATH" bash "$root/install.sh" --version 9.9.9 --dir "$work/bin5" > "$work/out" 2>&1; then
   bad "install succeeded with a failing curl"
 elif [[ -s "$work/curl.log" ]] && grep -q -- '--proto =https' "$work/curl.log" && ! grep -q 'http,https' "$work/curl.log" \
+  && grep -q -- '--proto-redir =https' "$work/curl.log" && grep -q -- '--tlsv1.2' "$work/curl.log" \
   && grep -q 'https://github.com/ianwijma/pr-reviewer/releases/download/v9.9.9/' "$work/curl.log"; then
-  ok "without the override downloads use --proto =https and the GitHub release URL"
+  ok "without the override downloads use --proto =https, --proto-redir, --tlsv1.2 and the GitHub release URL"
 else
   bad "https-only default"; cat "$work/curl.log"
+fi
+# The release lookup (no --version) is hardened the same way.
+: > "$work/curl.log"
+CURL_LOG="$work/curl.log" HOME="$work/home" PATH="$stub:$PATH" bash "$root/install.sh" --dir "$work/bin5" > "$work/out" 2>&1 || true
+if grep -q 'api.github.com' "$work/curl.log" && grep -q -- '--proto =https' "$work/curl.log" \
+  && grep -q -- '--proto-redir =https' "$work/curl.log" && grep -q -- '--tlsv1.2' "$work/curl.log"; then
+  ok "the release lookup uses --proto =https, --proto-redir and --tlsv1.2"
+else
+  bad "release lookup flags"; cat "$work/curl.log"
+fi
+
+# 7. Nothing is left in the install directory but prr (the work folder lives there and is removed).
+if [[ "$(ls -A "$work/bin1")" == "prr" && -z "$(ls -A "$work/bin5" 2>/dev/null)" ]]; then
+  ok "no temp files left in the install directory"
+else
+  bad "leftovers in the install directory"; ls -A "$work/bin1" "$work/bin5"
+fi
+
+# 8. The PATH line shortens only the "$HOME/" prefix: /home/ian2/bin is not $HOME2/bin when HOME=/home/ian.
+rm -rf "$work/h" "$work/h2" && mkdir -p "$work/h" "$work/h2"
+HOME="$work/h" SHELL=/bin/bash PRR_RELEASE_BASE_URL="$url" bash "$root/install.sh" --dir "$work/h2/bin" > "$work/out" 2>&1 || true
+if grep -qF "export PATH=\"$work/h2/bin:\$PATH\"" "$work/h/.bashrc" "$work/h/.profile" 2>/dev/null; then
+  ok "a directory that only shares the HOME prefix is written in full"
+else
+  bad "HOME prefix replaced inside a longer name"; cat "$work/out"; cat "$work/h/.bashrc" 2>/dev/null || true
+fi
+rm -rf "$work/h"; mkdir -p "$work/h"
+HOME="$work/h" SHELL=/bin/bash PRR_RELEASE_BASE_URL="$url" bash "$root/install.sh" --dir "$work/h/bin" > "$work/out" 2>&1 || true
+if grep -qF 'export PATH="$HOME/bin:$PATH"' "$work/h/.bashrc" "$work/h/.profile" 2>/dev/null; then
+  ok "a directory under HOME is written as \$HOME/..."
+else
+  bad "HOME/ prefix not shortened"; cat "$work/out"
 fi
 
 echo

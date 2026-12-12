@@ -56,6 +56,8 @@ test.describe("inbox with 5,000 PRs over 200 repos", () => {
       PRR_CONFIG_DIR: dir,
       PRR_SECRETS: "file",
       PRR_GITHUB_API_URL: fakeUrl,
+      // The update check asks the fake, never the real GitHub (test-only variable, decision 196).
+      PRR_RELEASES_API_URL: fakeUrl,
       PRR_BITBUCKET_API_URL: process.env.PRR_E2E_FAKE_BB ?? fakeUrl,
       PRR_CLAUDE_BIN: path.join(dir, "no-such-claude"),
       PRR_CODEX_BIN: path.join(dir, "no-such-codex"),
