@@ -9,8 +9,8 @@ const DAY = 24 * HOUR;
 /** "7 h 40 m", "2 h 05 m", "42 m", "<1 m". No value gives an en dash. */
 export function formatDuration(ms: number | null | undefined): string {
   if (ms == null) return "–";
+  if (ms < MIN) return ms > 0 ? "<1 m" : "0 m";
   const minutes = Math.round(ms / MIN);
-  if (minutes < 1) return ms > 0 ? "<1 m" : "0 m";
   const h = Math.floor(minutes / 60);
   return h === 0 ? `${minutes} m` : `${h} h ${two(minutes % 60)} m`;
 }

@@ -23,6 +23,7 @@ function ChartFrame({ prr, label, children }: { prr: string; label: string; chil
     const tag = () => {
       const parts: Array<[string, string]> = [
         [".recharts-responsive-container", "frame"],
+        [".recharts-responsive-container > div", "viewport"],
         [".recharts-wrapper", "canvas"],
         [".recharts-tooltip-wrapper", "tooltip-frame"],
       ];
@@ -52,6 +53,7 @@ const Legend = ({ prr, items }: { prr: string; items: ReadonlyArray<{ key: strin
           <line
             data-ui="chart-line"
             data-tone={i.muted ? "muted" : undefined}
+            data-prr={`${prr}.legend.item.swatch.line`}
             x1="0"
             x2="24"
             y1="4"
