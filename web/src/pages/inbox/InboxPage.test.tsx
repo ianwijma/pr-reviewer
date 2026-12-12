@@ -862,6 +862,21 @@ describe("inbox bulk (M7)", () => {
       expect(document.querySelector('[data-prr="inbox.list.cluster-more"]')).toBeNull();
     });
 
+    it("select all and range ticking cover only the shown rows, and hiding a ticked row unticks it", async () => {
+      await group();
+      const bulkCount = () => document.querySelector('[data-prr="inbox.bulkbar.count"]')?.textContent;
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible" }));
+      expect(bulkCount()).toBe("4 selected");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible" }));
+      const boxes = () => rowEls().map((r) => r.querySelector<HTMLElement>('[data-prr="inbox.list.row.checkbox"]')!);
+      fireEvent.click(boxes()[0]!);
+      fireEvent.click(boxes()[3]!, { shiftKey: true });
+      expect(bulkCount()).toBe("4 selected");
+      fireEvent.click(header("5").querySelector('[data-prr="inbox.list.cluster.toggle"]')!);
+      await waitFor(() => expect(rowEls()).toHaveLength(0));
+      expect(bulkCount()).toBe("0 selected");
+    });
+
     it("the chevron collapses and expands the group", async () => {
       await group();
       fireEvent.click(header("5").querySelector('[data-prr="inbox.list.cluster.toggle"]')!);

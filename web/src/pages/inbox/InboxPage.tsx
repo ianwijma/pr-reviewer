@@ -199,22 +199,23 @@ export function InboxPage() {
   /** The bulk confirm dialog; the keys are fixed at open so the dialog survives rows leaving the list. */
   const [bulkDialog, setBulkDialog] = useState<{ action: BulkForgeAction; prKeys: string[] } | null>(null);
   const aiChoice = useAiEngineChoice();
-  // A filter, search or section change drops ticked rows that are no longer shown.
-  useEffect(() => setSelected((s) => pruneSelection(s, rows)), [rows]);
+  // A filter, search, section, collapse or "+N more" limit drops ticked rows that are no longer shown.
+  useEffect(() => setSelected((s) => pruneSelection(s, list)), [list]);
+  const shownKeys = useMemo(() => new Set(list.map((p) => p.prKey)), [list]);
   /** Click or `x` on a row; with `range` (Shift+click) every row from the last ticked one to this one is ticked. */
   const tickRow = (key: string, range: boolean) => {
     const anchor = anchorKey.current;
     anchorKey.current = key;
     setSelected((s) => {
       const next = new Set(s);
-      if (range && anchor !== null) for (const k of rangeKeys(rows, anchor, key)) next.add(k);
+      if (range && anchor !== null) for (const k of rangeKeys(list, anchor, key)) next.add(k);
       else if (!next.delete(key)) next.add(key);
       return next;
     });
   };
-  const allTicked = rows.length > 0 && rows.every((p) => selected.has(p.prKey));
-  const toggleAll = () => setSelected(allTicked ? new Set() : new Set(rows.map((p) => p.prKey)));
-  const ticked = useMemo(() => rows.filter((p) => selected.has(p.prKey)), [rows, selected]);
+  const allTicked = list.length > 0 && list.every((p) => selected.has(p.prKey));
+  const toggleAll = () => setSelected(allTicked ? new Set() : new Set(list.map((p) => p.prKey)));
+  const ticked = useMemo(() => rows.filter((p) => selected.has(p.prKey) && shownKeys.has(p.prKey)), [rows, selected, shownKeys]);
   const aiTargets = useMemo(
     () => (ticked.length > 0 ? { selected: true, prs: ticked } : { selected: false, prs: rows }),
     [rows, ticked],
