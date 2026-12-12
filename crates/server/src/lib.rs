@@ -6,6 +6,7 @@ pub mod api;
 pub mod assets;
 pub mod audit;
 pub mod bulk;
+pub mod checkout;
 pub mod clusters;
 pub mod factory;
 mod hunks;

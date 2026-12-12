@@ -1949,6 +1949,7 @@ dependencies = [
  "futures-util",
  "httpmock",
  "jiff",
+ "libc",
  "prr-ai",
  "prr-bitbucket",
  "prr-core",
