@@ -12,6 +12,13 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub use crate::bulk::{
+    BulkAction, BulkExcluded, BulkItem, BulkItemState, BulkPosting, BulkPreview, BulkRun,
+    BulkRunState, BulkStep, BulkStepKind, BulkStepState, BulkTarget, ClusterBadge, ClusterDetail,
+    ClusterMember, ClusterStatus, ClusterSummary,
+};
+pub use crate::cluster::{BumpInfo, ClusterKind, ExcludeReason, JumpClass};
+pub use crate::equivalence::Equivalence;
 pub use crate::people::*;
 pub use crate::review::*;
 pub use crate::risk::{Risk, RiskReason, RiskReasonKind, RiskTier};

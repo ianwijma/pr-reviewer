@@ -54,6 +54,24 @@ pub const DEFAULT_SENSITIVE: &[&str] = &[
     "**/go.sum",
 ];
 
+/// File names of the lockfile globs in [`DEFAULT_SENSITIVE`] (`**/<name>`).
+pub const LOCKFILE_NAMES: &[&str] = &[
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "Cargo.lock",
+    "poetry.lock",
+    "Gemfile.lock",
+    "composer.lock",
+    "go.sum",
+];
+
+/// A sensitive glob that only names a lockfile (decision 171 lifts the bulk hold for these).
+pub fn is_lockfile_glob(glob: &str) -> bool {
+    let name = glob.strip_prefix("**/").unwrap_or(glob);
+    LOCKFILE_NAMES.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
@@ -503,6 +521,22 @@ mod tests {
         ] {
             assert_eq!(run(1, 1, CiState::None, Some(&[p])).score, 0, "{p}");
         }
+    }
+
+    #[test]
+    fn lockfile_globs_are_told_apart() {
+        for n in LOCKFILE_NAMES {
+            let glob = format!("**/{n}");
+            assert!(DEFAULT_SENSITIVE.contains(&glob.as_str()), "{glob}");
+            assert!(is_lockfile_glob(&glob), "{glob}");
+        }
+        let lock_count = DEFAULT_SENSITIVE
+            .iter()
+            .filter(|g| is_lockfile_glob(g))
+            .count();
+        assert_eq!(lock_count, LOCKFILE_NAMES.len());
+        assert!(!is_lockfile_glob("**/migrations/**"));
+        assert!(!is_lockfile_glob("word:auth"));
     }
 
     #[test]

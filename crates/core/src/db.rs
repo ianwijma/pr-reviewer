@@ -34,6 +34,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/V5__ai.sql")),
         M::up(include_str!("../migrations/V6__verify_note.sql")),
         M::up(include_str!("../migrations/V7__watched_people.sql")),
+        M::up(include_str!("../migrations/V8__bulk.sql")),
     ])
 }
 
@@ -696,7 +697,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         assert_eq!(mode, "wal");
         assert_eq!(fk, 1);
         assert_eq!(
@@ -706,8 +707,13 @@ mod tests {
                 "action_log",
                 "ai_finding",
                 "ai_run",
+                "bulk_item",
+                "bulk_run",
+                "bulk_step",
                 "chat_message",
                 "chat_session",
+                "cluster",
+                "cluster_member",
                 "draft_comment",
                 "draft_review",
                 "file_viewed",
@@ -830,7 +836,7 @@ mod tests {
         );
         db.replace_pr_cache(a, vec![]).await.unwrap();
         assert!(db.list_pr_cache(a).await.unwrap().is_empty());
-        assert_eq!(db.schema_version().await.unwrap(), 7);
+        assert_eq!(db.schema_version().await.unwrap(), 8);
     }
 
     #[tokio::test]
