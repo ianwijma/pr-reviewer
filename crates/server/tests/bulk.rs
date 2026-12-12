@@ -1047,6 +1047,45 @@ async fn typed_confirm_is_checked_above_ten_targets() {
     assert!(big["confirmPhrase"].is_null());
 }
 
+#[tokio::test]
+async fn typed_confirm_covers_request_changes_and_comment_too() {
+    let env = start(four()).await;
+    let targets: Vec<Value> = (100..111)
+        .map(|n| json!({ "prKey": gh_key(n), "headSha": "x" }))
+        .collect();
+    for (action, phrase) in [
+        ("request_changes", "request changes 11"),
+        ("comment", "comment 11"),
+    ] {
+        for confirm in [Value::Null, json!("approve 11"), json!("comment 10")] {
+            let (s, v) = env
+                .post(
+                    "/api/bulk/runs",
+                    &json!({ "action": action, "targets": targets, "body": "Please look", "confirm": confirm }),
+                )
+                .await;
+            assert_eq!(s, 400, "{action} {confirm}: {v}");
+            assert!(v["error"].as_str().unwrap().contains(phrase), "{v}");
+        }
+        let (s, v) = env
+            .post(
+                "/api/bulk/runs",
+                &json!({ "action": action, "targets": targets, "body": "Please look", "confirm": phrase }),
+            )
+            .await;
+        assert_eq!(s, 202, "{action}: {v}");
+        env.wait_run(v["runId"].as_i64().unwrap()).await;
+    }
+    // Ten targets need no phrase.
+    let (s, _) = env
+        .post(
+            "/api/bulk/runs",
+            &json!({ "action": "comment", "targets": targets[..10], "body": "Please look" }),
+        )
+        .await;
+    assert_eq!(s, 202);
+}
+
 // ---- the write path ----
 
 #[tokio::test]

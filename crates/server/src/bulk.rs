@@ -519,9 +519,15 @@ async fn preview(
     }))
 }
 
-/// The phrase to type: `approve N` for a bulk approve of more than 10 PRs.
+/// The phrase to type above 10 PRs: `approve N`, `request changes N` or `comment N`.
 fn confirm_phrase(action: BulkAction, n: usize) -> Option<String> {
-    (action == BulkAction::Approve && n > CONFIRM_ABOVE).then(|| format!("approve {n}"))
+    let word = match action {
+        BulkAction::Approve => "approve",
+        BulkAction::RequestChanges => "request changes",
+        BulkAction::Comment => "comment",
+        _ => return None,
+    };
+    (n > CONFIRM_ABOVE).then(|| format!("{word} {n}"))
 }
 
 // ---- start a run ----
