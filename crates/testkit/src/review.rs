@@ -206,7 +206,18 @@ fn files_for(key: &str) -> Option<Vec<FileSpec>> {
         "ianwijma/prr-sandbox#1" => Some(files_pr1()),
         "ianwijma/prr-sandbox#2" => Some(files_pr2()),
         "ianwijma/prr-sandbox#5" => Some(files_pr5()),
-        other => try_pr_node(other).map(|_| Vec::new()),
+        other => match crate::clusters::files(other) {
+            // Look-alike PRs of the bulk screen (`PRR_FAKE_CLUSTERS=1`).
+            Some(list) => Some(
+                list.into_iter()
+                    .map(|(path, p, viewed)| FileSpec {
+                        viewed,
+                        ..FileSpec::new(path, "modified", Some(p))
+                    })
+                    .collect(),
+            ),
+            None => try_pr_node(other).map(|_| Vec::new()),
+        },
     }
 }
 
@@ -214,7 +225,7 @@ fn node_id_for(key: &str) -> Option<&'static str> {
     match key {
         "ianwijma/prr-sandbox#1" => Some(PR1_NODE_ID),
         "ianwijma/prr-sandbox#2" => Some(PR2_NODE_ID),
-        _ => None,
+        other => crate::clusters::node_id(other),
     }
 }
 
@@ -436,7 +447,11 @@ type ViewedStore = Arc<Mutex<HashMap<String, Vec<(String, String)>>>>;
 
 fn seed_viewed() -> ViewedStore {
     let mut m = HashMap::new();
-    for key in ["ianwijma/prr-sandbox#1", "ianwijma/prr-sandbox#2"] {
+    let mut keys = vec!["ianwijma/prr-sandbox#1", "ianwijma/prr-sandbox#2"];
+    if crate::clusters::enabled() {
+        keys.extend(crate::clusters::keys());
+    }
+    for key in keys {
         if let (Some(id), Some(files)) = (node_id_for(key), files_for(key)) {
             m.insert(
                 id.to_owned(),
@@ -594,21 +609,26 @@ pub(crate) async fn mount(server: &MockServer, with_writes: bool) {
     }
 
     // REST: files of a PR, one page of up to 100, empty after that.
-    let rest: HashMap<String, Arc<Vec<Value>>> = [
+    let mut rest_keys = vec![
         "ianwijma/prr-sandbox#1",
         "ianwijma/prr-sandbox#2",
         "ianwijma/prr-sandbox#5",
-    ]
-    .into_iter()
-    .filter_map(|k| {
-        files_for(k).map(|f| {
-            (
-                k.to_owned(),
-                Arc::new(f.iter().map(FileSpec::to_rest).collect()),
-            )
+    ];
+    // `PRR_FAKE_CLUSTERS=1`: the look-alike bumps list their files too.
+    if crate::clusters::enabled() {
+        rest_keys.extend(crate::clusters::keys());
+    }
+    let rest: HashMap<String, Arc<Vec<Value>>> = rest_keys
+        .into_iter()
+        .filter_map(|k| {
+            files_for(k).map(|f| {
+                (
+                    k.to_owned(),
+                    Arc::new(f.iter().map(FileSpec::to_rest).collect()),
+                )
+            })
         })
-    })
-    .collect();
+        .collect();
     let rest = Arc::new(rest);
     server
         .mock_async(move |when, then| {
