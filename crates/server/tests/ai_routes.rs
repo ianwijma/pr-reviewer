@@ -1057,6 +1057,65 @@ async fn chat_that_changes_mode_starts_a_new_engine_session_with_the_full_prompt
 }
 
 #[tokio::test]
+async fn a_failed_fresh_turn_does_not_bring_the_old_engine_session_back() {
+    let hx = Hx::new_checkout("ok", "ok").await;
+    let s1 = hx
+        .ask(json!({ "text": "q1", "engine": "claude-code" }), 2)
+        .await;
+    let sid = s1["session"]["id"].as_i64().unwrap();
+
+    // Checkout is switched off and the fresh turn crashes.
+    prr_core::settings::Settings::set_checkout(
+        &hx.db,
+        &prr_core::settings::CheckoutSettings {
+            enabled: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let scenario = hx.dir.path().join("scenario");
+    std::fs::write(&scenario, "crash").unwrap();
+    // SAFETY: the test holds LOCK; the fake reads it only in processes this test starts.
+    unsafe { std::env::set_var("PRR_FAKE_AI_SCENARIO_FILE", &scenario) };
+    let (s, v) = hx
+        .post(
+            &pr("/chat"),
+            &json!({ "sessionId": sid, "text": "q2", "engine": "claude-code" }),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let mut failed = false;
+    for _ in 0..400 {
+        let (_, jobs) = hx.get(&format!("/api/ai/jobs?pr={}", enc(KEY))).await;
+        failed = jobs
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|j| j["state"] == "failed");
+        if failed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    unsafe { std::env::remove_var("PRR_FAKE_AI_SCENARIO_FILE") };
+    assert!(failed, "the crashing turn should fail");
+
+    // The next turn starts a fresh engine session again: no resume, full prompt.
+    hx.ask(
+        json!({ "sessionId": sid, "text": "q3", "engine": "claude-code" }),
+        // q1, a1, q2 (no answer), q3, a3.
+        5,
+    )
+    .await;
+    let turns = claude_turns(&hx);
+    let last = turns.last().unwrap();
+    assert!(!has_resume(last), "the old engine session was resumed");
+    let stdin = last["stdin"].as_str().unwrap();
+    assert!(stdin.contains("q3") && stdin.len() > "q3".len(), "{stdin}");
+}
+
+#[tokio::test]
 async fn idle_chat_context_dirs_are_swept_after_seven_days() {
     let hx = Hx::new("ok", "ok").await;
     let root = hx.runs_root();

@@ -398,7 +398,11 @@ async fn send(
     };
 
     // The context dir: built once per session, rebuilt (same path) when the PR has a new head.
-    let first_turn = session.engine_session_id.is_none();
+    // An empty id marks a session whose engine session was dropped (see `moved` below).
+    let first_turn = session
+        .engine_session_id
+        .as_deref()
+        .is_none_or(str::is_empty);
     let old_workdir = session
         .context_dir
         .as_deref()
@@ -513,6 +517,13 @@ async fn send(
         );
     }
     let fresh = first_turn || moved;
+    if moved {
+        // Forget the old engine session now: if this turn fails, the next one must not resume it
+        // from the wrong working dir. A successful turn stores the new id.
+        st.db
+            .set_chat_engine_session(session.id, "", Timestamp::now())
+            .await?;
+    }
 
     // The prompt: the full preamble on the first turn or with fenced context, else the plain question.
     let prompt_selection = req.selection.as_ref().map(|s| PromptSelection {
@@ -560,13 +571,13 @@ async fn send(
             prompt,
             workdir,
             private_dir,
-            resume_session: if moved {
+            resume_session: if fresh {
                 None
             } else {
                 session.engine_session_id.clone()
             },
             // A new engine session counts its cost from zero.
-            cost_baseline: if moved {
+            cost_baseline: if fresh {
                 None
             } else {
                 session.last_total_cost_usd
