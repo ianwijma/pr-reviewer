@@ -119,7 +119,7 @@ export function Row({
         <RowTags tags={pr.localTags} labels={pr.labels} />
         {badge && (
           <span className="chip acc cluster" data-ui="chip" data-tone="accent" title={badge.all} aria-label={`Cluster: ${badge.all.replace(/\n/g, ", ")}`} data-prr="inbox.list.row.title.cluster">
-            <span className="tx truncate" style={{ maxWidth: 160, display: "inline-block", verticalAlign: "bottom" }} data-prr="inbox.list.row.title.cluster.text">{badge.text}</span>
+            <span className="tx truncate" data-prr="inbox.list.row.title.cluster.text">{badge.text}</span>
             {badge.more > 0 && <span className="more" data-prr="inbox.list.row.title.cluster.more">+{badge.more}</span>}
           </span>
         )}

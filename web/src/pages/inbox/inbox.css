@@ -4,8 +4,8 @@
    inbox screen (.cb, .row, .list, .content also exist on connect, settings and the palette).
    Left out on purpose: .prev, .find, .sumbox, .reasons, .actions, .airun (the preview pane, decision 74:
    the list takes the space the preview would use). Imported unlayered so it beats Tailwind's preflight. */
-/* Column widths as in the mockup (the AI column is 142px there; it gave the title room). */
-:root { --cols: 18px 22px minmax(0, 1fr) 88px 70px 50px 16px 142px 28px 38px; }
+/* Column widths as in the mockup, except the AI column (142px there): 196px keeps "not reviewed by AI yet" and the flag chip whole at 1440px. */
+:root { --cols: 18px 22px minmax(0, 1fr) 88px 70px 50px 16px 196px 28px 38px; }
 /* The AI cell: the "not reviewed" text gives way, the flag chip stays whole. */
 [data-screen="inbox"] .row > div[data-prr="inbox.list.row.ai"] { display: flex; align-items: center; gap: 6px; overflow: hidden; }
 [data-screen="inbox"] .row > div[data-prr="inbox.list.row.ai"] .chip { flex: none; }
@@ -36,6 +36,10 @@
 [data-screen="inbox"] .row .title .chip.watched { flex: 0 1000 auto; box-sizing: border-box; min-width: 66px; font-weight: var(--fw-regular, 400); color: var(--text-2); }
 [data-screen="inbox"] .row .title .chip.watched .tx { min-width: 0; max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-screen="inbox"] .row .title .chip.watched .more { flex: none; }
+/* Cluster chip: gives way (with its own ellipsis) before the title text does. */
+[data-screen="inbox"] .row .title .chip.cluster { flex: 0 1000 auto; box-sizing: border-box; min-width: 60px; max-width: 150px; }
+[data-screen="inbox"] .row .title .chip.cluster .tx { min-width: 0; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-screen="inbox"] .row .title .chip.cluster .more { flex: none; }
 /* Tag and label chips (M4): one group after the title text, the chips inside it sit 4px apart (tags.css). */
 [data-screen="inbox"] .row .title .tags { margin-left: 6px; }
 [data-screen="inbox"] .row .title .tags .chip { margin-left: 0; }
