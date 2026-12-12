@@ -21,6 +21,7 @@ export function HintBar() {
   const review = useRouterState({ select: (s) => s.location.pathname.startsWith("/pr/") });
   const jobs = useRouterState({ select: (s) => s.location.pathname.startsWith("/jobs") });
   const audit =useRouterState({ select: (s) => s.location.pathname.startsWith("/audit") });
+  const bulk = useRouterState({ select: (s) => s.location.pathname.startsWith("/bulk") });
   const tabIsTasks = useRouterState({ select: (s) => (s.location.search as { tab?: unknown }).tab === "tasks" });
   const prKey = useRouterState({ select: (s) => reviewPrKey(s.location.pathname) });
   // Read the cached PR (the review screen loads it); Tasks hints only where the forge has tasks.
@@ -35,6 +36,16 @@ export function HintBar() {
           <Item keys={hint("jobs.open")} label="details" />
           <Item keys={hint("jobs.cancel")} label="cancel job" />
           <Item keys={hint("jobs.pause")} label="pause / resume queue" />
+        </>
+      ) : bulk ? (
+        <>
+          <Item keys="j k" label="move" />
+          <Item keys="o" label="open representative" />
+          <Item keys="⏎" label="open member" />
+          <Item keys="x" label="select" />
+          <Item keys="[ ]" label="sample size" />
+          <Item keys="⇧A" label="approve eligible…" />
+          <Item keys="Del" label="remove from cluster" />
         </>
       ) : audit ? (
         <>

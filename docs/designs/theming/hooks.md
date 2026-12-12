@@ -227,3 +227,33 @@ Structure fixes their position; you paint them. All are empty or invisible by de
 | `::before` / `::after` **inside** a slot or `decoration` | decoration only | patterns |
 
 Rows have **no diff-line marker slot**: base draws `inset 3px 0 0 var(--accent)` on the current and selected diff line (the gutter cells paint over a line's shadow, so recolour the gutter or the line, not the marker).
+
+## M7 Bulk screen (`/bulk`, `/bulk/:id`)
+
+Built from `bulk.html`; the hooks of that mockup are unchanged. Added by the app (every one is a `data-prr`, nothing a theme must use):
+
+| Hook | What it is | State attributes |
+| --- | --- | --- |
+| `bulk.clusters.empty` | text in the list when no cluster exists | |
+| `bulk.clusters.item` | one cluster; now an `<a href="/bulk/:id">` | `data-current`, `data-status` = `not_started representative_reviewed sampled done` |
+| `bulk.detail.header.bump` | `package from → to` of a bot-bump cluster, next to `.header.risk` (Patch / Minor / Major / Version change: `low med high outline`) | |
+| `bulk.detail.summary` | the pattern box: signature always, AI text only when I started it. **AI colour lives only here**: the `AI` badge (`.header.badge`) and `data-author="ai"` appear only with an AI text or a running run | `data-author="ai"`, `data-state` = `none running done failed` |
+| `bulk.detail.summary.action` | "Summarize with AI" / "Summarizing…" / "Run again" (opens the AI confirm) | |
+| `bulk.detail.summary.body` -> `.text` `.differences` (`.item` `.item.ref`) `.empty` `.working` `.error` | the AI answer and its states | |
+| `bulk.detail.summary.meta` | "AI · engine · model · age" line | |
+| `bulk.detail.summary.stale` | stale marker: the representative moved after the run | `[data-tone="warn"]` chip |
+| `bulk.detail.summary.signature` -> `.item` | deterministic signature chips (outline) | |
+| `bulk.detail.sampling.stepper.minus` `.plus` | now real buttons | `:disabled` |
+| `bulk.detail.sampling.suggested.action` `bulk.detail.sampling.picked.repick` | Use suggested, Re-pick | |
+| `bulk.detail.members.header.check` | Check equivalence button | |
+| `bulk.detail.members.scroll` | scroll box around the table | |
+| `bulk.detail.members.table.checkbox` | `x` selection of a row | |
+| `bulk.detail.members.table.sample` `.action` `.note` `.equivalence-note` | sample state text, "Review separately" link, Note cell (draft, mine, Done, Snoozed, also in N clusters), `(rep)` | `tr` has `data-selected`, `data-held`, `data-current`, `data-alt` |
+| `bulk.confirm.rule` `.rule.tick` | one safety check | `data-ok` on the rule; `data-state="ok|fail"` on the tick |
+| `bulk.confirm.targets.empty` | "Nothing is eligible yet" | |
+| `bulk.confirm.actions.remove` (`.key`) | Remove from cluster `Del`; `bulk.confirm.actions.done` is Mark done | |
+| `ai-confirm.cluster` -> `.label` `.text` (`.title` `.note`) `.error` | the cluster block of the AI confirm before a summary | |
+| `review.header.cluster` -> `.title` `.back` | review screen cluster mode: "Cluster: <title> · Back to cluster" | |
+| `app.hintbar.item` on `/bulk` | j k move, o, ⏎, x, [ ], ⇧A, Del | |
+
+`bulk.confirm.held` and `bulk.confirm.targets.item` now list the real held and eligible members. The shared-comment box of the mockup (`bulk.confirm.comment`) is not on the screen: the comment is typed in the bulk confirm dialog (`bulk-confirm`).

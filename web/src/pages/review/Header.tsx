@@ -34,6 +34,8 @@ export interface HeaderProps {
   prKey: string;
   tab: ReviewTab;
   onTab: (tab: ReviewTab) => void;
+  /** Cluster mode (`?cluster=<id>`): the cluster this PR was opened from. */
+  cluster?: { title: string; onBack: () => void };
   now: number;
   viewed: { done: number; total: number };
   /** A newer head arrived while the screen was open (B16). */
@@ -45,7 +47,7 @@ export interface HeaderProps {
   onMerge: () => void;
 }
 
-export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckUpdated, onApprove, onRequestChanges, onMerge }: HeaderProps) {
+export function Header({ detail, prKey, tab, onTab, cluster, now, viewed, updated, onAckUpdated, onApprove, onRequestChanges, onMerge }: HeaderProps) {
   const s = detail.summary;
   const open = s.state === "open";
   const own = viewerIsAuthor(detail);
@@ -57,6 +59,15 @@ export function Header({ detail, prKey, tab, onTab, now, viewed, updated, onAckU
   const tabHref = (t: ReviewTab) => `/pr/${encodeURIComponent(prKey)}?tab=${t}`;
   return (
     <div className="phead" data-prr="review.header">
+      {cluster && (
+        <div className="l2" role="navigation" aria-label="Cluster" data-prr="review.header.cluster">
+          <span data-text="secondary" data-prr="review.header.cluster.title">Cluster: {cluster.title}</span>
+          {" · "}
+          <button type="button" className="chip outline" data-ui="chip" data-tone="outline" onClick={cluster.onBack} data-prr="review.header.cluster.back">
+            Back to cluster
+          </button>
+        </div>
+      )}
       <div className="l1" data-prr="review.header.title-row">
         <ForgeLogo forge={s.ref.forge} prr="review.header.forge" />
         <span className="mono" data-text="secondary" data-prr="review.header.ref">{s.repo} #{s.ref.number}</span>
