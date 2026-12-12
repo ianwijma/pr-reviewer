@@ -32,7 +32,7 @@
 [data-screen="bulk"] .right { border-left: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; overflow: auto; width: auto;
   gap: clamp(2px, calc(8px - (var(--app-inset, 0px) + var(--pane-gap, 0px)) / 2), 8px); }
 [data-screen="bulk"] .rule { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
-[data-screen="bulk"] .rule:not([data-ok]) .tick { background: var(--bad); color: var(--on-bad-fill, #fff); }
+[data-screen="bulk"] .rule:not([data-ok]) .tick { background: var(--bad); color: var(--on-bad-fill, light-dark(#fff, #1a0508)); }
 [data-screen="bulk"] .t2 { width: 100%; border: 1px solid transparent; font-size: 12px; max-height: 190px; overflow: auto; }
 [data-screen="bulk"] .t2 > div { display: flex; gap: 6px; padding: 3px 8px; border-bottom: 1px solid var(--border); align-items: center; }
 [data-screen="bulk"] .t2 > div:last-child { border-bottom: 0; }

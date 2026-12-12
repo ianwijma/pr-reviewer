@@ -16,7 +16,7 @@
 .wdlg .lbl { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .wdlg .verd { display: flex; gap: 8px; }
 .wdlg .vo { flex: 1; padding: 6px 10px; display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; text-align: left; }
-.wdlg .vo[data-disabled] { cursor: not-allowed; opacity: .55; }
+.wdlg .vo[data-disabled] { cursor: not-allowed; /* no opacity: the disabled tokens in base.css dim it and keep the text readable */ }
 .wdlg .vo .radio { width: 14px; height: 14px; border: 2px solid currentColor; flex: none; }
 .wdlg .vo .kbd { margin-left: auto; }
 .wdlg .box { padding: 7px 10px; min-height: 52px; display: block; width: 100%; background: transparent; color: inherit; font: inherit; resize: vertical; outline: 0; }
