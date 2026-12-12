@@ -50,6 +50,7 @@
   --ok-fill:   light-dark(#1f8a65, #3fa266);
   --warn-fill: light-dark(#c9a000, #e3bf3b);
   --bad-fill:  light-dark(#cf2d56, #e5566f);
+  --on-bad-fill: light-dark(#f7f7f4, #14120b);   /* glyph on the --bad fill (dark --bad is a light pink) */
 
   --track:        light-dark(#e6e5e0, #26241e);
   --track-strong: light-dark(#d5d4ce, #3a382f);
@@ -177,7 +178,7 @@ a, [data-ui="link"] { text-decoration-color: #f54e00; text-decoration-thickness:
 
 /* ---------- widgets ---------- */
 [data-ui="keycap"] { color: var(--text-2); background: var(--ctl-top); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--cx-key), inset 0 -1px 0 var(--cx-key); font-family: var(--mono); }
-[data-ui="button"] [data-ui="keycap"] { background: transparent; box-shadow: inset 0 0 0 1px currentColor; color: inherit; opacity: .8; }
+[data-ui="button"] [data-ui="keycap"] { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 75%, transparent); color: inherit; opacity: 1; }   /* full-strength glyph (opacity on text fails 4.5:1); only the ring is dimmed */
 [data-ui="button"][data-variant="danger"] [data-ui="keycap"] { color: var(--text-2); }
 [data-ui="button"] { background: var(--ctl-top); border-radius: var(--r); color: var(--text); box-shadow: var(--ctl-shadow); }
 [data-ui="button"][data-variant="primary"] { background: var(--tint-fill); color: var(--on-accent); box-shadow: none; }
@@ -302,7 +303,7 @@ a, [data-ui="link"] { text-decoration-color: #f54e00; text-decoration-thickness:
 [data-prr="review.viewer.file-header"], [data-prr="chat.file-header"] { background: var(--surface-2); border-radius: 0; }
 
 /* ---------- diff: the editor ---------- */
-[data-prr$="diff"], [data-prr$="diff.line"] { font-family: var(--mono); }
+[data-prr="review.viewer.diff"], [data-prr="chat.diff"], [data-prr$="diff.line"] { font-family: var(--mono); }   /* not [data-prr$="diff"]: that also matches the settings.review.diff section and sets its labels in mono */
 [data-prr$="diff.line"] { color: var(--text); }
 [data-ui="gutter"] { background: var(--gutter); }
 [data-prr$="diff.line"][data-kind="add"] { background: var(--diff-add); }
@@ -378,5 +379,7 @@ a, [data-ui="link"] { text-decoration-color: #f54e00; text-decoration-thickness:
 [data-ui="palette-item"] { border-radius: var(--r); }
 [data-ui="palette-item"]:hover:not([data-current]) { background: var(--row-hover); }
 [data-ui="palette-item"][data-current] { background: var(--sel-bg); box-shadow: none; }
+/* the verdict option dims itself with opacity .55 (structure CSS), which defeats --disabled-fg: opacity 1 as base intends */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 [data-ui="match"] { color: var(--text); text-decoration-color: #f54e00; text-decoration-thickness: 1.5px; }
 [data-ui="palette-item"][data-current] [data-ui="match"] { color: var(--text); }

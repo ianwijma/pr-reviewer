@@ -98,7 +98,7 @@
   /* ---- text: Google neutrals (all >= 4.5:1 on surfaces) ---- */
   --text:   light-dark(#1f1f1f, #e3e3e3);
   --text-2: light-dark(#444746, #c4c7c5);
-  --text-3: light-dark(#52575c, #a8abad);
+  --text-3: light-dark(#52575c, #b6b9bb);
 
   /* ---- accent: one Google blue. Selection = secondary container ---- */
   --accent:       light-dark(#0b57d0, #a8c7fa);
@@ -130,6 +130,7 @@
   --ok:    light-dark(#0d652d, #81c995);  --ok-bg:   light-dark(#e6f4ea, #0f3d1c);
   --warn:  light-dark(#795500, #fdd663);  --warn-bg: light-dark(#fef7e0, #433100);
   --bad:   light-dark(#b3261e, #f2b8b5);  --bad-bg:  light-dark(#fce8e6, #5c1a16);
+  --on-bad-fill:  light-dark(#ffffff, #601410);   /* glyph on a --bad fill (M3 on-error) */
   /* AI: one violet, nothing else uses it */
   --ai:    light-dark(#6a1b9a, #d9b8f5);  --ai-bg:   light-dark(#f3e8fd, #2e2838);
 
@@ -458,6 +459,9 @@
    settings
    =================================================================== */
 [data-prr$="option.hint"] { color: var(--text-3); }
+[data-ui="option"][data-selected] [data-prr$="option.hint"] { color: var(--on-sel); }
+/* the submit dialog's disabled verdict (own PR): the app dims it with opacity; muted text only, so keep it at full opacity */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 /* theme cards: "Yours" is an outline chip, "In use" an info chip (system); "In use" gets the selection tone */
 [data-prr="settings.appearance.themes.item.active"] { background: var(--sel-bg); color: var(--on-sel); }
 [data-prr="settings.content"] { color: var(--text); }

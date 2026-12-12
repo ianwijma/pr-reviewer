@@ -112,7 +112,7 @@
   --on-sel:       var(--text);
   --sel-ring:     light-dark(rgb(60 40 20 / .20), rgb(255 255 255 / .18));   /* soft hairline, never a bright ring */
   --focus:        light-dark(#6e655d, #a3a6ab);   /* visible (>3:1 on every surface) but quiet */
-  --mark-fg:      light-dark(#ffffff, #ffffff);
+  --mark-fg:      light-dark(#ffffff, #1c1c1f);
   --row-hover:    light-dark(rgb(60 40 20 / .045), rgb(255 255 255 / .045));
   --row-current:  light-dark(rgb(60 40 20 / .08), rgb(255 255 255 / .09));
   --row-selected: light-dark(rgb(60 40 20 / .05), rgb(255 255 255 / .05));
@@ -428,6 +428,8 @@
 :is([data-ui="button"], [data-ui="field"], [data-ui="search"], [data-ui="chip"], [data-ui="option"], [data-ui="tab"], [data-ui="palette-item"], [data-ui="segment"])[data-disabled]:not([data-never]):not([data-never]):not([data-never]) {
   box-shadow: inset 0 0 0 1px var(--hairline);
 }
+/* the submit dialog's disabled verdict (own PR): the app dims it with opacity; muted text only, so keep it at full opacity */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 [data-ui="segmented"] [data-ui="segment"][data-disabled]:not([data-never]) { background: transparent; box-shadow: none; }
 [data-ui="button"][data-disabled] [data-ui="keycap"] { box-shadow: inset 0 0 0 1px var(--hairline); }
 [data-ui="toggle"][data-disabled]:not([data-never]) { box-shadow: inset 0 0 0 1px var(--hairline), inset 0 1px 2px light-dark(rgb(60 40 20 / .1), rgb(0 0 0 / .5)); }

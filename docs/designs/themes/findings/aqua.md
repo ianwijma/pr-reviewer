@@ -73,6 +73,14 @@ Specifics:
 - Pitfall: `[data-ui="dialog"]` in base has backdrop-filter; set `backdrop-filter: none` when the dialog is an opaque pinstripe window (otherwise contrast measuring includes blurred page behind).
 - Pitfall: `color: inherit` inside selected rows also recolours status text; re-add the pale green/red for `ci`, `size.added/removed`, `stat-*` after it.
 
+## Real-app matrix round (M10 WP7)
+
+- cmdk puts `data-disabled="false"` on every palette item and base reads `[data-disabled]` as disabled: the current palette row lost its blue. Fix in the theme (four `:not([data-never])`); better in base (`[data-disabled]:not([data-disabled="false"])`) or in `Palette.tsx`.
+- `write.css` dims the disabled verdict option with `opacity: .55`, which defeats `--disabled-fg`. Theme sets `opacity: 1` on it; better to drop the opacity in structure.
+- Tokens: `--on-bad-fill` (dark glyph on the light dark-mode `--bad`), `--disabled-fg` must reach 4.5:1 on the mid-grey half of a gel (stepper).
+- Outline chips inside a blue selected inbox row become white pills (same as options, files, clusters).
+- Dark avatar gloss of .18 white lifted the reviewers row to 4.4:1: .06.
+
 ## Counts
 
 | Type | Count |

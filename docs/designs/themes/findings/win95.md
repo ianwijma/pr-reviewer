@@ -80,6 +80,14 @@ Result: 0 contrast failures (normal + forced states), 0 layout moves (`--compare
 - M7 Base disabled rules use a 4-5 attribute chain (`:not([data-never])` x2 + `:is(:hover,:active)`); re-adding a bevel needs the same chain x3. Documented only as "repeat that to win".
 - M8 `check-theme all` prints no per-screen contrast ratios; to read the lowest ratio run a single screen.
 
+## Real-app matrix round (M10 WP7)
+
+- Outline chips on a navy selected row (inbox, files, clusters) are black on navy: they become silver raised buttons, like in the palette. Keycaps and ghost buttons in a navy title bar get the same treatment (silver key, white glyph).
+- cmdk puts `data-disabled="false"` on every palette item and base reads `[data-disabled]` as disabled: the current palette row lost its navy. Theme fix with four `:not([data-never])`; better in base or `Palette.tsx`.
+- `write.css` dims the disabled verdict option with `opacity: .55`; theme sets `opacity: 1`. Better to drop it in structure.
+- Connect page step number: base paints `--accent` (pale periwinkle in dark) with white; now navy with white.
+- Token `--on-bad-fill` added.
+
 ## Counts
 
 Hooks 10 · Tokens 8 · Doc 11 · Tool 6 · Tips 15 · Total 50.

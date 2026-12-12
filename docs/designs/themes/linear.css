@@ -111,6 +111,7 @@
   --ok:    light-dark(#126a32, #59d499);  --ok-bg:   light-dark(#e8f6ed, #0f2219);
   --warn:  light-dark(#8a5a00, #ffc533);  --warn-bg: light-dark(#fdf3d8, #2a2008);
   --bad:   light-dark(#b3202a, #ff7b7b);  --bad-bg:  light-dark(#fdecec, #2b1517);
+  --on-bad-fill:  light-dark(#ffffff, #1a0809);   /* glyph on a --bad fill (the dark --bad is light, so white fails) */
   /* AI: one orchid hue, apart from indigo, green, amber, red */
   --ai:    light-dark(#9d1c78, #f2a0d4);  --ai-bg:   light-dark(#fcedf6, #231019);
   --ai-line: color-mix(in srgb, var(--ai) 35%, var(--border));
@@ -394,5 +395,7 @@
 [data-prr="bulk.detail.steps.step"][data-state="current"] [data-prr$="step.number"] { background: var(--accent-fill); color: var(--on-accent); }
 [data-prr="bulk.confirm.targets"] { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hairline); border-radius: var(--r-md); }
 [data-ui="cell"] { background: transparent; }
+/* the submit dialog's disabled verdict (own PR): the app dims it with opacity; muted text only, so keep it at full opacity */
+[data-prr="confirm.verdict.option"][data-disabled]:not([data-never]):not([data-never]):not([data-never]) { opacity: 1; }
 [data-prr="bulk.detail.members.table.row"][data-current] [data-ui="cell"] { background: var(--sel-bg); }
 [data-prr="bulk.detail.members.table.row"][data-held] [data-ui="cell"] { background: var(--bad-bg); }
