@@ -21,6 +21,7 @@ export function HintBar() {
   const review = useRouterState({ select: (s) => s.location.pathname.startsWith("/pr/") });
   const jobs = useRouterState({ select: (s) => s.location.pathname.startsWith("/jobs") });
   const audit =useRouterState({ select: (s) => s.location.pathname.startsWith("/audit") });
+  const metrics = useRouterState({ select: (s) => s.location.pathname.startsWith("/metrics") });
   const bulk = useRouterState({ select: (s) => s.location.pathname.startsWith("/bulk") });
   const tabIsTasks = useRouterState({ select: (s) => (s.location.search as { tab?: unknown }).tab === "tasks" });
   const prKey = useRouterState({ select: (s) => reviewPrKey(s.location.pathname) });
@@ -52,6 +53,11 @@ export function HintBar() {
           <Item keys={`${hint("audit.next")} ${hint("audit.prev")}`} label="move" />
           <Item keys="⏎" label="open PR" />
           <Item keys="/" label="filter" />
+        </>
+      ) : metrics ? (
+        <>
+          <Item keys={`${hint("metrics.prev")} ${hint("metrics.next")}`} label="change period" />
+          <Item keys={hint("nav.inbox")} label="inbox" />
         </>
       ) : review && chatOpen ? (
         <>

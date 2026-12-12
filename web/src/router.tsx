@@ -11,7 +11,7 @@ import { InboxPage } from "./pages/InboxPage";
 import { AuditPage } from "./pages/audit/AuditPage";
 import { JobsPage } from "./pages/ai/JobsPage";
 import { BulkPage } from "./pages/bulk/BulkPage";
-import { MetricsPage } from "./pages/LaterPage";
+import { MetricsPage } from "./pages/metrics/MetricsPage";
 import { ReviewPage } from "./pages/review/ReviewPage";
 import { REVIEW_TABS, type ReviewTab } from "./pages/review/model";
 import { SettingsPage } from "./pages/SettingsPage";

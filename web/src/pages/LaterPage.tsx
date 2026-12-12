@@ -15,4 +15,3 @@ export function LaterPage({ screen, title }: { screen: string; title: string }) 
 }
 
 export const JobsPage = () => <LaterPage screen="ai-jobs" title="AI jobs" />;
-export const MetricsPage = () => <LaterPage screen="metrics" title="Metrics" />;
