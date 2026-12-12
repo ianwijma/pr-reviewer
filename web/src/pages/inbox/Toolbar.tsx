@@ -139,7 +139,12 @@ export function Toolbar({
   setSort,
   staleSince,
   now,
+  groupByCluster,
+  setGroupByCluster,
 }: {
+  /** Group by `Cluster` is on: a row is listed under each of its clusters. */
+  groupByCluster: boolean;
+  setGroupByCluster: (on: boolean) => void;
   filters: Filters;
   setFilters: (f: Filters) => void;
   repos: string[];
@@ -188,7 +193,18 @@ export function Toolbar({
       {/* One block: when the toolbar wraps, Group by and Sort move together and the sort control stays beside "Sort". */}
       <div className="flex items-center gap-1.5 flex-none ml-auto" data-prr="inbox.toolbar.view">
       <span data-text="secondary" data-prr="inbox.toolbar.group-label">Group by</span>
-      <span className="chip acc" data-ui="chip" data-tone="accent" data-disabled="" aria-disabled="true" data-prr="inbox.toolbar.group-value">Cluster ▾</span>
+      <button
+        type="button"
+        className={groupByCluster ? "chip acc" : "chip filter"}
+        data-ui="chip"
+        data-tone={groupByCluster ? "accent" : "filter"}
+        aria-pressed={groupByCluster}
+        title={groupByCluster ? "Grouped by cluster; click to ungroup" : "Group the list by cluster"}
+        onClick={() => setGroupByCluster(!groupByCluster)}
+        data-prr="inbox.toolbar.group-value"
+      >
+        Cluster ▾
+      </button>
       <span className="chip acc" data-ui="chip" data-tone="accent" data-disabled="" aria-disabled="true" data-prr="inbox.toolbar.group-value">Risk ▾</span>
       <span data-text="secondary" data-prr="inbox.toolbar.sort-label">Sort</span>
       <Popover.Root open={sortOpen} onOpenChange={setSortOpen}>

@@ -254,6 +254,80 @@ export function visiblePrs(
   return sortPrs(filterPrs(inSection(prs, section), f, now), sort);
 }
 
+/** Heading of the group-by-cluster list for rows that are in no cluster. */
+export const NOT_IN_CLUSTER = "Not in a cluster";
+
+/** Cluster badge of a row: the first cluster's title, `+N` for the others, all titles for the tooltip. */
+export function clusterBadge(pr: PrSummary): { text: string; more: number; all: string } | null {
+  const list = pr.clusters ?? [];
+  const first = list[0];
+  if (!first) return null;
+  return { text: first.title, more: list.length - 1, all: list.map((c) => c.title).join("\n") };
+}
+
+export interface ClusterGroup {
+  /** Cluster id; null for the "Not in a cluster" group. */
+  id: number | null;
+  title: string;
+  prs: PrSummary[];
+}
+
+/**
+ * Group-by `Cluster` (decision 160 style): a row is listed under each of its clusters; rows without one go
+ * last under "Not in a cluster". Groups keep the order in which they first appear in `prs`.
+ */
+export function groupByCluster(prs: ReadonlyArray<PrSummary>): ClusterGroup[] {
+  const groups = new Map<number, ClusterGroup>();
+  const none: PrSummary[] = [];
+  for (const pr of prs) {
+    const list = pr.clusters ?? [];
+    if (list.length === 0) none.push(pr);
+    for (const c of list) {
+      const g = groups.get(c.id) ?? { id: c.id, title: c.title, prs: [] };
+      g.prs.push(pr);
+      groups.set(c.id, g);
+    }
+  }
+  const out = [...groups.values()];
+  if (none.length > 0) out.push({ id: null, title: NOT_IN_CLUSTER, prs: none });
+  return out;
+}
+
+/** Keep only the ticked keys that are still in the list; the same set when nothing drops. */
+export function pruneSelection(selected: ReadonlySet<string>, prs: ReadonlyArray<PrSummary>): ReadonlySet<string> {
+  if (selected.size === 0) return selected;
+  const visible = new Set(prs.map((p) => p.prKey));
+  const next = new Set([...selected].filter((k) => visible.has(k)));
+  return next.size === selected.size ? selected : next;
+}
+
+/** Keys of the rows from `a` to `b` (either order, both included) in list order; just `b` when `a` is not in the list. */
+export function rangeKeys(prs: ReadonlyArray<PrSummary>, a: string | null, b: string): string[] {
+  const from = a === null ? -1 : prs.findIndex((p) => p.prKey === a);
+  const to = prs.findIndex((p) => p.prKey === b);
+  if (to < 0) return [];
+  if (from < 0) return [b];
+  return prs.slice(Math.min(from, to), Math.max(from, to) + 1).map((p) => p.prKey);
+}
+
+/**
+ * Tag popover changes (one prev/next list per PR) as bulk calls: PRs that get the same additions and removals
+ * share one call.
+ */
+export function tagCalls(changes: ReadonlyArray<{ prKey: string; prev: string[]; next: string[] }>): Array<{ prKeys: string[]; add: string[]; remove: string[] }> {
+  const by = new Map<string, { prKeys: string[]; add: string[]; remove: string[] }>();
+  for (const c of changes) {
+    const add = c.next.filter((t) => !c.prev.includes(t));
+    const remove = c.prev.filter((t) => !c.next.includes(t));
+    if (add.length === 0 && remove.length === 0) continue;
+    const sig = JSON.stringify([add, remove]);
+    const hit = by.get(sig) ?? { prKeys: [], add, remove };
+    hit.prKeys.push(c.prKey);
+    by.set(sig, hit);
+  }
+  return [...by.values()];
+}
+
 /** Optimistic local effect of a done / snooze call, until the refetch confirms it. */
 export function applyLocal(prs: ReadonlyArray<PrSummary>, prKey: string, body: LocalUpdate): PrSummary[] {
   return prs.map((pr) => {

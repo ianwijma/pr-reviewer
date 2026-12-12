@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveStore } from "../../api/events";
 import { App } from "../../App";
@@ -67,6 +67,9 @@ function renderInbox(opts: Opts & { path?: string } = {}) {
           };
           data = res;
         }
+      } else if (method === "POST" && path === "/api/bulk/local") {
+        const req = body as { prKeys: string[]; done?: boolean };
+        if (req.done !== undefined) for (const k of req.prKeys) db.prs = applyLocal(db.prs, k, { done: req.done });
       } else if (method === "PUT" && path.endsWith("/local")) {
         const key = decodeURIComponent(path.slice("/api/prs/".length, -"/local".length));
         db.prs = applyLocal(db.prs, key, body as LocalUpdate);
@@ -264,13 +267,25 @@ describe("toolbar", () => {
     expect(chips.find((c) => c.textContent?.startsWith("Risk"))).not.toHaveAttribute("data-disabled");
     // M4: the Tag filter is live (decision 101).
     expect(document.querySelector('[data-prr="inbox.toolbar.filter-tag"]')).not.toHaveAttribute("data-disabled");
-    for (const g of document.querySelectorAll('[data-prr="inbox.toolbar.group-value"]')) expect(g).toHaveAttribute("data-disabled");
-    // M5: Start AI review is live; the other bulk actions stay disabled.
+    // M7: group by Cluster is live; Risk grouping stays disabled.
+    const groups = Array.from(document.querySelectorAll('[data-prr="inbox.toolbar.group-value"]'));
+    expect(groups.find((g) => g.textContent?.startsWith("Cluster"))).not.toHaveAttribute("data-disabled");
+    expect(groups.find((g) => g.textContent?.startsWith("Risk"))).toHaveAttribute("data-disabled");
+    // M5: Start AI review is live; M7: the other bulk actions are live but need ticked rows (no Merge, decision 12).
     const ai = document.querySelector('[data-prr="inbox.bulkbar.action.ai-review"]');
     expect(ai).not.toBeDisabled();
-    document
-      .querySelectorAll('[data-prr^="inbox.bulkbar.action."][data-ui="button"]:not([data-prr="inbox.bulkbar.action.ai-review"])')
-      .forEach((b) => expect(b).toBeDisabled());
+    const others = document.querySelectorAll(
+      '[data-prr^="inbox.bulkbar.action."][data-ui="button"]:not([data-prr="inbox.bulkbar.action.ai-review"])',
+    );
+    expect(Array.from(others).map((b) => b.getAttribute("data-prr"))).toEqual([
+      "inbox.bulkbar.action.done",
+      "inbox.bulkbar.action.snooze",
+      "inbox.bulkbar.action.tag",
+      "inbox.bulkbar.action.approve",
+      "inbox.bulkbar.action.request-changes",
+      "inbox.bulkbar.action.comment",
+    ]);
+    others.forEach((b) => expect(b).toBeDisabled());
     // M6: next reviewable is live (the first PR here is new and not a draft).
     expect(document.querySelector('[data-prr="inbox.nextup"]')).not.toHaveAttribute("data-disabled");
     expect(document.querySelector('[data-prr="inbox.preview"]')).toBeNull();
@@ -616,5 +631,178 @@ describe("local tags (M4)", () => {
     expect(document.querySelector('[data-prr="inbox.toolbar.filter-tag"]')).toHaveTextContent("Tag: 1");
     fireEvent.click(within(dialog).getByRole("option", { name: /No tag/ }));
     await waitFor(() => expect(screen.getByText("Plain two")).toBeInTheDocument());
+  });
+});
+
+describe("inbox bulk (M7)", () => {
+  const lodash = { id: 5, title: "Bump lodash", kind: "bot_bump" } as const;
+  const same = { id: 6, title: "Same title", kind: "same_title" } as const;
+  const boxOf = (title: string) =>
+    rowEls().find((r) => r.textContent?.includes(title))!.querySelector<HTMLElement>('[data-prr="inbox.list.row.checkbox"]')!;
+  const ticked = () => rowEls().filter((r) => r.querySelector('[data-prr="inbox.list.row.checkbox"]')?.getAttribute("aria-checked") === "true");
+  const count = () => document.querySelector('[data-prr="inbox.bulkbar.count"]')?.textContent;
+  const bar = (id: string) => document.querySelector<HTMLButtonElement>(`[data-prr="inbox.bulkbar.action.${id}"]`)!;
+  const bulkCalls = (calls: Array<{ method: string; path: string; body: unknown }>, path: string) =>
+    calls.filter((c) => c.method === "POST" && c.path === path);
+
+  it("x ticks and unticks the focused row", async () => {
+    renderInbox({ prs: byOthers(three()) });
+    await screen.findByText("Newest activity");
+    expect(count()).toBe("0 selected");
+    press("x");
+    expect(ticked().map((r) => r.textContent)).toHaveLength(1);
+    expect(ticked()[0]).toHaveAttribute("data-current");
+    expect(count()).toBe("1 selected");
+    press("x");
+    expect(ticked()).toHaveLength(0);
+  });
+
+  it("Shift+click ticks the range from the last ticked row", async () => {
+    renderInbox({ prs: byOthers(three()) });
+    await screen.findByText("Newest activity");
+    fireEvent.click(boxOf("Newest activity"));
+    fireEvent.click(boxOf("Oldest activity"), { shiftKey: true });
+    expect(count()).toBe("3 selected");
+    expect(ticked()).toHaveLength(3);
+  });
+
+  it("the header checkbox selects all visible rows, and clears them again", async () => {
+    renderInbox({ prs: byOthers(three()) });
+    await screen.findByText("Newest activity");
+    const all = screen.getByRole("checkbox", { name: "Select all visible" });
+    fireEvent.click(all);
+    expect(count()).toBe("3 selected");
+    expect(all).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(all);
+    expect(count()).toBe("0 selected");
+  });
+
+  it("a filter change drops ticked rows that are no longer shown", async () => {
+    renderInbox({ prs: byOthers(three()) });
+    await screen.findByText("Newest activity");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible" }));
+    expect(count()).toBe("3 selected");
+    act(() => uiStore.setInboxSearch("Oldest"));
+    await waitFor(() => expect(rowTitles()).toEqual(["Oldest activity"]));
+    expect(count()).toBe("1 selected");
+  });
+
+  it("Done acts at once on the ticked rows through the bulk call, with no dialog", async () => {
+    const { calls } = renderInbox({ prs: byOthers(three()) });
+    await screen.findByText("Newest activity");
+    expect(bar("done")).toBeDisabled();
+    fireEvent.click(boxOf("Newest activity"));
+    fireEvent.click(boxOf("Middle activity"));
+    expect(bar("done")).not.toBeDisabled();
+    fireEvent.click(bar("done"));
+    await waitFor(() => expect(bulkCalls(calls, "/api/bulk/local")).toHaveLength(1));
+    const body = bulkCalls(calls, "/api/bulk/local")[0]!.body as { prKeys: string[]; done: boolean };
+    expect(body.done).toBe(true);
+    expect(body.prKeys.sort()).toEqual(["github:github.com:acme:web:2", "github:github.com:acme:web:3"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(rowTitles()).toEqual(["Oldest activity"]));
+  });
+
+  it("Snooze opens the inline popover and sends snoozeUntil for the ticked rows", async () => {
+    const { calls } = renderInbox({ prs: byOthers(three()) });
+    await screen.findByText("Newest activity");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible" }));
+    fireEvent.click(bar("snooze"));
+    const items = await screen.findAllByText(/1 hour|Tomorrow|Next Monday|Until the PR updates/);
+    expect(items.map((i) => i.textContent)).not.toContain("Until the PR updates");
+    fireEvent.click(screen.getByText("1 hour"));
+    await waitFor(() => expect(bulkCalls(calls, "/api/bulk/local")).toHaveLength(1));
+    const body = bulkCalls(calls, "/api/bulk/local")[0]!.body as { prKeys: string[]; snoozeUntil: string };
+    expect(body.prKeys).toHaveLength(3);
+    expect(typeof body.snoozeUntil).toBe("string");
+  });
+
+  it("Tag opens the tag popover for the ticked rows", async () => {
+    renderInbox({ prs: byOthers(three()) });
+    await screen.findByText("Newest activity");
+    fireEvent.click(boxOf("Newest activity"));
+    fireEvent.click(boxOf("Middle activity"));
+    fireEvent.click(bar("tag"));
+    expect(await screen.findByRole("dialog", { name: /Tags for/ })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["approve", "approve"],
+    ["request-changes", "request_changes"],
+    ["comment", "comment"],
+  ] as const)("%s opens the bulk dialog and asks the server for a preview of the ticked rows", async (id, action) => {
+    const { calls } = renderInbox({ prs: byOthers(three()) });
+    await screen.findByText("Newest activity");
+    fireEvent.click(boxOf("Newest activity"));
+    fireEvent.click(boxOf("Oldest activity"));
+    fireEvent.click(bar(id));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await waitFor(() => expect(bulkCalls(calls, "/api/bulk/preview").length).toBeGreaterThan(0));
+    const body = bulkCalls(calls, "/api/bulk/preview")[0]!.body as { action: string; prKeys: string[] };
+    expect(body.action).toBe(action);
+    expect(body.prKeys).toHaveLength(2);
+  });
+
+  it("one ticked PR also opens the bulk dialog (the review screen's submit dialog is not reachable from the inbox)", async () => {
+    const { calls } = renderInbox({ prs: byOthers(three()) });
+    await screen.findByText("Newest activity");
+    fireEvent.click(boxOf("Newest activity"));
+    fireEvent.click(bar("approve"));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await waitFor(() => expect(bulkCalls(calls, "/api/bulk/preview")[0]?.body).toMatchObject({ action: "approve" }));
+  });
+
+  it("the cluster badge shows the first title and +N, with every title in the tooltip", async () => {
+    renderInbox({
+      prs: byOthers([
+        makePr(1, { title: "Two clusters", clusters: [lodash, same] }),
+        makePr(2, { title: "One cluster", clusters: [lodash] }),
+        makePr(3, { title: "No cluster" }),
+      ]),
+    });
+    await screen.findByText("Two clusters");
+    const badge = (title: string) => rowEls().find((r) => r.textContent?.includes(title))!.querySelector<HTMLElement>('[data-prr="inbox.list.row.title.cluster"]');
+    expect(badge("Two clusters")).toHaveTextContent("Bump lodash+1");
+    expect(badge("Two clusters")).toHaveAttribute("title", "Bump lodash\nSame title");
+    expect(badge("One cluster")).toHaveTextContent("Bump lodash");
+    expect(badge("One cluster")?.querySelector('[data-prr="inbox.list.row.title.cluster.more"]')).toBeNull();
+    expect(badge("No cluster")).toBeNull();
+  });
+
+  it("group by Cluster lists a row under each of its clusters and the rest under Not in a cluster", async () => {
+    renderInbox({
+      prs: byOthers([
+        makePr(1, { title: "Two clusters", clusters: [lodash, same] }),
+        makePr(2, { title: "One cluster", clusters: [lodash] }),
+        makePr(3, { title: "No cluster" }),
+      ]),
+    });
+    await screen.findByText("Two clusters");
+    fireEvent.click(screen.getByRole("button", { name: /Cluster ▾/ }));
+    await waitFor(() => expect(document.querySelectorAll('[data-prr="inbox.list.cluster"]')).toHaveLength(3));
+    const lines = Array.from(
+      document.querySelectorAll('[data-prr="inbox.list.cluster"], [data-prr="inbox.list.row"]'),
+    )
+      .sort((a, b) => Number(/translateY\((\d+)/.exec((a as HTMLElement).style.transform)?.[1]) - Number(/translateY\((\d+)/.exec((b as HTMLElement).style.transform)?.[1]))
+      .map((el) => (el.getAttribute("data-prr") === "inbox.list.cluster" ? `# ${el.querySelector('[data-prr="inbox.list.cluster.title"]')?.textContent}` : el.querySelector('[data-prr="inbox.list.row.title.text"]')?.textContent));
+    expect(lines.filter((l) => l === "Two clusters")).toHaveLength(2);
+    expect(lines.filter((l) => l?.startsWith("# "))).toEqual(["# Bump lodash", "# Same title", "# Not in a cluster"]);
+    expect(lines[lines.length - 1]).toBe("No cluster");
+  });
+
+  it("c opens the focused row's first cluster; with none it shows a hint and stays", async () => {
+    const { router } = renderInbox({
+      prs: byOthers([makePr(1, { title: "Two clusters", clusters: [lodash, same], updatedAt: new Date(Date.now() - HOUR).toISOString() }), makePr(2, { title: "No cluster", updatedAt: new Date(Date.now() - 5 * HOUR).toISOString() })]),
+    });
+    await screen.findByText("Two clusters");
+    press("j");
+    await waitFor(() => expect(focusedTitle()).toBe("No cluster"));
+    press("c");
+    expect(await screen.findByText("This PR is not in a cluster")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/inbox");
+    press("k");
+    await waitFor(() => expect(focusedTitle()).toBe("Two clusters"));
+    press("c");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/bulk/5"));
   });
 });

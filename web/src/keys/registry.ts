@@ -96,14 +96,16 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   // Next reviewable (M6, plan 3.2): `Space` opens the first PR in the list that is not reviewed and not a draft.
   { id: "inbox.next-reviewable", keys: "Space", label: "Open next reviewable PR", scope: "inbox", group: INBOX_GROUP },
 
+  // Bulk (M7, spec A1 and A4): `x` ticks the current row, `c` opens the row's first cluster.
+  { id: "inbox.select", keys: "x", label: "Select PR", scope: "inbox", group: INBOX_GROUP },
+  { id: "inbox.cluster", keys: "c", label: "Open the PR's cluster", scope: "inbox", group: INBOX_GROUP },
+
   // Later keys: listed as "later", never bound.
   ...(
     [
-      ["inbox.select", "x", "Select PR"],
       ["inbox.approve", "Shift+A", "Approve"],
       ["inbox.request-changes", "Shift+R", "Request changes"],
       ["inbox.merge", "Shift+M", "Merge"],
-      ["inbox.comment", "c", "Comment"],
       ["inbox.pin", "p", "Pin"],
     ] as const
   ).map<Shortcut>(([id, keys, label]) => ({ id, keys, label, scope: "inbox", group: INBOX_GROUP, later: true })),

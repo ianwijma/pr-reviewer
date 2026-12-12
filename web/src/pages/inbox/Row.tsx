@@ -7,7 +7,7 @@ import type { ReviewDecision } from "../../generated/ReviewDecision";
 import { RowTags } from "../../tags/TagChips";
 import { aiRunText } from "../ai/jobFormat";
 import { ForgeLogo } from "./ForgeLogo";
-import { RISK_CHIP, riskTitle, shortAge } from "./model";
+import { RISK_CHIP, clusterBadge, riskTitle, shortAge } from "./model";
 
 const CI: Record<CiState, { cls: string; glyph: string; title: string }> = {
   success: { cls: "pass", glyph: "✓", title: "CI passing" },
@@ -62,7 +62,8 @@ export function Row({
   focused: boolean;
   /** Ticked for a bulk action (the AI review reads the ticks). */
   checked: boolean;
-  onToggle: () => void;
+  /** `range` is true for Shift+click: tick everything from the last ticked row. */
+  onToggle: (range: boolean) => void;
   now: number;
   style: CSSProperties;
   onFocus: () => void;
@@ -74,6 +75,7 @@ export function Row({
   const bot = pr.author.isBot;
   const aiText = aiRunText(ai);
   const risk = pr.risk ? RISK_CHIP[pr.risk.tier] : null;
+  const badge = clusterBadge(pr);
   return (
     <div
       className={`row${focused ? " cur" : ""}`}
@@ -102,7 +104,7 @@ export function Row({
         data-checked={checked ? "" : undefined}
         onClick={(e) => {
           e.stopPropagation();
-          onToggle();
+          onToggle(e.shiftKey);
         }}
         data-prr="inbox.list.row.checkbox"
       >
@@ -115,6 +117,12 @@ export function Row({
           <b className="cursor-pointer" onClick={onOpen} data-prr="inbox.list.row.title.text">{pr.title}</b>
         </span>
         <RowTags tags={pr.localTags} labels={pr.labels} />
+        {badge && (
+          <span className="chip acc cluster" data-ui="chip" data-tone="accent" title={badge.all} aria-label={`Cluster: ${badge.all.replace(/\n/g, ", ")}`} data-prr="inbox.list.row.title.cluster">
+            <span className="tx truncate" style={{ maxWidth: 160, display: "inline-block", verticalAlign: "bottom" }} data-prr="inbox.list.row.title.cluster.text">{badge.text}</span>
+            {badge.more > 0 && <span className="more" data-prr="inbox.list.row.title.cluster.more">+{badge.more}</span>}
+          </span>
+        )}
         {pr.draft &&<span className="chip outline" data-ui="chip" data-tone="outline" data-prr="inbox.list.row.title.draft">Draft</span>}
         {pr.watchedBy.length > 0 && (
           <span

@@ -18,7 +18,7 @@ import {
   toggled,
   type Entry,
 } from "./model";
-import { useSetTags } from "./useSetTags";
+import { useSetTags, type TagChange } from "./useSetTags";
 import "./tags.css";
 
 /** One PR the popover edits: one for `l` on a row or the review header, several for a selection. */
@@ -79,6 +79,7 @@ export function TagPopover({
   alignOffset = 0,
   onRenamed,
   onDeleted,
+  save,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -89,12 +90,14 @@ export function TagPopover({
   /** A tag was renamed / deleted on all PRs: lets a page fix state that names it (the inbox Tag filter). */
   onRenamed?: (from: string, to: string) => void;
   onDeleted?: (tag: string) => void;
+  /** Replaces the default per-PR save (the inbox bulk bar saves through the bulk local call). */
+  save?: (changes: TagChange[]) => Promise<void>;
 }) {
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Anchor virtualRef={anchor} />
       <Popover.Portal>
-        <TagContent targets={targets} align={align} alignOffset={alignOffset} onRenamed={onRenamed} onDeleted={onDeleted} />
+        <TagContent targets={targets} align={align} alignOffset={alignOffset} onRenamed={onRenamed} onDeleted={onDeleted} save={save} />
       </Popover.Portal>
     </Popover.Root>
   );
@@ -106,12 +109,14 @@ function TagContent({
   alignOffset,
   onRenamed,
   onDeleted,
+  save,
 }: {
   targets: TagTarget[];
   align: "start" | "center" | "end";
   alignOffset: number;
   onRenamed?: (from: string, to: string) => void;
   onDeleted?: (tag: string) => void;
+  save?: (changes: TagChange[]) => Promise<void>;
 }) {
   useScope("overlay");
   const bulk = targets.length > 1;
@@ -177,7 +182,7 @@ function TagContent({
           .filter((c) => c.prev.join("\n") !== c.next.join("\n"));
         if (changes.length === 0) break;
         try {
-          await setTags.mutateAsync(changes);
+          await (save ? save(changes) : setTags.mutateAsync(changes));
           sent.current = want;
         } catch (err) {
           desired.current = sent.current;
