@@ -257,7 +257,10 @@ async fn evaluate(st: &AppState, live: &Live, row: ClusterRow, fetch: bool) -> A
             continue;
         };
         let is_rep = rep.as_deref() == Some(m.pr_key.as_str());
-        let viewed = if is_rep || m.sampled {
+        let known = live.paths.get(&m.pr_key);
+        let sensitive = known.is_some_and(|p| forced_by_sensitive(p, &live.sensitive_globs(pr)));
+        // A sensitive member has to be viewed whether or not it is stored as picked.
+        let viewed = if is_rep || m.sampled || sensitive {
             viewed_of(st, pr, fetch).await
         } else {
             None
@@ -276,10 +279,6 @@ async fn evaluate(st: &AppState, live: &Live, row: ClusterRow, fetch: bool) -> A
                 &rep_head,
             )
         };
-        let sensitive = live
-            .paths
-            .get(&m.pr_key)
-            .is_some_and(|p| forced_by_sensitive(p, &live.sensitive_globs(pr)));
         cands.push(SampleCandidate {
             pr_key: m.pr_key.clone(),
             same: fresh == Some(Equivalence::Same),
@@ -287,6 +286,7 @@ async fn evaluate(st: &AppState, live: &Live, row: ClusterRow, fetch: bool) -> A
             mine: live.mine.contains(&m.pr_key),
             draft: pr.draft,
             forced: sensitive,
+            paths_known: known.is_some(),
             sampled: m.sampled,
             viewed: all_viewed(viewed),
         });
@@ -1050,7 +1050,9 @@ async fn check(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Jso
             });
         }
     }
-    // The pool changed with the results: forced picks and the drawn ones follow it.
+    // The fetches above learned every member's file list (Bitbucket has no paths before): reload
+    // the paths so forced picks (lockfiles, decision 185) see them, then follow the new pool.
+    let live = load_live(&st).await?;
     apply_picks(&st, &live, id, false).await?;
     st.sync.emit(ServerEvent::ClusterCheck {
         cluster_id: id,

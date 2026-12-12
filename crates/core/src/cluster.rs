@@ -665,6 +665,8 @@ pub struct SampleCandidate {
     pub draft: bool,
     /// Touches a sensitive path, lockfiles included (decisions 52, 142, 185).
     pub forced: bool,
+    /// The member's file paths are known; without them `forced` cannot be told.
+    pub paths_known: bool,
     /// Picked now (`cluster_member.sampled`).
     pub sampled: bool,
     /// Every file viewed at the current head.
@@ -760,14 +762,19 @@ pub fn pick_sample(
         .collect()
 }
 
-/// Sample done = every pick of the pool is viewed. A cluster whose size is not set yet is not
-/// done, unless the pool is empty.
+/// Sample done = every pick of the pool is viewed, and so is every member with a sensitive path
+/// (lockfiles included, decision 185), whether or not it is stored as picked. A pool member whose
+/// paths are not known yet is not done. A cluster whose size is not set yet is not done, unless
+/// the pool is empty.
 pub fn sample_done(cands: &[SampleCandidate], size_set: bool) -> bool {
     let pool = sample_pool(cands);
     if pool.is_empty() {
         return true;
     }
-    size_set && pool.iter().filter(|c| c.sampled).all(|c| c.viewed)
+    size_set
+        && pool
+            .iter()
+            .all(|c| c.paths_known && (!(c.sampled || c.forced) || c.viewed))
 }
 
 /// Is a stored equivalence still for the current heads? `None` = stale or never checked.
@@ -1407,6 +1414,7 @@ mod tests {
             mine: false,
             draft: false,
             forced: false,
+            paths_known: true,
             sampled: false,
             viewed: false,
         }
@@ -1513,6 +1521,22 @@ mod tests {
         v[0].viewed = true;
         assert!(sample_done(&v, true));
         assert!(sample_done(&[], false), "empty pool is done");
+    }
+
+    #[test]
+    fn sample_done_needs_forced_and_known_paths() {
+        let mut v: Vec<_> = ["a", "b"].into_iter().map(cand).collect();
+        v[0].sampled = true;
+        v[0].viewed = true;
+        assert!(sample_done(&v, true));
+        // A lockfile member not stored as picked still has to be viewed.
+        v[1].forced = true;
+        assert!(!sample_done(&v, true));
+        v[1].viewed = true;
+        assert!(sample_done(&v, true));
+        // Unknown paths: not done.
+        v[1].paths_known = false;
+        assert!(!sample_done(&v, true));
     }
 
     #[test]

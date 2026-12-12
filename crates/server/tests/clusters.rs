@@ -634,6 +634,40 @@ async fn check_compares_files_without_a_patch_by_sha() {
 }
 
 #[tokio::test]
+async fn check_learns_unknown_paths_and_forces_lockfile_members_into_the_sample() {
+    let both = |viewed| {
+        vec![
+            file("package.json", BUMP_PATCH, viewed),
+            file("package-lock.json", BUMP_PATCH, viewed),
+        ]
+    };
+    let files = vec![
+        (key(1), both(ViewedState::Unviewed)),
+        (key(2), both(ViewedState::Unviewed)),
+        (key(3), both(ViewedState::Unviewed)),
+    ];
+    let mut prs: Vec<PrSummary> = (1..=3).map(|n| pr(n, BUMP)).collect();
+    for p in &mut prs {
+        // Bitbucket: the inbox gives no paths.
+        p.paths = None;
+    }
+    for p in &mut prs[1..] {
+        p.additions = 3;
+    }
+    let env = start(prs, files).await;
+    let id = env.cluster_id("bot_bump").await;
+    let (s, d) = env
+        .post(&format!("/api/clusters/{id}/check"), &json!({}))
+        .await;
+    assert_eq!(s, 200, "{d}");
+    assert_eq!(member(&d, &key(2))["equivalence"], "same");
+    for n in [2, 3] {
+        assert_eq!(member(&d, &key(n))["sampled"], true, "member {n}: {d}");
+    }
+    assert_eq!(d["sampleDone"], false, "{d}");
+}
+
+#[tokio::test]
 async fn sample_size_picks_and_repick_keep_the_size() {
     let files = files_for(&[1, 2, 3, 4, 5], &viewed_bump());
     let env = start((1..=5).map(|n| pr(n, BUMP)).collect(), files).await;
