@@ -204,9 +204,9 @@ async fn empty_database_gives_zeros_and_empty_lists() {
     assert_eq!(v["reverts"]["approvedNotMerged"], 0);
     assert_eq!(v["reverts"]["followups"], json!([]));
     assert_eq!(v["reverts"]["inWindow"], json!([]));
-    // Days default to 30; the series is one point per day, all gaps.
+    // Days default to 30; the series is exactly one point per day, all gaps.
     let (_, d) = env.get("/api/metrics").await;
-    assert_eq!(d["timeInReview"].as_array().unwrap().len(), 31);
+    assert_eq!(d["timeInReview"].as_array().unwrap().len(), 30);
     assert!(d["timeInReview"][0]["p75Ms"].is_null());
 }
 
