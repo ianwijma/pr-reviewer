@@ -135,6 +135,11 @@ function Reverts({ reverts }: { reverts: MetricsReport["reverts"] }) {
         <span className="big" data-prr="metrics.reverts.summary.value">{hit} of {total}</span>
         <span data-text="secondary" data-prr="metrics.reverts.summary.text">
           merged PRs that I approved needed a revert or a fix-up PR in the 14 days after the merge{pct}.
+          {reverts.approvedNotMerged > 0 ? (
+            <span data-prr="metrics.reverts.summary.pending">
+              {" "}{reverts.approvedNotMerged} approved {reverts.approvedNotMerged === 1 ? "PR is" : "PRs are"} not merged yet.
+            </span>
+          ) : null}
         </span>
       </div>
       {reverts.followups.length > 0 ? (

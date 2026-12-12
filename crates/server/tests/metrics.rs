@@ -201,6 +201,7 @@ async fn empty_database_gives_zeros_and_empty_lists() {
     assert_eq!(v["precision"], json!([]));
     assert_eq!(v["repos"], json!([]));
     assert_eq!(v["reverts"]["approvedMerged"], 0);
+    assert_eq!(v["reverts"]["approvedNotMerged"], 0);
     assert_eq!(v["reverts"]["followups"], json!([]));
     assert_eq!(v["reverts"]["inWindow"], json!([]));
     // Days default to 30; the series is one point per day, all gaps.

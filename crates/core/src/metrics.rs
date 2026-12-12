@@ -126,6 +126,8 @@ pub struct WindowItem {
 #[ts(export)]
 pub struct MetricsReverts {
     pub approved_merged: u32,
+    /// PRs I approved in the period that are neither merged nor closed.
+    pub approved_not_merged: u32,
     pub followups: Vec<FollowupItem>,
     pub in_window: Vec<WindowItem>,
 }
@@ -649,6 +651,16 @@ pub fn build_report(input: &MetricsInput, filter: &MetricsFilter, now: Timestamp
         precision,
         reverts: MetricsReverts {
             approved_merged: u32::try_from(merged_in_period.len()).unwrap_or(u32::MAX),
+            approved_not_merged: u32::try_from(
+                prs.values()
+                    .filter(|p| {
+                        p.merged_at.is_none()
+                            && p.closed_at.is_none()
+                            && p.approved_at.is_some_and(|a| a >= from && a < end)
+                    })
+                    .count(),
+            )
+            .unwrap_or(u32::MAX),
             followups,
             in_window: in_window_items,
         },
@@ -1604,8 +1616,14 @@ mod tests {
         // Merged but never approved by me.
         let mut other = pr_row("github:github.com/o/r#10");
         other.merged_at = Some(ts("2026-12-09T10:00:00Z"));
+        // Approved in the period, not merged or closed: counts. Closed: does not.
+        let mut open = pr_row("github:github.com/o/r#11");
+        open.approved_at = Some(ts("2026-12-10T10:00:00Z"));
+        let mut closed = pr_row("github:github.com/o/r#12");
+        closed.approved_at = Some(ts("2026-12-10T10:00:00Z"));
+        closed.closed_at = Some(ts("2026-12-11T10:00:00Z"));
         let input = MetricsInput {
-            prs: vec![a, old, other],
+            prs: vec![a, old, other, open, closed],
             followups: vec![FollowupRow {
                 pr_key: A.into(),
                 kind: FollowupKind::Fixup,
@@ -1618,6 +1636,7 @@ mod tests {
         };
         let r = build_report(&input, &filter(7), ts(NOW));
         assert_eq!(r.reverts.approved_merged, 1);
+        assert_eq!(r.reverts.approved_not_merged, 1);
         assert_eq!(r.reverts.followups.len(), 1);
         assert_eq!(r.reverts.followups[0].kind, FollowupKind::Fixup);
         assert_eq!(r.reverts.in_window.len(), 1);

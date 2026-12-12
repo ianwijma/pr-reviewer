@@ -2,4 +2,8 @@
 import type { FollowupItem } from "./FollowupItem";
 import type { WindowItem } from "./WindowItem";
 
-export type MetricsReverts = { approvedMerged: number, followups: Array<FollowupItem>, inWindow: Array<WindowItem>, };
+export type MetricsReverts = { approvedMerged: number, 
+/**
+ * PRs I approved in the period that are neither merged nor closed.
+ */
+approvedNotMerged: number, followups: Array<FollowupItem>, inWindow: Array<WindowItem>, };

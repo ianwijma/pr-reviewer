@@ -43,6 +43,7 @@ const report = (over: Partial<MetricsReport> = {}): MetricsReport => ({
   ],
   reverts: {
     approvedMerged: 118,
+    approvedNotMerged: 25,
     followups: [
       { prKey: "github:github.com/acme/api#4120", title: "Cache session lookups", kind: "revert", otherTitle: "Revert cache", otherUrl: "https://github.com/acme/api/pull/4151", otherCreatedAt: "2026-12-01T10:00:00Z" },
       { prKey: "bitbucket:bitbucket.org/payco/billing#874", title: "Prorate", kind: "fixup", otherTitle: "Fix proration", otherUrl: null, otherCreatedAt: "2026-12-02T10:00:00Z" },
@@ -109,6 +110,7 @@ describe("metrics screen", () => {
     expect(q("metrics.toolbar.range")?.textContent).toBe("Nov 8 – Dec 8, 2026 · local data only");
     expect(selected()).toBe("30 days");
     expect(q("metrics.reverts.summary.value")?.textContent).toBe("2 of 118");
+    expect(q("metrics.reverts.summary.pending")?.textContent?.trim()).toBe("25 approved PRs are not merged yet.");
     expect(qa("metrics.reverts.list.item")).toHaveLength(2);
     expect(qa("metrics.reverts.list.item.kind").map((e) => e.textContent)).toEqual(["Reverted", "Fix-up"]);
     expect(q("metrics.reverts.window-title")?.textContent).toBe("Still inside the 14-day window (1)");
@@ -155,7 +157,7 @@ describe("metrics screen", () => {
         timeInReview: [],
         depthSpeed: [],
         precision: [],
-        reverts: { approvedMerged: 0, followups: [], inWindow: [] },
+        reverts: { approvedMerged: 0, approvedNotMerged: 0, followups: [], inWindow: [] },
       }),
     }));
     await waitFor(() => expect(q("metrics.state.empty")).not.toBeNull());
