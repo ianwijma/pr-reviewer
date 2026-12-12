@@ -78,5 +78,11 @@ Route tests in `crates/server/tests/` (seed via db helpers): filters, 400 on bad
 ## 6. E2E and shots
 Playwright spec `web/e2e/m9shots.spec.ts` like `m8shots.spec.ts`: seed data through APIs or a test-only seed path the e2e setup already uses; Raycast theme, light and dark, plus empty state; `SHOTS=1` writes PNGs. Run the existing theme checks (contrast, clipping, hook coverage) for the metrics screen in light and dark.
 
-## 7. Done when
+## 7. M9 notes (block for plan.md section 6, to paste when M9 is marked done)
+**M9 Metrics (decisions 188-195)**
+Status: built on `t3/m9-metrics-screen-1`, not merged. Next milestone: M10 Hardening.
+- **Built, differs from the plan text above:** time in review is focused time only (188); time to first action starts at first seen in the inbox, else first open (189). No Export button (195). The AI run prune (128) slims closed PRs' AI rows after 30 days (text, transcripts) and keeps the rows, so precision and counts survive. Line comments (`comment.line`) count as comments; Bitbucket merge time is the PR's `updated_on`. The reverts panel lists 5 PRs still inside the 14-day window, then "+N more". Recharts draws the two charts; precision and reverts are plain panels as in the mockup. E2E seeds metrics straight into SQLite with `node:sqlite`; there is no seed route.
+- **Follow-ups:** Export (CSV / JSON, decision 62); bulk audit sample miss rate; app-screen contrast check (the theme tools check the mockup).
+
+## 8. Done when
 All of section 3 visible on `/metrics`; `cargo test`, clippy, `scripts/check-types.sh`, `pnpm -C web typecheck`, `pnpm -C web test`, `pnpm -C web build`, theme/hook checks and the m9 e2e pass; shots delivered.
