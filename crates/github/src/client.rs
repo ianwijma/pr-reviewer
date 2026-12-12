@@ -162,6 +162,16 @@ impl fmt::Debug for GitHubClient {
     }
 }
 
+/// A request that ran out of time (not a connect timeout) means the host is up but not
+/// answering; every other transport failure (DNS, refused, reset) is offline.
+fn transport_error(e: reqwest::Error) -> ForgeError {
+    if e.is_timeout() && !e.is_connect() {
+        ForgeError::Timeout
+    } else {
+        ForgeError::Offline
+    }
+}
+
 impl GitHubClient {
     /// `base_url` defaults to [`DEFAULT_BASE_URL`]; GraphQL lives at `<base>/graphql`.
     pub fn new(base_url: Option<&str>, token: impl Into<String>) -> ForgeResult<Self> {
@@ -173,10 +183,20 @@ impl GitHubClient {
         token: impl Into<String>,
         clock: Arc<dyn Clock>,
     ) -> ForgeResult<Self> {
+        Self::with_request_timeout(base_url, token, clock, Duration::from_secs(30))
+    }
+
+    /// Like [`Self::with_clock`] with a chosen whole-request timeout (tests use a short one).
+    pub fn with_request_timeout(
+        base_url: Option<&str>,
+        token: impl Into<String>,
+        clock: Arc<dyn Clock>,
+        request_timeout: Duration,
+    ) -> ForgeResult<Self> {
         let http = reqwest::Client::builder()
             .user_agent("prr")
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
+            .timeout(request_timeout)
             .build()
             .map_err(|_| ForgeError::Decode("cannot build http client".into()))?;
         let base = base_url
@@ -419,9 +439,9 @@ impl GitHubClient {
             if let Some(b) = body {
                 req = req.json(b);
             }
-            // Any transport failure counts as offline; the error is dropped so
-            // nothing from the request can leak into messages.
-            let resp = req.send().await.map_err(|_| ForgeError::Offline)?;
+            // A transport failure counts as offline, a request timeout as the forge not answering;
+            // the error is dropped so nothing from the request can leak into messages.
+            let resp = req.send().await.map_err(transport_error)?;
             let status = resp.status().as_u16();
             let meta = parse_meta(status, resp.headers());
             // Only the core and GraphQL buckets feed the shared budget. Search has its own
@@ -440,7 +460,7 @@ impl GitHubClient {
             {
                 self.observe(rate.remaining, rate.limit, self.reset_from(&meta));
             }
-            let bytes = resp.bytes().await.map_err(|_| ForgeError::Offline)?;
+            let bytes = resp.bytes().await.map_err(transport_error)?;
 
             if (200..300).contains(&status) {
                 let v = if bytes.is_empty() {

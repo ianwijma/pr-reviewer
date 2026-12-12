@@ -111,8 +111,32 @@ pub fn redact(text: &str) -> String {
 }
 
 impl Git {
+    /// Names of the `filter.<name>` drivers configured for the repo at `dir` (all scopes). A PR's
+    /// `.gitattributes` can name any of them, and a driver is a shell command. Best effort: if
+    /// the listing fails there is nothing to neutralize that we know of.
+    async fn filter_drivers(&self, dir: &Path) -> Vec<String> {
+        let mut cmd = self.command(dir, &[], &[]);
+        cmd.args(["config", "--name-only", "--get-regexp", "^filter\\."]);
+        let Ok(Ok(out)) = tokio::time::timeout(self.timeout, cmd.output()).await else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|l| {
+                // `filter.<name>.<variable>`; the name may hold dots itself.
+                let rest = l.trim().strip_prefix("filter.")?;
+                let (name, _var) = rest.rsplit_once('.')?;
+                (!name.is_empty()).then(|| name.to_owned())
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
     /// The command for `git <args>` in `dir`: cleared environment, config forced per call.
-    fn command(&self, dir: &Path, args: &[&str]) -> Command {
+    /// `filters` are driver names whose commands are blanked (an empty command is a no-op).
+    fn command(&self, dir: &Path, args: &[&str], filters: &[String]) -> Command {
         let mut cmd = Command::new("git");
         cmd.env_clear();
         for key in ENV_ALLOW {
@@ -147,6 +171,11 @@ impl Git {
         if self.allow_local_remotes {
             cmd.args(["-c", "protocol.file.allow=always"]);
         }
+        for name in filters {
+            for var in ["smudge=", "clean=", "process=", "required=false"] {
+                cmd.arg("-c").arg(format!("filter.{name}.{var}"));
+            }
+        }
         cmd.args(args)
             .current_dir(dir)
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -166,7 +195,13 @@ impl Git {
             Kind::Normal => self.timeout,
             Kind::Fetch => self.fetch_timeout,
         };
-        let mut cmd = self.command(dir, args);
+        // Listing the drivers is itself a `git config` read; it must not recurse.
+        let filters = if args.first() == Some(&"config") {
+            Vec::new()
+        } else {
+            self.filter_drivers(dir).await
+        };
+        let mut cmd = self.command(dir, args, &filters);
 
         let child = cmd.spawn().map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound && !dir.exists() {
@@ -241,7 +276,7 @@ mod tests {
 
     #[test]
     fn child_env_only_holds_the_allow_list_and_our_git_vars() {
-        let cmd = Git::default().command(Path::new("."), &["status"]);
+        let cmd = Git::default().command(Path::new("."), &["status"], &[]);
         for (k, _) in cmd.as_std().get_envs() {
             let k = k.to_string_lossy();
             assert!(

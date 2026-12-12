@@ -817,6 +817,41 @@ async fn hooks_of_the_user_clone_never_run() {
     );
 }
 
+/// Plan 4.9: a PR's `.gitattributes` names a `filter.<name>` driver from the user's git config;
+/// writing the PR's files must not run it (smudge, clean, process).
+#[tokio::test]
+async fn filter_drivers_of_the_user_config_never_run() {
+    let fx = fixture();
+    let work = fx.tmp.path().join("work");
+    git(&work, &["checkout", "-q", "-b", "pr10", "main"]);
+    write(&work, ".gitattributes", "src/lib.rs filter=evil\n");
+    write(&work, "src/lib.rs", "pr10 lib\n");
+    let head10 = commit_all(&work, "pr10");
+    git(
+        &work,
+        &[
+            "push",
+            "-q",
+            fx.origin.to_str().unwrap(),
+            &format!("{head10}:refs/pull/10/head"),
+        ],
+    );
+    let marker = fx.tmp.path().join("filter-ran");
+    let cmd = format!("touch '{}'; cat", marker.display());
+    git(&fx.user, &["config", "filter.evil.smudge", &cmd]);
+    git(&fx.user, &["config", "filter.evil.clean", &cmd]);
+    git(&fx.user, &["config", "filter.evil.process", &cmd]);
+    git(&fx.user, &["config", "filter.evil.required", "true"]);
+    let m = manager(&fx);
+    let lease = m
+        .acquire(req(&fx, 10, &head10, &["src/lib.rs"]))
+        .await
+        .unwrap();
+    assert_eq!(read(&lease.dir, "src/lib.rs").unwrap(), "pr10 lib\n");
+    drop(lease);
+    assert!(!marker.exists(), "a filter driver of the user config ran");
+}
+
 /// WP3: a repo of `dirs * per_dir` generated files (`pkg0000/f0000.rs` ...) with a PR that changes one file of
 /// `pkg0007`. Same `insteadOf` wiring as [`fixture`]. Returns the fixture and the head of PR 1.
 fn big_fixture(dirs: usize, per_dir: usize) -> (Fx, String) {

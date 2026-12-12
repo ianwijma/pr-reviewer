@@ -333,6 +333,12 @@ fn banner_for(e: &ForgeError, forge: Forge) -> Option<BannerState> {
             format!("Cannot reach {name}. Showing the last synced data."),
             None,
         ),
+        // The host answered the connection but not the request: the forge is down, not the network.
+        ForgeError::Timeout => (
+            BannerKind::ForgeDown,
+            format!("{name} did not answer in time. Showing the last synced data."),
+            None,
+        ),
         // A 5xx is the forge's fault, not the network's: say so (plan 3.14, "forge down").
         ForgeError::Http { status, .. } if *status >= 500 => (
             BannerKind::ForgeDown,
@@ -1333,6 +1339,14 @@ mod tests {
             BannerKind::Offline
         );
         assert!(banner_for(&ForgeError::NotFound, gh).is_none());
+    }
+
+    #[test]
+    fn a_timeout_is_forge_down_not_offline() {
+        for forge in [Forge::Github, Forge::Bitbucket] {
+            let b = banner_for(&ForgeError::Timeout, forge).unwrap();
+            assert_eq!(b.kind, BannerKind::ForgeDown);
+        }
     }
 
     #[test]

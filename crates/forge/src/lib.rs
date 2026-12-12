@@ -36,6 +36,10 @@ pub enum ForgeError {
     DiffTooLarge,
     #[error("offline")]
     Offline,
+    /// The host was reached but did not answer in time: the forge is down or stuck, not the
+    /// network.
+    #[error("the forge did not answer in time")]
+    Timeout,
     #[error("not found")]
     NotFound,
     #[error("http {status}: {message}")]

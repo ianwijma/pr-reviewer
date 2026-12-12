@@ -55,6 +55,32 @@ fn by_key<'a>(prs: &'a [PrSummary], key: &str) -> &'a PrSummary {
 // ---- viewer, token, repos, caps ----
 
 #[tokio::test]
+async fn a_slow_answer_is_a_timeout_and_a_refused_connection_is_offline() {
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET);
+            then.status(200)
+                .delay(std::time::Duration::from_millis(1500))
+                .body("{}");
+        })
+        .await;
+    let client = BitbucketClient::with_request_timeout(
+        Some(&server.base_url()),
+        EMAIL,
+        VALID_TOKEN,
+        Arc::new(NoSleepClock::default()),
+        std::time::Duration::from_millis(200),
+    )
+    .unwrap();
+    let a = BitbucketAdapter::new(client);
+    assert!(matches!(a.viewer().await, Err(ForgeError::Timeout)));
+
+    let a = adapter_for("http://127.0.0.1:1", VALID_TOKEN);
+    assert!(matches!(a.viewer().await, Err(ForgeError::Offline)));
+}
+
+#[tokio::test]
 async fn viewer_and_token_test() {
     let (_f, a) = setup().await;
     let v = a.viewer().await.unwrap();

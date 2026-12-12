@@ -256,6 +256,16 @@ impl fmt::Debug for BitbucketClient {
     }
 }
 
+/// A request that ran out of time (not a connect timeout) means the host is up but not
+/// answering; every other transport failure (DNS, refused, reset) is offline.
+fn transport_error(e: reqwest::Error) -> ForgeError {
+    if e.is_timeout() && !e.is_connect() {
+        ForgeError::Timeout
+    } else {
+        ForgeError::Offline
+    }
+}
+
 impl BitbucketClient {
     /// `base_url` defaults to [`DEFAULT_BASE_URL`]. Auth is Basic `email:token`.
     pub fn new(
@@ -272,12 +282,23 @@ impl BitbucketClient {
         token: impl Into<String>,
         clock: Arc<dyn Clock>,
     ) -> ForgeResult<Self> {
+        Self::with_request_timeout(base_url, email, token, clock, Duration::from_secs(30))
+    }
+
+    /// Like [`Self::with_clock`] with a chosen whole-request timeout (tests use a short one).
+    pub fn with_request_timeout(
+        base_url: Option<&str>,
+        email: impl Into<String>,
+        token: impl Into<String>,
+        clock: Arc<dyn Clock>,
+        request_timeout: Duration,
+    ) -> ForgeResult<Self> {
         // Redirects are followed by hand: each hop costs a token and the
         // token goes to our own host only.
         let http = reqwest::Client::builder()
             .user_agent("prr")
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
+            .timeout(request_timeout)
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| ForgeError::Decode("cannot build http client".into()))?;
@@ -576,9 +597,9 @@ impl BitbucketClient {
             if let Some(b) = body {
                 req = req.json(b);
             }
-            // Any transport failure counts as offline; the error is dropped so
-            // nothing from the request can leak into messages.
-            let resp = req.send().await.map_err(|_| ForgeError::Offline)?;
+            // A transport failure counts as offline, a request timeout as the forge not answering;
+            // the error is dropped so nothing from the request can leak into messages.
+            let resp = req.send().await.map_err(transport_error)?;
             let status = resp.status().as_u16();
             let header = |name: &str| {
                 resp.headers()
@@ -593,7 +614,7 @@ impl BitbucketClient {
                 .map(Duration::from_secs);
             let location = header("location");
             self.inner.bucket.lock().unwrap().near_limit = near;
-            let bytes = resp.bytes().await.map_err(|_| ForgeError::Offline)?;
+            let bytes = resp.bytes().await.map_err(transport_error)?;
 
             if (200..300).contains(&status) {
                 self.on_success();

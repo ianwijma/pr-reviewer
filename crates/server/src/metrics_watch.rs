@@ -41,6 +41,7 @@ fn stops_tick(e: &ForgeError) -> bool {
             | ForgeError::SecondaryLimit { .. }
             | ForgeError::TokenInvalid
             | ForgeError::Offline
+            | ForgeError::Timeout
     )
 }
 

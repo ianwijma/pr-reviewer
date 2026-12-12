@@ -671,6 +671,28 @@ async fn unreachable_host_is_offline() {
 }
 
 #[tokio::test]
+async fn a_slow_answer_is_a_timeout_not_offline() {
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET).path("/user");
+            then.status(200)
+                .delay(Duration::from_millis(1500))
+                .json_body(user_json());
+        })
+        .await;
+    let client = GitHubClient::with_request_timeout(
+        Some(&server.base_url()),
+        CLASSIC_TOKEN,
+        Arc::new(NoSleepClock::default()),
+        Duration::from_millis(200),
+    )
+    .unwrap();
+    let a = GitHubAdapter::new(client);
+    assert!(matches!(a.viewer().await, Err(ForgeError::Timeout)));
+}
+
+#[tokio::test]
 async fn lowest_remaining_is_kept() {
     let server = MockServer::start_async().await;
     let n = Arc::new(AtomicUsize::new(0));

@@ -167,7 +167,10 @@ pub fn mark_row(row: &mut PrSummary, reasons: Vec<WatchedReason>) {
 fn stops_cycle(e: &ForgeError) -> bool {
     matches!(
         e,
-        ForgeError::RateLimited { .. } | ForgeError::SecondaryLimit { .. } | ForgeError::Offline
+        ForgeError::RateLimited { .. }
+            | ForgeError::SecondaryLimit { .. }
+            | ForgeError::Offline
+            | ForgeError::Timeout
     )
 }
 
