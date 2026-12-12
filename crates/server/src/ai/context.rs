@@ -153,6 +153,74 @@ pub fn write_findings(ctx_dir: &Path, findings: &[AiFinding]) -> Result<ContextF
     })
 }
 
+/// One member as `cluster.json` lists it. All text is untrusted PR content.
+#[derive(Debug, Clone)]
+pub struct ClusterContextMember {
+    pub repo: String,
+    pub number: u32,
+    pub title: String,
+    pub author: String,
+    /// `success`, `failure`, `pending`, `error` or `none`.
+    pub ci: String,
+    /// `same`, `deviates`, or `None` when not compared yet.
+    pub equivalence: Option<String>,
+    pub reason: Option<String>,
+    pub representative: bool,
+}
+
+/// What `cluster.json` holds (M7 spec section 8).
+#[derive(Debug, Clone)]
+pub struct ClusterContext {
+    pub kind: String,
+    pub signature: String,
+    pub title: String,
+    pub bump: Option<serde_json::Value>,
+    pub members: Vec<ClusterContextMember>,
+}
+
+/// Adds `cluster.json` to a built context (M7 spec section 8): the cluster facts. Titles,
+/// authors and reasons come from untrusted PR content, so every text goes through the
+/// secrets scanner. Returns the file entry.
+pub fn write_cluster(ctx_dir: &Path, cluster: &ClusterContext) -> Result<ContextFile> {
+    let mut hits = 0_i64;
+    let mut m = |s: &str| {
+        let (out, h) = secrets::mask(s);
+        hits += i64::try_from(h.len()).unwrap_or(0);
+        out
+    };
+    let members: Vec<_> = cluster
+        .members
+        .iter()
+        .map(|x| {
+            json!({
+                "repo": m(&x.repo),
+                "number": x.number,
+                "title": m(&x.title),
+                "author": m(&x.author),
+                "ci": x.ci,
+                "equivalence": x.equivalence,
+                "reason": x.reason.as_deref().map(&mut m),
+                "representative": x.representative,
+            })
+        })
+        .collect();
+    let text = serde_json::to_string_pretty(&json!({
+        "untrusted": true,
+        "kind": cluster.kind,
+        "signature": m(&cluster.signature),
+        "title": m(&cluster.title),
+        "bump": cluster.bump,
+        "members": members,
+    }))?;
+    write_file(ctx_dir, "cluster.json", text.as_bytes())?;
+    Ok(ContextFile {
+        path: "cluster.json".to_owned(),
+        bytes: i64::try_from(text.len()).unwrap_or(i64::MAX),
+        side: "cluster".to_owned(),
+        masked: hits,
+    })
+}
+
 /// Context of a draft-text run (M6 spec section 7): `pr/meta.json` and `drafts.json`
 /// only, no PR files and no forge calls. `drafts.json` is
 /// `{ comments: [{ path, line, body, origin }], findings: [{ title, path, line, severity }] }`.

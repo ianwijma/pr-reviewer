@@ -193,6 +193,7 @@ impl PrLoader for FakeLoader {
             lockfile_lines: None,
             reviewed_head: None,
             reviewed_read_for: None,
+            clusters: vec![],
         };
         let detail = PrDetail {
             node_id: n.to_string(),
@@ -249,6 +250,8 @@ struct Opts {
     findings_file: Option<PathBuf>,
     /// Replaces the canned verify output (`PRR_FAKE_AI_VERIFY_FILE`).
     verify_file: Option<PathBuf>,
+    /// Replaces the canned cluster-summary output (`PRR_FAKE_AI_CLUSTER_FILE`).
+    cluster_file: Option<PathBuf>,
     /// Leave the verify pass switched on (the harness turns it off otherwise).
     verify: bool,
     logged_out: bool,
@@ -267,6 +270,9 @@ fn wrapper(dir: &Path, name: &str, real: &Path, scenario: &str, opts: &Opts) -> 
     }
     if let Some(f) = &opts.verify_file {
         env.push_str(&format!(" PRR_FAKE_AI_VERIFY_FILE='{}'", f.display()));
+    }
+    if let Some(f) = &opts.cluster_file {
+        env.push_str(&format!(" PRR_FAKE_AI_CLUSTER_FILE='{}'", f.display()));
     }
     if opts.logged_out {
         env.push_str(" PRR_FAKE_AI_LOGGED_IN=false");
@@ -1646,4 +1652,249 @@ async fn draft_text_stores_the_summary_on_the_run() {
             .is_none()
     );
     assert!(hx.ai.retry(run.id).await.is_err());
+}
+
+// ---- cluster summary (M7) ----
+
+/// A cluster of the given PR numbers with cached summaries (what sync leaves behind).
+async fn seed_cluster(hx: &Hx, nums: &[u32]) -> i64 {
+    use prr_core::cluster::{ClusterCandidate, ClusterKind};
+    use prr_core::db::{NewAccount, PrCacheRow};
+    let account = hx
+        .db
+        .insert_account(NewAccount {
+            forge: "github".into(),
+            host: "github.com".into(),
+            login: "me".into(),
+            user_id: "1".into(),
+            token_kind: "classic".into(),
+            keychain_ref: "github-token".into(),
+            created_at: Timestamp::now(),
+        })
+        .await
+        .unwrap();
+    let mut rows = Vec::new();
+    for n in nums {
+        let s = FakeLoader.load(&key(*n)).await.unwrap().detail.summary;
+        rows.push(PrCacheRow {
+            pr_key: key(*n),
+            account_id: account,
+            head_sha: head(*n),
+            summary_json: serde_json::to_string(&s).unwrap(),
+            sections_json: "[]".into(),
+            fetched_at: Timestamp::now(),
+        });
+    }
+    hx.db.upsert_pr_cache(rows).await.unwrap();
+    let mut members: Vec<String> = nums.iter().map(|n| key(*n)).collect();
+    members.sort();
+    hx.db
+        .recompute_clusters(
+            vec![ClusterCandidate {
+                kind: ClusterKind::SameTitle,
+                signature: "same_title:pr".into(),
+                title: "PR *".into(),
+                members,
+            }],
+            Timestamp::now(),
+        )
+        .await
+        .unwrap()[0]
+}
+
+#[tokio::test]
+async fn cluster_summary_stores_and_parses_the_output() {
+    let hx = Hx::new("findings", "findings").await;
+    let cid = seed_cluster(&hx, &[1, 2]).await;
+    assert!(hx.ai.cluster_summary(cid).await.unwrap().is_none());
+    let run = hx.ai.start_cluster_summary(cid).await.unwrap();
+    // The run row is the automatic representative's: same size, same age, smaller key.
+    assert_eq!(run.kind, RunKind::ClusterSummary);
+    assert_eq!(
+        (run.pr_key.as_str(), run.head_sha.as_str()),
+        (key(1).as_str(), "head-1")
+    );
+    assert_eq!(run.priority, Origin::Pr.priority());
+    assert_eq!(
+        hx.db
+            .get_cluster(cid)
+            .await
+            .unwrap()
+            .unwrap()
+            .summary_run_id,
+        Some(run.id)
+    );
+    hx.wait_state(run.id, RunState::Done).await;
+
+    let view = hx.ai.cluster_summary(cid).await.unwrap().unwrap();
+    assert_eq!(view.run.id, run.id);
+    let out = view.output.unwrap();
+    assert_eq!(out.summary, "Fake cluster summary: 2 member(s).");
+    assert_eq!(out.differences.len(), 1);
+    assert_eq!(out.differences[0].pr, "o/r#2");
+    let files: Vec<String> = view
+        .run
+        .context_files
+        .unwrap()
+        .into_iter()
+        .map(|f| f.path)
+        .collect();
+    assert!(files.contains(&"cluster.json".to_owned()));
+    assert!(files.contains(&"pr/meta.json".to_owned()));
+    assert!(files.contains(&"pr/diff.patch".to_owned()));
+    assert!(!hx.run_dir(run.id).exists());
+    let rec = hx.records("claude");
+    let stdin = rec[rec.len() - 1]["stdin"].as_str().unwrap();
+    assert!(stdin.contains("<<<PR_UNTRUSTED_DATA pull request"));
+    // Not a review, and not retried like one.
+    assert!(
+        hx.db
+            .latest_done_review(&key(1), &head(1))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(hx.ai.retry(run.id).await.is_err());
+    assert!(matches!(
+        hx.ai.start_cluster_summary(cid + 99).await,
+        Err(AiError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn cluster_summary_duplicate_refused_and_run_again_after_done() {
+    let hx = Hx::new("findings", "findings").await;
+    let cid = seed_cluster(&hx, &[1, 2]).await;
+    hx.ai.pause(None);
+    let (a, b) = tokio::join!(
+        hx.ai.start_cluster_summary(cid),
+        hx.ai.start_cluster_summary(cid)
+    );
+    assert_eq!(a.is_ok() as u8 + b.is_ok() as u8, 1);
+    assert!(matches!(
+        a.as_ref().err().or(b.as_ref().err()),
+        Some(AiError::Invalid(_))
+    ));
+    let first = a.or(b).unwrap();
+    assert!(matches!(
+        hx.ai.start_cluster_summary(cid).await,
+        Err(AiError::Invalid(_))
+    ));
+    hx.ai.resume(None);
+    hx.wait_state(first.id, RunState::Done).await;
+
+    let second = hx.ai.start_cluster_summary(cid).await.unwrap();
+    assert_ne!(second.id, first.id);
+    hx.wait_state(second.id, RunState::Done).await;
+    let view = hx.ai.cluster_summary(cid).await.unwrap().unwrap();
+    assert_eq!(view.run.id, second.id);
+    assert!(view.output.is_some());
+}
+
+#[tokio::test]
+async fn cluster_summary_override_file_and_empty_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("cluster.json");
+    std::fs::write(
+        &file,
+        json!({
+            "summary": "Bumps lodash.",
+            "differences": [{ "pr": "o/r#2", "note": "also touches CI" }],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let hx = Hx::with(
+        "findings",
+        "findings",
+        Opts {
+            cluster_file: Some(file.clone()),
+            ..Opts::default()
+        },
+    )
+    .await;
+    let cid = seed_cluster(&hx, &[1, 2]).await;
+    let run = hx.ai.start_cluster_summary(cid).await.unwrap();
+    hx.wait_state(run.id, RunState::Done).await;
+    let out = hx
+        .ai
+        .cluster_summary(cid)
+        .await
+        .unwrap()
+        .unwrap()
+        .output
+        .unwrap();
+    assert_eq!(out.summary, "Bumps lodash.");
+    assert_eq!(out.differences[0].note, "also touches CI");
+
+    std::fs::write(
+        &file,
+        json!({ "summary": "  ", "differences": [] }).to_string(),
+    )
+    .unwrap();
+    let bad = hx.ai.start_cluster_summary(cid).await.unwrap();
+    hx.wait_state(bad.id, RunState::Failed).await;
+    let r = hx.db.get_run(bad.id).await.unwrap().unwrap();
+    assert_eq!(r.error_kind, Some(ErrorKind::InvalidOutput));
+    assert!(
+        hx.ai
+            .cluster_summary(cid)
+            .await
+            .unwrap()
+            .unwrap()
+            .output
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn cluster_summary_restart_cancels_and_is_never_auto_started() {
+    let hx = Hx::new("findings", "findings").await;
+    let cid = seed_cluster(&hx, &[1, 2]).await;
+    // Clustering after a sync starts nothing.
+    assert!(
+        hx.db
+            .list_runs(Default::default(), 10, 0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    for f in ["sync.rs", "bulk.rs", "clusters.rs", "inbox.rs", "pacer.rs"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(f);
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            assert!(
+                !text.contains("start_cluster_summary"),
+                "{f} starts a summary"
+            );
+        }
+    }
+
+    let queued = hx
+        .db
+        .insert_run(prr_core::ai::NewRun {
+            pr_key: key(1),
+            head_sha: head(1),
+            engine: EngineId::ClaudeCode,
+            model: None,
+            kind: RunKind::ClusterSummary,
+            priority: 1,
+            chat_session_id: None,
+            retry_of: None,
+            handed_over_from: None,
+            now: Timestamp::now(),
+        })
+        .await
+        .unwrap();
+    hx.db
+        .set_cluster_summary_run(cid, Some(queued.id))
+        .await
+        .unwrap();
+    assert_eq!(hx.ai.start().await.unwrap(), 1);
+    let r = hx.db.get_run(queued.id).await.unwrap().unwrap();
+    assert_eq!(r.state, RunState::Cancelled);
+    assert_eq!(r.error_kind, Some(ErrorKind::Restarted));
+    hx.stays(queued.id, RunState::Cancelled).await;
+    // Run again is allowed after the cancelled run.
+    let again = hx.ai.start_cluster_summary(cid).await.unwrap();
+    hx.wait_state(again.id, RunState::Done).await;
 }

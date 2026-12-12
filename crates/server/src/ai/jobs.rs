@@ -22,7 +22,8 @@ use jiff::{Timestamp, Zoned};
 use prr_ai::claude::ClaudeEngine;
 use prr_ai::codex::CodexEngine;
 use prr_ai::schema::{
-    DraftSummaryOutput, PromptMeta, RawIntentVerdict, RawVerdict, ReviewOutput, VerifyOutput,
+    ClusterSummaryOutput, DraftSummaryOutput, PromptMeta, RawIntentVerdict, RawVerdict,
+    ReviewOutput, VerifyOutput, cluster_summary_prompt, cluster_summary_schema,
     draft_summary_prompt, draft_summary_schema, fix_json_message, review_prompt, review_schema,
     verify_prompt, verify_schema,
 };
@@ -32,8 +33,9 @@ use prr_core::ai::{
     AiFinding, AiJobSummary, AiRun, Anchor, Category, EngineId, ErrorKind, FindingStatus,
     NewFinding, NewRun, RunDone, RunFailure, RunKind, RunState, RunUsage, Severity, Verdict,
 };
+use prr_core::cluster::{ClusterInput, bump_info, choose_representative};
 use prr_core::db::Db;
-use prr_core::model::{BannerKind, PrDetail, PrRef, ServerEvent};
+use prr_core::model::{BannerKind, PrDetail, PrRef, PrSummary, ServerEvent};
 use prr_core::review::{DiffSide, FileStatus};
 use prr_core::secrets::SecretStore;
 use prr_core::settings::{AiSettings, Settings};
@@ -510,6 +512,40 @@ fn one_line(text: &str) -> String {
 }
 
 /// PR text for a review or verify prompt, secrets masked.
+/// The newest summary run of a cluster, with its parsed output once it is done.
+#[derive(Debug, Clone)]
+pub struct ClusterSummaryView {
+    pub run: AiRun,
+    pub output: Option<ClusterSummaryOutput>,
+}
+
+/// The serde string of a plain enum value (`success`, `same`, ...).
+fn enum_str<T: Serialize>(v: &T) -> String {
+    serde_json::to_value(v)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// What choosing the representative needs of a cached PR (decision 177).
+fn cluster_input(s: &PrSummary) -> ClusterInput {
+    ClusterInput {
+        pr_key: s.pr_key.clone(),
+        forge: enum_str(&s.pr_ref.forge),
+        repo: s.repo.clone(),
+        title: s.title.clone(),
+        author_login: s.author.login.clone(),
+        author_name: s.author.display_name.clone(),
+        is_bot: s.author.is_bot,
+        paths: None,
+        additions: s.additions,
+        deletions: s.deletions,
+        created_at: s.created_at,
+        head_sha: s.head_sha.clone(),
+        head_branch: None,
+    }
+}
+
 fn prompt_meta(pr: &ContextPr, rules_changed: bool) -> PromptMeta {
     PromptMeta {
         title: secrets::mask(&pr.title).0,
@@ -1008,6 +1044,11 @@ impl AiCtx {
                 "a drafted summary is retried with the Draft with AI button".into(),
             ));
         }
+        if old.kind == RunKind::ClusterSummary {
+            return Err(AiError::Invalid(
+                "a cluster summary is run again with the Summarize with AI button".into(),
+            ));
+        }
         if old.kind == RunKind::Chat {
             return Err(AiError::Invalid(
                 "a chat turn is retried by sending the message again".into(),
@@ -1269,6 +1310,89 @@ impl AiCtx {
         Ok(run)
     }
 
+    /// Queues the AI pattern summary of a cluster (M7 spec section 8): the saved engine and
+    /// model, the "open PR" priority. The run row carries the representative's key and head;
+    /// `cluster.summary_run_id` points at it. Never called by sync or bulk code (decision 14).
+    /// One queued or running summary per cluster.
+    pub async fn start_cluster_summary(
+        self: &Arc<Self>,
+        cluster_id: i64,
+    ) -> Result<AiRun, AiError> {
+        let cluster = self
+            .db
+            .get_cluster(cluster_id)
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| AiError::NotFound("no such cluster".into()))?;
+        let busy = "a summary of this cluster is already queued or running";
+        if let Some(prev) = cluster.summary_run_id
+            && let Some(r) = self.db.get_run(prev).await.map_err(internal)?
+            && matches!(r.state, RunState::Queued | RunState::Running)
+        {
+            return Err(AiError::Invalid(busy.into()));
+        }
+        let summaries = self
+            .db
+            .cluster_member_summaries(cluster_id)
+            .await
+            .map_err(internal)?;
+        let inputs: Vec<ClusterInput> = summaries.iter().map(cluster_input).collect();
+        let refs: Vec<&ClusterInput> = inputs.iter().collect();
+        let rep = choose_representative(cluster.representative.as_deref(), &refs)
+            .ok_or_else(|| AiError::Invalid("this cluster has no open members".into()))?;
+        let head = self.loader.load(&rep).await?.detail.head_sha;
+        let settings = self.settings().await;
+        let run = self
+            .db
+            .insert_run_unless_active(NewRun {
+                pr_key: rep,
+                head_sha: head,
+                engine: settings.engine,
+                model: default_model(&settings, settings.engine),
+                kind: RunKind::ClusterSummary,
+                priority: Origin::Pr.priority(),
+                chat_session_id: None,
+                retry_of: None,
+                handed_over_from: None,
+                now: Timestamp::now(),
+            })
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| AiError::Invalid(busy.into()))?;
+        self.db
+            .set_cluster_summary_run(cluster_id, Some(run.id))
+            .await
+            .map_err(internal)?;
+        self.admit(&run);
+        self.emit(ServerEvent::AiEngines);
+        self.kick();
+        Ok(run)
+    }
+
+    /// The newest summary run of a cluster and, when it is done, its parsed output.
+    pub async fn cluster_summary(
+        &self,
+        cluster_id: i64,
+    ) -> Result<Option<ClusterSummaryView>, AiError> {
+        let cluster = self
+            .db
+            .get_cluster(cluster_id)
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| AiError::NotFound("no such cluster".into()))?;
+        let Some(run_id) = cluster.summary_run_id else {
+            return Ok(None);
+        };
+        let Some(run) = self.db.get_run(run_id).await.map_err(internal)? else {
+            return Ok(None);
+        };
+        let output = (run.state == RunState::Done)
+            .then_some(run.summary.as_deref())
+            .flatten()
+            .and_then(|s| serde_json::from_str(s).ok());
+        Ok(Some(ClusterSummaryView { run, output }))
+    }
+
     // ---- pipeline ----
 
     async fn execute(self: Arc<Self>, entry: Entry, token: CancellationToken) {
@@ -1306,10 +1430,11 @@ impl AiCtx {
             RunKind::Chat => self.run_chat(&run, &token).await,
             RunKind::Verify => self.run_verify(&run, &token).await,
             RunKind::DraftText => self.run_draft_text(&run, &token).await,
+            RunKind::ClusterSummary => self.run_cluster_summary(&run, &token).await,
         };
         if matches!(
             run.kind,
-            RunKind::Review | RunKind::Verify | RunKind::DraftText
+            RunKind::Review | RunKind::Verify | RunKind::DraftText | RunKind::ClusterSummary
         ) {
             // The context is for this run only (spec 6).
             let _ = context::delete(&context::run_dir(&self.runs_root, id));
@@ -2105,6 +2230,122 @@ impl AiCtx {
             usage,
             session_id: session,
             summary: Some(text.to_owned()),
+            chat: None,
+        }
+    }
+
+    // ---- cluster summary ----
+
+    /// Describes the shared change of a cluster from `cluster.json` and the representative's
+    /// diff. The output is stored as JSON in `ai_run.summary`.
+    async fn run_cluster_summary(
+        self: &Arc<Self>,
+        run: &AiRun,
+        token: &CancellationToken,
+    ) -> Outcome {
+        let id = run.id;
+        let settings = self.settings().await;
+        let fail = |m: String| Outcome::Failed(Failure::new(ErrorKind::Process, m));
+        let cluster_id = match self.db.cluster_of_summary_run(id).await {
+            Ok(Some(c)) => c,
+            Ok(None) => {
+                return fail("the cluster of this job is gone or has a newer summary".into());
+            }
+            Err(e) => return fail(format!("could not read the cluster: {e}")),
+        };
+        let (cluster, members, summaries) = match tokio::join!(
+            self.db.get_cluster(cluster_id),
+            self.db.list_cluster_members(cluster_id),
+            self.db.cluster_member_summaries(cluster_id),
+        ) {
+            (Ok(Some(c)), Ok(m), Ok(s)) => (c, m, s),
+            _ => return fail("could not read the cluster".into()),
+        };
+        let (pr, mut report) = match self.prepare_context(run, &settings).await {
+            Ok(p) => p,
+            Err(o) => return o,
+        };
+        let titles: Vec<&str> = summaries.iter().map(|s| s.title.as_str()).collect();
+        let ctx = context::ClusterContext {
+            kind: cluster.kind.as_str().to_owned(),
+            signature: cluster.signature.clone(),
+            title: cluster.title.clone(),
+            bump: bump_info(&titles).and_then(|b| serde_json::to_value(b).ok()),
+            members: summaries
+                .iter()
+                .map(|s| {
+                    let stored = members.iter().find(|m| m.pr_key == s.pr_key);
+                    context::ClusterContextMember {
+                        repo: s.repo.clone(),
+                        number: s.pr_ref.number,
+                        title: s.title.clone(),
+                        author: s.author.login.clone(),
+                        ci: enum_str(&s.ci_state),
+                        equivalence: stored.and_then(|m| m.equivalence.as_ref()).map(enum_str),
+                        reason: stored.and_then(|m| m.reason.clone()),
+                        representative: s.pr_key == run.pr_key,
+                    }
+                })
+                .collect(),
+        };
+        match context::write_cluster(&report.ctx_dir, &ctx) {
+            Ok(file) => {
+                self.st().log_mut(id).masked += file.masked;
+                report.files.push(file);
+            }
+            Err(e) => return fail(format!("could not build the context: {e:#}")),
+        }
+        let _ = self
+            .db
+            .set_run_context_files(id, report.files.clone())
+            .await;
+        if token.is_cancelled() {
+            return Outcome::Cancelled;
+        }
+
+        let job = EngineJob {
+            kind: JobKind::ClusterSummary,
+            workdir: report.ctx_dir.clone(),
+            private_dir: report.private_dir.clone(),
+            prompt: cluster_summary_prompt(&prompt_meta(&pr, false)),
+            output_schema: Some(cluster_summary_schema()),
+            model: run.model.clone(),
+            max_turns: settings.limits.review_turns,
+            timeout: Duration::from_secs(u64::from(settings.limits.review_minutes) * 60),
+            strict_mcp: settings.claude_strict_mcp,
+            resume_session: None,
+        };
+        let engine = self.engine(run.engine);
+        let (mut output, usage, session) = match self
+            .structured::<ClusterSummaryOutput>(run, &engine, job, token)
+            .await
+        {
+            Ok(r) => r,
+            Err(o) => return o,
+        };
+        if token.is_cancelled() {
+            return Outcome::Cancelled;
+        }
+        output.summary = output.summary.trim().to_owned();
+        output.differences.retain(|d| !d.note.trim().is_empty());
+        let stored = if output.summary.is_empty() {
+            None
+        } else {
+            serde_json::to_string(&output).ok()
+        };
+        let Some(stored) = stored else {
+            return Outcome::Failed(Failure {
+                kind: ErrorKind::InvalidOutput,
+                message: "the engine returned an empty summary".into(),
+                usage,
+                session_id: session,
+                resets_at: None,
+            });
+        };
+        Outcome::Done {
+            usage,
+            session_id: session,
+            summary: Some(stored),
             chat: None,
         }
     }

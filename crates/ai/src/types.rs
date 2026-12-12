@@ -44,6 +44,8 @@ pub enum JobKind {
     Verify,
     /// Review summary text from the reviewer's drafts (M6 spec section 7).
     DraftText,
+    /// Pattern summary of a cluster (M7 spec section 8).
+    ClusterSummary,
 }
 
 /// Why a job failed. Stored as text, checked in Rust (decision 109).

@@ -167,6 +167,7 @@ fn detail(pr_ref: &PrRef, head: &str) -> PrDetail {
         lockfile_lines: None,
         reviewed_head: None,
         reviewed_read_for: None,
+        clusters: vec![],
     };
     PrDetail {
         node_id: "1".into(),
@@ -1187,4 +1188,78 @@ async fn draft_review_text_route_starts_a_run_with_the_summary() {
     // The review draft itself is untouched: the UI decides what to do with the text.
     let (_, rd) = hx.get(&pr("/review-draft")).await;
     assert_eq!(rd["summary"], "");
+}
+
+#[tokio::test]
+async fn cluster_summary_route_starts_one_run_per_cluster() {
+    use prr_core::cluster::{ClusterCandidate, ClusterKind};
+    use prr_core::db::PrCacheRow;
+    let hx = Hx::new("findings", "findings").await;
+    let account = hx.db.list_accounts().await.unwrap()[0].id;
+    let mut rows = Vec::new();
+    for n in [1_u32, 2] {
+        let pr_ref = PrRef {
+            forge: Forge::Github,
+            host: "github.com".into(),
+            owner: "o".into(),
+            repo: "r".into(),
+            number: n,
+        };
+        let s = detail(&pr_ref, "head-1").summary;
+        rows.push(PrCacheRow {
+            pr_key: pr_ref.pr_key(),
+            account_id: account,
+            head_sha: "head-1".into(),
+            summary_json: serde_json::to_string(&s).unwrap(),
+            sections_json: "[]".into(),
+            fetched_at: Timestamp::now(),
+        });
+    }
+    hx.db.upsert_pr_cache(rows).await.unwrap();
+    let cid = hx
+        .db
+        .recompute_clusters(
+            vec![ClusterCandidate {
+                kind: ClusterKind::SameTitle,
+                signature: "same_title:pr".into(),
+                title: "PR *".into(),
+                members: vec![KEY.into(), "github:github.com/o/r#2".into()],
+            }],
+            Timestamp::now(),
+        )
+        .await
+        .unwrap()[0];
+    let path = format!("/api/clusters/{cid}/summary");
+
+    // Unknown cluster; no session cookie.
+    let (s, _) = hx.post("/api/clusters/9999/summary", &json!({})).await;
+    assert_eq!(s, 404);
+    let r =
+        hx.c.post(format!("http://{}{path}", hx.addr))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+
+    // A second start while the first is queued is refused.
+    hx.post("/api/ai/queue/pause", &json!({})).await;
+    let (s, v) = hx.post(&path, &json!({})).await;
+    assert_eq!(s, 200, "{v}");
+    let id = v["runId"].as_i64().unwrap();
+    let (s, _) = hx.post(&path, &json!({})).await;
+    assert_eq!(s, 409);
+    hx.post("/api/ai/queue/resume", &json!({})).await;
+    hx.wait_done(id).await;
+    let (_, d) = hx.get(&format!("/api/ai/jobs/{id}")).await;
+    assert_eq!(d["run"]["kind"], "cluster-summary");
+    assert_eq!(d["run"]["prKey"], KEY);
+    let out: Value = serde_json::from_str(d["run"]["summary"].as_str().unwrap()).unwrap();
+    assert_eq!(out["summary"], "Fake cluster summary: 2 member(s).");
+
+    // Run again after done.
+    let (s, v) = hx.post(&path, &json!({})).await;
+    assert_eq!(s, 200, "{v}");
+    assert_ne!(v["runId"].as_i64().unwrap(), id);
+    hx.wait_done(v["runId"].as_i64().unwrap()).await;
 }

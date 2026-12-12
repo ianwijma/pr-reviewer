@@ -36,6 +36,9 @@ pub enum RunKind {
     /// Review summary text written from the reviewer's drafts (M6 spec section 7).
     #[serde(rename = "draft-text")]
     DraftText,
+    /// Pattern summary of a cluster of pull requests (M7 spec section 8).
+    #[serde(rename = "cluster-summary")]
+    ClusterSummary,
 }
 
 /// Verify pass verdict on one finding. Stored in `ai_finding.verified`.
@@ -712,6 +715,42 @@ impl Db {
     /// head fails on the unique index (decision 109).
     pub async fn insert_run(&self, n: NewRun) -> DbResult<AiRun> {
         self.write(move |c| insert_run_row(c, &n)).await
+    }
+
+    /// The cluster whose newest summary run is `run_id` (M7 spec section 8).
+    pub async fn cluster_of_summary_run(&self, run_id: i64) -> DbResult<Option<i64>> {
+        self.read(move |c| {
+            c.query_row(
+                "SELECT id FROM cluster WHERE summary_run_id = ?1",
+                [run_id],
+                |r| r.get(0),
+            )
+            .optional()
+        })
+        .await
+    }
+
+    /// Cached summaries of the active (not removed) members of a cluster, by pr key. A member
+    /// without a cache row (or an unreadable one) is left out.
+    pub async fn cluster_member_summaries(
+        &self,
+        cluster_id: i64,
+    ) -> DbResult<Vec<crate::model::PrSummary>> {
+        self.read(move |c| {
+            let mut st = c.prepare(
+                "SELECT p.summary_json FROM cluster_member m \
+                 JOIN pr_cache p ON p.pr_key = m.pr_key \
+                 WHERE m.cluster_id = ?1 AND m.removed = 0 ORDER BY m.pr_key",
+            )?;
+            let texts: Vec<String> = st
+                .query_map([cluster_id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(texts
+                .iter()
+                .filter_map(|t| serde_json::from_str(t).ok())
+                .collect())
+        })
+        .await
     }
 
     /// Like `insert_run`, but the "a run of this kind is queued or running at this head"
