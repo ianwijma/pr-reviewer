@@ -601,6 +601,7 @@ export function InboxPage() {
                           key={`${entry.group ?? "-"}:${pr.prKey}`}
                           pr={pr}
                           ai={aiStatus.status(pr.prKey)}
+                          group={entry.group}
                           index={entry.list}
                           focused={entry.list === idx}
                           now={now}

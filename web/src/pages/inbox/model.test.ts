@@ -233,6 +233,12 @@ describe("bulk helpers (M7)", () => {
     expect(clusterBadge(makePr(1, { clusters: [a, b] }))).toEqual({ text: "A", more: 1, all: "A\nB" });
   });
 
+  it("clusterBadge in a cluster group leaves out the group's own cluster", () => {
+    expect(clusterBadge(makePr(1, { clusters: [a] }), a.id)).toBeNull();
+    expect(clusterBadge(makePr(1, { clusters: [a, b] }), a.id)).toEqual({ text: "B", more: 0, all: "B" });
+    expect(clusterBadge(makePr(1, { clusters: [a] }), null)).toEqual({ text: "A", more: 0, all: "A" });
+  });
+
   it("groupByCluster lists a row under each cluster and the rest last", () => {
     const groups = groupByCluster([makePr(1, { clusters: [a, b] }), makePr(2), makePr(3, { clusters: [b] })]);
     expect(groups.map((g) => [g.id, g.title, keys(g.prs)])).toEqual([

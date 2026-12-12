@@ -54,8 +54,11 @@ export function Row({
   checked,
   onToggle,
   ai,
+  group,
 }: {
   pr: PrSummary;
+  /** Cluster group this row is listed under (group-by Cluster); its chip is left out, the header names it. */
+  group?: number | null;
   /** Latest AI review run of this PR, when it has one. */
   ai?: PrAiStatus;
   index: number;
@@ -75,7 +78,7 @@ export function Row({
   const bot = pr.author.isBot;
   const aiText = aiRunText(ai);
   const risk = pr.risk ? RISK_CHIP[pr.risk.tier] : null;
-  const badge = clusterBadge(pr);
+  const badge = clusterBadge(pr, group);
   return (
     <div
       className={`row${focused ? " cur" : ""}`}

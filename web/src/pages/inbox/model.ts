@@ -258,8 +258,12 @@ export function visiblePrs(
 export const NOT_IN_CLUSTER = "Not in a cluster";
 
 /** Cluster badge of a row: the first cluster's title, `+N` for the others, all titles for the tooltip. */
-export function clusterBadge(pr: PrSummary): { text: string; more: number; all: string } | null {
-  const list = pr.clusters ?? [];
+export function clusterBadge(
+  pr: PrSummary,
+  /** Grouped view: the cluster whose group header already names it, left out of the chip. */
+  exclude?: number | null,
+): { text: string; more: number; all: string } | null {
+  const list = (pr.clusters ?? []).filter((c) => exclude == null || c.id !== exclude);
   const first = list[0];
   if (!first) return null;
   return { text: first.title, more: list.length - 1, all: list.map((c) => c.title).join("\n") };
