@@ -294,6 +294,114 @@ async fn a_new_head_or_a_new_sparse_set_recreates_the_worktree() {
     assert_eq!(admin_entries(&fx.user), 1);
 }
 
+#[tokio::test]
+async fn a_worktree_in_use_is_not_replaced_by_another_head() {
+    let fx = fixture();
+    let m = manager(&fx);
+    let first = m.acquire(req(&fx, 7, &fx.head7, &[])).await.unwrap();
+    write(&first.dir, "marker.txt", "mine");
+
+    // A run at head 8 while the first lease lives: API-only reason, nothing touched.
+    git(&fx.origin, &["update-ref", "refs/pull/7/head", &fx.head8]);
+    let reason = m.acquire(req(&fx, 7, &fx.head8, &[])).await.unwrap_err();
+    assert_eq!(
+        reason,
+        format!("worktree in use by another run at {}", &fx.head7[..7])
+    );
+    assert_eq!(m.reason(PR_KEY_7), Some(reason));
+    assert_eq!(read(&first.dir, "marker.txt").unwrap(), "mine");
+    assert_eq!(git(&first.dir, &["rev-parse", "HEAD"]), fx.head7);
+
+    // The same head still shares the worktree.
+    let same = m.acquire(req(&fx, 7, &fx.head7, &[])).await.unwrap();
+    assert_eq!(same.dir, first.dir);
+    drop(same);
+
+    // Released: head 8 rebuilds it.
+    drop(first);
+    let second = m.acquire(req(&fx, 7, &fx.head8, &[])).await.unwrap();
+    assert!(read(&second.dir, "marker.txt").is_none());
+    assert_eq!(git(&second.dir, &["rev-parse", "HEAD"]), fx.head8);
+    assert_eq!(m.reason(PR_KEY_7), None);
+}
+
+#[tokio::test]
+async fn repo_folders_do_not_collide_and_old_ones_are_still_swept() {
+    use super::worktree::repo_dir_name as name;
+    assert_ne!(
+        name("github", "github.com", "acme", "x-y"),
+        name("github", "github.com", "acme-x", "y")
+    );
+    assert_eq!(
+        name("github", "github.com", "acme", "api"),
+        name("github", "github.com", "acme", "api")
+    );
+
+    let fx = fixture();
+    let m = manager(&fx);
+    // A folder in the old naming, with its sidecar.
+    let old = m.root().join("github-github.com-acme-api");
+    std::fs::create_dir_all(old.join("7")).unwrap();
+    std::fs::write(old.join("7/old.txt"), "old").unwrap();
+    std::fs::write(old.join(".repo-key"), "github:github.com/acme/api").unwrap();
+
+    let lease = m.acquire(req(&fx, 7, &fx.head7, &[])).await.unwrap();
+    assert!(!lease.dir.starts_with(&old), "old folder is not reused");
+    assert!(read(&lease.dir, "old.txt").is_none());
+    assert_eq!(m.usage().count, 2);
+    assert_eq!(m.dir_of(PR_KEY_7).unwrap(), lease.dir, "new folder wins");
+    drop(lease);
+
+    let stats = m.clear_all().await;
+    assert_eq!((stats.removed, stats.skipped_in_use), (2, 0));
+    assert!(!old.join("7").exists());
+    assert_eq!(m.usage().count, 0);
+}
+
+#[tokio::test]
+async fn symlinks_of_the_pr_are_checked_out_as_plain_files() {
+    let fx = fixture();
+    // A new commit at the head of PR 10 with a link to a file outside the worktree.
+    let work = fx.tmp.path().join("work");
+    let secret = fx.tmp.path().join("secret.txt");
+    std::fs::write(&secret, "top secret").unwrap();
+    git(&work, &["checkout", "-q", "-b", "pr10", "main"]);
+    std::os::unix::fs::symlink(&secret, work.join("link")).unwrap();
+    let head10 = commit_all(&work, "pr10");
+    git(
+        &work,
+        &[
+            "push",
+            "-q",
+            fx.origin.to_str().unwrap(),
+            &format!("{head10}:refs/pull/10/head"),
+        ],
+    );
+    let before = snapshot(&fx.user);
+
+    let m = manager(&fx);
+    let lease = m.acquire(req(&fx, 10, &head10, &[])).await.unwrap();
+    let link = lease.dir.join("link");
+    let md = std::fs::symlink_metadata(&link).unwrap();
+    assert!(md.is_file() && !md.file_type().is_symlink());
+    assert_eq!(
+        std::fs::read_to_string(&link).unwrap(),
+        secret.to_str().unwrap()
+    );
+    drop(lease);
+
+    let sparse = m.clone_with_threshold(0);
+    let lease = sparse.acquire(req(&fx, 10, &head10, &["a/b.rs"])).await;
+    let lease = lease.unwrap();
+    let md = std::fs::symlink_metadata(lease.dir.join("link")).unwrap();
+    assert!(md.is_file() && !md.file_type().is_symlink());
+    assert_eq!(snapshot(&fx.user), before, "user clone config unchanged");
+    assert!(
+        !git(&fx.user, &["config", "--local", "--list"]).contains("symlinks"),
+        "no core.symlinks written"
+    );
+}
+
 impl WorktreeManager {
     /// Same root, a different sparse threshold (tests).
     fn clone_with_threshold(&self, bytes: u64) -> Self {
@@ -564,7 +672,12 @@ async fn sweep_removes_closed_prs_and_old_ones() {
     assert_eq!(m.sweep(|_| false, week).await.removed, 0);
 
     // Not used for 8 days: removed.
-    let used = m.root().join("github-github.com-acme-api/8.used");
+    let used = m
+        .dir_of("github:github.com/acme/api#8")
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("8.used");
     let old = SystemTime::now() - Duration::from_secs(8 * 24 * 3600);
     std::fs::File::options()
         .write(true)

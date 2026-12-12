@@ -130,6 +130,8 @@ struct Entry {
     pr_key: String,
     dir: PathBuf,
     used: PathBuf,
+    /// Folder with the old, collision-prone name: swept and counted, never reused.
+    legacy: bool,
 }
 
 impl WorktreeManager {
@@ -263,6 +265,11 @@ impl WorktreeManager {
                 continue;
             };
             let prefix = key.trim();
+            let legacy = repo_dir_for_prefix(prefix).is_none_or(|n| {
+                repo_path
+                    .file_name()
+                    .is_none_or(|f| f.to_string_lossy() != n)
+            });
             let Ok(prs) = std::fs::read_dir(&repo_path) else {
                 continue;
             };
@@ -278,14 +285,22 @@ impl WorktreeManager {
                     pr_key: format!("{prefix}#{name}"),
                     dir: pr.path(),
                     used: repo_path.join(format!("{name}.used")),
+                    legacy,
                 });
             }
         }
         out
     }
 
+    /// The worktree of a PR; one in the current naming wins over a legacy one.
     fn find(&self, pr_key: &str) -> Option<Entry> {
-        self.entries().into_iter().find(|e| e.pr_key == pr_key)
+        let mut all: Vec<Entry> = self
+            .entries()
+            .into_iter()
+            .filter(|e| e.pr_key == pr_key)
+            .collect();
+        all.sort_by_key(|e| e.legacy);
+        all.into_iter().next()
     }
 
     // ---- acquire -------------------------------------------------------------------------------
@@ -413,7 +428,12 @@ impl WorktreeManager {
         }
 
         // 6. Reuse or create.
-        let repo_dir = self.inner.root.join(repo_dir_name(req));
+        let repo_dir = self.inner.root.join(repo_dir_name(
+            req.forge.as_str(),
+            &req.host,
+            &req.owner,
+            &req.repo,
+        ));
         std::fs::create_dir_all(&repo_dir).map_err(|e| format!("cache dir: {e}"))?;
         let key_file = repo_dir.join(".repo-key");
         if !key_file.exists() {
@@ -424,13 +444,25 @@ impl WorktreeManager {
         let used = repo_dir.join(format!("{}.used", req.number));
         let marker = used_marker(sparse, &sparse_dirs);
 
-        let reusable = dir.is_dir()
-            && std::fs::read_to_string(&used).is_ok_and(|s| s == marker)
-            && git
-                .run(&dir, &["rev-parse", "HEAD"], Kind::Normal)
+        let existing_head = if dir.is_dir() {
+            git.run(&dir, &["rev-parse", "HEAD"], Kind::Normal)
                 .await
-                .is_ok_and(|h| h.trim().eq_ignore_ascii_case(&sha));
+                .ok()
+                .map(|h| h.trim().to_ascii_lowercase())
+        } else {
+            None
+        };
+        let reusable = existing_head.as_deref() == Some(sha.as_str())
+            && std::fs::read_to_string(&used).is_ok_and(|s| s == marker);
         if !reusable {
+            // Never replace a worktree another run reads: this run goes API-only instead.
+            if dir.is_dir() && self.in_use(&req.pr_key) {
+                let at = existing_head.as_deref().unwrap_or("another head");
+                return Err(format!(
+                    "worktree in use by another run at {}",
+                    &at[..at.len().min(7)]
+                ));
+            }
             self.remove_worktree(&dir, &used).await;
             if let Err(reason) = self.create(&top, &dir, &sha, sparse, &sparse_dirs).await {
                 self.remove_worktree(&dir, &used).await;
@@ -563,6 +595,8 @@ impl WorktreeManager {
                     "core.sparseCheckout=true",
                     "-c",
                     "core.sparseCheckoutCone=true",
+                    "-c",
+                    "core.symlinks=false",
                     "read-tree",
                     "-mu",
                     "HEAD",
@@ -572,9 +606,15 @@ impl WorktreeManager {
             .await
             .map_err(|e| format!("checkout failed: {e}"))?;
         } else {
-            git.run(dir, &["read-tree", "-mu", "HEAD"], Kind::Normal)
-                .await
-                .map_err(|e| format!("checkout failed: {e}"))?;
+            // Symlinks of the PR become plain files holding the link text: a link to `~/.ssh` must
+            // not let the AI read outside the worktree. Per call, so the user's config stays alone.
+            git.run(
+                dir,
+                &["-c", "core.symlinks=false", "read-tree", "-mu", "HEAD"],
+                Kind::Normal,
+            )
+            .await
+            .map_err(|e| format!("checkout failed: {e}"))?;
         }
         Ok(())
     }
@@ -628,11 +668,15 @@ impl WorktreeManager {
         if self.in_use(pr_key) {
             return false;
         }
-        let Some(entry) = self.find(pr_key) else {
-            return false;
-        };
-        self.remove_worktree(&entry.dir, &entry.used).await;
-        true
+        let found: Vec<Entry> = self
+            .entries()
+            .into_iter()
+            .filter(|e| e.pr_key == pr_key)
+            .collect();
+        for entry in &found {
+            self.remove_worktree(&entry.dir, &entry.used).await;
+        }
+        !found.is_empty()
     }
 
     /// Removes worktrees of closed PRs and those not used for `max_age`.
@@ -696,15 +740,11 @@ fn remove_admin(admin: &Path, common: &Path, canon_dir: &Path) {
     }
 }
 
-fn repo_dir_name(req: &CheckoutRequest) -> String {
-    let raw = format!(
-        "{}-{}-{}-{}",
-        req.forge.as_str(),
-        req.host,
-        req.owner,
-        req.repo
-    );
-    raw.chars()
+/// Folder of a repo: a readable sanitized name plus a hash of the exact parts, so that
+/// `acme/x-y` and `acme-x/y` never share a folder.
+pub(super) fn repo_dir_name(forge: &str, host: &str, owner: &str, repo: &str) -> String {
+    let readable: String = format!("{forge}-{host}-{owner}-{repo}")
+        .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
                 c
@@ -712,7 +752,24 @@ fn repo_dir_name(req: &CheckoutRequest) -> String {
                 '_'
             }
         })
-        .collect()
+        .collect();
+    // FNV-1a 64: stable across Rust versions, unlike `DefaultHasher`.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for part in [forge, host, owner, repo] {
+        for b in part.bytes().chain(std::iter::once(0)) {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    format!("{readable}-{h:016x}")
+}
+
+/// The folder a repo key prefix (`<forge>:<host>/<owner>/<repo>`) gets now.
+fn repo_dir_for_prefix(prefix: &str) -> Option<String> {
+    let (forge, rest) = prefix.split_once(':')?;
+    let mut it = rest.splitn(3, '/');
+    let (host, owner, repo) = (it.next()?, it.next()?, it.next()?);
+    Some(repo_dir_name(forge, host, owner, repo))
 }
 
 /// Content of `<pr>.used`: the checkout shape, compared on reuse.

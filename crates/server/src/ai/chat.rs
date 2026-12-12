@@ -80,6 +80,23 @@ fn worktree_ctx_session(ctx_dir: &FsPath) -> Option<i64> {
         .ok()
 }
 
+/// The engine's working dir of a context dir: the worktree for a context inside one
+/// (`<worktree>/.prr-context/c<id>`), else the context dir itself.
+fn workdir_of(ctx_dir: &FsPath) -> PathBuf {
+    if worktree_ctx_session(ctx_dir).is_some()
+        && let Some(worktree) = ctx_dir.parent().and_then(FsPath::parent)
+    {
+        return worktree.to_path_buf();
+    }
+    ctx_dir.to_path_buf()
+}
+
+/// Two dirs are the same one (canonical paths when they resolve, else as given).
+fn same_dir(a: &FsPath, b: &FsPath) -> bool {
+    let canon = |p: &FsPath| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    canon(a) == canon(b)
+}
+
 /// Deletes the run dir that holds `ctx_dir` (`<runs>/<key>/ctx`), only when it
 /// really sits directly under the runs root. A context in a worktree is deleted
 /// itself, and so is the private dir of its session.
@@ -382,6 +399,10 @@ async fn send(
 
     // The context dir: built once per session, rebuilt (same path) when the PR has a new head.
     let first_turn = session.engine_session_id.is_none();
+    let old_workdir = session
+        .context_dir
+        .as_deref()
+        .map(|d| workdir_of(FsPath::new(d)));
     let kept = session
         .context_dir
         .as_deref()
@@ -474,6 +495,25 @@ async fn send(
             .map_or_else(|| ctx_dir.join("private"), |p| p.join("private")),
     };
 
+    // The engine keeps its sessions per working dir (Claude Code) and the prompt tells the AI where
+    // the code is. When the dir changed since the last turn (API and checkout mode switched, or the
+    // worktree moved), resuming would use a wrong cwd and a stale prompt: start a new engine session
+    // with the full prompt instead.
+    let workdir = checkout
+        .as_ref()
+        .map_or_else(|| ctx_dir.clone(), |c| c.lease.dir.clone());
+    let moved = !first_turn
+        && old_workdir
+            .as_deref()
+            .is_some_and(|old| !same_dir(old, &workdir));
+    if moved {
+        checkout_log.push(
+            "Chat: working directory changed since the last turn; starting a new engine session"
+                .to_owned(),
+        );
+    }
+    let fresh = first_turn || moved;
+
     // The prompt: the full preamble on the first turn or with fenced context, else the plain question.
     let prompt_selection = req.selection.as_ref().map(|s| PromptSelection {
         path: s.path.clone(),
@@ -488,7 +528,7 @@ async fn send(
         title: f.title.clone(),
         body: f.body.clone(),
     });
-    let mut prompt = if first_turn || prompt_selection.is_some() || prompt_finding.is_some() {
+    let mut prompt = if fresh || prompt_selection.is_some() || prompt_finding.is_some() {
         chat_prompt(
             &text,
             prompt_selection.as_ref(),
@@ -499,7 +539,11 @@ async fn send(
     } else {
         text.clone()
     };
-    if refreshed && !first_turn {
+    if moved {
+        prompt = format!(
+            "Note: this chat continues in a new session; earlier messages are not visible to you.\n\n{prompt}"
+        );
+    } else if refreshed && !first_turn {
         prompt = format!(
             "Note: the pull request has new commits. The files under ./ were refreshed.\n\n{prompt}"
         );
@@ -514,10 +558,19 @@ async fn send(
             model,
             chat_session_id: session.id,
             prompt,
-            workdir: checkout.as_ref().map_or(ctx_dir, |c| c.lease.dir.clone()),
+            workdir,
             private_dir,
-            resume_session: session.engine_session_id.clone(),
-            cost_baseline: session.last_total_cost_usd,
+            resume_session: if moved {
+                None
+            } else {
+                session.engine_session_id.clone()
+            },
+            // A new engine session counts its cost from zero.
+            cost_baseline: if moved {
+                None
+            } else {
+                session.last_total_cost_usd
+            },
             checkout: checkout.map(std::sync::Arc::new),
             checkout_log,
         })

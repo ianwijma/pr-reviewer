@@ -261,11 +261,19 @@ async fn status_is_checkout_with_a_mapped_clone_then_follows_the_switch_and_fail
     assert_eq!(v["reason"], "fetch failed: boom");
     assert_eq!(v["path"], top);
 
-    // An existing worktree wins over it, and reports its shape.
+    // A successful run (it clears the reason) leaves a worktree: it reports its shape.
     env.make_worktree().await;
     let v = env.status().await;
     assert_eq!(v["mode"], "checkout", "{v}");
     assert_eq!(v["sparse"], true);
+
+    // A later failure (e.g. fetch of a new head) wins over the old worktree.
+    env.wt.note_failure(KEY, "fetch failed: new head");
+    let v = env.status().await;
+    assert_eq!(v["mode"], "api", "{v}");
+    assert_eq!(v["reason"], "fetch failed: new head");
+    assert_eq!(v["sparse"], false);
+    env.make_worktree().await;
 
     // The global switch decides first.
     Settings::set_checkout(

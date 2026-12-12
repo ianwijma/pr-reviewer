@@ -1,6 +1,7 @@
 //! One runner for every git call of checkout mode.
 //!
-//! Hooks never run (`core.hooksPath=/dev/null`), no prompts, no LFS download, no submodule recursion.
+//! Hooks never run (`core.hooksPath=/dev/null`), no prompts, no LFS download, no submodule recursion,
+//! no auto gc or maintenance.
 
 use std::fmt;
 use std::path::Path;
@@ -78,6 +79,12 @@ impl Git {
             "core.fsmonitor=false",
             "-c",
             "submodule.recurse=false",
+            // A fetch must not start gc or maintenance in the user's clone. `-c` works on every
+            // git version (older ones ignore `maintenance.auto`, `gc.auto` covers them).
+            "-c",
+            "gc.auto=0",
+            "-c",
+            "maintenance.auto=false",
         ])
         .args(args)
         .current_dir(dir)

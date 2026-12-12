@@ -110,7 +110,7 @@ pub struct SyncCtx {
     /// while `status` is locked.
     generation: AtomicU64,
     wake: Notify,
-    /// Notified after every scheduler cycle (the worktree sweeper runs then).
+    /// Notified after every scheduler cycle (the worktree sweeper, the only waiter, runs then).
     cycle_done: Notify,
     interval: Duration,
 }
@@ -221,7 +221,8 @@ pub fn spawn(
                 &mut schedule,
             )
             .await;
-            ctx.cycle_done.notify_waiters();
+            // `notify_one` keeps a permit, so a cycle that ends during a sweep is not lost.
+            ctx.cycle_done.notify_one();
             tokio::select! {
                 () = tokio::time::sleep(delay) => manual = false,
                 () = ctx.wake.notified() => manual = true,

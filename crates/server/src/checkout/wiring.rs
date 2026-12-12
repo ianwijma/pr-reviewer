@@ -217,6 +217,13 @@ fn changed_paths_of(ctx_dir: &Path) -> Vec<String> {
     out.into_iter().collect()
 }
 
+/// `path` lies under `dir`. The stored context dir is canonical, the lease dir may go through a
+/// symlinked cache dir: compare canonical paths (raw ones when canonicalizing fails).
+fn inside(path: &Path, dir: &Path) -> bool {
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    canon(path).starts_with(canon(dir))
+}
+
 /// A chat turn on a context that already sits in a worktree: takes the worktree again.
 /// `None` when it cannot (the reason is logged) or the worktree was recreated and the
 /// context is gone; the caller then builds a new context.
@@ -239,7 +246,7 @@ pub async fn reacquire(
     log.push("Checkout: preparing worktree".to_owned());
     let req = request_for(pr_key, pr, path, changed_paths_of(ctx_dir));
     match wt.acquire(req).await {
-        Ok(lease) if ctx_dir.is_dir() && ctx_dir.starts_with(&lease.dir) => {
+        Ok(lease) if ctx_dir.is_dir() && inside(ctx_dir, &lease.dir) => {
             Some(run_of(lease, ctx_dir.to_path_buf(), key, log))
         }
         Ok(_) => None,

@@ -153,6 +153,10 @@ async fn pr_checkout(
         }
     };
     let shown = Some(path.to_string_lossy().into_owned());
+    // A recorded runtime reason wins, also over an old worktree (the last run went API-only).
+    if let Some(reason) = wt.reason(&key) {
+        return Ok(Json(status(CheckoutMode::Api, Some(reason), false, shown)));
+    }
     if wt.exists(&key) {
         return Ok(Json(status(
             CheckoutMode::Checkout,
@@ -160,9 +164,6 @@ async fn pr_checkout(
             wt.is_sparse(&key),
             shown,
         )));
-    }
-    if let Some(reason) = wt.reason(&key) {
-        return Ok(Json(status(CheckoutMode::Api, Some(reason), false, shown)));
     }
     match validate_clone(wt.git(), &path, &pr.host, &pr.owner, &pr.repo).await {
         Ok(_) => Ok(Json(status(CheckoutMode::Checkout, None, false, shown))),
