@@ -23,7 +23,7 @@ describe("shortcut overlay", () => {
   it("lists the Global, Inbox, Audit log and PR review groups from the registry, later keys marked", async () => {
     const dialog = await openOverlay();
     const titles = Array.from(dialog.querySelectorAll('[data-prr="shortcuts.group.title"]')).map((e) => e.textContent);
-    expect(titles).toEqual(["Global", "Inbox", "Tag popover", "Audit log", "AI jobs", "Start AI review", "PR review"]);
+    expect(titles).toEqual(["Global", "Inbox", "Tag popover", "Audit log", "AI jobs", "Bulk", "Start AI review", "PR review"]);
     // M4: `l` (tag) is live in the inbox and the review, `→` is listed for the tag popover.
     const rows = Array.from(dialog.querySelectorAll('[data-prr="shortcuts.group.row"]')).map((r) => r.textContent ?? "");
     expect(rows.filter((r) => r.includes("Tag the PR"))).toHaveLength(2);

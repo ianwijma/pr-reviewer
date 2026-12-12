@@ -1,6 +1,6 @@
 import type { UiStore } from "./ui";
 
-export type ShortcutScope = "global" | "inbox" | "review" | "audit" | "jobs" | "palette" | "overlay";
+export type ShortcutScope = "global" | "inbox" | "review" | "audit" | "jobs" | "bulk" | "palette" | "overlay";
 
 /** What a global shortcut can do. Pages add their own handlers through useKeyHandlers. */
 export interface KeyContext {
@@ -43,6 +43,7 @@ export const REVIEW_GROUP = "PR review";
 export const AUDIT_GROUP = "Audit log";
 export const TAGS_GROUP = "Tag popover";
 export const JOBS_GROUP = "AI jobs";
+export const BULK_GROUP = "Bulk";
 export const AI_CONFIRM_GROUP = "Start AI review";
 
 const sections = [
@@ -126,6 +127,21 @@ export const shortcuts: ReadonlyArray<Shortcut> = [
   { id: "jobs.open", keys: "Enter", label: "Open job details", scope: "jobs", group: JOBS_GROUP },
   { id: "jobs.cancel", keys: "Shift+Backspace", label: "Cancel job", scope: "jobs", group: JOBS_GROUP },
   { id: "jobs.pause", keys: "Shift+P", label: "Pause / resume queue", scope: "jobs", group: JOBS_GROUP },
+
+  // Bulk (M7, spec A1): the cluster detail listens for these itself (ClusterDetail), no scope is pushed;
+  // they are listed for the overview and Settings > Keyboard.
+  { id: "bulk.next", keys: "j", label: "Next member", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.prev", keys: "k", label: "Previous member", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.open", keys: "Enter", label: "Open member", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.select", keys: "x", label: "Select member", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.open-rep", keys: "o", label: "Open representative", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.sample-down", keys: "[", label: "Smaller sample", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.sample-up", keys: "]", label: "Larger sample", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.approve", keys: "Shift+A", label: "Approve eligible…", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.request-changes", keys: "Shift+R", label: "Request changes…", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.comment", keys: "Shift+C", label: "Comment…", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.done", keys: "e", label: "Mark done", scope: "bulk", group: BULK_GROUP },
+  { id: "bulk.remove", keys: "Delete", label: "Remove from cluster", scope: "bulk", group: BULK_GROUP },
 
   // AI confirm (M5, C3): the dialog handles its own keys, these are listed for the overview.
   { id: "ai-confirm.engine", keys: "Alt+E", label: "Switch AI engine", scope: "overlay", group: AI_CONFIRM_GROUP },
