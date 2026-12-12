@@ -824,11 +824,7 @@ async fn mount_write(server: &MockServer) {
                 then.respond_with(move |req: &HttpMockRequest| {
                     let pr = body_json(req)["variables"]["pr"].clone();
                     if let Some(status) = take_fault(&fault, pr.as_str()) {
-                        return respond(
-                            status,
-                            &json!({"message": "fake forge fault"}),
-                            4975,
-                        );
+                        return respond(status, &json!({"message": "fake forge fault"}), 4975);
                     }
                     respond(200, &json!({"data": data}), 4975)
                 });
