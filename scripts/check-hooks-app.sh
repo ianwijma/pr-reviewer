@@ -61,5 +61,7 @@ pr_key='github%3Agithub.com%2Fianwijma%2Fprr-sandbox%231'
 node "$check" --url "$base/pr/$pr_key?tab=files" --cookie "prr_session=$cookie" --screen review --wait '[data-prr="review.viewer.file-header.path"]' --quiet
 echo "== audit"
 node "$check" --url "$base/audit" --cookie "prr_session=$cookie" --screen audit --wait '[data-prr="audit.header"]' --quiet
+echo "== metrics"
+node "$check" --url "$base/metrics" --cookie "prr_session=$cookie" --screen metrics --wait '[data-prr="metrics.toolbar"]' --quiet
 echo "== settings"
 node "$check" --url "$base/settings/appearance" --cookie "prr_session=$cookie" --screen settings --wait '[data-theme-id]' --quiet
