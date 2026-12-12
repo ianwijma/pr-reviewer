@@ -854,8 +854,8 @@ Before M1: designs from section 3 approved (decision 7). Met: decisions 44 and 6
 | M6b | Watched people | Named groups of people per forge account, with an on/off switch. PRs raised by people in an enabled group show in the inbox "People" section, also when I am not a reviewer. Details below (decisions 152-165) | M | Done (2026-12-11, [PR #18](https://github.com/ianwijma/pr-reviewer/pull/18)) |
 | M7 | Bulk | Multi-select bulk actions (no bulk merge), confirm screen, clusters, equivalence check, per-group sampling, cluster screen | L | Done (2026-12-12, [PR #20](https://github.com/ianwijma/pr-reviewer/pull/20)) |
 | M8 | Checkout mode | Worktree + sparse checkout, AI reads surrounding code, clean degrade, cleanup | M | Done (2026-12-12, [PR #23](https://github.com/ianwijma/pr-reviewer/pull/23)) |
-| M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M | Next |
-| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update; no `cargo install` and no crates.io publishing, decisions 47 and 64), macOS signing check (risk 37), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M | Later |
+| M9 | Metrics | Event recording (from M2 on), metrics screen, AI precision, reverts | M | Done (2026-12-13, [PR #25](https://github.com/ianwijma/pr-reviewer/pull/25)) |
+| M10 | Hardening | Security review, large-repo and large-diff tests, error states, packaging (release assets per target, install script, self-update; no `cargo install` and no crates.io publishing, decisions 47 and 64), macOS signing check (risk 37), docs, open-source release files (license, contributing). Theming: all 11 themes checked on every shipped screen, theme checks in CI, theming guide current, `prr theme check` shipped in the binary with contrast, states and hook coverage (decisions 51, 57); the layout compare stays a repo tool | M | Next |
 
 **M6b Watched people (decisions 152-165)**
 Own small step right after M6 (decision 152). Status: done (2026-12-11, [PR #18](https://github.com/ianwijma/pr-reviewer/pull/18)). Next milestone: M7 Bulk.
@@ -890,6 +890,12 @@ Status: done (2026-12-12, [PR #20](https://github.com/ianwijma/pr-reviewer/pull/
 **M8 Checkout mode (decision 187)**
 Status: done (2026-12-12, [PR #23](https://github.com/ianwijma/pr-reviewer/pull/23)). Next milestone: M9 Metrics.
 - **Built, differs from the plan text above:** a worktree that is in use is never replaced; a run that needs another head goes API-only instead. Worktree folder names carry a hash so two repos cannot collide; old-style folders are swept, never reused. PR symlinks are checked out as plain files; fetch runs with auto gc and maintenance off in the user's clone. Cleanup runs on PR merge/close, hourly, and after each sync cycle. The Start AI dialog shows "Checkout for N of M" for a mixed selection (187).
+
+**M9 Metrics (decisions 188-195)**
+Status: done (2026-12-13, [PR #25](https://github.com/ianwijma/pr-reviewer/pull/25)). Next milestone: M10 Hardening.
+- **Built, differs from the plan text above:** time in review is focused time only (188); time to first action starts at first seen in the inbox, else first open (189). No Export button (195). The AI run prune (128) slims closed PRs' AI rows after 30 days and keeps the rows, so precision and counts survive. Line comments count as comments; Bitbucket merge time comes from the `MERGED` update in the PR's activity feed, with `updated_on` as fallback. The reverts panel lists 5 PRs still inside the 14-day window, then "+N more".
+- **Known gap:** theme contrast and clipping checks ran on the mockup, not on the app's Metrics screen (candidate for M10).
+- **Follow-ups:** Export (CSV / JSON, decision 62); bulk audit sample miss rate.
 
 **When a milestone is done**
 A milestone counts as done only when all three are true:
