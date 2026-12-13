@@ -285,12 +285,19 @@ impl From<FsError> for ApiError {
 pub fn list_dirs(path: &FsPath, hidden: bool) -> Result<FsDirs, FsError> {
     let shown = path.to_string_lossy().into_owned();
     let io_error = |e: std::io::Error| match e.kind() {
-        std::io::ErrorKind::NotFound => FsError::new("fsNotFound", format!("{shown} does not exist")),
-        std::io::ErrorKind::PermissionDenied => FsError::new("fsDenied", format!("no access to {shown}")),
+        std::io::ErrorKind::NotFound => {
+            FsError::new("fsNotFound", format!("{shown} does not exist"))
+        }
+        std::io::ErrorKind::PermissionDenied => {
+            FsError::new("fsDenied", format!("no access to {shown}"))
+        }
         _ => FsError::new("fsUnreadable", format!("cannot read {shown}: {e}")),
     };
     if !std::fs::metadata(path).map_err(io_error)?.is_dir() {
-        return Err(FsError::new("fsNotFolder", format!("{shown} is not a folder")));
+        return Err(FsError::new(
+            "fsNotFolder",
+            format!("{shown} is not a folder"),
+        ));
     }
     let rd = std::fs::read_dir(path).map_err(io_error)?;
     let mut dirs: Vec<FsDir> = rd
@@ -324,13 +331,21 @@ pub(super) async fn fs_dirs(Query(q): Query<DirsQuery>) -> ApiResult<Json<FsDirs
     let raw = q.path.as_deref().map(str::trim).filter(|p| !p.is_empty());
     let path = match raw {
         Some(p) if p.contains('\0') => {
-            return Err(ApiError::new(StatusCode::BAD_REQUEST, "fsInvalid", "invalid path"));
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "fsInvalid",
+                "invalid path",
+            ));
         }
         Some(p) => expand_home(p),
         None => expand_home("~"),
     };
     if !path.is_absolute() {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "fsRelative", "path must be absolute"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "fsRelative",
+            "path must be absolute",
+        ));
     }
     let hidden = matches!(q.hidden.as_deref(), Some("1" | "true"));
     let listed = tokio::task::spawn_blocking(move || {
@@ -508,8 +523,14 @@ mod tests {
         assert!(all.dirs.iter().any(|d| d.name == ".secret"));
         assert!(list_dirs(&r.join("file.txt"), false).is_err());
         assert!(d.dirs.iter().all(|d| d.modified.is_some_and(|m| m > 0)));
-        assert_eq!(list_dirs(&r.join("missing"), false).unwrap_err().code, "fsNotFound");
-        assert_eq!(list_dirs(&r.join("file.txt"), false).unwrap_err().code, "fsNotFolder");
+        assert_eq!(
+            list_dirs(&r.join("missing"), false).unwrap_err().code,
+            "fsNotFound"
+        );
+        assert_eq!(
+            list_dirs(&r.join("file.txt"), false).unwrap_err().code,
+            "fsNotFolder"
+        );
     }
 
     #[test]
