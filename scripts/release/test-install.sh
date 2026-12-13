@@ -208,11 +208,22 @@ fi
 # The release lookup (no --version) is hardened the same way.
 : > "$work/curl.log"
 CURL_LOG="$work/curl.log" HOME="$work/home" PATH="$stub:$PATH" bash "$root/install.sh" --dir "$work/bin5" > "$work/out" 2>&1 || true
-if grep -q 'api.github.com' "$work/curl.log" && grep -q -- '--proto =https' "$work/curl.log" \
+# It follows the github.com redirect, not the API: the API's anonymous rate limit (60 an hour per IP) broke installs.
+if grep -q 'https://github.com/ianwijma/pr-reviewer/releases/latest' "$work/curl.log" && ! grep -q 'api.github.com' "$work/curl.log" \
+  && grep -q -- '--proto =https' "$work/curl.log" \
   && grep -q -- '--proto-redir =https' "$work/curl.log" && grep -q -- '--tlsv1.2' "$work/curl.log"; then
-  ok "the release lookup uses --proto =https, --proto-redir and --tlsv1.2"
+  ok "the release lookup uses the github.com redirect with --proto =https, --proto-redir and --tlsv1.2"
 else
   bad "release lookup flags"; cat "$work/curl.log"
+fi
+# --pre has to list the releases, which only the API can do.
+: > "$work/curl.log"
+CURL_LOG="$work/curl.log" HOME="$work/home" PATH="$stub:$PATH" bash "$root/install.sh" --pre --dir "$work/bin5" > "$work/out" 2>&1 || true
+if grep -q 'api.github.com' "$work/curl.log" && grep -q -- '--proto =https' "$work/curl.log" \
+  && grep -q -- '--proto-redir =https' "$work/curl.log" && grep -q -- '--tlsv1.2' "$work/curl.log"; then
+  ok "the --pre lookup uses the API with --proto =https, --proto-redir and --tlsv1.2"
+else
+  bad "--pre lookup flags"; cat "$work/curl.log"
 fi
 
 # 7. Nothing is left in the install directory but prr (the work folder lives there and is removed).
