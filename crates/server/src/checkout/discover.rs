@@ -241,6 +241,9 @@ pub(super) async fn discover(
 pub struct FsDir {
     pub name: String,
     pub is_git: bool,
+    /// Last modified, in seconds since the Unix epoch. `None` when the file system cannot say.
+    #[ts(type = "number | null")]
+    pub modified: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -261,6 +264,9 @@ pub(super) struct DirsQuery {
 /// Sub folders of `path` (directories only, symlinks to folders included).
 pub fn list_dirs(path: &FsPath, hidden: bool) -> Result<FsDirs, String> {
     let shown = path.to_string_lossy().into_owned();
+    if !path.exists() {
+        return Err(format!("{shown} does not exist"));
+    }
     if !path.is_dir() {
         return Err(format!("{shown} is not a folder"));
     }
@@ -275,6 +281,11 @@ pub fn list_dirs(path: &FsPath, hidden: bool) -> Result<FsDirs, String> {
             let p = e.path();
             p.is_dir().then(|| FsDir {
                 is_git: p.join(".git").exists(),
+                modified: std::fs::metadata(&p)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64),
                 name,
             })
         })
@@ -472,7 +483,11 @@ mod tests {
         let all = list_dirs(r, true).unwrap();
         assert!(all.dirs.iter().any(|d| d.name == ".secret"));
         assert!(list_dirs(&r.join("file.txt"), false).is_err());
-        assert!(list_dirs(&r.join("missing"), false).is_err());
+        assert!(d.dirs.iter().all(|d| d.modified.is_some_and(|m| m > 0)));
+        let missing = list_dirs(&r.join("missing"), false).unwrap_err();
+        assert!(missing.ends_with("does not exist"), "{missing}");
+        let file = list_dirs(&r.join("file.txt"), false).unwrap_err();
+        assert!(file.ends_with("is not a folder"), "{file}");
     }
 
     #[test]

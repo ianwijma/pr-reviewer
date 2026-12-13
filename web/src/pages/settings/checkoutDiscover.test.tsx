@@ -29,8 +29,15 @@ const repo = (over: Partial<CheckoutRepo> = {}): CheckoutRepo => ({
 });
 
 const tree: Record<string, FsDirs> = {
-  "/home/me": { path: "/home/me", parent: "/home", dirs: [{ name: "code", isGit: false }, { name: "notes", isGit: false }] },
-  "/home/me/code": { path: "/home/me/code", parent: "/home/me", dirs: [{ name: "api", isGit: true }] },
+  "/home/me": {
+    path: "/home/me",
+    parent: "/home",
+    dirs: [
+      { name: "code", isGit: false, modified: 1_700_000_000 },
+      { name: "notes", isGit: false, modified: null },
+    ],
+  },
+  "/home/me/code": { path: "/home/me/code", parent: "/home/me", dirs: [{ name: "api", isGit: true, modified: 1_700_000_000 }, { name: "web", isGit: true, modified: 1_700_000_000 }] },
   "/home/me/code/api": { path: "/home/me/code/api", parent: "/home/me/code", dirs: [] },
 };
 
@@ -85,12 +92,16 @@ describe("folder browser and clone discovery", () => {
     const user = userEvent.setup();
     const { calls } = await open([repo()]);
     await user.click(await screen.findByRole("button", { name: "Browse for the clone of acme/api" }));
-    const dlg = await screen.findByRole("dialog", { name: "Local clone of acme/api", hidden: true });
-    await user.click(await within(dlg).findByRole("button", { name: /code/, hidden: true }));
-    await user.click(await within(dlg).findByRole("button", { name: /api/, hidden: true }));
+    const dlg = await screen.findByRole("dialog", { name: "Choose folder", hidden: true });
+    expect(within(dlg).getByText("Local clone of acme/api")).toBeTruthy();
+    await user.dblClick(await within(dlg).findByRole("option", { name: /code/, hidden: true }));
+    // a single click only selects; the button then names that folder
+    await user.click(await within(dlg).findByRole("option", { name: /api/, hidden: true }));
+    expect(within(dlg).getByRole("button", { name: /Select folder.*api/, hidden: true })).toBeTruthy();
+    await user.dblClick(within(dlg).getByRole("option", { name: /api/, hidden: true }));
     await waitFor(() => expect(dlg.querySelector('[data-prr$=".current"]')?.textContent).toBe("/home/me/code/api"));
     expectAllHooked(dlg);
-    await user.click(within(dlg).getByRole("button", { name: "Choose this folder", hidden: true }));
+    await user.click(within(dlg).getByRole("button", { name: /Select folder/, hidden: true }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos/5/checkout-path")).toBe(true));
     expect(calls.find((c) => c.method === "PUT" && c.path === "/api/watched-repos/5/checkout-path")!.body).toEqual({ path: "/home/me/code/api" });
   });

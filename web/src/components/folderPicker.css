@@ -1,12 +1,90 @@
-dialog.fp { width: min(560px, 92vw); height: min(560px, 80vh); max-width: none; max-height: none; margin: auto; padding: 0; border: 1px solid var(--border); background: var(--bg, canvas); color: var(--text, inherit); overflow: hidden; }
-dialog.fp[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+/* Folder picker: a desktop-style chooser. Colours come from theme tokens only, so every theme works. */
+dialog.fp {
+  width: min(760px, 94vw); height: min(560px, 88vh); max-width: none; max-height: none; margin: auto; padding: 0;
+  border: 1px solid var(--border); color: var(--text); overflow: hidden;
+}
+dialog.fp[open] { display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; }
 dialog.fp::backdrop { background: rgb(0 0 0 / .55); }
-dialog.fp .fph { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
-dialog.fp .fpcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 8px 12px; font-size: 12.5px; border-bottom: 1px solid var(--border); }
-dialog.fp .fpcrumbs button { background: none; border: 0; padding: 2px 4px; color: inherit; cursor: pointer; border-radius: var(--r); }
-dialog.fp .fpcrumbs button:hover, dialog.fp .fpcrumbs button:focus-visible { background: var(--sel-bg, var(--surface)); }
-dialog.fp .fplist { overflow: auto; padding: 4px; display: flex; flex-direction: column; }
-dialog.fp .fprow { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; border-radius: var(--r); font-size: 13px; }
-dialog.fp .fprow:hover, dialog.fp .fprow:focus-visible { background: var(--sel-bg, var(--surface)); }
-dialog.fp .fpfoot { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
-dialog.fp .fpfoot .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+dialog.fp :is(button, [role="listbox"]):focus-visible { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: 1px; }
+dialog.fp .fphidden input:focus-visible { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: 2px; }
+/* a field's ring is drawn once, on its box (:focus-within), not on the bare input inside */
+dialog.fp :is(.fppath, .fpsearch) input { outline: none; box-shadow: none; background: none; }
+dialog.fp .fpsearch:focus-within { outline-offset: 1px; }
+dialog.fp .fpicon { flex: none; display: block; }
+
+/* title bar */
+dialog.fp .fph { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--border); }
+dialog.fp .fptitles { flex: 1; min-width: 0; }
+dialog.fp .fph h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.3; }
+dialog.fp .fph p { margin: 1px 0 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* shared icon button */
+dialog.fp .fpbtn { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none; }
+dialog.fp .fpbtn[data-variant="ghost"] { background: transparent; box-shadow: none; color: var(--text-2); }
+dialog.fp .fpbtn[data-variant="ghost"]:hover { background: var(--surface-2); color: var(--text); }
+dialog.fp .fpbtn[data-disabled] { cursor: default; }
+dialog.fp .btn[data-disabled] { cursor: not-allowed; }
+
+/* toolbar: back, up, home, path */
+dialog.fp .fptools { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+dialog.fp .fppath { flex: 1; min-width: 0; height: 30px; margin-left: 6px; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 8px; cursor: text; }
+dialog.fp .fppath:focus-within { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: 1px; }
+dialog.fp .fppath input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; outline: none; padding: 0; }
+dialog.fp .fpcrumbs { flex: 1; min-width: 0; align-self: stretch; display: flex; }
+dialog.fp .fpcrumbs ol { flex: 1; display: flex; align-items: center; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+dialog.fp .fpcrumbs li { display: flex; align-items: center; flex: none; }
+dialog.fp .fpcrumbs li + li::before { content: "›" / ""; color: var(--text-3); padding: 0 1px; }
+dialog.fp .fpcrumbs button { background: none; border: 0; padding: 3px 6px; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; border-radius: var(--r-sm, 4px); }
+dialog.fp .fpcrumbs button:hover { background: var(--surface-2); color: var(--text); }
+dialog.fp .fpcrumbs button[aria-current] { color: var(--text); font-weight: 600; }
+dialog.fp .fpcrumbs button:focus-visible { outline-offset: -1px; }
+dialog.fp .fpedit { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm, 4px); background: none; color: var(--text-3); cursor: pointer; }
+dialog.fp .fpedit:hover { background: var(--surface-2); color: var(--text); }
+
+/* filter row */
+dialog.fp .fpfilter { display: flex; align-items: center; gap: 16px; padding: 10px 12px 8px; }
+dialog.fp .fpsearch { flex: 1; max-width: 320px; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; }
+dialog.fp .fpsearch input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; outline: none; padding: 0; }
+dialog.fp .fpsearch input::placeholder { color: var(--text-3); opacity: 1; }
+dialog.fp .fpsearch input::-webkit-search-cancel-button { cursor: pointer; }
+dialog.fp .fphidden { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); cursor: pointer; user-select: none; }
+dialog.fp .fphidden input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+
+/* column header + list */
+dialog.fp .fpcols, dialog.fp .fprow { display: grid; grid-template-columns: minmax(0, 1fr) 112px; align-items: center; column-gap: 12px; }
+dialog.fp .fpcols { padding: 6px 24px 6px 22px; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; border-bottom: 1px solid var(--border); }
+dialog.fp .fpbody { border-radius: 0; overflow: auto; min-height: 0; position: relative; }
+dialog.fp .fpbody[data-stale] { opacity: .55; pointer-events: none; transition: opacity .15s .12s; }
+dialog.fp .fplist { padding: 4px 8px; outline-offset: -2px; }
+dialog.fp .fprow { padding: 0 14px 0 8px; height: 34px; border-radius: var(--r-md, 6px); cursor: default; user-select: none; content-visibility: auto; contain-intrinsic-size: auto 34px; }
+dialog.fp .fprow:hover { background: var(--surface-2); }
+dialog.fp .fprow[aria-selected="true"] { background: var(--sel-bg); color: var(--on-sel, var(--text)); box-shadow: inset 0 0 0 1px var(--sel-ring, transparent); }
+dialog.fp .fplist:focus-visible .fprow[aria-selected="true"] { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: -2px; }
+dialog.fp .fpname { display: flex; align-items: center; gap: 10px; min-width: 0; }
+dialog.fp .fpfolder { display: grid; flex: none; color: var(--accent); }
+dialog.fp .fpnametext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+dialog.fp .fpname .chip { flex: none; font-size: 11px; }
+dialog.fp .fpdate { font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+dialog.fp .fprow[aria-selected="true"] .fpdate { color: inherit; }
+
+/* empty, error, loading */
+dialog.fp .fpstate { min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 32px; text-align: center; font-size: 13px; }
+dialog.fp .fpstate strong { font-size: 14px; }
+dialog.fp .fpstate .mono { max-width: 100%; overflow-wrap: anywhere; font-size: 12px; }
+dialog.fp .fpstate-icon { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 4px; border-radius: 50%; background: var(--surface-2); color: var(--text-3); }
+dialog.fp .fpstate-icon[data-tone="bad"] { background: var(--bad-bg); color: var(--bad); }
+dialog.fp .fpstate-actions { display: flex; gap: 8px; margin-top: 10px; }
+dialog.fp .fpskel { display: flex; flex-direction: column; padding: 4px 8px; }
+dialog.fp .fpskel-row { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; }
+dialog.fp .fpskel-dot { width: 18px; height: 14px; border-radius: 3px; background: var(--surface-3, var(--surface-2)); }
+dialog.fp .fpskel-bar { height: 10px; border-radius: 5px; background: var(--surface-3, var(--surface-2)); }
+@media (prefers-reduced-motion: no-preference) {
+  dialog.fp .fpskel-dot, dialog.fp .fpskel-bar { animation: fp-pulse 1.2s ease-in-out infinite alternate; }
+}
+@keyframes fp-pulse { from { opacity: .45; } to { opacity: 1; } }
+
+/* footer */
+dialog.fp .fpfoot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
+dialog.fp .fphint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+dialog.fp .fpfoot .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 300px; }
+dialog.fp .fpchosen { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; opacity: .85; }
