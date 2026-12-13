@@ -67,7 +67,7 @@ The base `a` rule only colours an `<a>` **without** a `data-ui` kind. Nav items,
 | Token | Used by | Fallback |
 |---|---|---|
 | `--ctl-top` `--ctl-bot` `--ctl-base` | button and keycap fills. `--ctl-bot` is also the **hover fill** of the default/approve/danger buttons in the starter | required |
-| `--tint-fill` | primary button fill (colour or gradient), brand mark, bubble-me and toggle-on fallbacks. Every stop 4.5:1 with `--on-accent` | `--accent-fill` (starter) |
+| `--tint-fill` | primary button fill (colour or gradient), bubble-me and toggle-on fallbacks. Every stop 4.5:1 with `--on-accent` | `--accent-fill` (starter) |
 | `--seg-on` + `--seg-on-fg` | selected segment fill and its text colour (set both: the fill and the text are a pair) | fill: `linear-gradient(180deg, --ctl-top, --ctl-bot), --ctl-base`; text: `--text` |
 | `--track` `--track-strong` `--thumb` | segmented/stepper groove, toggle off track, thumb | `--surface-3`, `--surface-3`, white gradient |
 | `--toggle-on` `--thumb-on` | toggle on: track and thumb | `--tint-fill`, `--accent-fg` |
@@ -107,7 +107,6 @@ The marker `[data-current]::before` also reaches the **top-bar nav** items. A th
 | `--accent-bg` / `--on-accent-bg` | tint fill / text on it. Used per tone: `chip` tones `info` and `accent`, `banner` tone `info`, files group step, current table row, next-up strip, bot avatar | |
 | `--sel-bg` / `--on-sel` | **every selected or current surface**: nav item current, `tab` current, `option` selected, `palette-item` current, `bulk.clusters.item` current, `review.files.file` current, post-order highlight, soft button. Files current and the post-order step keep `--text`, so `--text` must pass on `--sel-bg` too | |
 | `--focus` | focus ring colour. Read by the starter's `:focus-visible`, base's `data-focused` and search `:focus-within`, and the current finding ring (via `--current-ring`) | |
-| `--mark-fg` | glyph inside the brand mark; must contrast with `--tint-fill` | |
 | `--ok --warn --bad --ai` | status **text** colours; `-bg` tinted fills (`--ok-bg`, `--warn-bg`, `--bad-bg`, `--ai-bg`) | chips, status-text, banners, notices, tiles |
 | `--ok-fill --warn-fill --bad-fill` | solid bars (bulk cluster bar segments) | |
 | `--on-bad-fill` | text on the solid `--bad` marker (failed post tick, failing CI dot in the merge gates, failed bulk rule tick) | `light-dark(#fff, #1a0508)`: white in light, near-black in dark (a light `--bad` in dark mode stays readable). Set it when your `--bad` needs another colour |
@@ -126,7 +125,7 @@ Change one side and you must re-check the other. Most contrast failures after a 
 
 | Fill | Text/glyph on it | Where |
 |---|---|---|
-| `--tint-fill` | `--on-accent` | primary button, brand mark (`--mark-fg`) |
+| `--tint-fill` | `--on-accent` | primary button |
 | `--accent-fill` | `--on-accent` | progress, post-order highlight number |
 | `--accent` | `--accent-fg` | checkbox tick (when `--check-bg` is the fallback), current step number |
 | `--ok-solid` | `--on-ok-solid` | tick, done step |
@@ -179,7 +178,7 @@ Change one side and you must re-check the other. Most contrast failures after a 
 | the dialog | `--dialog-bg` (or `--glass-strong`), `--dialog-blur`, `--dialog-radius`, `--dialog-bar`, `--scrim`, `--scrim-blur` |
 | the sidebar and sidebar-like panels | `--sidebar-fill` |
 | user chat bubble | `--bubble-me-bg/-fg` |
-| the primary button only | `--tint-fill` + `--on-accent` (this also moves brand mark and toggle-on unless you set `--toggle-on`) |
+| the primary button only | `--tint-fill` + `--on-accent` (this also moves toggle-on unless you set `--toggle-on`) |
 | line numbers on add/del lines | `--gutter-add/-del`, `--gutter-text`, `--gutter-text-on-tint` |
 | invalid field ring | `--invalid-ring` |
 | room for window dots in the top bar | `--topbar-lights-w` |

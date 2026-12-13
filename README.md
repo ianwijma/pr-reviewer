@@ -1,6 +1,4 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
-# PR Reviewer
+# <img src="assets/icon.svg" width="36" height="36" alt="" align="absmiddle"> PR Reviewer
 
 Created in [T3 Code](https://t3.codes).
 

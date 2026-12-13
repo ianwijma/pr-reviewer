@@ -131,7 +131,6 @@
   --focus:        light-dark(#000000, #ffffff);
   --focus-width:  1px;
   --focus-offset: 1px;
-  --mark-fg:      #ffffff;
 
   /* row states */
   --row-hover:    light-dark(#e6e6e6, #2c2c2c);
@@ -222,8 +221,6 @@
 [data-prr="app.topbar"], [data-prr="app.hintbar"] { background: var(--glass-fill); box-shadow: var(--bv-window); border-radius: 0; color: var(--text-2); }
 [data-prr="app.sidebar"] { background: var(--sidebar-fill); box-shadow: var(--bv-field); border-radius: 0; }
 [data-prr="inbox.bulkbar"] { background: var(--glass-fill); box-shadow: var(--bv-window); border-radius: 0; }
-[data-prr="app.topbar.brand.mark"] { border-radius: 0; background: var(--tint-fill); box-shadow: var(--bv-out); }
-[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
 [data-prr="app.topbar.brand.name"] { color: var(--text); }
 [data-prr="app.topbar.search"] { background: var(--field); border-radius: 0; color: var(--text-3); box-shadow: var(--bv-field); }
 [data-prr="app.topbar.status"] { color: var(--text-2); }

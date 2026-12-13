@@ -112,7 +112,6 @@
   --focus:        light-dark(#0b57d0, #a8c7fa);
   --focus-width:  2px;
   --focus-offset: 2px;
-  --mark-fg:      light-dark(#ffffff, #062e6f);
 
   /* ---- row states ---- */
   --row-hover:    light-dark(#f2f6fc, #26282b);
@@ -168,8 +167,6 @@
 
 [data-prr="app.topbar"], [data-prr="app.hintbar"] { background: var(--glass-fill); box-shadow: none; border-radius: var(--r-lg); color: var(--text-2); }
 [data-prr="app.sidebar"] { background: var(--sidebar-fill); box-shadow: none; border-radius: var(--r-xl); }
-[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-lg); background: var(--tint-fill); }
-[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
 [data-prr="app.topbar.brand.name"] { color: var(--text); }
 /* search: M3 search bar, tonal pill, lifts on hover, ring on focus */
 [data-prr="app.topbar.search"], [data-ui="search"] { background: var(--field); border-radius: var(--r-pill); color: var(--text-2); box-shadow: none; }

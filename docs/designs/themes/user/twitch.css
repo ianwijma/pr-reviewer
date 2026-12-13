@@ -64,7 +64,6 @@
   --sel-bg:       light-dark(#ece3fd, #2a1c4d);
   --sel-ring:     light-dark(#772ce8, #bf94ff);
   --focus:        light-dark(#772ce8, #bf94ff);
-  --mark-fg:      #ffffff;
 
   /* row states */
   --row-hover:    light-dark(#f2f0f9, #26262c);
@@ -124,8 +123,6 @@
 [data-prr="app.topbar"], [data-prr="app.hintbar"] { background: var(--glass-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-md); color: var(--text-2); }
 [data-prr="app.sidebar"] { background: var(--sidebar-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-xl); }
 [data-prr="inbox.bulkbar"] { background: var(--glass-fill); box-shadow: var(--glass-shadow); border-radius: var(--r-xl); }
-[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-sm); background: var(--tint-fill); }
-[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
 [data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--border-strong); }
 [data-prr="app.topbar.status"] { color: var(--text-2); }
 

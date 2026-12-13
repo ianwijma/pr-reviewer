@@ -226,7 +226,6 @@ Structure fixes their position; you paint them. All are empty or invisible by de
 | `[data-current]::before` | **selection marker**: an empty left-edge bar on rows, nav items (also **top-bar nav**), sidebar items, clusters, files, palette items. Width `--current-rule-w` (default 0 = hidden), colour `--current-rule` (default `--accent`), vertical inset `--current-rule-inset`. Works on every row-like item (zero-weight `:where()` structure). Set `--current-rule-w: 0px` on `app.topbar.nav.item` to keep it off the top bar | the "left rule" look without `box-shadow`. You may set its `border-radius` for a pill |
 | `[data-ui="toggle"]::after` | the toggle **thumb** | thumb colour and shadow (`--thumb`, `--thumb-on`) |
 | `[data-prr="chat.drawer.composer"]::before` | the fade above the composer | base paints a surface gradient; recolour it to match your composer |
-| `app.topbar.brand.mark::after` | the brand glyph | `border-color: var(--mark-fg)` |
 | `app.topbar.search:focus-within`, `[data-focused]` | search / static focus | ring |
 | `inbox.list.row.checkbox.glyph` | the tick inside a checked inbox checkbox | colour |
 | `::before` / `::after` **inside** a slot or `decoration` | decoration only | patterns |

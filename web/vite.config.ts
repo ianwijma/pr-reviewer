@@ -45,6 +45,8 @@ export default defineConfig({
       { find: /^shiki\/engine\/oniguruma$/, replacement: trim("backends-off.ts") },
     ],
   },
+  // The app icon lives in ../assets (one file for the README, the favicon and the brand mark).
+  server: { fs: { allow: [".."] } },
   build: {
     outDir: "../crates/cli/ui-dist",
     emptyOutDir: true,

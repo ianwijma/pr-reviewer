@@ -358,13 +358,7 @@ fn check_tokens(scheme: &str, ev: &Eval, vars: &HashMap<String, String>, rep: &m
         Under::Surface,
         true,
     );
-    // glyphs (brand mark, checkbox tick, step marker): not text, so advice only
-    add(
-        &["mark-fg"],
-        &["tint-fill", "accent-fill"],
-        Under::Surface,
-        false,
-    );
+    // glyphs (checkbox tick, step marker): not text, so advice only
     add(&["accent-fg"], &["accent"], Under::Surface, false);
     add(
         &["check-fg", "accent-fg"],

@@ -4,7 +4,7 @@
    bright 1px inner top highlight, low-alpha hairline, soft outer shadow) and floats on a near-black base; deep tactile
    key caps; app-icon forge tiles; a recessed glass search well (also the palette input and chat composer); rounded
    translucent selection with a soft hairline instead of bright rings; floating glass bars (bulk bar, drafts tray).
-   Coral appears only in the brand mark and as ONE quiet bloom in the top-left of the window (app.backdrop).
+   Coral appears only in the app icon and as ONE quiet bloom in the top-left of the window (app.backdrop).
    Selection, primary and the next-up band are neutral (bright near-white primary on dark). AI = Raycast blue, everywhere.
    SOURCED from raycast.com CSS + images: #101111 / #18191a surfaces, text #f4f4f6 / #c2c7ca, red #ff6161,
    blue #57c1ff, green #59d499, yellow #ffc533, card inset 0 1px #ffffff1a, border #ffffff0f, hover #ffffff0d,
@@ -112,7 +112,6 @@
   --on-sel:       var(--text);
   --sel-ring:     light-dark(rgb(60 40 20 / .20), rgb(255 255 255 / .18));   /* soft hairline, never a bright ring */
   --focus:        light-dark(#6e655d, #a3a6ab);   /* visible (>3:1 on every surface) but quiet */
-  --mark-fg:      light-dark(#ffffff, #1c1c1f);
   --row-hover:    light-dark(rgb(60 40 20 / .045), rgb(255 255 255 / .045));
   --row-current:  light-dark(rgb(60 40 20 / .08), rgb(255 255 255 / .09));
   --row-selected: light-dark(rgb(60 40 20 / .05), rgb(255 255 255 / .05));
@@ -175,8 +174,6 @@
   box-shadow: var(--rc-panel-ring); border-radius: var(--r-xl);
 }
 [data-prr="app.sidebar.tip"] { color: var(--text-2); }
-[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-sm); background: linear-gradient(160deg, #ff8a78, #ff4a45 55%, #d92b3a) #ff4a45; box-shadow: inset 0 1px 0 rgb(255 255 255 / .55), inset 0 -1px 0 rgb(0 0 0 / .25), 0 0 0 1px rgb(120 10 20 / .45), 0 0 12px rgb(255 73 57 / .45); }
-[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
 [data-prr="app.topbar.brand.name"] { color: var(--text); }
 [data-prr="app.topbar.status"], [data-prr="app.hintbar.note"] { color: var(--text-2); }
 
