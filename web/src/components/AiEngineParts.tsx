@@ -60,11 +60,14 @@ export function EngineSegmented({
 }
 
 /** One line of detect text: "Installed · v2.1.4 · logged in", or what to do. `prr` is the row's hook path. */
-export function EngineDetail({ engine, status, prr, usesSubscription = false }: { engine: EngineId; status: EngineStatus | undefined; prr: string; usesSubscription?: boolean }) {
-  if (!status) {
+export function EngineDetail({ engine, status, prr, usesSubscription = false, checking = false }: { engine: EngineId; status: EngineStatus | undefined; prr: string; usesSubscription?: boolean; checking?: boolean }) {
+  if (!status || checking) {
     return <span data-prr={`${prr}.detail.checking`}>Checking…</span>;
   }
   const d = status.detect;
+  if (d.error) {
+    return <span data-ui="warn-text" style={{ color: "var(--warn)", fontWeight: 600 }} data-prr={`${prr}.warning`}>{d.error}</span>;
+  }
   if (!d.installed) {
     return (
       <>
@@ -87,6 +90,54 @@ export function EngineDetail({ engine, status, prr, usesSubscription = false }: 
         </>
       )}
     </>
+  );
+}
+
+/** "Claude Code ready (v2.1.4) · Codex not logged in" from a check answer. */
+export function recheckSummary(engines: EngineStatus[]): string {
+  return engines
+    .map((s) => {
+      const d = s.detect;
+      const what = d.error ? d.error : !d.installed ? "not installed" : !d.loggedIn ? "not logged in" : d.version ? `ready (v${d.version.replace(/^v/, "")})` : "ready";
+      return `${ENGINE_LABEL[s.engine]} ${what}`;
+    })
+    .join(" · ");
+}
+
+/** The result line of a Re-check (a live region, so a screen reader hears it); empty until a check has finished. */
+export function RecheckResult({ result, error, prr }: { result: { engines: EngineStatus[] } | null; error: string | null; prr: string }) {
+  return (
+    <span className="recheck-result" role="status" data-tone={error ? "bad" : undefined} data-prr={prr}>
+      {error ? `Could not check: ${error}` : result ? `Checked just now: ${recheckSummary(result.engines)}` : ""}
+    </span>
+  );
+}
+
+/** Re-check button: spinner and "Checking…" while it runs. Stays clickable-looking; a click while busy does nothing. */
+export function RecheckButton({ busy, onClick, prr, keyHint = "r", stopPropagation = false }: { busy: boolean; onClick: () => void; prr: string; keyHint?: string; stopPropagation?: boolean }) {
+  return (
+    <button
+      type="button"
+      className={`btn sm${busy ? " busy" : ""}`}
+      data-ui="button"
+      data-size="sm"
+      aria-busy={busy}
+      onClick={(ev) => {
+        if (stopPropagation) ev.stopPropagation();
+        if (!busy) onClick();
+      }}
+      data-prr={prr}
+    >
+      {busy ? (
+        <>
+          <span className="spinner" aria-hidden="true" data-prr={`${prr}.spinner`}>◌</span> Checking…
+        </>
+      ) : (
+        <>
+          Re-check <span className="kbd" data-ui="keycap" data-prr={`${prr}.key`}>{keyHint}</span>
+        </>
+      )}
+    </button>
   );
 }
 

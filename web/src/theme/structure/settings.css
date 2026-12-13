@@ -31,3 +31,9 @@
 .engsel span { padding: 5px 14px; font-weight: 600; }
 .engsel span.on { font-weight: 650; }
 .glob { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+/* Re-check feedback: busy button keeps its normal look and cursor; the result line sits next to it. */
+.btn.busy, .btn.busy[disabled] { cursor: progress; }
+.spinner { display: inline-block; animation: prr-spin 0.9s linear infinite; }
+@keyframes prr-spin { to { transform: rotate(360deg); } }
+.recheck-result { font-size: 12px; margin-right: 8px; color: var(--text-2, inherit); }
+.recheck-result[data-tone="bad"] { color: var(--bad, inherit); }

@@ -37,6 +37,39 @@ describe("settings > AI engines", () => {
     expectAllHooked(document.querySelector('[data-prr="settings.content"]')!);
   });
 
+  it("Re-check shows Checking… while it runs, then an inline result line that stays", async () => {
+    const user = userEvent.setup();
+    const { calls } = await openTab("ai");
+    const btn = await screen.findByRole("button", { name: /Re-check/ });
+    const status = document.querySelector('[data-prr="settings.ai.engine.header.result"]')!;
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveTextContent("");
+    await user.click(btn);
+    const busy = await screen.findByRole("button", { name: /Checking…/ });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(busy).toBeEnabled();
+    for (const item of document.querySelectorAll('[data-prr="settings.ai.engine.item"]')) expect(item).toHaveTextContent("Checking…");
+    await waitFor(() => expect(status).toHaveTextContent("Checked just now: Claude Code ready (v2.1.4) · Codex not logged in"));
+    expect(screen.getByRole("button", { name: /Re-check/ })).toHaveAttribute("aria-busy", "false");
+    expect(calls.filter((c) => c.path === "/api/ai/engines/refresh")).toHaveLength(1);
+  });
+
+  it("Re-check shows the error message when the check fails", async () => {
+    const user = userEvent.setup();
+    const { calls } = await openTab("ai");
+    const btn = await screen.findByRole("button", { name: /Re-check/ });
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("/api/ai/engines/refresh")
+        ? Promise.resolve(new Response("boom: cannot run claude", { status: 500 }))
+        : real(input, init),
+    );
+    await user.click(btn);
+    const status = document.querySelector('[data-prr="settings.ai.engine.header.result"]')!;
+    await waitFor(() => expect(status).toHaveTextContent(/Could not check: .*boom/));
+    expect(calls).toBeDefined();
+  });
+
   it("model dropdown lists Default first and saves the pick per engine", async () => {
     const user = userEvent.setup();
     const { calls } = await openTab("ai");

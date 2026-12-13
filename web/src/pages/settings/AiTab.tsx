@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { useRefreshEngines } from "../../api/ai";
+import { useEnginesRecheck } from "../../api/ai";
 import { ENGINE_LABEL, ENGINES, useAiEngineChoice, useAiSettings } from "../../api/aiChoice";
-import { EngineDetail, EngineRadio, EngineSegmented, Switch } from "../../components/AiEngineParts";
+import { EngineDetail, EngineRadio, EngineSegmented, RecheckButton, RecheckResult, Switch } from "../../components/AiEngineParts";
 import type { AiLimits } from "../../generated/AiLimits";
 import type { EngineId } from "../../generated/EngineId";
 import { isTypingTarget } from "../../keys/scopes";
@@ -50,8 +50,8 @@ function NumberField({ label, value, min, max, unit, onCommit, prr }: { label: s
 export function AiTab() {
   const choice = useAiEngineChoice();
   const { ai, update } = useAiSettings();
-  const recheck = useRefreshEngines();
-  const { mutate: refresh } = recheck;
+  const recheck = useEnginesRecheck();
+  const { run: refresh } = recheck;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -107,9 +107,8 @@ export function AiTab() {
         <div className="ch" data-ui="card-header" data-prr={`${P}.engine.header`}>
           <h2 data-prr={`${P}.engine.header.title`}>Engine</h2>
           <span className="spacer" data-prr={`${P}.engine.header.spacer`} />
-          <button type="button" className="btn sm" data-ui="button" data-size="sm" disabled={recheck.isPending} onClick={() => refresh()} data-prr={`${P}.engine.header.recheck`}>
-            Re-check <span className="kbd" data-ui="keycap" data-prr={`${P}.engine.header.recheck.key`}>r</span>
-          </button>
+          <RecheckResult result={recheck.result} error={recheck.error} prr={`${P}.engine.header.result`} />
+          <RecheckButton busy={recheck.busy} onClick={refresh} prr={`${P}.engine.header.recheck`} />
         </div>
         <div className="cb" data-prr={`${P}.engine.body`}>
           <div className="field" data-prr={`${P}.engine.select`}>
@@ -128,7 +127,7 @@ export function AiTab() {
                   <b data-prr={`${P}.engine.item.name`}>{ENGINE_LABEL[e]}</b>{" "}
                   {on && <span className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${P}.engine.item.badge`}>selected</span>}
                   <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.engine.item.detail`}>
-                    <EngineDetail engine={e} status={choice.statusFor(e)} prr={`${P}.engine.item`} usesSubscription={e === "claude-code"} />
+                    <EngineDetail engine={e} status={choice.statusFor(e)} prr={`${P}.engine.item`} usesSubscription={e === "claude-code"} checking={recheck.busy} />
                   </div>
                 </div>
                 {modelChip(e)}
