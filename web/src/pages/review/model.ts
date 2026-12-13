@@ -232,7 +232,29 @@ export function treeGroups(
   return folderGroups(files).map((g) => ({ key: g.dir, title: g.dir || "(root)", files: g.files }));
 }
 
-export type FileNotice = "binary" | "tooLarge" | "noContent" | null;
+/**
+ * The file to select when the Overview jumps to concern `index` (0-based): the first file of that
+ * concern in the guided tree order. Falls back to the first path the AI listed when that file is
+ * not in `files` (for example hidden as noise); undefined when the concern lists no files.
+ */
+export function concernJumpTarget(
+  files: PreparedFile[],
+  concerns: readonly string[],
+  concernFiles: readonly (readonly string[])[],
+  index: number,
+): string | undefined {
+  const group = guidedOrder(files, concerns, concernFiles).find((g) => g.concern === index + 1);
+  return group?.files[0]?.file.path ?? concernFiles[index]?.[0];
+}
+
+/** A new set with `key` added when absent, removed when present (tree group collapse state). */
+export function toggleKey(set: ReadonlySet<string>, key: string): Set<string> {
+  const next = new Set(set);
+  if (!next.delete(key)) next.add(key);
+  return next;
+}
+
+export type FileNotice ="binary" | "tooLarge" | "noContent" | null;
 
 /** Why a file has no diff to render (B15). */
 export function fileNotice(f: FileDiff): FileNotice {

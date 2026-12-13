@@ -8,6 +8,9 @@ export interface FileTreeProps {
   order: FileOrder;
   concernAvailable: boolean;
   onOrder: (o: FileOrder) => void;
+  /** Keys of the collapsed groups (their files are not listed) and the toggle. */
+  collapsed: ReadonlySet<string>;
+  onToggleGroup: (key: string) => void;
   /** Number of files listed. */
   fileCount: number;
   currentPath: string | undefined;
@@ -59,15 +62,33 @@ export function FileTree(p: FileTreeProps) {
           {seg("concern", "Concern")}
         </div>
       </div>
-      {p.groups.map((g) => (
+      {p.groups.map((g) => {
+        const isCollapsed = p.collapsed.has(g.key);
+        return (
         <div key={g.key} data-prr="review.files.folder">
-          <div className="grp" data-prr="review.files.group">
+          <div
+            className="grp"
+            role="button"
+            tabIndex={0}
+            aria-expanded={!isCollapsed}
+            style={{ cursor: "pointer" }}
+            data-collapsed={isCollapsed ? "" : undefined}
+            onClick={() => p.onToggleGroup(g.key)}
+            onKeyDown={(e) => {
+              if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                e.preventDefault();
+                p.onToggleGroup(g.key);
+              }
+            }}
+            data-prr="review.files.group"
+          >
+            <span aria-hidden="true" data-text="tertiary" style={{ width: 12, fontSize: 11 }} data-prr="review.files.group.chevron">{isCollapsed ? "▸" : "▾"}</span>
             {g.concern != null && <span className="step" style={{ minWidth: 18, textAlign: "center", fontSize: 11 }} data-prr="review.files.group.step">{g.concern}</span>}
             <span className={g.concern != null ? "truncate" : "mono truncate"} title={g.title} data-prr="review.files.group.title">{g.title}</span>
             <span className="spacer" data-prr="review.files.group.spacer" />
             <span data-text="tertiary" style={{ fontSize: 11 }} data-prr="review.files.group.count">{g.files.length}</span>
           </div>
-          {g.files.map((f) => {
+          {!isCollapsed && g.files.map((f) => {
             const file = f.file;
             const current = file.path === p.currentPath;
             const viewed = file.viewed === "viewed";
@@ -122,7 +143,8 @@ export function FileTree(p: FileTreeProps) {
             );
           })}
         </div>
-      ))}
+        );
+      })}
       {p.fileCount === 0 && (
         <div className="noise" data-text="secondary" data-prr="review.files.empty">
           <span data-prr="review.files.empty.text">{p.filter ? "No file matches the filter" : "No files to show"}</span>
