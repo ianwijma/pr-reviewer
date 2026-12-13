@@ -173,9 +173,10 @@ async fn ai_checks(db: Option<&prr_core::db::Db>) -> Vec<Check> {
         binary: s.binary_path.clone(),
         config_dir: s.config_dir.clone(),
     };
+    let (claude_setup, codex_setup) = (setup(&ai.claude), setup(&ai.codex));
     let (claude, codex) = tokio::join!(
-        prr_ai::detect::detect_engine_with(EngineId::ClaudeCode, &setup(&ai.claude)),
-        prr_ai::detect::detect_engine_with(EngineId::Codex, &setup(&ai.codex))
+        prr_ai::detect::detect_engine_with(EngineId::ClaudeCode, &claude_setup),
+        prr_ai::detect::detect_engine_with(EngineId::Codex, &codex_setup)
     );
     ai_rows(&claude, &codex)
 }

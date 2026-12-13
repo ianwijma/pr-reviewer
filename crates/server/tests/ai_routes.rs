@@ -575,6 +575,8 @@ async fn engines_queue_and_settings() {
         "handOver": true, "claudeStrictMcp": false, "verify": true,
         "limits": { "reviewTurns": 40, "reviewMinutes": 15, "chatTurns": 20, "chatMinutes": 5 },
         "rules": { "github:o/r": { "enabled": true, "path": ".prr/rules.md" } },
+        "claude": { "binaryPath": null, "configDir": null },
+        "codex": { "binaryPath": null, "configDir": null },
     });
     let (s, saved) = hx.put("/api/settings", &settings).await;
     assert_eq!(s, 200, "{saved}");
@@ -586,6 +588,27 @@ async fn engines_queue_and_settings() {
     let (s, kept) = hx.put("/api/settings", &without).await;
     assert_eq!(s, 200);
     assert_eq!(kept["ai"], settings["ai"]);
+
+    // A config folder that does not exist shows as an engine error right after saving
+    // (the save rebuilds the engines); the status lists the binary in use.
+    let (_, v) = hx.get("/api/ai/engines").await;
+    assert!(v["engines"][0]["detect"]["binary"].is_string(), "{v}");
+    assert_eq!(v["engines"][0]["detect"]["error"], Value::Null);
+    assert!(v["engines"][0]["pathCandidates"].is_array());
+    settings["ai"]["claude"]["configDir"] = json!("/nonexistent/prr-claude-cfg");
+    let (s, _) = hx.put("/api/settings", &settings).await;
+    assert_eq!(s, 200);
+    let (_, v) = hx.get("/api/ai/engines").await;
+    assert_eq!(
+        v["engines"][0]["detect"]["error"], "Config folder not found",
+        "{v}"
+    );
+    settings["ai"]["claude"]["configDir"] = Value::Null;
+    let (s, _) = hx.put("/api/settings", &settings).await;
+    assert_eq!(s, 200);
+    let (_, v) = hx.get("/api/ai/engines").await;
+    assert_eq!(v["engines"][0]["detect"]["error"], Value::Null, "{v}");
+
     settings["ai"]["maxConcurrent"] = json!(0);
     let (s, _) = hx.put("/api/settings", &settings).await;
     assert_eq!(s, 400);

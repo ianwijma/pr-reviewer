@@ -16,10 +16,12 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::Engine;
-use crate::detect::{TtlCache, detect_with_binary, find_binary};
-use crate::models::{codex_models, fallback_models};
+use crate::detect::{TtlCache, detect_engine_with, engine_env, resolve_binary};
+use crate::models::{codex_models_with_env, fallback_models};
 use crate::process::{Ending, ProcSpec, redact_home, spawn};
-use crate::types::{Detect, EngineEvent, EngineId, EngineJob, ErrorKind, ModelOption, Usage};
+use crate::types::{
+    Detect, EngineEvent, EngineId, EngineJob, EngineSetup, ErrorKind, ModelOption, Usage,
+};
 
 /// Profile template; the placeholder is resolved at run time.
 pub const PROFILE_TEMPLATE: &str = include_str!("../assets/codex-readonly-profile.toml");
@@ -373,11 +375,21 @@ fn failure_event(message: &str) -> EngineEvent {
 pub struct CodexEngine {
     detect_cache: TtlCache<Detect>,
     models_cache: TtlCache<Vec<ModelOption>>,
+    setup: EngineSetup,
 }
 
 impl CodexEngine {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// With the user's binary path and config folder (settings, spec 8).
+    pub fn with_setup(setup: EngineSetup) -> Self {
+        Self {
+            detect_cache: TtlCache::new(),
+            models_cache: TtlCache::new(),
+            setup,
+        }
     }
 }
 
@@ -391,10 +403,7 @@ impl Engine for CodexEngine {
         if let Some(d) = self.detect_cache.get() {
             return d;
         }
-        let d = match find_binary(EngineId::Codex) {
-            Some(bin) => detect_with_binary(EngineId::Codex, &bin).await,
-            None => Detect::default(),
-        };
+        let d = detect_engine_with(EngineId::Codex, &self.setup).await;
         self.detect_cache.set(d.clone());
         d
     }
@@ -403,9 +412,11 @@ impl Engine for CodexEngine {
         if let Some(m) = self.models_cache.get() {
             return m;
         }
-        let m = match find_binary(EngineId::Codex) {
-            Some(bin) => codex_models(&bin).await,
-            None => fallback_models(),
+        let bin = resolve_binary(EngineId::Codex, &self.setup);
+        let env = engine_env(EngineId::Codex, &self.setup);
+        let m = match (bin, env) {
+            (Some(bin), Ok(env)) => codex_models_with_env(&bin, &env).await,
+            _ => fallback_models(),
         };
         self.models_cache.set(m.clone());
         m
@@ -413,16 +424,22 @@ impl Engine for CodexEngine {
 
     fn run(&self, job: EngineJob, cancel: CancellationToken) -> BoxStream<'static, EngineEvent> {
         let (tx, mut rx) = mpsc::channel::<EngineEvent>(64);
+        let setup = self.setup.clone();
         tokio::spawn(async move {
             let stop = cancel.child_token();
-            run_job(job, stop, &tx).await;
+            run_job(setup, job, stop, &tx).await;
         });
         futures_util::stream::poll_fn(move |cx| rx.poll_recv(cx)).boxed()
     }
 }
 
-async fn run_job(job: EngineJob, cancel: CancellationToken, tx: &mpsc::Sender<EngineEvent>) {
-    let Some(bin) = find_binary(EngineId::Codex) else {
+async fn run_job(
+    setup: EngineSetup,
+    job: EngineJob,
+    cancel: CancellationToken,
+    tx: &mpsc::Sender<EngineEvent>,
+) {
+    let Some(bin) = resolve_binary(EngineId::Codex, &setup) else {
         let _ = tx
             .send(error_event(
                 ErrorKind::Missing,
@@ -431,6 +448,13 @@ async fn run_job(job: EngineJob, cancel: CancellationToken, tx: &mpsc::Sender<En
             ))
             .await;
         return;
+    };
+    let env = match engine_env(EngineId::Codex, &setup) {
+        Ok(env) => env,
+        Err(e) => {
+            let _ = tx.send(error_event(ErrorKind::Process, e, None)).await;
+            return;
+        }
     };
     let Some(pkg) = packages_dir(&bin) else {
         let _ = tx
@@ -467,6 +491,7 @@ async fn run_job(job: EngineJob, cancel: CancellationToken, tx: &mpsc::Sender<En
     let mut spec = ProcSpec::new(&bin, job.timeout).args(build_args(&job, &pkg, files.as_ref()));
     spec.cwd = Some(job.workdir.clone());
     spec.stdin = Some(job.prompt.clone().into_bytes());
+    spec.env = env;
     let mut handle = match spawn(spec, cancel.clone()) {
         Ok(h) => h,
         Err(e) => {

@@ -68,7 +68,7 @@ describe("engineProblem", () => {
   it("is null while unknown, and says not installed before not logged in", () => {
     expect(engineProblem(undefined)).toBeNull();
     const [claude, codex] = enginesOk.engines;
-    expect(engineProblem({ ...codex!, detect: { installed: false, version: null, loggedIn: false } })).toBe("Codex is not installed");
+    expect(engineProblem({ ...codex!, detect: { installed: false, version: null, loggedIn: false, binary: null, error: null } })).toBe("Codex is not installed");
     expect(engineProblem(claude)).toBeNull();
   });
 });

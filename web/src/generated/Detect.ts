@@ -3,4 +3,12 @@
 /**
  * Result of probing one engine.
  */
-export type Detect = { installed: boolean, version: string | null, loggedIn: boolean, };
+export type Detect = { installed: boolean, version: string | null, loggedIn: boolean, 
+/**
+ * The executable in use (settings, env or PATH); `None` when not found.
+ */
+binary: string | null, 
+/**
+ * A setup problem, e.g. "Config folder not found".
+ */
+error: string | null, };

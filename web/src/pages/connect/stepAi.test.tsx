@@ -44,7 +44,7 @@ describe("connect step 3: AI engines", () => {
   it("shows install help for a missing engine and links to the install docs", async () => {
     const missing: EnginesStatus = {
       ...enginesOk,
-      engines: enginesOk.engines.map((e) => (e.engine === "codex" ? { ...e, detect: { installed: false, version: null, loggedIn: false } } : e)),
+      engines: enginesOk.engines.map((e) => (e.engine === "codex" ? { ...e, detect: { installed: false, version: null, loggedIn: false, binary: null, error: null } } : e)),
     };
     setup(missing);
     await waitFor(() => expect(items()[1]).toHaveTextContent("not installed"));

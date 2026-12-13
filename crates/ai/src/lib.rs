@@ -18,7 +18,10 @@ pub mod validate;
 // pub mod claude; // WP2
 // pub mod codex;  // WP4
 
-pub use types::{Detect, EngineEvent, EngineId, EngineJob, ErrorKind, JobKind, ModelOption, Usage};
+pub use types::{
+    Detect, EngineEvent, EngineId, EngineJob, EngineSetup, ErrorKind, JobKind, ModelOption,
+    PathCandidate, Usage,
+};
 
 /// One AI CLI. `run` streams events and ends with one `Result` or `Error`.
 /// Cancelling the token kills the process group.

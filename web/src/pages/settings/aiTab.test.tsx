@@ -70,6 +70,31 @@ describe("settings > AI engines", () => {
     expect(calls).toBeDefined();
   });
 
+  it("where the CLIs live: detected dropdown, custom path and config folder save into settings.ai", async () => {
+    const user = userEvent.setup();
+    const { calls } = await openTab("ai");
+    const detected = (await screen.findAllByLabelText("Detected on PATH"))[0] as HTMLSelectElement;
+    await waitFor(() => expect(detected.options.length).toBe(3));
+    expect([...detected.options].map((o) => o.value)).toEqual(["", "/usr/bin/claude", "/opt/bin/claude2"]);
+    await user.selectOptions(detected, "/opt/bin/claude2");
+    await waitFor(() => expect(puts(calls).at(-1)?.claude).toEqual({ binaryPath: "/opt/bin/claude2", configDir: null }));
+
+    const [claudeBinary] = screen.getAllByLabelText("Custom path");
+    await user.clear(claudeBinary!);
+    await user.type(claudeBinary!, "~/bin/claude{Enter}");
+    await waitFor(() => expect(puts(calls).at(-1)?.claude.binaryPath).toBe("~/bin/claude"));
+
+    const [claudeConfig, codexConfig] = screen.getAllByLabelText("Config folder");
+    await user.type(claudeConfig!, "~/.claude-work{Enter}");
+    await waitFor(() => expect(puts(calls).at(-1)?.claude.configDir).toBe("~/.claude-work"));
+    await user.type(codexConfig!, "/data/codex");
+    await user.tab();
+    await waitFor(() => expect(puts(calls).at(-1)?.codex).toEqual({ binaryPath: null, configDir: "/data/codex" }));
+    // The binary in use comes from the status.
+    expect(document.querySelector('[data-prr="settings.ai.setup.item.inuse.path"]')).toHaveTextContent("/usr/bin/claude");
+    expectAllHooked(document.querySelector('[data-prr="settings.ai.setup"]')!);
+  });
+
   it("model dropdown lists Default first and saves the pick per engine", async () => {
     const user = userEvent.setup();
     const { calls } = await openTab("ai");

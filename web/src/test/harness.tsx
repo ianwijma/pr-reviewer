@@ -21,6 +21,8 @@ export const baseAi: Settings["ai"] = {
   claudeStrictMcp: true,
   limits: { reviewTurns: 60, reviewMinutes: 20, chatTurns: 30, chatMinutes: 10 },
   rules: {},
+  claude: { binaryPath: null, configDir: null },
+  codex: { binaryPath: null, configDir: null },
 };
 
 export const baseSettings: Settings = {

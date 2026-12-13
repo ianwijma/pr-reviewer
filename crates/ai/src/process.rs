@@ -66,6 +66,8 @@ pub struct ProcSpec {
     /// Written to stdin, then stdin is closed. `None` closes it at once.
     pub stdin: Option<Vec<u8>>,
     pub timeout: Duration,
+    /// Extra env set on the child after the allowlist (config folder, spec 8).
+    pub env: Vec<(OsString, OsString)>,
 }
 
 impl ProcSpec {
@@ -76,7 +78,14 @@ impl ProcSpec {
             cwd: None,
             stdin: None,
             timeout,
+            env: Vec::new(),
         }
+    }
+
+    /// Set one env var on the child, overriding an inherited one.
+    pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.env.push((key.into(), value.into()));
+        self
     }
 
     pub fn args<I, S>(mut self, args: I) -> Self
@@ -135,6 +144,7 @@ pub fn spawn(spec: ProcSpec, cancel: CancellationToken) -> io::Result<ProcHandle
     cmd.args(&spec.args)
         .env_clear()
         .envs(filter_env(std::env::vars_os()))
+        .envs(spec.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -403,6 +413,14 @@ mod tests {
             let name = l.split('=').next().unwrap();
             assert!(env_allowed(name), "leaked {name}");
         }
+    }
+
+    #[tokio::test]
+    async fn extra_env_reaches_the_child_and_overrides() {
+        let spec = sh("echo $PRR_T_VAR", Duration::from_secs(10)).env("PRR_T_VAR", "abc");
+        let (out, lines) = run_capture(spec, CancellationToken::new()).await.unwrap();
+        assert!(out.success());
+        assert_eq!(lines, ["abc"]);
     }
 
     #[tokio::test]

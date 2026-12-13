@@ -110,6 +110,12 @@ fn valid_ai(ai: &store::AiSettings) -> bool {
             .iter()
             .chain(ai.models.codex.iter())
             .all(|m| m.len() <= 255)
+        && [&ai.claude, &ai.codex].iter().all(|s| {
+            s.binary_path
+                .iter()
+                .chain(s.config_dir.iter())
+                .all(|p| p.len() <= 4096)
+        })
         && ai
             .rules
             .iter()
@@ -195,7 +201,12 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
     }
     .await;
     match saved {
-        Ok(s) => Json(to_wire(s)).into_response(),
+        Ok(s) => {
+            if body.ai.is_some() {
+                st.ai.settings_saved().await;
+            }
+            Json(to_wire(s)).into_response()
+        }
         Err(e) => internal(e),
     }
 }

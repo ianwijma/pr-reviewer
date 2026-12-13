@@ -28,7 +28,9 @@ use prr_ai::schema::{
     verify_prompt, verify_schema,
 };
 use prr_ai::validate::{self, PrFile, PrFiles};
-use prr_ai::{Detect, Engine, EngineEvent, EngineJob, JobKind, ModelOption, Usage};
+use prr_ai::{
+    Detect, Engine, EngineEvent, EngineJob, EngineSetup, JobKind, ModelOption, PathCandidate, Usage,
+};
 use prr_core::ai::{
     AiFinding, AiJobSummary, AiRun, Anchor, Category, EngineId, ErrorKind, FindingStatus,
     NewFinding, NewRun, RunDone, RunFailure, RunKind, RunMode, RunState, RunUsage, Severity,
@@ -39,7 +41,7 @@ use prr_core::db::Db;
 use prr_core::model::{BannerKind, PrDetail, PrRef, PrSummary, ServerEvent};
 use prr_core::review::{DiffSide, FileStatus};
 use prr_core::secrets::SecretStore;
-use prr_core::settings::{AiSettings, Settings};
+use prr_core::settings::{AiEngineSetup, AiSettings, Settings};
 use prr_forge::ForgeAdapter;
 use serde::Serialize;
 use tokio::sync::oneshot;
@@ -299,6 +301,8 @@ pub struct EngineStatus {
     pub pause_reason: Option<PauseReason>,
     pub running: u32,
     pub queued: u32,
+    /// Executables on PATH named like the engine (`claude`, `claude2`), for the dropdown.
+    pub path_candidates: Vec<PathCandidate>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -679,10 +683,35 @@ fn new_findings(run: &AiRun, v: &validate::Validated, now: Timestamp) -> Vec<New
         .collect()
 }
 
-fn make_engines() -> HashMap<EngineId, Arc<dyn Engine>> {
+/// The engine id of the CLI layer for a core engine id.
+fn wire_engine(e: EngineId) -> prr_ai::EngineId {
+    match e {
+        EngineId::ClaudeCode => prr_ai::EngineId::ClaudeCode,
+        EngineId::Codex => prr_ai::EngineId::Codex,
+    }
+}
+
+/// The binary path and config folder of both engines, from the settings (empty = default).
+type Setups = (EngineSetup, EngineSetup);
+
+fn setups_of(ai: &AiSettings) -> Setups {
+    let one = |s: &AiEngineSetup| EngineSetup {
+        binary: s.binary_path.clone(),
+        config_dir: s.config_dir.clone(),
+    };
+    (one(&ai.claude), one(&ai.codex))
+}
+
+fn make_engines(setups: &Setups) -> HashMap<EngineId, Arc<dyn Engine>> {
     let mut m: HashMap<EngineId, Arc<dyn Engine>> = HashMap::new();
-    m.insert(EngineId::ClaudeCode, Arc::new(ClaudeEngine::new()));
-    m.insert(EngineId::Codex, Arc::new(CodexEngine::new()));
+    m.insert(
+        EngineId::ClaudeCode,
+        Arc::new(ClaudeEngine::with_setup(setups.0.clone())),
+    );
+    m.insert(
+        EngineId::Codex,
+        Arc::new(CodexEngine::with_setup(setups.1.clone())),
+    );
     m
 }
 
@@ -696,6 +725,8 @@ pub struct AiCtx {
     loader: Arc<dyn PrLoader>,
     events: EventSink,
     engines: Mutex<HashMap<EngineId, Arc<dyn Engine>>>,
+    /// The setups the current engines were built with.
+    setups: Mutex<Setups>,
     state: Mutex<State>,
 }
 
@@ -732,7 +763,8 @@ impl AiCtx {
             worktrees,
             loader,
             events,
-            engines: Mutex::new(make_engines()),
+            engines: Mutex::new(make_engines(&Setups::default())),
+            setups: Mutex::new(Setups::default()),
             state: Mutex::new(State::default()),
         })
     }
@@ -748,6 +780,7 @@ impl AiCtx {
     pub async fn start(&self) -> Result<usize, AiError> {
         // Run dirs a crash left behind; nothing is running yet.
         context::sweep_leftover(&self.runs_root);
+        self.rebuild_engines(true).await;
         self.db
             .sweep_restarted_runs(Timestamp::now())
             .await
@@ -788,6 +821,29 @@ impl AiCtx {
             // `make_engines` fills both ids; this is unreachable.
             Arc::new(ClaudeEngine::new())
         })
+    }
+
+    /// Builds the engines from the saved binary and config settings. Without `force` it does
+    /// nothing when they did not change (keeps the 60 s detect caches).
+    async fn rebuild_engines(&self, force: bool) -> bool {
+        let wanted = setups_of(&self.settings().await);
+        {
+            let mut cur = self.setups.lock().unwrap_or_else(PoisonError::into_inner);
+            if !force && *cur == wanted {
+                return false;
+            }
+            *cur = wanted.clone();
+        }
+        *self.engines.lock().unwrap_or_else(PoisonError::into_inner) = make_engines(&wanted);
+        true
+    }
+
+    /// Call after the AI settings were saved: new binary or config folder settings rebuild the
+    /// engines and tell the clients.
+    pub async fn settings_saved(&self) {
+        if self.rebuild_engines(false).await {
+            self.emit(ServerEvent::AiEngines);
+        }
     }
 
     async fn settings(&self) -> AiSettings {
@@ -1229,6 +1285,7 @@ impl AiCtx {
                 pause_reason: pause.map(|p| p.reason),
                 running: u32::try_from(running).unwrap_or(u32::MAX),
                 queued: u32::try_from(queued).unwrap_or(u32::MAX),
+                path_candidates: prr_ai::detect::list_on_path(wire_engine(id)),
             });
         }
         let runs_today = self.runs_today().await;
@@ -1243,7 +1300,7 @@ impl AiCtx {
     /// Re-detects both engines now (drops the 60 s caches) and clears the
     /// "engine missing" banner of an engine that works again.
     pub async fn refresh_engines(&self) -> EnginesStatus {
-        *self.engines.lock().unwrap_or_else(PoisonError::into_inner) = make_engines();
+        self.rebuild_engines(true).await;
         let status = self.engines_status().await;
         for e in &status.engines {
             if e.detect.installed && e.detect.logged_in {
