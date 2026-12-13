@@ -35,6 +35,7 @@ import {
   type ClusterGroup,
   SECTIONS,
   nextReviewable,
+  pickInitialSection,
   applyLocal,
   authorOptions,
   filtersActive,
@@ -104,6 +105,21 @@ export function InboxPage() {
   const aiStatus = usePrAiStatus();
 
   const [section, setSectionRaw] = useState<Section>("reviewRequested");
+  // The choice is not saved anywhere: it is per page visit. Until the user (or a palette link)
+  // picks one, the page may move off an empty Review requested on its own.
+  const sectionPicked = useRef(false);
+
+  // Refresh feedback: busy until the sync cycle ends (syncDone/syncError event), 60 s at most.
+  type Refresh = { phase: "idle" } | { phase: "busy"; start: number } | { phase: "ok" } | { phase: "error"; message: string };
+  const [refresh, setRefresh] = useState<Refresh>({ phase: "idle" });
+  const sawSyncStart = useRef(false);
+  const startRefresh = () => {
+    sawSyncStart.current = false;
+    setRefresh({ phase: "busy", start: Date.now() });
+    sync.mutate(undefined, {
+      onError: (e) => setRefresh({ phase: "error", message: e instanceof Error ? e.message : "Sync failed" }),
+    });
+  };
   // The search text lives in the top bar (the UI store); the other filters stay here.
   const ui = useUiStore();
   const { inboxSearch } = useUi();
@@ -262,6 +278,7 @@ export function InboxPage() {
   };
 
   const setSection = (s: Section) => {
+    sectionPicked.current = true;
     setSectionRaw(s);
     setFocusIdx(0);
   };
@@ -291,6 +308,7 @@ export function InboxPage() {
       }
       nextIdx = Math.max(0, at);
     }
+    sectionPicked.current = true;
     setSectionRaw(nextSection);
     setFilters(nextFilters);
     setFocusIdx(nextIdx);
@@ -386,6 +404,35 @@ export function InboxPage() {
   const firstSync = inbox.isPending || (!!data && !data.syncedAt && allPrs.length === 0);
   const failed = inbox.isError && !data;
   const refine = filtersActive(filters);
+  /** Other sections that hold PRs, for the empty-state links. */
+  const otherSections = SECTIONS.filter((s) => s.id !== section && s.id !== "done" && s.id !== "snoozed" && counts[s.id] > 0);
+  // First sync failed: no sync has ever completed, nothing to show, and the server reported why.
+  const firstSyncError = firstSync && !failed && !live.syncing && !(data?.syncedAt) ? live.syncError : null;
+
+  // Open on the first non-empty section when Review requested is empty (once, until the user picks).
+  const loaded = !!data && !firstSync;
+  useEffect(() => {
+    if (!loaded || sectionPicked.current) return;
+    if (allPrs.length > 0 || data?.syncedAt) sectionPicked.current = true;
+    const next = pickInitialSection(counts);
+    if (next) {
+      setSectionRaw(next);
+      setFocusIdx(0);
+    }
+  }, [loaded, allPrs, counts, data?.syncedAt]);
+
+  // End of a manual refresh: the sync cycle finished (or failed), or 60 s passed.
+  useEffect(() => {
+    if (refresh.phase !== "busy") return;
+    if (live.syncing) sawSyncStart.current = true;
+    else if (live.syncError && sawSyncStart.current) setRefresh({ phase: "error", message: live.syncError });
+    else if ((live.lastSyncAt ?? 0) >= refresh.start) setRefresh({ phase: "ok" });
+  }, [refresh, live.syncing, live.syncError, live.lastSyncAt]);
+  useEffect(() => {
+    if (refresh.phase !== "busy") return;
+    const t = window.setTimeout(() => setRefresh({ phase: "idle" }), 60_000);
+    return () => window.clearTimeout(t);
+  }, [refresh]);
 
   const choices = snoozeChoices(new Date(now));
   const snoozeButtons =
@@ -503,6 +550,26 @@ export function InboxPage() {
                     </button>
                   </div>
                 </ListState>
+              ) : firstSyncError ? (
+                <ListState>
+                  <div className="emp" data-ui="empty" role="alert" data-prr="inbox.list.state.syncerror">
+                    <b data-prr="inbox.list.state.syncerror.title">The first sync failed</b>
+                    <span data-prr="inbox.list.state.syncerror.message">{firstSyncError}</span>
+                    <div className="acts" data-prr="inbox.list.state.syncerror.actions">
+                      <button
+                        type="button"
+                        className="btn sm"
+                        data-ui="button"
+                        data-size="sm"
+                        disabled={refresh.phase === "busy"}
+                        onClick={startRefresh}
+                        data-prr="inbox.list.state.syncerror.action"
+                      >
+                        {refresh.phase === "busy" ? "Retrying…" : "Retry"}
+                      </button>
+                    </div>
+                  </div>
+                </ListState>
               ) : firstSync ? (
                 <ListState>
                   <div className="p-3 flex flex-col gap-3" aria-busy="true" aria-label="Loading pull requests" data-prr="inbox.list.state.loading">
@@ -518,14 +585,50 @@ export function InboxPage() {
                     <span data-prr="inbox.list.state.empty.hint">
                       {refine ? "Try a shorter query or clear the filters." : HINTS[section]}
                     </span>
-                    {refine ? (
-                      <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => setFilters(NO_FILTERS)} data-prr="inbox.list.state.empty.action">
-                        Clear filters
-                      </button>
-                    ) : (
-                      <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => sync.mutate()} data-prr="inbox.list.state.empty.action">
-                        Refresh
-                      </button>
+                    {!refine && otherSections.length > 0 && (
+                      <span className="others" data-prr="inbox.list.state.empty.others">
+                        {otherSections.map((s, i) => (
+                          <span key={s.id} data-prr="inbox.list.state.empty.others.item">
+                            {i > 0 && " · "}
+                            <button type="button" className="lnk" data-ui="link" onClick={() => setSection(s.id)} data-prr="inbox.list.state.empty.others.link">
+                              {counts[s.id]} in {s.label}
+                            </button>
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    <div className="acts" data-prr="inbox.list.state.empty.actions">
+                      {refine ? (
+                        <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => setFilters(NO_FILTERS)} data-prr="inbox.list.state.empty.action">
+                          Clear filters
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn sm"
+                          data-ui="button"
+                          data-size="sm"
+                          disabled={refresh.phase === "busy"}
+                          aria-busy={refresh.phase === "busy"}
+                          onClick={startRefresh}
+                          data-prr="inbox.list.state.empty.action"
+                        >
+                          {refresh.phase === "busy" ? "Refreshing…" : "Refresh"}
+                        </button>
+                      )}
+                    </div>
+                    {!refine && (refresh.phase === "ok" || refresh.phase === "error") && (
+                      <span
+                        className="mini"
+                        role="status"
+                        data-text={refresh.phase === "error" ? undefined : "secondary"}
+                        data-tone={refresh.phase === "error" ? "bad" : undefined}
+                        data-prr="inbox.list.state.empty.status"
+                      >
+                        {refresh.phase === "ok"
+                          ? `Updated just now · ${allPrs.length} pull ${allPrs.length === 1 ? "request" : "requests"}`
+                          : refresh.message}
+                      </span>
                     )}
                   </div>
                 </ListState>

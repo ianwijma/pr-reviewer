@@ -227,6 +227,17 @@ export function sectionCounts(prs: ReadonlyArray<PrSummary>): Record<Section, nu
   return out;
 }
 
+/**
+ * The section to open on when the user has not picked one: Review requested, unless it is empty,
+ * then the first non-empty one in sidebar order. Done and Snoozed are skipped (they hold PRs the
+ * user put away). Null means keep Review requested.
+ */
+export function pickInitialSection(counts: Record<Section, number>): Section | null {
+  if (counts.reviewRequested > 0) return null;
+  const hit = SECTIONS.find((s) => s.id !== "done" && s.id !== "snoozed" && counts[s.id] > 0);
+  return hit ? hit.id : null;
+}
+
 /** Open PR counts per `owner/name`, over the PRs given (callers pass the active section). */
 export function repoCounts(prs: ReadonlyArray<PrSummary>): Array<{ repo: string; count: number; forge: Forge }> {
   const map = new Map<string, { count: number; forge: Forge }>();

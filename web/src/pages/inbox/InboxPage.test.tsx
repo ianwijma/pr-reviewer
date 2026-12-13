@@ -32,6 +32,7 @@ interface Opts {
   syncedAt?: string | null;
   inboxStatus?: number;
   truncated?: string[];
+  live?: LiveStore;
 }
 
 function renderInbox(opts: Opts & { path?: string } = {}) {
@@ -79,7 +80,7 @@ function renderInbox(opts: Opts & { path?: string } = {}) {
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = makeRouter(createMemoryHistory({ initialEntries: [opts.path ?? "/inbox"] }));
-  const utils = render(<App router={router} queryClient={queryClient} live={new LiveStore()} />);
+  const utils = render(<App router={router} queryClient={queryClient} live={opts.live ?? new LiveStore()} />);
   return { calls, utils, db, router };
 }
 
@@ -354,6 +355,42 @@ describe("toolbar", () => {
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Bitbucket" }));
     await waitFor(() => expect(rowTitles()).toEqual(["Bitbucket PR"]));
     expectAllHooked(document.querySelector('[data-prr="inbox.content"]')!);
+  });
+
+  it("opens on the first non-empty section when Review requested is empty", async () => {
+    renderInbox({ prs: [makePr(1, { title: "My own PR", section: "mine" })] });
+    await screen.findByText("My own PR");
+  });
+
+  it("an empty section lists the other sections with PRs as links that switch", async () => {
+    renderInbox({
+      prs: [makePr(1, { title: "My own PR", section: "mine" })],
+      path: "/inbox?section=watched",
+    });
+    const link = await screen.findByText("1 in Mine");
+    fireEvent.click(link);
+    await screen.findByText("My own PR");
+  });
+
+  it("shows the sync error with Retry instead of the skeleton when the first sync failed", async () => {
+    const live = new LiveStore();
+    renderInbox({ prs: [], syncedAt: null, live });
+    await screen.findByLabelText("Loading pull requests");
+    act(() => live.apply({ type: "syncError", message: "Bad credentials" }));
+    await screen.findByText("Bad credentials");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.queryByLabelText("Loading pull requests")).toBeNull();
+  });
+
+  it("Refresh shows Refreshing… until the sync cycle ends, then a status line", async () => {
+    const live = new LiveStore();
+    renderInbox({ prs: [], live });
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    act(() => live.apply({ type: "syncStarted" }));
+    await screen.findByRole("button", { name: "Refreshing…" });
+    act(() => live.apply({ type: "syncDone" }));
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toBe("Updated just now · 0 pull requests");
   });
 
   it("shows the stale marker when the last sync is older than 2 minutes", async () => {
