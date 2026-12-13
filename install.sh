@@ -1,8 +1,10 @@
 #!/bin/sh
-# install-script template v2
+# install-script template v3
 # Canonical installer: only the CONFIG block below is project-specific. Everything outside it is identical in every
 # repository (validate.sh diffs it against the template). Do not edit outside the block; change the template instead
 # and bump the version marker above.
+# Rule for the body: every environment variable may be unset (containers, `env -i`, cron): write ${HOME:-}, ${SHELL:-},
+# ${PATH:-}, ${TMPDIR:-/tmp}, never a bare $HOME / $SHELL / $PATH.
 set -eu
 # pipefail is not POSIX but dash 0.5.12+, bash and zsh have it. Use it where available.
 # shellcheck disable=SC3040
@@ -14,7 +16,7 @@ set -eu
 #   curl -fsSL https://raw.githubusercontent.com/ianwijma/pr-reviewer/main/install.sh | sh
 #   curl -fsSL https://raw.githubusercontent.com/ianwijma/pr-reviewer/main/install.sh | sh -s -- --version 1.2.3
 #
-# Piping into `bash` works too. Running it again upgrades the prr that is already installed.
+# Piping into `bash` works too. Running it again upgrades the prr this script installed before.
 # Environment: PRR_VERSION, PRR_INSTALL_DIR, PRR_PRE=1, PRR_NO_MODIFY_PATH=1, GITHUB_TOKEN (only used by --pre).
 # Linux and macOS (x86_64, arm64). Windows: use WSL.
 #
@@ -25,15 +27,17 @@ bin="prr"
 tag_prefix="v"                 # release tags look like v1.2.3; "" when they have no prefix
 sums_name="SHA256SUMS"         # the published checksum file; "" ONLY if the release really has none
 version_arg="--version"        # makes the REAL binary print its version (check the binary; not always --version)
+identity_pattern='^prr [0-9]'  # `prr --version` prints "prr 0.1.1"; the unrelated danobi/prr must not be upgraded as ours
 default_dir=".local/bin"       # relative to $HOME, or an absolute path
 extra_tools="tar"              # tools extract_archive needs (e.g. "tar", "unzip")
 bin_in_archive="$bin"          # path of the binary inside the archive
+allow_pre="1"                  # "1" adds --pre (newest release incl. pre-releases, via the rate-limited API)
+modify_path="1"                # "1": add the install dir to the shell startup file when it is not on PATH (--no-modify-path opts out)
 env_version="${PRR_VERSION:-}"
 env_dir="${PRR_INSTALL_DIR:-}"
-usage_extra="  --pre            also consider pre-releases (uses the GitHub API; set GITHUB_TOKEN when rate limited)
-  --no-modify-path do not add the install directory to your shell's startup file"
-prr_pre="${PRR_PRE:-}"
-prr_no_path="${PRR_NO_MODIFY_PATH:-}"
+env_pre="${PRR_PRE:-}"
+env_no_path="${PRR_NO_MODIFY_PATH:-}"
+usage_extra=""                 # extra lines for --help, one per project flag
 
 # asset_name: the release file name for ${os}/${arch}/${version}. os is linux|darwin, arch is x86_64|aarch64.
 # Linux builds are static musl (decision 201): they run on any distribution. Keep in sync with scripts/release/targets.sh.
@@ -50,126 +54,19 @@ asset_name() {
 # extract_archive <archive> <dir>: unpack so that "<dir>/${bin_in_archive}" exists.
 extract_archive() { tar -xzf "$1" -C "$2"; }
 
-# extra_flag <args...>: handle a project-specific flag. On a match set extra_consumed to the number of arguments used
-# (1 for a switch, 2 for a flag with a value) and return 0.
-extra_flag() {
-  case "$1" in
-    --pre) prr_pre=1; extra_consumed=1 ;;
-    --no-modify-path) prr_no_path=1; extra_consumed=1 ;;
-    *) return 1 ;;
-  esac
-}
+# extra_flag <args...>: handle a project-specific flag. prr has none beyond the built-in ones.
+extra_flag() { return 1; }
 
-# custom_latest: with --pre, print the highest version in the release list, pre-releases included. That needs the
-# GitHub API (60 requests an hour without a token). When the list cannot be read it says why and fails, and the default
-# lookup (latest full release, no API) is used instead.
-custom_latest() {
-  [ -n "$prr_pre" ] || return 1
-  api="https://api.github.com/repos/${repo}/releases?per_page=30"
-  status=""
-  if command -v curl >/dev/null 2>&1; then
-    # The token goes to api.github.com only: curl does not pass the header on to another host after a redirect.
-    set --
-    if [ -n "${GITHUB_TOKEN:-}" ]; then set -- --header "Authorization: Bearer ${GITHUB_TOKEN}"; fi
-    json="$(curl --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-      --retry 3 --retry-delay 1 --header 'Accept: application/vnd.github+json' --header "User-Agent: ${bin}-install" \
-      "$@" --write-out '\n%{http_code}' "$api")" || json=""
-    status="$(printf '%s\n' "$json" | tail -n 1)"
-  elif command -v wget >/dev/null 2>&1; then
-    set --
-    if [ -n "${GITHUB_TOKEN:-}" ]; then set -- --header="Authorization: Bearer ${GITHUB_TOKEN}"; fi
-    if json="$(wget --quiet --https-only --tries=3 --header='Accept: application/vnd.github+json' "$@" --output-document=- "$api")"; then
-      status=200
-    fi
-  fi
-  case "$status" in
-    200) ;;
-    403 | 429)
-      printf 'install.sh: %s\n' "GitHub API rate limit reached (HTTP ${status}), so pre-releases cannot be listed. Set GITHUB_TOKEN or pass --version X.Y.Z. Using the latest full release." >&2
-      return 1
-      ;;
-    *)
-      printf 'install.sh: %s\n' "could not list the releases of ${repo} (HTTP ${status:-none}). Set GITHUB_TOKEN if you are rate limited, or pass --version X.Y.Z. Using the latest full release." >&2
-      return 1
-      ;;
-  esac
-  # Tags look like v1.2.3 or v1.2.3-rc.0; take the highest version, not the most recently created one.
-  newest="$(printf '%s\n' "$json" | grep -oE '"tag_name": *"v[0-9][^"]*"' | sed 's/.*"v\([^"]*\)"/\1/' | sort_versions | tail -n 1)"
-  [ -n "$newest" ] || return 1
-  printf '%s\n' "$newest"
-}
-
-# Sorts semver lines ascending; a pre-release sorts before its release (1.3.0-rc.1 < 1.3.0), numbers compare as numbers.
-# No version sort of `sort` (GNU only): awk builds a zero-padded key and plain byte order does the rest.
-sort_versions() {
-  awk '{ v = $0; core = v; pre = ""; i = index(v, "-")
-         if (i) { core = substr(v, 1, i - 1); pre = substr(v, i + 1) }
-         split(core, p, ".")
-         key = sprintf("%09d.%09d.%09d %d", p[1], p[2], p[3], (pre == "") ? 1 : 0)
-         n = split(pre, q, ".")
-         for (j = 1; j <= n; j++) key = key ((j == 1) ? " " : ".") ((q[j] ~ /^[0-9]+$/) ? sprintf("0%09d", q[j]) : "1" q[j])
-         print key " " v }' | LC_ALL=C sort | awk '{ print $NF }'
-}
-
-# post_install: when the install directory is not on PATH, add one line to the startup file of the user's shell.
-post_install() {
-  case ":${PATH:-}:" in
-    *":${dir}:"*) say "Run:  ${bin}"; return 0 ;;
-  esac
-  if [ -z "$prr_no_path" ] && [ -n "${HOME:-}" ]; then add_to_path "$dir"; fi
-}
-
-# add_to_path <dir>: appends one PATH line to the startup file of the user's shell, once.
-add_to_path() {
-  p_dir="$1"
-  p_shell="${SHELL:-}"
-  p_shell="${p_shell##*/}"
-  # Only the "$HOME/" prefix (or HOME itself) becomes $HOME; /home/ian2/bin must stay as it is when HOME=/home/ian.
-  p_shown="$p_dir"
-  if [ "$HOME" != "/" ]; then
-    # shellcheck disable=SC2016 # the literal text $HOME is wanted, it is written to the startup file
-    case "$p_dir" in
-      "$HOME") p_shown='$HOME' ;;
-      "${HOME%/}"/*) p_shown="\$HOME/${p_dir#"${HOME%/}"/}" ;;
-    esac
-  fi
-  p_line="export PATH=\"${p_shown}:\$PATH\""
-  p_now="export PATH=\"${p_dir}:\$PATH\""
-  case "$p_shell" in
-    zsh) p_rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
-    bash)
-      p_rc="$HOME/.bashrc"
-      # macOS terminals start bash as a login shell, which reads ~/.bash_profile instead.
-      if [ -f "$HOME/.bash_profile" ]; then
-        if [ "$os" = darwin ] || [ ! -f "$p_rc" ]; then p_rc="$HOME/.bash_profile"; fi
-      fi
-      ;;
-    fish)
-      p_rc="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
-      p_line="fish_add_path \"${p_shown}\""
-      p_now="fish_add_path \"${p_dir}\""
-      ;;
-    *) p_rc="$HOME/.profile" ;;
-  esac
-  if [ -f "$p_rc" ] && grep -qF -- "$p_line" "$p_rc"; then
-    say "${p_dir} is already set up in ${p_rc}. Open a new terminal to use ${bin}."
-  elif mkdir -p "${p_rc%/*}" 2>/dev/null && printf '\n# Added by the prr installer\n%s\n' "$p_line" >> "$p_rc"; then
-    say "Added ${p_dir} to your PATH in ${p_rc}."
-    say "Open a new terminal, or run this now:  ${p_now}"
-  else
-    # PATH stays as it is, so the PATH hint that follows prints the line to add by hand.
-    say "Could not write ${p_rc}."
-    return 0
-  fi
-  # New terminals now have the directory first on PATH. Use the same PATH for the checks that follow.
-  PATH="${p_dir}:${PATH:-}"
-}
+# post_install: runs after a successful install and the PATH step.
+post_install() { say "Run:  ${bin}"; }
 # ==== CONFIG END ====
 
 # The whole script is one function, called on the last line: a download cut off halfway runs nothing.
 main() {
   version="$env_version"
   dir="$env_dir"
+  pre="$env_pre"
+  no_path="$env_no_path"
   dry_run=""
   force=""
   extra_consumed=0
@@ -181,6 +78,11 @@ main() {
       --dir) [ $# -ge 2 ] || die "--dir needs a value"; dir="$2"; shift ;;
       --force) force=1 ;;
       --dry-run) dry_run=1 ;;
+      --no-modify-path) no_path=1 ;;
+      --pre)
+        [ -n "$allow_pre" ] || die "unknown option: $1 (try --help)"
+        pre=1
+        ;;
       -h | --help) usage; return 0 ;;
       *)
         extra_consumed=0
@@ -192,16 +94,21 @@ main() {
     shift
   done
 
-  # An explicit --dir / env always wins. Otherwise upgrade the copy already on PATH, so a re-run never makes a second one.
+  # An explicit --dir / env always wins. Otherwise upgrade the copy already on PATH, but only when it is proven ours
+  # (install receipt, plus identity_pattern when set), so an unrelated program with the same name is never overwritten.
   if [ -z "$dir" ]; then
     dir="$(existing_install_dir)" || dir=""
   fi
   if [ -z "$dir" ]; then
     case "$default_dir" in
       /*) dir="$default_dir" ;;
-      *) [ -n "${HOME:-}" ] || die "HOME is not set; pass --dir PATH"; dir="$HOME/$default_dir" ;;
+      *) [ -n "${HOME:-}" ] || die "HOME is not set; pass --dir PATH"; dir="${HOME}/${default_dir}" ;;
     esac
   fi
+  case "$dir" in
+    /*) ;;
+    *) dir="${PWD:-.}/${dir}" ;;
+  esac
 
   need uname
   need mktemp
@@ -209,10 +116,12 @@ main() {
   detect_platform
 
   if [ -z "$version" ]; then
-    version="$(custom_latest)" || version=""
-  fi
-  if [ -z "$version" ]; then
-    version="$(latest_version)" || die "could not find the latest release of ${repo} (does it have a published, non-draft, non-pre-release release?)"
+    if [ -n "$pre" ]; then
+      # An explicit pre-release request never falls back to stable: latest_prerelease explains the failure.
+      version="$(latest_prerelease)" || exit 1
+    else
+      version="$(latest_version)" || die "could not find the latest release of ${repo} (does it have a published, non-draft, non-pre-release release?)"
+    fi
   fi
   version="${version#"$tag_prefix"}"
   # Only plain version characters: the value ends up in a URL and a file name.
@@ -237,11 +146,17 @@ main() {
   had_old=""
   if [ -f "$dir/$bin" ]; then
     had_old=1
-    current="$(installed_version)" || current=""
+    current="$(installed_version "$dir/$bin")" || current=""
   fi
   if [ -n "$current" ] && [ "$current" = "$version" ] && [ -z "$force" ]; then
     say "${bin} is already up to date (v${version}) at ${dir}/${bin}. Use --force to reinstall."
     return 0
+  fi
+
+  # A different program with the same name is on PATH: leave it alone, install to the chosen dir, and say so.
+  other="$(command -v "$bin" 2>/dev/null || true)"
+  if [ -n "$other" ] && [ "$other" != "$dir/$bin" ]; then
+    say "Note: another ${bin} is already on your PATH at ${other} (not installed by this script). It is left alone; this one goes to ${dir}/${bin} and may shadow it, or be shadowed by it."
   fi
 
   check_install_dir
@@ -277,11 +192,22 @@ main() {
     rm -f "$staged"
     die "the downloaded ${bin} does not run on this machine; nothing was installed"
   fi
+  # When the binary can report its version it must be the one we meant to install.
+  reported="$(installed_version "$staged")" || reported=""
+  if [ -n "$reported" ] && [ "$reported" != "$version" ]; then
+    rm -f "$staged"
+    die "the downloaded ${bin} reports version ${reported}, expected ${version}; nothing was replaced"
+  fi
   mv -f "$staged" "$dir/$bin"
 
-  if [ -n "$current" ]; then say "${bin} upgraded v${current} -> v${version} at ${dir}/${bin}"
+  if [ -n "$current" ] && [ "$current" != "$version" ]; then say "${bin} upgraded v${current} -> v${version} at ${dir}/${bin}"
   elif [ -n "$had_old" ]; then say "${bin} reinstalled v${version} at ${dir}/${bin}"
   else say "${bin} installed v${version} at ${dir}/${bin}"; fi
+  record_receipt
+  case ":${PATH:-}:" in
+    *":${dir}:"*) ;;
+    *) if [ -n "$modify_path" ] && [ -z "$no_path" ] && [ -n "${HOME:-}" ]; then add_to_path "$dir"; fi ;;
+  esac
   post_install
   path_hint
 }
@@ -289,9 +215,11 @@ main() {
 usage() {
   say "Usage: install.sh [--version X.Y.Z] [--dir PATH] [--force] [--dry-run]"
   say "  --version X.Y.Z  install exactly this version (default: the latest release)"
-  say "  --dir PATH       install into PATH (default: where it is already installed, else ~/${default_dir})"
+  say "  --dir PATH       install into PATH (default: where this installer put it before, else ~/${default_dir})"
   say "  --force          reinstall even when this version is already installed"
   say "  --dry-run        print the download URL and stop"
+  if [ -n "$allow_pre" ]; then say "  --pre            install the newest release including pre-releases (GITHUB_TOKEN lifts the API rate limit)"; fi
+  if [ -n "$modify_path" ]; then say "  --no-modify-path do not add the install directory to your shell's startup file"; fi
   if [ -n "$usage_extra" ]; then say "$usage_extra"; fi
 }
 
@@ -323,27 +251,47 @@ detect_platform() {
   # same name earlier on PATH can shadow the install (path_hint).
 }
 
-# existing_install_dir: prints the folder of a ${bin} already on PATH that this installer could have put there: a regular
-# file (not a symlink: Homebrew and friends link), in a folder we can write to, outside package-manager locations.
-# Prints nothing and fails otherwise, so the default dir is used.
+# The install receipt lists every path this installer put a ${bin} at. It is what proves a copy on PATH is ours.
+receipt_file() {
+  rbase="${XDG_STATE_HOME:-}"
+  if [ -z "$rbase" ]; then
+    [ -n "${HOME:-}" ] || return 1
+    rbase="${HOME}/.local/state"
+  fi
+  printf '%s\n' "${rbase}/${bin}-install/receipt"
+}
+
+record_receipt() {
+  rfile="$(receipt_file)" || return 0
+  if [ -f "$rfile" ] && grep -qxF -- "$dir/$bin" "$rfile"; then return 0; fi
+  { mkdir -p "${rfile%/*}" && printf '%s\n' "$dir/$bin" >> "$rfile"; } 2>/dev/null || true
+}
+
+# existing_install_dir: prints the folder of the ${bin} on PATH when it is proven ours: listed in the install receipt,
+# a regular file (not a symlink: Homebrew and friends link), in a folder we can write to, and, when identity_pattern is
+# set, its version output matches. Anything else (danobi/prr vs ianwijma/prr, a package-manager copy) fails, so the
+# default dir is used and path_hint warns about the other copy.
 existing_install_dir() {
   found="$(command -v "$bin" 2>/dev/null)" || return 1
   case "$found" in
     /*) ;;
     *) return 1 ;;
   esac
-  case "$found" in
-    /usr/bin/* | /bin/* | /usr/sbin/* | /sbin/* | /opt/homebrew/* | /home/linuxbrew/* | /snap/* | /nix/* | /mnt/* | */Cellar/*) return 1 ;;
-  esac
   [ -f "$found" ] && [ ! -L "$found" ] || return 1
+  rfile="$(receipt_file)" || return 1
+  [ -f "$rfile" ] && grep -qxF -- "$found" "$rfile" || return 1
+  if [ -n "$identity_pattern" ]; then
+    said="$("$found" "$version_arg" 2>/dev/null)" || return 1
+    printf '%s\n' "$said" | grep -E -- "$identity_pattern" >/dev/null || return 1 # no -q: it races with pipefail
+  fi
   edir="${found%/*}"
   [ -n "$edir" ] && [ -w "$edir" ] || return 1
   printf '%s\n' "$edir"
 }
 
-# installed_version: the version the installed binary reports, e.g. "0.1.1"; fails when it cannot be read.
+# installed_version <file>: the version that binary reports, e.g. "0.1.1"; fails when it cannot be read.
 installed_version() {
-  out="$("$dir/$bin" "$version_arg" 2>/dev/null)" || return 1
+  out="$("$1" "$version_arg" 2>/dev/null)" || return 1
   v="$(printf '%s\n' "$out" | sed -n 's/^[^0-9]*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[0-9A-Za-z.+-]*\).*/\1/p' | head -n 1)"
   [ -n "$v" ] || return 1
   printf '%s\n' "$v"
@@ -357,15 +305,61 @@ check_install_dir() {
   [ -w "$dir" ] || die "${dir} is not writable. Pass --dir PATH to a folder you can write to (no sudo needed for ~/.local/bin)."
 }
 
+# add_to_path <dir>: appends one PATH line to the startup file of the user's shell, once. Needs HOME.
+add_to_path() {
+  ap_dir="$1"
+  ap_shell="${SHELL:-}"
+  ap_shell="${ap_shell##*/}"
+  # Only the "$HOME/" prefix (or HOME itself) becomes $HOME; /home/ian2/bin must stay as it is when HOME=/home/ian.
+  ap_shown="$ap_dir"
+  if [ "$HOME" != "/" ]; then
+    # shellcheck disable=SC2016 # the literal text $HOME is wanted, it is written to the startup file
+    case "$ap_dir" in
+      "$HOME") ap_shown='$HOME' ;;
+      "${HOME%/}"/*) ap_shown="\$HOME/${ap_dir#"${HOME%/}"/}" ;;
+    esac
+  fi
+  ap_line="export PATH=\"${ap_shown}:\$PATH\""
+  ap_now="export PATH=\"${ap_dir}:\$PATH\""
+  case "$ap_shell" in
+    zsh) ap_rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
+    bash)
+      ap_rc="$HOME/.bashrc"
+      # macOS terminals start bash as a login shell, which reads ~/.bash_profile instead.
+      if [ -f "$HOME/.bash_profile" ]; then
+        if [ "$os" = darwin ] || [ ! -f "$ap_rc" ]; then ap_rc="$HOME/.bash_profile"; fi
+      fi
+      ;;
+    fish)
+      ap_rc="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+      ap_line="fish_add_path \"${ap_shown}\""
+      ap_now="fish_add_path \"${ap_dir}\""
+      ;;
+    *) ap_rc="$HOME/.profile" ;;
+  esac
+  if [ -f "$ap_rc" ] && grep -qF -- "$ap_line" "$ap_rc"; then
+    say "${ap_dir} is already set up in ${ap_rc}. Open a new terminal to use ${bin}."
+  elif mkdir -p "${ap_rc%/*}" 2>/dev/null && printf '\n# Added by the %s installer\n%s\n' "$bin" "$ap_line" >> "$ap_rc"; then
+    say "Added ${ap_dir} to your PATH in ${ap_rc}."
+    say "Open a new terminal, or run this now:  ${ap_now}"
+  else
+    # PATH stays as it is, so the PATH hint that follows prints the line to add by hand.
+    say "Could not write ${ap_rc}."
+    return 0
+  fi
+  # New terminals now have the directory first on PATH. Use the same PATH for the checks that follow.
+  PATH="${ap_dir}:${PATH:-}"
+}
+
 path_hint() {
   case ":${PATH:-}:" in
     *":${dir}:"*) ;;
     *) say "${dir} is not on your PATH. Add this to your shell startup file:  export PATH=\"${dir}:\$PATH\"" ;;
   esac
-  # command -v can return a different copy first (an older install, or a Windows .exe via WSL's PATH).
+  # command -v can return a different copy first (another program, an older install, or a Windows .exe via WSL's PATH).
   found="$(command -v "$bin" 2>/dev/null || true)"
   if [ -n "$found" ] && [ "$found" != "$dir/$bin" ]; then
-    say "Note: your shell currently finds ${found} first, not the one just installed."
+    say "Note: another ${bin} is first on your PATH: ${found}. It was left alone. Run ${dir}/${bin}, or put ${dir} earlier in PATH."
   fi
 }
 
@@ -383,10 +377,6 @@ fetch() {
 
 # latest_version: newest full release, read from the github.com /releases/latest redirect (no API, no rate limit).
 # It lands on .../releases/tag/<tag>; with no full release it lands on .../releases and we fail.
-# Pre-releases need the API (rate limited: 60/hour anonymous, 403 after that). Do that in custom_latest: send
-# "Authorization: Bearer $GITHUB_TOKEN" to api.github.com only, and print a rate-limit message on 403/429,
-# never "no release found". Do not use `sort -V` there (BSD sort on macOS orders 1.3.0-rc.1 after 1.3.0): build a
-# zero-padded key in awk (pre-release sorts before release) and use `LC_ALL=C sort`.
 latest_version() {
   url="https://github.com/${repo}/releases/latest"
   if command -v curl >/dev/null 2>&1; then
@@ -403,6 +393,57 @@ latest_version() {
   esac
   [ -n "$tag" ] || return 1
   printf '%s\n' "${tag#"$tag_prefix"}"
+}
+
+# latest_prerelease: newest version including pre-releases (--pre). Only the API lists them, and it allows 60 anonymous
+# requests an hour per IP (403 after). GITHUB_TOKEN, when set, goes to api.github.com only. On any failure it explains
+# and fails: the caller stops, it never installs stable instead.
+latest_prerelease() {
+  api="https://api.github.com/repos/${repo}/releases?per_page=30"
+  status=""
+  json=""
+  if command -v curl >/dev/null 2>&1; then
+    set -- --header 'Accept: application/vnd.github+json' --header "User-Agent: ${bin}-install"
+    if [ -n "${GITHUB_TOKEN:-}" ]; then set -- "$@" --header "Authorization: Bearer ${GITHUB_TOKEN}"; fi
+    out="$(curl --silent --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --retry-delay 1 "$@" \
+      --write-out '\n%{http_code}' "$api" 2>/dev/null)" || out=""
+    status="$(printf '%s\n' "$out" | tail -n 1)"
+    json="$(printf '%s\n' "$out" | sed '$d')"
+  elif command -v wget >/dev/null 2>&1; then
+    set -- --header='Accept: application/vnd.github+json'
+    if [ -n "${GITHUB_TOKEN:-}" ]; then set -- "$@" --header="Authorization: Bearer ${GITHUB_TOKEN}"; fi
+    if json="$(wget --quiet --https-only --tries=3 "$@" --output-document=- "$api" 2>/dev/null)"; then status=200; fi
+  fi
+  case "$status" in
+    200) ;;
+    403 | 429)
+      printf '%s\n' "install.sh: GitHub's API rate limit was hit while listing releases for --pre. Wait an hour, set GITHUB_TOKEN, or pass --version X.Y.Z. Nothing was installed." >&2
+      return 1
+      ;;
+    *)
+      printf '%s\n' "install.sh: could not list the releases of ${repo} for --pre (HTTP ${status:-none}). If you are rate limited, set GITHUB_TOKEN; or pass --version X.Y.Z. Nothing was installed." >&2
+      return 1
+      ;;
+  esac
+  # Tags look like v1.2.3 or v1.2.3-rc.0: take the highest version, not the most recently created one.
+  newest="$(printf '%s\n' "$json" | tr ',' '\n' | sed -n "s/.*\"tag_name\": *\"${tag_prefix}\\([0-9][^\"]*\\)\".*/\\1/p" | sort_versions | tail -n 1)"
+  if [ -z "$newest" ]; then
+    printf '%s\n' "install.sh: no release found for ${repo}. Nothing was installed." >&2
+    return 1
+  fi
+  printf '%s\n' "$newest"
+}
+
+# sort_versions: semver lines ascending, a pre-release before its release (1.3.0-rc.1 < 1.3.0). Not `sort -V`: BSD sort on
+# macOS orders 1.3.0-rc.1 after 1.3.0. A zero-padded key built in awk and a plain C-locale sort work everywhere.
+sort_versions() {
+  awk '{ v = $0; core = v; pre = ""; i = index(v, "-"); if (i) { core = substr(v, 1, i - 1); pre = substr(v, i + 1) }
+         split(core, p, "."); key = sprintf("%09d.%09d.%09d", p[1], p[2], p[3])
+         if (pre == "") key = key " 1"
+         else { n = split(pre, ids, "."); o = ""
+                for (j = 1; j <= n; j++) o = o "." (ids[j] ~ /^[0-9]+$/ ? sprintf("0%09d", ids[j]) : "1" ids[j])
+                key = key " 0" o }
+         print key "\t" v }' | LC_ALL=C sort -t "$(printf '\t')" -k1,1 | awk -F '\t' '{ print $2 }'
 }
 
 # sha256_of <file>: sha256sum on Linux, shasum on macOS, openssl as a last resort.
