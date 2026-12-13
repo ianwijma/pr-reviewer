@@ -118,7 +118,6 @@
   --sel-bg:       light-dark(#cde9f8, #183f54);
   --sel-ring:     #3daee9;
   --focus:        light-dark(#1c75a8, #3daee9);
-  --mark-fg:      light-dark(#1b1e20, #141618);
 
   /* row states: tinted fill + accent outline */
   --row-hover:    light-dark(#e6f3fb, #17303d);
@@ -175,8 +174,6 @@
 /* System Settings: the page list sits in View colour */
 [data-prr="app.shell"][data-screen^="settings"] [data-prr="app.sidebar"] { background: var(--surface); }
 [data-prr="inbox.bulkbar"] { background: var(--glass-strong); box-shadow: var(--glass-shadow); border-radius: var(--r-md); }
-[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-md); background: var(--tint-fill); }
-[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
 [data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: var(--ctl-shadow); }
 [data-prr="app.topbar.search"]:hover { box-shadow: inset 0 0 0 1px var(--kde-blue); }
 [data-prr="app.topbar.search"]:focus-within { box-shadow: inset 0 0 0 1px var(--kde-blue); outline: 2px solid var(--kde-blue); outline-offset: -1px; }

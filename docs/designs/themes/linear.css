@@ -97,7 +97,6 @@
   --focus:        light-dark(#5a66d0, #828fff);
   --focus-width:  2px;
   --focus-offset: 1px;
-  --mark-fg:      #ffffff;
   --row-hover:    light-dark(#f6f6f7, #121314);
   --row-current:  light-dark(#efeff1, #1a1b1d);
   --row-selected: light-dark(#f1f1ff, #17172c);
@@ -165,8 +164,6 @@
 /* ================= chrome: flat on the page, content panels carry the hairline ================= */
 [data-prr="app.topbar"], [data-prr="app.hintbar"] { background: var(--bg); box-shadow: none; border-radius: var(--r-lg); color: var(--text-2); }
 [data-prr="app.sidebar"] { background: var(--bg); box-shadow: none; border-radius: var(--r-lg); }
-[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-md); background: var(--tint-fill); box-shadow: none; }
-[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
 [data-prr="app.topbar.brand.name"] { color: var(--text); }
 [data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--hairline); }
 [data-prr="app.topbar.search"]:focus-within { box-shadow: inset 0 0 0 1px var(--focus); }

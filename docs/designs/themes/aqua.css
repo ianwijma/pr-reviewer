@@ -145,7 +145,6 @@
   --sel-bg:       light-dark(#2463c6, #2463c6);
   --sel-ring:     light-dark(#1a4cae, #8ab8ff);
   --focus:        light-dark(#3b8bff, #7db0ff);
-  --mark-fg:      light-dark(#ffffff, #ffffff);
 
   /* ---------- row states ---------- */
   --row-hover:    light-dark(#dce8fb, #30343c);
@@ -208,8 +207,6 @@
 [data-prr="app.hintbar"] { background: var(--g-metal); background-color: var(--glass-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-md); color: var(--text-2); }
 [data-prr="app.sidebar"] { background: var(--pinstripe-sl); background-color: var(--sidebar-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-lg); }
 [data-prr="inbox.bulkbar"] { background: var(--g-metal); background-color: var(--glass-fill); box-shadow: var(--glass-shadow); border-radius: var(--r-lg); }
-[data-prr="app.topbar.brand.mark"] { border-radius: 50%; background: radial-gradient(ellipse 55% 40% at 50% 26%, rgb(255 255 255 / .85), rgb(255 255 255 / 0)), var(--g-sel-gel); background-color: var(--accent-fill); box-shadow: 0 0 0 1px #12378a, 0 1px 2px var(--drop); }   /* blue gel orb */
-[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
 [data-prr="app.topbar.brand.name"] { color: var(--text); }
 [data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: inset 0 1px 3px rgb(0 0 0 / .4), 0 0 0 1px var(--ink-rim), 0 1px 0 1px var(--rim-hi); }
 [data-prr="app.topbar.status"] { color: var(--text-2); }

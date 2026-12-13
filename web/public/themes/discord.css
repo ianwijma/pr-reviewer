@@ -100,7 +100,6 @@
   --sel-bg:       light-dark(#d7d9dd, #404249);
   --sel-ring:     #5865f2;
   --focus:        light-dark(#0067e0, #00a8fc);
-  --mark-fg:      #ffffff;
 
   --row-hover:    light-dark(#ebedef, #35373c);
   --row-current:  light-dark(#e0e2e6, #404249);
@@ -157,8 +156,6 @@
 [data-prr="app.topbar"], [data-prr="app.hintbar"] { background: var(--glass-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-md); color: var(--text-2); }
 [data-prr="app.sidebar"] { background: var(--sidebar-fill); box-shadow: none; border-radius: var(--r-md); }
 [data-prr="inbox.bulkbar"] { background: light-dark(#ffffff, #111214); color: var(--text); box-shadow: var(--glass-shadow); border-radius: var(--r-md); }
-[data-prr="app.topbar.brand.mark"] { border-radius: 50%; background: var(--tint-fill); }
-[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
 [data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: none; }
 [data-prr="app.topbar.search"]:focus-within { box-shadow: inset 0 0 0 2px var(--focus); outline: none; }
 [data-prr="app.topbar.status"] { color: var(--text-2); }

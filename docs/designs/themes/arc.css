@@ -117,7 +117,6 @@
   --sel-bg:       light-dark(rgb(255 255 255 / .78), rgb(255 255 255 / .13));
   --sel-ring:     light-dark(#3d73f2, #7aa8ff);
   --focus:        light-dark(#2461ee, #96c4ff);
-  --mark-fg:      #ffffff;
 
   /* ---- status (light = Arc semantic set) ---- */
   --ok:    light-dark(#1f4d24, #7ddba0);  --ok-bg:   light-dark(#d7f0d2, #1d3a38);
@@ -181,8 +180,6 @@
   background: var(--glass-strong); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
   border-radius: var(--r-xl); box-shadow: var(--glass-shadow);
 }
-[data-prr="app.topbar.brand.mark"] { border-radius: 9px; background: var(--tint-fill); box-shadow: var(--tint-shadow); }
-[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
 [data-surface="well"] { background: var(--field); border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--border-strong); }
 [data-prr="app.topbar.search"] { background: var(--field); border-radius: var(--r-pill); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--hairline); }
 [data-prr="app.topbar.status"] { color: var(--text-2); }

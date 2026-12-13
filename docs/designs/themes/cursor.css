@@ -77,7 +77,6 @@
   --focus:        light-dark(#c23d00, #ff6a2a);
   --focus-width:  1.5px;
   --focus-offset: 1px;
-  --mark-fg:      light-dark(#f7f7f4, #14120b);
   --current-rule-w: 2px;
   --current-rule:   #f54e00;
   --current-rule-inset: 12%;
@@ -155,8 +154,6 @@ a, [data-ui="link"] { text-decoration-color: #f54e00; text-decoration-thickness:
 [data-prr="app.topbar"], [data-prr="app.hintbar"] { background: var(--glass-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-md); color: var(--text-2); }
 [data-prr="app.sidebar"] { background: var(--sidebar-fill); box-shadow: var(--bar-shadow); border-radius: var(--r-md); }
 [data-prr="inbox.bulkbar"] { background: var(--glass-strong); box-shadow: var(--glass-shadow); border-radius: var(--r-xl); }
-[data-prr="app.topbar.brand.mark"] { border-radius: var(--r-sm); background: var(--tint-fill); }
-[data-prr="app.topbar.brand.mark"]::after { border-color: var(--mark-fg); }
 [data-prr="app.topbar.search"], [data-ui="search"] { background: var(--field); border-radius: var(--r); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--border-strong); }
 [data-prr="app.topbar.search"]:hover, [data-ui="search"]:hover { box-shadow: inset 0 0 0 1px var(--text-3); }
 [data-prr="app.topbar.search"]:focus-within, [data-ui="search"]:focus-within { box-shadow: inset 0 0 0 1px var(--focus); outline: none; }

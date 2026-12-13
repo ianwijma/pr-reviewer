@@ -407,7 +407,7 @@ Found by `scripts/check-themes-app.sh` on the real app. Run it on your theme bef
   /* accent and on-colour pairs */
   --accent: light-dark(#1f5fbf, #6aa8ff);
   --accent-fill: light-dark(#1f5fbf, #2f6fdb);  --on-accent: #ffffff;  --accent-fg: light-dark(#ffffff, #0a1020);
-  --tint-fill: var(--accent-fill);  --mark-fg: #ffffff;
+  --tint-fill: var(--accent-fill);
   --accent-bg: light-dark(#e3edfb, #1b2f52);  --on-accent-bg: light-dark(#174a97, #b5d3ff);
   --sel-bg: var(--accent-bg);  --on-sel: var(--text);  --sel-ring: light-dark(#1f5fbf, #6aa8ff);
   --focus: light-dark(#0b57d0, #8ab4ff);
