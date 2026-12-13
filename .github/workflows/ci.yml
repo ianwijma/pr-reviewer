@@ -86,7 +86,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # The same build, smoke test and archive as the release's `package` job (scripts/release/package.sh), for one
+        # Linux (static musl, like the release) and one macOS target.
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - os: macos-latest
+            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -103,38 +109,36 @@ jobs:
       - name: Install toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo build --release -p prr-cli
+      - name: Install musl tools
+        if: contains(matrix.target, 'linux-musl')
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends musl-tools
+      - name: Add the target
+        env:
+          TARGET: ${{ matrix.target }}
+        run: rustup target add "$TARGET"
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        with:
+          tool: cargo-about
+      # The same steps as the release workflow's `package` job: notices, then package.sh (web UI present check, release
+      # build for the target, archive, version check and smoke test of `/`).
+      - name: Generate THIRD-PARTY-NOTICES
+        shell: bash
+        run: scripts/release/notices.sh
+      - name: Build, smoke-test and package (as the release does)
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: |
+          VERSION="$(node --input-type=module -e 'import { readFileSync } from "node:fs"; import { cargoVersion } from "./scripts/next-version.mjs"; console.log(cargoVersion(readFileSync("Cargo.toml", "utf8")))')"
+          export VERSION
+          scripts/release/package.sh
       # The shipped themes must pass the same check users run on their own themes (WP5, decision 82).
       - name: prr theme check (shipped themes)
         shell: bash
-        run: target/release/prr theme check web/public/themes/*.css
-      - name: Smoke test
-        shell: bash
         env:
-          PRR_CONFIG_DIR: ${{ runner.temp }}/prr
-          PRR_SECRETS: file
-          # Never ask the real GitHub for updates in CI (test-only variable): a loopback port nobody listens on.
-          PRR_RELEASES_API_URL: http://127.0.0.1:1
-        run: |
-          set -euo pipefail
-          mkdir -p "$PRR_CONFIG_DIR"
-          ls -l target/release/prr
-          target/release/prr --no-open > "$RUNNER_TEMP/prr.out" 2> "$RUNNER_TEMP/prr.err" &
-          url=""
-          for _ in $(seq 1 50); do
-            url="$(head -n 1 "$RUNNER_TEMP/prr.out" || true)"
-            [ -n "$url" ] && break
-            sleep 0.2
-          done
-          if [ -z "$url" ]; then
-            cat "$RUNNER_TEMP/prr.err" >&2
-            echo "prr printed no URL" >&2
-            exit 1
-          fi
-          # Do not echo the URL: it carries the session token.
-          curl -fsSL -c "$RUNNER_TEMP/jar" -b "$RUNNER_TEMP/jar" "$url" -o "$RUNNER_TEMP/index.html"
-          grep -q '<div id="root"' "$RUNNER_TEMP/index.html"
-          target/release/prr stop
+          TARGET: ${{ matrix.target }}
+        run: target/"$TARGET"/release/prr theme check web/public/themes/*.css
 
   # Playwright against the real binary and the fake GitHub. Screenshots (@shots) are not run here.
   e2e:

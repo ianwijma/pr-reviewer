@@ -12,9 +12,9 @@ cd "$(dirname "$0")/../.."
 # shellcheck source=scripts/release/targets.sh
 source scripts/release/targets.sh
 
-# The UI is embedded in the binary: an empty or missing web/dist would ship a binary without a UI.
-if [[ ! -f web/dist/index.html ]]; then
-  echo "::error::web/dist/index.html is missing: run 'pnpm -C web build' first."
+# The UI is embedded in the binary: an empty or missing UI build would ship a binary without a UI.
+if [[ ! -f "$UI_DIST/index.html" ]]; then
+  echo "::error::${UI_DIST}/index.html is missing: run 'pnpm -C web build' first."
   exit 1
 fi
 for f in LICENSE README.md THIRD-PARTY-NOTICES; do

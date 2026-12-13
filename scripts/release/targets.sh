@@ -13,6 +13,11 @@ TARGETS=(
   aarch64-apple-darwin
 )
 
+# Where `pnpm -C web build` writes the UI (web/vite.config.ts build.outDir) and the cli crate embeds it from
+# (crates/cli/src/ui.rs `#[folder = "ui-dist"]`). The one place the release scripts name it.
+# shellcheck disable=SC2034
+UI_DIST=crates/cli/ui-dist
+
 # asset_name <version> <target>  ->  prr-<version>-<target>.tar.gz
 asset_name() {
   echo "prr-$1-$2.tar.gz"
