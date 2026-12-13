@@ -103,7 +103,7 @@ export function renderWithData(
         if ((body as { token?: string }).token === "FAIL") {
           status = 502;
           data = { message: "GET /user/workspaces failed: missing read:workspace:bitbucket" };
-        } else data = { login: "ianw", displayName: "Ian W", tokenKind: "apiToken", scopesFound: [], missingScopes: [], optionalScopes: [], warnings: [], workspaces: ["prr-sandbox"] };
+        } else data = { login: "ianw", displayName: "Ian W", tokenKind: "apiToken", scopesFound: [], missingScopes: [],warnings: [], workspaces: ["prr-sandbox"] };
       } else if (method === "GET" && path === "/api/state") data = opts.state ?? baseState;
       else if (method === "GET" && path === "/api/inbox") data = opts.inbox ?? inboxWithPrs;
       else if (method === "GET" && path === "/api/watched-repos") {

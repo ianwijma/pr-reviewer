@@ -54,9 +54,6 @@ function Account({ account, store }: { account: AccountView; store: string }) {
           {result.missingScopes.map((s) => (
             <span key={s} className="chip high" data-ui="chip" data-tone="high" data-prr={`${p}.scope`}>missing: {s}</span>
           ))}
-          {result.optionalScopes.map((s) => (
-            <span key={s} className="chip" data-ui="chip" data-prr={`${p}.scope`}>{s} (optional, for merging)</span>
-          ))}
         </div>
       )}
       {result?.warnings.map((w) => (

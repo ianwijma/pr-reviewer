@@ -34,13 +34,11 @@ test("first run shows the connect screen", async () => {
   await expect(page.locator('[data-prr="connect.welcome.title"]')).toHaveText("Welcome to prr");
 });
 
-test("Test shows the login and Contents write as optional", async () => {
+test("Test shows the login", async () => {
   await page.locator("#connect-github-token").fill(FAKE_TOKEN);
   await page.locator('[data-prr="connect.github.token.test"]').click();
   const res = page.locator('[data-prr="connect.github.result"]');
   await expect(res.locator('[data-prr="connect.github.result.login"]')).toHaveText("ianwijma");
-  await expect(res.locator('[data-prr="connect.github.result.optional.item"]')).toContainText("Contents");
-  await expect(res.locator('[data-prr="connect.github.result.optional.item"]')).toContainText("optional");
 });
 
 test("repo picker, empty AI step, Finish opens the inbox", async () => {

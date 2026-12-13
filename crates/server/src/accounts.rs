@@ -373,7 +373,6 @@ mod tests {
                 token_kind: TokenKind::Classic,
                 scopes_found: vec![],
                 missing_scopes: vec![],
-                optional_scopes: vec![],
                 warnings: vec![],
                 display_name: None,
                 workspaces: vec![],

@@ -53,11 +53,6 @@ async fn viewer_and_classic_token() {
     assert_eq!(t.token_kind, TokenKind::Classic);
     assert_eq!(t.scopes_found, vec!["repo", "read:org"]);
     assert!(t.missing_scopes.is_empty());
-    assert!(
-        t.optional_scopes
-            .iter()
-            .any(|s| s.contains("Contents") && s.contains("merging"))
-    );
 }
 
 #[tokio::test]
@@ -74,8 +69,6 @@ async fn classic_token_without_repo_scope_is_missing_repo() {
     let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
     let t = a.test_token().await.unwrap();
     assert_eq!(t.missing_scopes, vec!["repo"]);
-    // Contents write is listed but never counted as missing.
-    assert!(!t.missing_scopes.iter().any(|s| s.contains("Contents")));
 }
 
 #[tokio::test]
@@ -88,7 +81,6 @@ async fn fine_grained_token_is_probed_and_not_listable() {
     assert!(t.missing_scopes.is_empty());
     assert!(t.warnings.iter().any(|w| w.contains("not listable")));
     assert!(!t.warnings.iter().any(|w| w.contains("probe failed")));
-    assert!(t.optional_scopes.iter().any(|s| s.contains("merging")));
 }
 
 // ---- repos ----

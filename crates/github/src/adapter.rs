@@ -25,7 +25,6 @@ use crate::{followup, review, write};
 
 const HOST: &str = "github.com";
 const MAX_REPO_PAGES: usize = 50;
-const OPTIONAL_CONTENTS_WRITE: &str = "Contents: write (for merging)";
 const REQUIRED_CLASSIC_SCOPE: &str = "repo";
 
 const PROBE_QUERY: &str = "query Probe {\n  viewer { login }\n  rateLimit { cost remaining limit resetAt }\n  search(query: \"is:pr involves:@me\", type: ISSUE, first: 1) { issueCount }\n}";
@@ -142,7 +141,6 @@ impl ForgeAdapter for GitHubAdapter {
         let client = self.client.no_wait();
         let (viewer, meta) = client.get_user().await?;
         let mut warnings = Vec::new();
-        let optional_scopes = vec![OPTIONAL_CONTENTS_WRITE.to_owned()];
         match meta.oauth_scopes {
             Some(scopes) => {
                 let missing = if scopes.iter().any(|s| s == REQUIRED_CLASSIC_SCOPE) {
@@ -155,7 +153,6 @@ impl ForgeAdapter for GitHubAdapter {
                     token_kind: TokenKind::Classic,
                     scopes_found: scopes,
                     missing_scopes: missing,
-                    optional_scopes,
                     warnings,
                     display_name: None,
                     workspaces: vec![],
@@ -195,7 +192,6 @@ impl ForgeAdapter for GitHubAdapter {
                     } else {
                         vec![REQUIRED_CLASSIC_SCOPE.to_owned()]
                     },
-                    optional_scopes,
                     warnings,
                     display_name: None,
                     workspaces: vec![],

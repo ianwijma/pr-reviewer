@@ -150,7 +150,7 @@ pub async fn run() -> Result<bool> {
         )),
     }
 
-    checks.extend(ai_checks().await);
+    checks.extend(ai_checks(db.as_ref()).await);
     if std::env::var(live::LIVE_AI_ENV).is_ok_and(|v| v.trim() == "1") {
         checks.extend(live::run_ai().await);
     }
@@ -160,10 +160,22 @@ pub async fn run() -> Result<bool> {
 }
 
 /// AI engine rows from detect only (no model call). Never shows an email or account.
-async fn ai_checks() -> Vec<Check> {
+/// Uses the binary path and config folder saved in Settings > AI engines.
+async fn ai_checks(db: Option<&prr_core::db::Db>) -> Vec<Check> {
+    let ai = match db {
+        Some(db) => prr_core::settings::Settings::load(db)
+            .await
+            .map(|s| s.ai)
+            .unwrap_or_default(),
+        None => prr_core::settings::AiSettings::default(),
+    };
+    let setup = |s: &prr_core::settings::AiEngineSetup| prr_ai::EngineSetup {
+        binary: s.binary_path.clone(),
+        config_dir: s.config_dir.clone(),
+    };
     let (claude, codex) = tokio::join!(
-        prr_ai::detect::detect_engine(EngineId::ClaudeCode),
-        prr_ai::detect::detect_engine(EngineId::Codex)
+        prr_ai::detect::detect_engine_with(EngineId::ClaudeCode, &setup(&ai.claude)),
+        prr_ai::detect::detect_engine_with(EngineId::Codex, &setup(&ai.codex))
     );
     ai_rows(&claude, &codex)
 }
@@ -196,6 +208,9 @@ fn ai_rows(claude: &Detect, codex: &Detect) -> Vec<Check> {
 }
 
 fn engine_row(name: &str, d: &Detect, install_hint: &str, login_hint: &str) -> Check {
+    if let Some(e) = &d.error {
+        return Check::new(name, Level::Warn, e.clone());
+    }
     if !d.installed {
         return Check::new(name, Level::Warn, format!("not installed; {install_hint}"));
     }
@@ -334,9 +349,6 @@ async fn account_checks(db: &prr_core::db::Db, secrets: &dyn SecretStore, checks
             } else {
                 Check::new("scopes missing", Level::Fail, t.missing_scopes.join(", "))
             });
-            for o in &t.optional_scopes {
-                checks.push(Check::new("optional", Level::Info, o.clone()));
-            }
             for w in &t.warnings {
                 checks.push(Check::new("token note", Level::Info, w.clone()));
             }
@@ -624,6 +636,7 @@ mod tests {
             installed,
             version: installed.then(|| "2.1.0".to_owned()),
             logged_in,
+            ..Detect::default()
         }
     }
 

@@ -47,8 +47,7 @@ const testResult: TokenTestResult = {
   login: "octo",
   tokenKind: "fineGrained",
   scopesFound: ["Pull requests: R/W", "Contents: R"],
-  missingScopes: ["Checks: read"],
-  optionalScopes: ["Contents: write"],
+  missingScopes: ["repo"],
   warnings: ["Org needs SSO approval"],
   workspaces: [],
 };
@@ -81,7 +80,7 @@ function setup(
         if (body.token === "FAIL") {
           status = 502;
           data = { message: "GET /user/workspaces failed: missing read:workspace:bitbucket" };
-        } else data = { login: "ianw", displayName: "Ian W", tokenKind: "apiToken", scopesFound: [], missingScopes: [], optionalScopes: [], warnings: [], workspaces: ["payco", "prr-sandbox"] };
+        } else data = { login: "ianw", displayName: "Ian W", tokenKind: "apiToken", scopesFound: [], missingScopes: [], warnings: [], workspaces: ["payco", "prr-sandbox"] };
       } else if (path === "/api/accounts/bitbucket")
         data = { id: 2, forge: "bitbucket", host: "bitbucket.org", login: "ianw", tokenKind: "apiToken", createdAt: "x" };
       else if (path === "/api/forges/bitbucket/repos") data = bbGroups;
@@ -109,7 +108,7 @@ async function toStep2(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("connect step 1", () => {
-  it("Test result shows login and missing scopes, Contents write is optional not missing", async () => {
+  it("Test result shows login and missing scopes, one required list, pre-filled link", async () => {
     const user = userEvent.setup();
     const { calls } = setup();
     const field = await screen.findByLabelText(/^Token/);
@@ -120,14 +119,17 @@ describe("connect step 1", () => {
     expect(result).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/api/accounts/github/test")?.body).toEqual({ token: "ghp_FAKE123" });
     const missing = document.querySelector("[data-prr='connect.github.result.missing']") as HTMLElement;
-    expect(within(missing).getByText("missing: Checks: read")).toHaveAttribute("data-tone", "high");
-    expect(missing.textContent).not.toMatch(/Contents: write/);
-    const optional = document.querySelector("[data-prr='connect.github.result.optional']") as HTMLElement;
-    expect(optional.textContent).toMatch(/Contents: write.*optional/);
+    expect(within(missing).getByText("missing: repo")).toHaveAttribute("data-tone", "high");
+    expect(document.querySelector("[data-prr='connect.github.result.optional']")).toBeNull();
     expect(screen.getByText("Org needs SSO approval")).toBeInTheDocument();
-    expect(document.querySelector("[data-prr='connect.github.extra.scope']")?.textContent).toMatch(/Contents: write \(optional/);
-    expect(screen.getByRole("link", { name: /fine-grained/ })).toHaveAttribute("href", "https://github.com/settings/personal-access-tokens/new");
-    expect(screen.getByRole("link", { name: /classic/ })).toHaveAttribute("href", "https://github.com/settings/tokens/new?scopes=repo&description=prr");
+    expect(document.querySelector("[data-prr='connect.github.extra']")).toBeNull();
+    const needed = Array.from(document.querySelectorAll("[data-prr='connect.github.needed.scope']")).map((e) => e.textContent);
+    expect(needed).toEqual(["Metadata: read", "Contents: read and write", "Pull requests: read and write", "Commit statuses: read"]);
+    expect(screen.getByRole("link", { name: /fine-grained/ })).toHaveAttribute(
+      "href",
+      "https://github.com/settings/personal-access-tokens/new?name=prr&description=prr%20pull%20request%20reviewer&expires_in=90&metadata=read&contents=write&pull_requests=write&statuses=read",
+    );
+    expect(screen.getByRole("link", { name: /scope repo/ })).toHaveAttribute("href", "https://github.com/settings/tokens/new?scopes=repo&description=prr");
     expectAllHooked(panel());
   });
 
@@ -157,7 +159,7 @@ describe("connect step 1", () => {
     expect(card).not.toHaveAttribute("aria-disabled");
     expect(within(card).getByRole("img", { name: "Bitbucket" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "GitHub" })).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Create an API token/ })).toHaveAttribute("href", BITBUCKET_TOKEN_URL);
+    expect(within(card).getByRole("link", { name: /Open Atlassian API tokens/ })).toHaveAttribute("href", BITBUCKET_TOKEN_URL);
     expect(card.querySelectorAll("[data-prr='connect.bitbucket.needed.scope']")).toHaveLength(5);
     const test = within(card).getByRole("button", { name: "Test" });
     expect(test).toBeDisabled();

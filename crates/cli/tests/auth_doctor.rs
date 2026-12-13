@@ -108,7 +108,6 @@ async fn auth_add_then_doctor() {
         "scopes found",
         "repo, read:org",
         "scopes missing",
-        "Contents: write (for merging)",
         "watched repos",
         "fine-grained live checks",
         "pending live token (set PRR_LIVE_GITHUB_TOKEN)",

@@ -309,8 +309,6 @@ pub struct TokenTestResult {
     pub token_kind: TokenKind,
     pub scopes_found: Vec<String>,
     pub missing_scopes: Vec<String>,
-    /// Extras that are listed but not counted as missing (e.g. Contents write "for merging").
-    pub optional_scopes: Vec<String>,
     pub warnings: Vec<String>,
     /// Bitbucket: the display name next to `login` (the nickname).
     #[serde(default)]

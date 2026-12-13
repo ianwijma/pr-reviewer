@@ -126,7 +126,7 @@ describe("settings", () => {
     expect(screen.getByRole("button", { name: "Replace token" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
     expect(screen.getByRole("img", { name: "Bitbucket" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Create an API token/ })).toHaveAttribute("href", BITBUCKET_TOKEN_URL);
+    expect(screen.getByRole("link", { name: /Open Atlassian API tokens/ })).toHaveAttribute("href", BITBUCKET_TOKEN_URL);
     expect(document.querySelectorAll('[data-prr="settings.accounts.connected.account.bitbucket.needed.scope"]')).toHaveLength(5);
   });
 

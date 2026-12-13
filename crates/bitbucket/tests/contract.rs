@@ -95,11 +95,6 @@ async fn viewer_and_token_test() {
     assert_eq!(t.token_kind, TokenKind::ApiToken);
     assert!(t.missing_scopes.is_empty());
     assert_eq!(t.scopes_found.len(), 3);
-    assert!(
-        t.optional_scopes
-            .iter()
-            .any(|s| s.contains("write:pullrequest"))
-    );
 }
 
 #[tokio::test]

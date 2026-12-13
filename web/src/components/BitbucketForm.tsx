@@ -87,16 +87,21 @@ export function BitbucketForm({
           {children}
         </div>
       </div>
-      <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${prr}.help`}>
-        <a href={BITBUCKET_TOKEN_URL} target="_blank" rel="noreferrer noopener" data-ui="link" data-prr={`${prr}.help.link`}>
-          Create an API token with these scopes ↗
-        </a>
-      </div>
+      <ol data-text="secondary" style={{ fontSize: 12, margin: 0, paddingLeft: 18 }} data-prr={`${prr}.help`}>
+        <li data-prr={`${prr}.help.open`}>
+          <a href={BITBUCKET_TOKEN_URL} target="_blank" rel="noreferrer noopener" data-ui="link" data-prr={`${prr}.help.link`}>
+            Open Atlassian API tokens ↗
+          </a>
+        </li>
+        <li data-prr={`${prr}.help.create`}>Create API token with scopes, app Bitbucket</li>
+        <li data-prr={`${prr}.help.scopes`}>Tick these scopes:</li>
+      </ol>
       <div className="glob" data-prr={`${prr}.needed`}>
         {BITBUCKET_SCOPES.map((s) => (
           <span key={s} className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${prr}.needed.scope`}>{s}</span>
         ))}
       </div>
+      <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${prr}.paste`}>4. Paste the token above.</div>
       <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${prr}.write-note`}>
         Write access cannot be tested without writing. It is checked on your first write.
       </div>
