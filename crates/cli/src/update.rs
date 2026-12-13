@@ -491,7 +491,7 @@ impl Updater for Engine {
 
 fn cannot_tell_hint() -> String {
     format!(
-        "prr cannot tell where it is installed. Update it the way you installed it, for example: curl -fsSL {INSTALL_SCRIPT} | bash"
+        "prr cannot tell where it is installed. Update it the way you installed it, for example: curl -fsSL {INSTALL_SCRIPT} | sh"
     )
 }
 
@@ -499,7 +499,7 @@ fn cannot_tell_hint() -> String {
 fn writable_dir(exe: &Path) -> Result<(), String> {
     let hint = |dir: &Path| {
         format!(
-            "prr is installed in {}, which you cannot write to, so it cannot update itself. Update it the way you installed it (for example: curl -fsSL {INSTALL_SCRIPT} | bash) or download the release from https://github.com/{REPO}/releases",
+            "prr is installed in {}, which you cannot write to, so it cannot update itself. Update it the way you installed it (for example: curl -fsSL {INSTALL_SCRIPT} | sh) or download the release from https://github.com/{REPO}/releases",
             dir.display()
         )
     };

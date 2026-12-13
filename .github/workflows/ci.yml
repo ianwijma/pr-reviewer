@@ -213,6 +213,24 @@ jobs:
       - name: install.sh against a fake release
         run: bash scripts/release/test-install.sh
 
+  # install.sh for real, on every platform a release is built for: installs the latest release, checks it runs, and
+  # checks that a second run finds it up to date.
+  install:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: install the latest release
+        run: sh install.sh --dir "$RUNNER_TEMP/bin" --no-modify-path
+      - name: the installed prr runs
+        run: '"$RUNNER_TEMP/bin/prr" --version'
+      - name: a second run is up to date
+        run: sh install.sh --dir "$RUNNER_TEMP/bin" --no-modify-path | grep 'already up to date'
+
   # Theme matrix against the real app (WP6, decisions 202 and 205): 11 themes x light/dark x every screen and overlay,
   # contrast, clipping (0 and 12 px), layout vs Raycast, hook coverage, plus the asset check.
   # Too slow for every PR (11 minutes locally on one process, about 20 minutes estimated on a runner; limit in decision 202
