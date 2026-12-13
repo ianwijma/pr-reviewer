@@ -97,6 +97,26 @@ describe("settings", () => {
     await waitFor(() => expect(document.getElementById("prr-theme")?.getAttribute("href")).toBe("/themes/linear.css"));
   });
 
+  it("preview frames keep the page origin (no scripts) and load the theme sheet; a click enlarges", async () => {
+    await open("appearance");
+    const gmail = (await screen.findByText("Gmail")).closest('[data-prr="settings.appearance.themes.item"]') as HTMLElement;
+    const frame = gmail.querySelector("iframe")!;
+    expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
+    expect(frame.getAttribute("srcdoc")).toContain(`href="${new URL("/themes/gmail.css", document.baseURI).href}"`);
+    fireEvent.click(within(gmail).getByRole("button", { name: "Enlarge Gmail preview" }));
+    const dlg = await waitFor(() => {
+      const d = document.querySelector('dialog[data-prr="settings.appearance.themes.dialog"]');
+      expect(d).not.toBeNull();
+      return d as HTMLElement;
+    });
+    const big = dlg.querySelector("iframe")!;
+    expect(big.getAttribute("sandbox")).toBe("allow-same-origin");
+    expect(big.getAttribute("srcdoc")).toContain("/themes/gmail.css");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Use this theme" }));
+    await waitFor(() => expect(document.getElementById("prr-theme")?.getAttribute("href")).toBe("/themes/gmail.css"));
+    expect(document.querySelector('dialog[data-prr="settings.appearance.themes.dialog"]')).toBeNull();
+  });
+
   it("Accounts shows the GitHub account, an inert add-account and a live Bitbucket row", async () => {
     await open("accounts");
     expect(await screen.findByText("octo")).toBeInTheDocument();
