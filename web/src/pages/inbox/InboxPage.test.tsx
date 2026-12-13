@@ -34,6 +34,7 @@ interface Opts {
   truncated?: string[];
   live?: LiveStore;
   watchedRepoCount?: number;
+  tokenKind?: "classic" | "fineGrained";
 }
 
 function renderInbox(opts: Opts & { path?: string } = {}) {
@@ -49,7 +50,11 @@ function renderInbox(opts: Opts & { path?: string } = {}) {
       calls.push({ method, path, body });
       let data: unknown = {};
       let status = 200;
-      if (method === "GET" && path === "/api/state") data = { ...baseState, watchedRepoCount: opts.watchedRepoCount ?? baseState.watchedRepoCount };
+      if (method === "GET" && path === "/api/state") data = {
+        ...baseState,
+        watchedRepoCount: opts.watchedRepoCount ?? baseState.watchedRepoCount,
+        accounts: baseState.accounts.map((a) => ({ ...a, tokenKind: opts.tokenKind ?? a.tokenKind })),
+      };
       else if (method === "GET" && path === "/api/settings") data = baseSettings;
       else if (method === "PUT" && path === "/api/settings") data = body;
       else if (method === "GET" && path === "/api/inbox") {
@@ -647,13 +652,21 @@ describe("states", () => {
   });
 
   it("an all-empty inbox explains likely causes with settings links", async () => {
-    renderInbox({ prs: [], watchedRepoCount: 0 });
+    renderInbox({ prs: [], watchedRepoCount: 0, tokenKind: "fineGrained" });
     await screen.findByText("Inbox zero");
     expect(screen.getByText(/No repos watched yet/)).toBeInTheDocument();
     expect(screen.getByText(/only cover one owner/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Settings > Repos" }));
     await waitFor(() => expect(screen.queryByText("Inbox zero")).not.toBeInTheDocument());
+  });
+
+  it("hides the one-owner cause for a classic token", async () => {
+    renderInbox({ prs: [], watchedRepoCount: 2, tokenKind: "classic" });
+    await screen.findByText("Inbox zero");
+    await screen.findByText(/Nothing here at all/);
+    expect(screen.getByText(/open pull request that involves you/)).toBeInTheDocument();
+    expect(screen.queryByText(/only cover one owner/)).not.toBeInTheDocument();
   });
 
   it("hides the no-repos cause when repos are watched", async () => {

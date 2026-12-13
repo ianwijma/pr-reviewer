@@ -323,6 +323,9 @@ export function InboxPage() {
     void navigate({ to: "/pr/$key", params: { key: pr.prKey } });
   };
   const accounts = appState.data?.accounts;
+  // Likely causes of an all-empty inbox. The one-owner note only fits fine-grained GitHub tokens (kept when unknown).
+  const noReposCause = (appState.data?.watchedRepoCount ?? 1) === 0;
+  const oneOwnerCause = !accounts || accounts.length === 0 || accounts.some((a) => a.forge === "github" && a.tokenKind === "fineGrained");
   const nextUp = useMemo(() => nextReviewable(rows, accounts ?? []), [rows, accounts]);
 
   /** Optimistic move, then the server call; a failure refetches the truth. */
@@ -590,7 +593,7 @@ export function InboxPage() {
                         <span data-text="secondary" data-prr="inbox.list.state.empty.causes.title">Nothing here at all. Likely causes:</span>
                         <ul data-prr="inbox.list.state.empty.causes.list">
                           {live.syncing && <li data-prr="inbox.list.state.empty.causes.item">Sync running now. Pull requests appear when it finishes.</li>}
-                          {(appState.data?.watchedRepoCount ?? 1) === 0 && (
+                          {noReposCause && (
                             <li data-prr="inbox.list.state.empty.causes.item">
                               No repos watched yet.{" "}
                               <button type="button" className="lnk" data-ui="link" onClick={() => void navigate({ to: "/settings/$tab", params: { tab: "repos" } } as never)} data-prr="inbox.list.state.empty.causes.link">
@@ -598,12 +601,17 @@ export function InboxPage() {
                               </button>
                             </li>
                           )}
-                          <li data-prr="inbox.list.state.empty.causes.item">
-                            Your GitHub token may only cover one owner (fine-grained tokens).{" "}
-                            <button type="button" className="lnk" data-ui="link" onClick={() => void navigate({ to: "/settings/$tab", params: { tab: "accounts" } } as never)} data-prr="inbox.list.state.empty.causes.link">
-                              Settings &gt; Accounts
-                            </button>
-                          </li>
+                          {!live.syncing && !noReposCause && !oneOwnerCause && (
+                            <li data-prr="inbox.list.state.empty.causes.item">None of your watched repos has an open pull request that involves you yet.</li>
+                          )}
+                          {oneOwnerCause && (
+                            <li data-prr="inbox.list.state.empty.causes.item">
+                              Your GitHub token may only cover one owner (fine-grained tokens).{" "}
+                              <button type="button" className="lnk" data-ui="link" onClick={() => void navigate({ to: "/settings/$tab", params: { tab: "accounts" } } as never)} data-prr="inbox.list.state.empty.causes.link">
+                                Settings &gt; Accounts
+                              </button>
+                            </li>
+                          )}
                         </ul>
                       </div>
                     )}
