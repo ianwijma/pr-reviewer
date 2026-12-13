@@ -185,6 +185,8 @@ pub struct CheckoutSettings {
     pub enabled: bool,
     /// Worktrees unused for this many days are removed.
     pub cleanup_days: u32,
+    /// Folders scanned for local clones ("Find local clones"). User edited; empty by default.
+    pub scan_roots: Vec<String>,
 }
 
 impl Default for CheckoutSettings {
@@ -192,6 +194,7 @@ impl Default for CheckoutSettings {
         Self {
             enabled: true,
             cleanup_days: 7,
+            scan_roots: Vec::new(),
         }
     }
 }
@@ -514,6 +517,7 @@ mod tests {
         let set = CheckoutSettings {
             enabled: false,
             cleanup_days: 14,
+            scan_roots: vec!["/home/u/code".into()],
         };
         Settings::set_checkout(&db, &set).await.unwrap();
         assert_eq!(Settings::load(&db).await.unwrap().checkout, set);
