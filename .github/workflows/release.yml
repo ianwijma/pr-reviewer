@@ -24,7 +24,11 @@ run-name: Release ${{ inputs.version_bump }} ${{ inputs.release_type }}${{ input
 # A dry run does everything except push and release: the archives are still uploaded as a workflow artifact.
 #
 # If `package` or `release` fails, use "Re-run failed jobs": it builds the tag that was already pushed and does not bump
-# the version again.
+# the version again. That also means it builds the scripts as they are IN the tag: a fix on main does not reach an
+# already pushed tag. If the failure was in a script, merge the fix, revert the bump commit, delete the unreleased tag
+# and start a new run (the `plan` job refuses while the tag exists).
+#
+# Before a real release, run it once with dry_run = true: it builds and packages all four targets and keeps the archives.
 
 on:
   workflow_dispatch:
