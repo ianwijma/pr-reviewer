@@ -127,6 +127,48 @@ async fn settings_round_trip() {
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 }
 
+/// Relative binary and config paths, and bad scan roots, are refused on save.
+#[tokio::test]
+async fn relative_ai_paths_and_bad_scan_roots_are_rejected() {
+    let e = start().await;
+    let put = |extra: Value| {
+        let mut body = json!({"theme": "raycast", "modes": {}, "sort": "risk"});
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        e.put_settings(&body)
+    };
+    let ai = |claude: Value| {
+        json!({"ai": {
+            "engine": "claude-code", "models": {"claudeCode": null, "codex": null},
+            "maxConcurrent": 2, "handOver": false, "claudeStrictMcp": true,
+            "limits": {"reviewTurns": 60, "reviewMinutes": 20, "chatTurns": 30, "chatMinutes": 10},
+            "rules": {}, "verify": true,
+            "claude": claude, "codex": {"binaryPath": null, "configDir": null}
+        }})
+    };
+    for bad in [
+        json!({"binaryPath": "bin/claude", "configDir": null}),
+        json!({"binaryPath": null, "configDir": "cfg"}),
+        json!({"binaryPath": "~bob/claude", "configDir": null}),
+    ] {
+        let r = put(ai(bad)).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+    let ok = json!({"binaryPath": "claude2", "configDir": "/tmp/cfg"});
+    assert_eq!(put(ai(ok)).send().await.unwrap().status(), StatusCode::OK);
+
+    let co =
+        |roots: Value| json!({"checkout": {"enabled": true, "cleanupDays": 7, "scanRoots": roots}});
+    let too_many: Vec<String> = (0..51).map(|i| format!("/r{i}")).collect();
+    for bad in [json!(["code"]), json!(["../x"]), json!(too_many)] {
+        let r = put(co(bad)).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+    let r = put(co(json!(["~/code", "/srv/git"]))).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+}
+
 /// The update switch is saved by a PUT; a PUT without it leaves it alone; the skipped version cannot be written.
 #[tokio::test]
 async fn update_check_switch_round_trip_and_skipped_version_is_read_only() {

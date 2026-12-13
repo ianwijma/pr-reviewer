@@ -50,7 +50,8 @@ pub struct Scan {
     pub truncated: bool,
 }
 
-/// Walks `roots`; never descends into a found repo, hidden folders, `node_modules`, `target`,
+/// Walks `roots` (a root that is a repo is recorded and still scanned); never descends into a
+/// repo found below a root, hidden folders, `node_modules`, `target`,
 /// `vendor` or symlinks.
 pub fn scan_roots(roots: &[PathBuf], max_depth: usize, max_dirs: usize, deadline: Instant) -> Scan {
     let mut found = BTreeSet::new();
@@ -65,8 +66,12 @@ pub fn scan_roots(roots: &[PathBuf], max_depth: usize, max_dirs: usize, deadline
             }
             visited += 1;
             if dir.join(".git").exists() {
-                found.insert(dir);
-                continue;
+                found.insert(dir.clone());
+                // A root itself is always scanned further (say `~` with a dotfiles repo);
+                // repos below it are not.
+                if depth > 0 {
+                    continue;
+                }
             }
             if depth >= max_depth {
                 continue;
@@ -164,6 +169,7 @@ pub(super) async fn discover(
 ) -> ApiResult<Json<DiscoverResult>> {
     let started = Instant::now();
     let given = body.and_then(|b| b.0.roots);
+    let saved_roots = given.is_none();
     let raw = match given {
         Some(r) => r,
         None => Settings::load(&st.db)
@@ -175,6 +181,10 @@ pub(super) async fn discover(
     for r in raw.iter().filter(|r| !r.trim().is_empty()) {
         let p = expand_home(r);
         if r.contains('\0') || !p.is_absolute() {
+            // A bad saved root must not break every scan: skip it.
+            if saved_roots {
+                continue;
+            }
             return Err(ApiError::bad_request(format!(
                 "scan folder {r} must be an absolute path"
             )));
@@ -395,6 +405,17 @@ mod tests {
             .collect();
         assert_eq!(names, ["filegit", "group/two", "one"]);
         assert!(!s.truncated);
+    }
+
+    #[test]
+    fn a_root_that_is_a_repo_is_recorded_and_still_scanned() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path();
+        mkrepo(r);
+        mkrepo(&r.join("a"));
+        mkrepo(&r.join("a/nested"));
+        let s = scan_roots(&[r.to_path_buf()], MAX_DEPTH, MAX_DIRS, far());
+        assert_eq!(s.repos, [r.to_path_buf(), r.join("a")]);
     }
 
     #[test]

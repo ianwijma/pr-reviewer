@@ -82,7 +82,7 @@ export function RiskCard({ risk }: { risk: Risk }) {
 }
 
 /** The AI card (decision 112): the summary of the latest finished review, marked when the PR has a newer head. */
-export function SummaryCard({ prKey, now, onOpenConcern }: { prKey: string; now: number; onOpenConcern?: (index: number) => void }) {
+export function SummaryCard({ prKey, now, onOpenConcern, concernCounts }: { prKey: string; now: number; onOpenConcern?: (index: number) => void; concernCounts?: readonly number[] }) {
   const prr = "review.overview.summary";
   const data = useReviewSummary(prKey).data;
   const text = data?.summary?.trim();
@@ -114,7 +114,8 @@ export function SummaryCard({ prKey, now, onOpenConcern }: { prKey: string; now:
             {concerns.length > 0 && (
               <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }} aria-label="Main concerns" data-prr={`${prr}.concerns`}>
                 {concerns.map((c, i) => {
-                  const n = data?.outdated ? 0 : (data?.concernFiles?.[i]?.length ?? 0);
+                  // The files in the concern's group of the Files tab when known, else what the AI listed.
+                  const n = data?.outdated ? 0 : (concernCounts?.[i] ?? data?.concernFiles?.[i]?.length ?? 0);
                   const go = n > 0 && onOpenConcern ? () => onOpenConcern(i) : undefined;
                   return (
                     <li key={i} className="cn" data-prr={`${prr}.concern`}>
@@ -158,7 +159,7 @@ export function SummaryCard({ prKey, now, onOpenConcern }: { prKey: string; now:
   );
 }
 
-export function OverviewTab({ detail, now, prKey, onOpenConcern }: { detail: PrDetail; now: number; prKey: string; onOpenConcern?: (index: number) => void }) {
+export function OverviewTab({ detail, now, prKey, onOpenConcern, concernCounts }: { detail: PrDetail; now: number; prKey: string; onOpenConcern?: (index: number) => void; concernCounts?: readonly number[] }) {
   const s = detail.summary;
   return (
     <div className="grid ov" data-prr="review.grid">
@@ -181,7 +182,7 @@ export function OverviewTab({ detail, now, prKey, onOpenConcern }: { detail: PrD
             )}
           </div>
         </div>
-        <SummaryCard prKey={prKey} now={now} onOpenConcern={onOpenConcern} />
+        <SummaryCard prKey={prKey} now={now} onOpenConcern={onOpenConcern} concernCounts={concernCounts} />
       </div>
       <div className="stack" data-prr="review.overview.column">
         <IntentCard prKey={prKey} />

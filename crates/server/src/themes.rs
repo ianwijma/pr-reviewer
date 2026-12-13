@@ -93,6 +93,16 @@ fn valid_risk(risk: &store::RiskSettings) -> bool {
 }
 
 /// Bounds of the AI settings a client may save (spec 11).
+/// At most 50 roots, each short, without NUL, absolute after `~/` expansion.
+fn valid_scan_roots(roots: &[String]) -> bool {
+    roots.len() <= 50
+        && roots.iter().all(|r| {
+            r.len() <= 4096
+                && !r.contains('\0')
+                && (r.trim().is_empty() || crate::checkout::discover::expand_home(r).is_absolute())
+        })
+}
+
 fn valid_ai(ai: &store::AiSettings) -> bool {
     let l = &ai.limits;
     (1..=8).contains(&ai.max_concurrent)
@@ -115,6 +125,11 @@ fn valid_ai(ai: &store::AiSettings) -> bool {
                 .iter()
                 .chain(s.config_dir.iter())
                 .all(|p| p.len() <= 4096)
+                && prr_ai::detect::validate_setup(&prr_ai::types::EngineSetup {
+                    binary: s.binary_path.clone(),
+                    config_dir: s.config_dir.clone(),
+                })
+                .is_ok()
         })
         && ai
             .rules
@@ -158,7 +173,7 @@ async fn put_settings(State(st): State<AppState>, Json(body): Json<Settings>) ->
     if body
         .checkout
         .as_ref()
-        .is_some_and(|c| !(1..=365).contains(&c.cleanup_days))
+        .is_some_and(|c| !(1..=365).contains(&c.cleanup_days) || !valid_scan_roots(&c.scan_roots))
     {
         return (StatusCode::BAD_REQUEST, "invalid checkout settings\n").into_response();
     }

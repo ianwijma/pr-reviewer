@@ -827,14 +827,14 @@ impl AiCtx {
     /// nothing when they did not change (keeps the 60 s detect caches).
     async fn rebuild_engines(&self, force: bool) -> bool {
         let wanted = setups_of(&self.settings().await);
-        {
-            let mut cur = self.setups.lock().unwrap_or_else(PoisonError::into_inner);
-            if !force && *cur == wanted {
-                return false;
-            }
-            *cur = wanted.clone();
+        // The setups lock is held across the swap, so a concurrent rebuild cannot interleave.
+        let mut cur = self.setups.lock().unwrap_or_else(PoisonError::into_inner);
+        if !force && *cur == wanted {
+            return false;
         }
+        *cur = wanted.clone();
         *self.engines.lock().unwrap_or_else(PoisonError::into_inner) = make_engines(&wanted);
+        drop(cur);
         true
     }
 
@@ -1266,6 +1266,11 @@ impl AiCtx {
         let mut engines = Vec::new();
         for id in [EngineId::ClaudeCode, EngineId::Codex] {
             let engine = self.engine(id);
+            // Reads every PATH folder: off the async runtime.
+            let path_candidates =
+                tokio::task::spawn_blocking(move || prr_ai::detect::list_on_path(wire_engine(id)))
+                    .await
+                    .unwrap_or_default();
             let (detect, models) = (engine.detect().await, engine.models().await);
             let (paused, pause, running, queued) = {
                 let s = self.st();
@@ -1285,7 +1290,7 @@ impl AiCtx {
                 pause_reason: pause.map(|p| p.reason),
                 running: u32::try_from(running).unwrap_or(u32::MAX),
                 queued: u32::try_from(queued).unwrap_or(u32::MAX),
-                path_candidates: prr_ai::detect::list_on_path(wire_engine(id)),
+                path_candidates,
             });
         }
         let runs_today = self.runs_today().await;

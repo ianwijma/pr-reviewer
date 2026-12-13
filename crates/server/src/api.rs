@@ -574,6 +574,9 @@ async fn events(
     let rx = st.sync.subscribe();
     let status = st.sync.status();
     let mut initial = Vec::new();
+    if let Some(message) = status.last_error {
+        initial.push(ServerEvent::SyncError { message });
+    }
     if let Some(b) = status.banner {
         initial.push(ServerEvent::Banner {
             kind: b.kind,

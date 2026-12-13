@@ -33,6 +33,7 @@ import {
   prepareFiles,
   reviewTabs,
   stepFile,
+  guidedOrder,
   hasConcernFiles,
   concernJumpTarget,
   toggleKey,
@@ -206,6 +207,12 @@ function ReviewLoaded({ prKey, detail, fresh }: { prKey: string; detail: PrDetai
     [prepared, hideNoise, fileOrder, concerns, concernFiles],
   );
   const visible = useMemo(() => groupsAll.flatMap((g) => g.files), [groupsAll]);
+  // Per concern, the files of its group in the Files tab (same grouping); unknown until the files load.
+  const concernCounts = useMemo(() => {
+    if (!concernAvailable || prepared.length === 0) return undefined;
+    const groups = guidedOrder(visibleFiles(prepared, hideNoise), concerns, concernFiles);
+    return concerns.map((_, i) => groups.find((g) => g.concern === i + 1)?.files.length ?? 0);
+  }, [concernAvailable, prepared, hideNoise, concerns, concernFiles]);
   const [filter, setFilter] = useState("");
   const listedGroups = useMemo(
     () => groupsAll.map((g) => ({ ...g, files: filterFiles(g.files, filter) })).filter((g) => g.files.length > 0),
@@ -416,7 +423,7 @@ function ReviewLoaded({ prKey, detail, fresh }: { prKey: string; detail: PrDetai
       )}
       <CheckoutBanner prKey={prKey} />
       <SecretsWarning prKey={prKey} />
-      {tab === "overview" && <OverviewTab detail={detail} now={now} prKey={prKey} onOpenConcern={openConcern} />}
+      {tab === "overview" && <OverviewTab detail={detail} now={now} prKey={prKey} onOpenConcern={openConcern} concernCounts={concernCounts} />}
       {tab === "conversation" && <ConversationTab detail={detail} now={now} onTab={setTab} focusToken={prCommentToken} />}
       {tab === "tasks" && (
         <TasksTab detail={detail} prKey={prKey} now={now} onTab={setTab} request={taskRequest} onRequestHandled={clearTaskRequest} actionsRef={tasksActions} />

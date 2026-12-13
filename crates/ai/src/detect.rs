@@ -97,7 +97,8 @@ fn resolve_with(
         .filter(|s| !s.is_empty())
     {
         if s.contains('/') || s.starts_with('~') {
-            let p = expand_tilde_with(s, home.as_deref());
+            // Never a relative path: children run inside the PR worktree.
+            let p = absolute_with(s, home.as_deref()).ok()?;
             return is_executable(&p).then_some(p);
         }
         return lookup_in(path.as_deref()?, s);
@@ -105,10 +106,50 @@ fn resolve_with(
     lookup_in(path.as_deref()?, engine.bin_name())
 }
 
+/// Looks `name` up in the absolute `PATH` entries (a relative entry would resolve inside the
+/// PR worktree the child runs in).
 fn lookup_in(path: &OsStr, name: &str) -> Option<PathBuf> {
     std::env::split_paths(path)
+        .filter(|d| d.is_absolute())
         .map(|d| d.join(name))
         .find(|p| is_executable(p))
+}
+
+/// `~` or `~/x` expanded, else as given; `Err` for `~user/...`, a missing home, or a result
+/// that is not absolute.
+fn absolute_with(s: &str, home: Option<&OsStr>) -> Result<PathBuf, String> {
+    if s.starts_with('~') && s != "~" && !s.starts_with("~/") {
+        return Err("Use ~/ or a full path (~user is not supported)".into());
+    }
+    let p = expand_tilde_with(s, home);
+    if p.is_absolute() {
+        Ok(p)
+    } else {
+        Err("Give a full path (starting with / or ~/)".into())
+    }
+}
+
+/// Checks a saved setup: a binary setting with a `/` or leading `~` and a config folder must be
+/// absolute after `~/` expansion. A bare binary name (PATH lookup) is fine.
+pub fn validate_setup(setup: &EngineSetup) -> Result<(), String> {
+    let home = std::env::var_os("HOME");
+    if let Some(b) = setup
+        .binary
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && (s.contains('/') || s.starts_with('~')))
+    {
+        absolute_with(b, home.as_deref()).map_err(|e| format!("Binary path: {e}"))?;
+    }
+    if let Some(d) = setup
+        .config_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        absolute_with(d, home.as_deref()).map_err(|e| format!("Config folder: {e}"))?;
+    }
+    Ok(())
 }
 
 /// Expand a leading `~` or `~/` to the home dir.
@@ -141,7 +182,7 @@ pub fn engine_env(
     else {
         return Ok(Vec::new());
     };
-    let dir = expand_tilde(dir);
+    let dir = absolute_with(dir, std::env::var_os("HOME").as_deref())?;
     if !dir.is_dir() {
         return Err("Config folder not found".into());
     }
@@ -468,6 +509,61 @@ esac"#,
         let names: Vec<&str> = got.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["claude", "claude2", "claude-work"]);
         assert_eq!(got[1].path, a.path().join("claude2").to_string_lossy());
+    }
+
+    #[test]
+    fn relative_paths_never_resolve() {
+        let d = tempfile::tempdir().unwrap();
+        exe(d.path(), "claude");
+        // A relative binary setting and a relative PATH entry are both refused.
+        let rel = setup_bin("bin/claude");
+        assert_eq!(
+            resolve_with(EngineId::ClaudeCode, &rel, None, None, None),
+            None
+        );
+        assert_eq!(
+            resolve_with(
+                EngineId::ClaudeCode,
+                &setup_bin("~bob/claude"),
+                None,
+                None,
+                Some("/h".into())
+            ),
+            None
+        );
+        let rel_path = Some(OsString::from("some/dir:."));
+        assert_eq!(
+            resolve_with(
+                EngineId::ClaudeCode,
+                &EngineSetup::default(),
+                None,
+                rel_path,
+                None
+            ),
+            None
+        );
+        // `~/` expands to an absolute path.
+        let p = absolute_with("~/bin/claude", Some(OsStr::new("/home/u"))).unwrap();
+        assert_eq!(p, PathBuf::from("/home/u/bin/claude"));
+    }
+
+    #[test]
+    fn validate_setup_rejects_relative_and_user_forms() {
+        let s = |b: Option<&str>, c: Option<&str>| EngineSetup {
+            binary: b.map(Into::into),
+            config_dir: c.map(Into::into),
+        };
+        assert!(validate_setup(&s(None, None)).is_ok());
+        assert!(
+            validate_setup(&s(Some("claude2"), None)).is_ok(),
+            "bare name"
+        );
+        assert!(validate_setup(&s(Some("/usr/bin/claude"), Some("/etc/x"))).is_ok());
+        assert!(validate_setup(&s(Some("bin/claude"), None)).is_err());
+        assert!(validate_setup(&s(Some("./claude"), None)).is_err());
+        assert!(validate_setup(&s(Some("~bob/claude"), None)).is_err());
+        assert!(validate_setup(&s(None, Some("cfg"))).is_err());
+        assert!(validate_setup(&s(None, Some("../cfg"))).is_err());
     }
 
     #[test]
