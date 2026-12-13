@@ -65,8 +65,20 @@ export function EngineDetail({ engine, status, prr, usesSubscription = false, ch
     return <span data-prr={`${prr}.detail.checking`}>Checking…</span>;
   }
   const d = status.detect;
-  if (d.error) {
+  if (d.error && !d.installed) {
     return <span data-ui="warn-text" style={{ color: "var(--warn)", fontWeight: 600 }} data-prr={`${prr}.warning`}>{d.error}</span>;
+  }
+  if (d.error) {
+    // A warning on a working engine (a bad binary path that fell back to PATH): show it, then the normal state.
+    return (
+      <>
+        <span data-ui="warn-text" style={{ color: "var(--warn)", fontWeight: 600 }} data-prr={`${prr}.warning`}>{d.error}</span>
+        {" · "}
+        {d.version ? `v${d.version.replace(/^v/, "")}` : "Installed"}
+        {" · "}
+        {d.loggedIn ? "logged in" : "not logged in"}
+      </>
+    );
   }
   if (!d.installed) {
     return (
@@ -94,21 +106,37 @@ export function EngineDetail({ engine, status, prr, usesSubscription = false, ch
 }
 
 /** "Claude Code ready (v2.1.4) · Codex not logged in" from a check answer. */
+function recheckParts(engines: EngineStatus[]): string[] {
+  return engines.map((s) => {
+    const d = s.detect;
+    const what = d.error ? d.error : !d.installed ? "not installed" : !d.loggedIn ? "not logged in" : d.version ? `ready (v${d.version.replace(/^v/, "")})` : "ready";
+    return `${ENGINE_LABEL[s.engine]} ${what}`;
+  });
+}
+
 export function recheckSummary(engines: EngineStatus[]): string {
-  return engines
-    .map((s) => {
-      const d = s.detect;
-      const what = d.error ? d.error : !d.installed ? "not installed" : !d.loggedIn ? "not logged in" : d.version ? `ready (v${d.version.replace(/^v/, "")})` : "ready";
-      return `${ENGINE_LABEL[s.engine]} ${what}`;
-    })
-    .join(" · ");
+  return recheckParts(engines).join(" · ");
 }
 
 /** The result line of a Re-check (a live region, so a screen reader hears it); empty until a check has finished. */
 export function RecheckResult({ result, error, prr }: { result: { engines: EngineStatus[] } | null; error: string | null; prr: string }) {
   return (
     <span className="recheck-result" role="status" data-tone={error ? "bad" : undefined} data-prr={prr}>
-      {error ? `Could not check: ${error}` : result ? `Checked just now: ${recheckSummary(result.engines)}` : ""}
+      {error ? (
+        `Could not check: ${error}`
+      ) : result ? (
+        <>
+          Checked just now:{" "}
+          {recheckParts(result.engines).map((p, i) => (
+            <span key={i} className="rr-item" data-prr={`${prr}.item`}>
+              {i > 0 && " · "}
+              {p}
+            </span>
+          ))}
+        </>
+      ) : (
+        ""
+      )}
     </span>
   );
 }

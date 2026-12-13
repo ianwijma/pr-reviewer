@@ -26,6 +26,8 @@
 [data-screen="inbox"] .emp b { font-size: 14px; font-weight: 600; }
 [data-screen="inbox"] .emp .acts { display: flex; gap: 8px; justify-content: center; margin-top: 4px; }
 [data-screen="inbox"] .emp .lnk { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+[data-screen="inbox"] .emp .causes { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 420px; color: var(--text-2); }
+[data-screen="inbox"] .emp .causes ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 [data-screen="inbox"] .emp [data-tone="bad"] { color: var(--bad); }
 [data-screen="inbox"] .list { flex: 1; overflow: hidden; }
 [data-screen="inbox"] .gh-row { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--border); border-top: 1px solid var(--border); font-weight: 600; white-space: nowrap; overflow: hidden; }

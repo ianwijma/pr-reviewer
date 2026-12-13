@@ -33,6 +33,7 @@ interface Opts {
   inboxStatus?: number;
   truncated?: string[];
   live?: LiveStore;
+  watchedRepoCount?: number;
 }
 
 function renderInbox(opts: Opts & { path?: string } = {}) {
@@ -48,7 +49,7 @@ function renderInbox(opts: Opts & { path?: string } = {}) {
       calls.push({ method, path, body });
       let data: unknown = {};
       let status = 200;
-      if (method === "GET" && path === "/api/state") data = baseState;
+      if (method === "GET" && path === "/api/state") data = { ...baseState, watchedRepoCount: opts.watchedRepoCount ?? baseState.watchedRepoCount };
       else if (method === "GET" && path === "/api/settings") data = baseSettings;
       else if (method === "PUT" && path === "/api/settings") data = body;
       else if (method === "GET" && path === "/api/inbox") {
@@ -643,6 +644,22 @@ describe("states", () => {
     renderInbox({ prs: [] });
     expect(await screen.findByText("Inbox zero")).toBeInTheDocument();
     expect(screen.getByText("Nothing needs your review right now.")).toBeInTheDocument();
+  });
+
+  it("an all-empty inbox explains likely causes with settings links", async () => {
+    renderInbox({ prs: [], watchedRepoCount: 0 });
+    await screen.findByText("Inbox zero");
+    expect(screen.getByText(/No repos watched yet/)).toBeInTheDocument();
+    expect(screen.getByText(/only cover one owner/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Settings > Repos" }));
+    await waitFor(() => expect(screen.queryByText("Inbox zero")).not.toBeInTheDocument());
+  });
+
+  it("hides the no-repos cause when repos are watched", async () => {
+    renderInbox({ prs: [], watchedRepoCount: 2 });
+    await screen.findByText("Inbox zero");
+    expect(screen.queryByText(/No repos watched yet/)).not.toBeInTheDocument();
   });
 
   it("shows No matches when filters hide everything", async () => {

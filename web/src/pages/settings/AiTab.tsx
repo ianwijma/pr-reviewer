@@ -223,8 +223,10 @@ export function AiTab() {
         <div className="ch" data-ui="card-header" data-prr={`${P}.engine.header`}>
           <h2 data-prr={`${P}.engine.header.title`}>Engine</h2>
           <span className="spacer" data-prr={`${P}.engine.header.spacer`} />
-          <RecheckResult result={recheck.result} error={recheck.error} prr={`${P}.engine.header.result`} />
           <RecheckButton busy={recheck.busy} onClick={refresh} prr={`${P}.engine.header.recheck`} />
+        </div>
+        <div className="recheck-result-row" data-prr={`${P}.engine.resultrow`}>
+          <RecheckResult result={recheck.result} error={recheck.error} prr={`${P}.engine.header.result`} />
         </div>
         <div className="cb" data-prr={`${P}.engine.body`}>
           <div className="field" data-prr={`${P}.engine.select`}>

@@ -38,5 +38,9 @@
 .btn.busy, .btn.busy[disabled] { cursor: progress; }
 .spinner { display: inline-block; animation: prr-spin 0.9s linear infinite; }
 @keyframes prr-spin { to { transform: rotate(360deg); } }
-.recheck-result { font-size: 12px; margin-right: 8px; color: var(--text-2, inherit); }
+.recheck-result { display: block; width: 100%; font-size: 12px; line-height: 1.5; color: var(--text-2, inherit); }
+.recheck-result:empty { display: none; }
+.recheck-result .rr-item { white-space: nowrap; }
+.recheck-result-row { padding: 6px 14px; border-bottom: 1px solid var(--border); }
+.recheck-result-row:has(.recheck-result:empty) { display: none; }
 .recheck-result[data-tone="bad"] { color: var(--bad, inherit); }

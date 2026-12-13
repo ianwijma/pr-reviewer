@@ -585,6 +585,28 @@ export function InboxPage() {
                     <span data-prr="inbox.list.state.empty.hint">
                       {refine ? "Try a shorter query or clear the filters." : HINTS[section]}
                     </span>
+                    {!refine && allPrs.length === 0 && (
+                      <div className="causes" data-prr="inbox.list.state.empty.causes">
+                        <span data-text="secondary" data-prr="inbox.list.state.empty.causes.title">Nothing here at all. Likely causes:</span>
+                        <ul data-prr="inbox.list.state.empty.causes.list">
+                          {live.syncing && <li data-prr="inbox.list.state.empty.causes.item">Sync running now. Pull requests appear when it finishes.</li>}
+                          {(appState.data?.watchedRepoCount ?? 1) === 0 && (
+                            <li data-prr="inbox.list.state.empty.causes.item">
+                              No repos watched yet.{" "}
+                              <button type="button" className="lnk" data-ui="link" onClick={() => void navigate({ to: "/settings/$tab", params: { tab: "repos" } } as never)} data-prr="inbox.list.state.empty.causes.link">
+                                Settings &gt; Repos
+                              </button>
+                            </li>
+                          )}
+                          <li data-prr="inbox.list.state.empty.causes.item">
+                            Your GitHub token may only cover one owner (fine-grained tokens).{" "}
+                            <button type="button" className="lnk" data-ui="link" onClick={() => void navigate({ to: "/settings/$tab", params: { tab: "accounts" } } as never)} data-prr="inbox.list.state.empty.causes.link">
+                              Settings &gt; Accounts
+                            </button>
+                          </li>
+                        </ul>
+                      </div>
+                    )}
                     {!refine && otherSections.length > 0 && (
                       <span className="others" data-prr="inbox.list.state.empty.others">
                         {otherSections.map((s, i) => (
