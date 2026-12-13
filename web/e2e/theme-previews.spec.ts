@@ -77,3 +77,11 @@ test("the enlarged preview dialog loads the stylesheets too", async () => {
   await page.locator(`[data-prr="${p}.dialog.close"]`).click();
   await expect(dialog).toBeHidden();
 });
+
+test("Escape closes the enlarged preview dialog (the global key handler must not swallow it)", async () => {
+  await page.locator(`[data-prr="${p}.item.preview"]`).first().click();
+  const dialog = page.locator(`dialog[data-prr="${p}.dialog"]`);
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
