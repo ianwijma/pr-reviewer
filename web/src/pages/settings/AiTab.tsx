@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
-import { useRefreshEngines } from "../../api/ai";
+import { useEffect, useId, useState } from "react";
+import { useEnginesRecheck } from "../../api/ai";
 import { ENGINE_LABEL, ENGINES, useAiEngineChoice, useAiSettings } from "../../api/aiChoice";
-import { EngineDetail, EngineRadio, EngineSegmented, Switch } from "../../components/AiEngineParts";
+import { FolderPicker } from "../../components/FolderPicker";
+import { EngineDetail, EngineRadio, EngineSegmented, RecheckButton, RecheckResult, Switch } from "../../components/AiEngineParts";
 import type { AiLimits } from "../../generated/AiLimits";
 import type { EngineId } from "../../generated/EngineId";
 import { isTypingTarget } from "../../keys/scopes";
@@ -46,12 +47,127 @@ function NumberField({ label, value, min, max, unit, onCommit, prr }: { label: s
   );
 }
 
+/** Text input that saves on blur or Enter; empty saves `null`. */
+function PathField({ label, value, placeholder, onCommit, prr, folder }: { label: string; value: string | null; placeholder: string; onCommit: (v: string | null) => void; prr: string; folder?: boolean }) {
+  const [text, setText] = useState(value ?? "");
+  const [browsing, setBrowsing] = useState(false);
+  const id = useId();
+  useEffect(() => setText(value ?? ""), [value]);
+  const commit = () => {
+    const v = text.trim() || null;
+    if (v !== value) onCommit(v);
+  };
+  return (
+    <div className="opt pathopt" data-prr={prr}>
+      <label className="d" htmlFor={id} data-prr={`${prr}.text`}>{label}</label>
+      <input
+        id={id}
+        className="inp"
+        data-ui="input"
+        data-surface="well"
+        spellCheck={false}
+        autoComplete="off"
+        placeholder={placeholder}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
+        }}
+        data-prr={`${prr}.input`}
+      />
+      {folder && (
+        <button
+          type="button"
+          className="btn sm"
+          data-ui="button"
+          data-size="sm"
+          aria-label={`Browse for ${label.toLowerCase()}`}
+          onClick={() => setBrowsing(true)}
+          data-prr={`${prr}.browse`}
+        >
+          Browse…
+        </button>
+      )}
+      {browsing && (
+        <FolderPicker
+          title={label}
+          initialPath={value}
+          onClose={() => setBrowsing(false)}
+          onChoose={(p) => {
+            setBrowsing(false);
+            setText(p);
+            if (p !== value) onCommit(p);
+          }}
+          prr={`${prr}.picker`}
+        />
+      )}
+    </div>
+  );
+}
+
+const SETUP_KEY = { "claude-code": "claude", codex: "codex" } as const;
+const CONFIG_ENV = { "claude-code": "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" } as const;
+
+/** Binary and config folder of one engine (Settings > AI engines > "Where the CLIs live"). */
+function EngineSetupRows({ engine }: { engine: EngineId }) {
+  const choice = useAiEngineChoice();
+  const { ai, update } = useAiSettings();
+  const key = SETUP_KEY[engine];
+  const setup = ai?.[key];
+  const status = choice.statusFor(engine);
+  const prr = `${P}.setup.item`;
+  if (!ai || !setup) return null;
+  const set = (patch: Partial<typeof setup>) => update((a) => ({ ...a, [key]: { ...a[key], ...patch } }));
+  const candidates = status?.pathCandidates ?? [];
+  const current = setup.binaryPath ?? "";
+  // The dropdown shows a candidate only when the saved path is exactly that one; anything else is "Custom".
+  const picked = candidates.find((c) => c.path === current)?.path ?? (current ? "__custom" : "");
+  return (
+    <div className="setup" data-engine={engine} data-prr={prr}>
+      <b data-prr={`${prr}.name`}>{ENGINE_LABEL[engine]}</b>
+      <div className="opt" data-prr={`${prr}.detected`}>
+        <label className="d" htmlFor={`${prr}.detected.select.${engine}`} data-prr={`${prr}.detected.text`}>Detected on PATH</label>
+        <select
+          id={`${prr}.detected.select.${engine}`}          className="chip filter"
+          data-ui="select"
+          value={picked}
+          onChange={(e) => {
+            if (e.target.value !== "__custom") set({ binaryPath: e.target.value || null });
+          }}
+          data-prr={`${prr}.detected.select`}
+        >
+          <option value="" data-prr={`${prr}.detected.select.option`}>Default (first on PATH)</option>
+          {candidates.map((c) => (
+            <option key={c.path} value={c.path} data-prr={`${prr}.detected.select.option`}>{c.name} ({c.path})</option>
+          ))}
+          {picked === "__custom" && <option value="__custom" data-prr={`${prr}.detected.select.option`}>Custom path</option>}
+        </select>
+      </div>
+      <PathField label="Custom path" value={setup.binaryPath} placeholder={`/path/to/${engine === "claude-code" ? "claude" : "codex"} or a name on PATH`} onCommit={(v) => set({ binaryPath: v })} prr={`${prr}.binary`} />
+      <PathField label="Config folder" value={setup.configDir} placeholder={`Default (${CONFIG_ENV[engine]})`} onCommit={(v) => set({ configDir: v })} prr={`${prr}.config`} folder />
+      <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${prr}.inuse`}>
+        {status?.detect.error ? (
+          <span data-ui="warn-text" style={{ color: "var(--warn)", fontWeight: 600 }} data-prr={`${prr}.inuse.error`}>{status.detect.error}</span>
+        ) : status?.detect.binary ? (
+          <>In use: <span className="mono" data-prr={`${prr}.inuse.path`}>{status.detect.binary}</span></>
+        ) : (
+          "No program found yet."
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Settings > AI engines (`settings-ai.html`, decisions 15, 119, 120, 121, 130, 131). */
 export function AiTab() {
   const choice = useAiEngineChoice();
   const { ai, update } = useAiSettings();
-  const recheck = useRefreshEngines();
-  const { mutate: refresh } = recheck;
+  const recheck = useEnginesRecheck();
+  const { run: refresh } = recheck;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -107,9 +223,10 @@ export function AiTab() {
         <div className="ch" data-ui="card-header" data-prr={`${P}.engine.header`}>
           <h2 data-prr={`${P}.engine.header.title`}>Engine</h2>
           <span className="spacer" data-prr={`${P}.engine.header.spacer`} />
-          <button type="button" className="btn sm" data-ui="button" data-size="sm" disabled={recheck.isPending} onClick={() => refresh()} data-prr={`${P}.engine.header.recheck`}>
-            Re-check <span className="kbd" data-ui="keycap" data-prr={`${P}.engine.header.recheck.key`}>r</span>
-          </button>
+          <RecheckButton busy={recheck.busy} onClick={refresh} prr={`${P}.engine.header.recheck`} />
+        </div>
+        <div className="recheck-result-row" data-prr={`${P}.engine.resultrow`}>
+          <RecheckResult result={recheck.result} error={recheck.error} prr={`${P}.engine.header.result`} />
         </div>
         <div className="cb" data-prr={`${P}.engine.body`}>
           <div className="field" data-prr={`${P}.engine.select`}>
@@ -128,13 +245,27 @@ export function AiTab() {
                   <b data-prr={`${P}.engine.item.name`}>{ENGINE_LABEL[e]}</b>{" "}
                   {on && <span className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${P}.engine.item.badge`}>selected</span>}
                   <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.engine.item.detail`}>
-                    <EngineDetail engine={e} status={choice.statusFor(e)} prr={`${P}.engine.item`} usesSubscription={e === "claude-code"} />
+                    <EngineDetail engine={e} status={choice.statusFor(e)} prr={`${P}.engine.item`} usesSubscription={e === "claude-code"} checking={recheck.busy} />
                   </div>
                 </div>
                 {modelChip(e)}
               </div>
             );
           })}
+        </div>
+      </div>
+
+      <div className="card" data-ui="card" data-prr={`${P}.setup`}>
+        <div className="ch" data-ui="card-header" data-prr={`${P}.setup.header`}>
+          <h2 data-prr={`${P}.setup.header.title`}>Where the CLIs live</h2>
+        </div>
+        <div className="cb" data-prr={`${P}.setup.body`}>
+          <div data-text="secondary" style={{ fontSize: 12.5 }} data-prr={`${P}.setup.help`}>
+            Use this when you have more than one install (say <span className="mono" data-prr={`${P}.setup.help.code`}>claude</span> and <span className="mono" data-prr={`${P}.setup.help.code2`}>claude2</span>) or a separate config folder. Leave empty for the usual lookup. Shell aliases do not work here: give the real path or a name on your PATH. Saving checks the engines again.
+          </div>
+          {ENGINES.map((e) => (
+            <EngineSetupRows key={e} engine={e} />
+          ))}
         </div>
       </div>
 

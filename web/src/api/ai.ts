@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useRef, useState } from "react";
 import type { AcceptReply } from "../generated/AcceptReply";
 import type { AiJobSummary } from "../generated/AiJobSummary";
 import type { ChatDraftReply } from "../generated/ChatDraftReply";
@@ -104,6 +105,35 @@ export function useRefreshEngines() {
     mutationFn: aiApi.refreshEngines,
     onSuccess: (data) => qc.setQueryData(aiKeys.engines, data),
   });
+}
+
+/** The "Checking…" state stays visible at least this long, so a fast answer is still seen. */
+export const RECHECK_MIN_PENDING_MS = 400;
+
+/**
+ * Re-check with feedback: `busy` is true while the check runs and for at least `RECHECK_MIN_PENDING_MS`.
+ * `result` (the answer) and `error` (its message) stay until the next check starts, and are null while `busy`.
+ */
+export function useEnginesRecheck() {
+  const m = useRefreshEngines();
+  const [busy, setBusy] = useState(false);
+  const running = useRef(0);
+  const { mutateAsync } = m;
+  const run = useCallback(() => {
+    running.current += 1;
+    setBusy(true);
+    const wait = new Promise<void>((r) => setTimeout(r, RECHECK_MIN_PENDING_MS));
+    void Promise.all([mutateAsync().catch(() => undefined), wait]).then(() => {
+      running.current -= 1;
+      if (running.current === 0) setBusy(false);
+    });
+  }, [mutateAsync]);
+  return {
+    run,
+    busy,
+    result: !busy && m.isSuccess ? m.data : null,
+    error: !busy && m.isError ? m.error.message : null,
+  };
 }
 
 // ---- reviews and jobs ----

@@ -82,7 +82,7 @@ export function RiskCard({ risk }: { risk: Risk }) {
 }
 
 /** The AI card (decision 112): the summary of the latest finished review, marked when the PR has a newer head. */
-export function SummaryCard({ prKey, now }: { prKey: string; now: number }) {
+export function SummaryCard({ prKey, now, onOpenConcern, concernCounts }: { prKey: string; now: number; onOpenConcern?: (index: number) => void; concernCounts?: readonly number[] }) {
   const prr = "review.overview.summary";
   const data = useReviewSummary(prKey).data;
   const text = data?.summary?.trim();
@@ -113,12 +113,41 @@ export function SummaryCard({ prKey, now }: { prKey: string; now: number }) {
             </div>
             {concerns.length > 0 && (
               <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }} aria-label="Main concerns" data-prr={`${prr}.concerns`}>
-                {concerns.map((c, i) => (
-                  <li key={i} className="cn" style={{ display: "flex", gap: 10, alignItems: "baseline" }} data-prr={`${prr}.concern`}>
-                    <span className="step" style={{ minWidth: 22, textAlign: "center", fontSize: 12 }} data-prr={`${prr}.concern.step`}>{i + 1}</span>
-                    <span data-prr={`${prr}.concern.text`}>{c}</span>
-                  </li>
-                ))}
+                {concerns.map((c, i) => {
+                  // The files in the concern's group of the Files tab when known, else what the AI listed.
+                  const n = data?.outdated ? 0 : (concernCounts?.[i] ?? data?.concernFiles?.[i]?.length ?? 0);
+                  const go = n > 0 && onOpenConcern ? () => onOpenConcern(i) : undefined;
+                  return (
+                    <li key={i} className="cn" data-prr={`${prr}.concern`}>
+                      {(() => {
+                        const inner = (
+                          <>
+                            <span className="step" style={{ minWidth: 22, textAlign: "center", fontSize: 12 }} data-prr={`${prr}.concern.step`}>{i + 1}</span>
+                            <span className="flex-1" data-prr={`${prr}.concern.text`}>{c}</span>
+                            {go && (
+                              <span className="files" data-ui="link" style={{ whiteSpace: "nowrap", fontSize: 12 }} data-prr={`${prr}.concern.files`}>
+                                {n === 1 ? "1 file →" : `${n} files →`}
+                              </span>
+                            )}
+                          </>
+                        );
+                        const row = { display: "flex", gap: 10, alignItems: "baseline" } as const;
+                        return go ? (
+                          <button
+                            type="button"
+                            onClick={go}
+                            style={{ ...row, width: "100%", padding: 0, border: 0, background: "none", font: "inherit", color: "inherit", textAlign: "left", cursor: "pointer" }}
+                            data-prr={`${prr}.concern.open`}
+                          >
+                            {inner}
+                          </button>
+                        ) : (
+                          <div style={row} data-prr={`${prr}.concern.row`}>{inner}</div>
+                        );
+                      })()}
+                    </li>
+                  );
+                })}
               </ol>
             )}
           </>
@@ -130,7 +159,7 @@ export function SummaryCard({ prKey, now }: { prKey: string; now: number }) {
   );
 }
 
-export function OverviewTab({ detail, now, prKey }: { detail: PrDetail; now: number; prKey: string }) {
+export function OverviewTab({ detail, now, prKey, onOpenConcern, concernCounts }: { detail: PrDetail; now: number; prKey: string; onOpenConcern?: (index: number) => void; concernCounts?: readonly number[] }) {
   const s = detail.summary;
   return (
     <div className="grid ov" data-prr="review.grid">
@@ -153,7 +182,7 @@ export function OverviewTab({ detail, now, prKey }: { detail: PrDetail; now: num
             )}
           </div>
         </div>
-        <SummaryCard prKey={prKey} now={now} />
+        <SummaryCard prKey={prKey} now={now} onOpenConcern={onOpenConcern} concernCounts={concernCounts} />
       </div>
       <div className="stack" data-prr="review.overview.column">
         <IntentCard prKey={prKey} />

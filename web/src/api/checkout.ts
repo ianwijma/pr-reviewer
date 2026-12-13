@@ -4,6 +4,8 @@ import type { CheckoutMode } from "../generated/CheckoutMode";
 import type { CheckoutRepo } from "../generated/CheckoutRepo";
 import type { CheckoutSettings } from "../generated/CheckoutSettings";
 import type { CheckoutStatus } from "../generated/CheckoutStatus";
+import type { DiscoverResult } from "../generated/DiscoverResult";
+import type { FsDirs } from "../generated/FsDirs";
 import type { Settings } from "../generated/Settings";
 import type { WorktreesCleared } from "../generated/WorktreesCleared";
 import type { WorktreesUsage } from "../generated/WorktreesUsage";
@@ -58,7 +60,25 @@ export function useSetCheckoutPath() {
   });
 }
 
-export const useWorktrees = () => useQuery({ queryKey: checkoutKeys.worktrees, queryFn: checkoutApi.worktrees });
+/** Folder browser: sub folders of an absolute path (no path: the home folder). */
+export const fsApi = {
+  dirs: (path: string | null, hidden: boolean) => {
+    const q = new URLSearchParams();
+    if (path) q.set("path", path);
+    if (hidden) q.set("hidden", "1");
+    const s = q.toString();
+    return request<FsDirs>("GET", `/api/fs/dirs${s ? `?${s}` : ""}`);
+  },
+};
+
+/** Scan the given folders (or the saved roots) for clones of the watched repos. Stores nothing. */
+export function useDiscoverClones() {
+  return useMutation({
+    mutationFn: (roots?: string[]) => request<DiscoverResult>("POST", "/api/checkout/discover", roots ? { roots } : {}),
+  });
+}
+
+export const useWorktrees =() => useQuery({ queryKey: checkoutKeys.worktrees, queryFn: checkoutApi.worktrees });
 
 export function useClearWorktrees() {
   const qc = useQueryClient();

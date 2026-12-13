@@ -126,6 +126,9 @@ export interface FilesTabProps {
   /** The latest summary for this head has concern files. */
   concernAvailable: boolean;
   onOrder: (o: FileOrder) => void;
+  /** Keys of the tree groups that are collapsed, and the toggle. */
+  collapsed: ReadonlySet<string>;
+  onToggleGroup: (key: string) => void;
   /** The AI concern of the current file, when the tree is by concern. */
   concern: { n: number; title: string } | undefined;
   noiseCount: number;
@@ -581,6 +584,8 @@ export function FilesTab(p: FilesTabProps) {
           order={p.order}
           concernAvailable={p.concernAvailable}
           onOrder={p.onOrder}
+          collapsed={p.collapsed}
+          onToggleGroup={p.onToggleGroup}
           fileCount={p.listed.length}
           currentPath={cur?.file.path}
           threadCounts={threadCounts(p.threads)}

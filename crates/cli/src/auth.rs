@@ -82,9 +82,6 @@ pub async fn add_github() -> Result<()> {
     if !test.missing_scopes.is_empty() {
         println!("Missing: {}", test.missing_scopes.join(", "));
     }
-    if !test.optional_scopes.is_empty() {
-        println!("Optional: {}", test.optional_scopes.join(", "));
-    }
     for w in &test.warnings {
         println!("Note: {w}");
     }

@@ -97,6 +97,26 @@ describe("settings", () => {
     await waitFor(() => expect(document.getElementById("prr-theme")?.getAttribute("href")).toBe("/themes/linear.css"));
   });
 
+  it("preview frames keep the page origin (no scripts) and load the theme sheet; a click enlarges", async () => {
+    await open("appearance");
+    const gmail = (await screen.findByText("Gmail")).closest('[data-prr="settings.appearance.themes.item"]') as HTMLElement;
+    const frame = gmail.querySelector("iframe")!;
+    expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
+    expect(frame.getAttribute("srcdoc")).toContain(`href="${new URL("/themes/gmail.css", document.baseURI).href}"`);
+    fireEvent.click(within(gmail).getByRole("button", { name: "Enlarge Gmail preview" }));
+    const dlg = await waitFor(() => {
+      const d = document.querySelector('dialog[data-prr="settings.appearance.themes.dialog"]');
+      expect(d).not.toBeNull();
+      return d as HTMLElement;
+    });
+    const big = dlg.querySelector("iframe")!;
+    expect(big.getAttribute("sandbox")).toBe("allow-same-origin");
+    expect(big.getAttribute("srcdoc")).toContain("/themes/gmail.css");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Use this theme" }));
+    await waitFor(() => expect(document.getElementById("prr-theme")?.getAttribute("href")).toBe("/themes/gmail.css"));
+    expect(document.querySelector('dialog[data-prr="settings.appearance.themes.dialog"]')).toBeNull();
+  });
+
   it("Accounts shows the GitHub account, an inert add-account and a live Bitbucket row", async () => {
     await open("accounts");
     expect(await screen.findByText("octo")).toBeInTheDocument();
@@ -106,8 +126,11 @@ describe("settings", () => {
     expect(screen.getByRole("button", { name: "Replace token" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
     expect(screen.getByRole("img", { name: "Bitbucket" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Create an API token/ })).toHaveAttribute("href", BITBUCKET_TOKEN_URL);
+    expect(screen.getByRole("link", { name: /Open Atlassian API tokens/ })).toHaveAttribute("href", BITBUCKET_TOKEN_URL);
     expect(document.querySelectorAll('[data-prr="settings.accounts.connected.account.bitbucket.needed.scope"]')).toHaveLength(5);
+    const steps = document.querySelectorAll('[data-prr="settings.accounts.connected.account.bitbucket.help"] > li');
+    expect(steps).toHaveLength(4);
+    expect(steps[2]!.querySelectorAll('[data-prr$="bitbucket.needed.scope"]')).toHaveLength(5);
   });
 
   it("Accounts connects Bitbucket with email and token", async () => {
@@ -204,6 +227,16 @@ describe("settings", () => {
     fireEvent.click(await screen.findByLabelText(/acme\/docs/));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
+  });
+
+  it("Repos picker select all / none act on the visible rows", async () => {
+    await open("repos");
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add repo" }));
+    await screen.findByLabelText(/acme\/docs/);
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    expect(screen.getByRole("status", { name: "" }).textContent).toMatch(/^(\d+) of \1 selected$/);
+    fireEvent.click(screen.getByRole("button", { name: "Select none" }));
+    expect(screen.getByRole("status", { name: "" }).textContent).toMatch(/^0 of \d+ selected$/);
   });
 
   it.each(SETTINGS_TABS.map((t) => t.slug))("%s tab: every element has data-prr", async (tab) => {

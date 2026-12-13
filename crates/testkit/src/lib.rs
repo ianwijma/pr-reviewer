@@ -284,7 +284,7 @@ impl FakeGitHub {
                 let mut t = then
                     .status(200)
                     .header("content-type", "application/json")
-                    .header("x-oauth-scopes", "repo, read:org");
+                    .header("x-oauth-scopes", "repo, workflow, read:org");
                 for (k, v) in rate_headers(4990) {
                     t = t.header(k, v);
                 }

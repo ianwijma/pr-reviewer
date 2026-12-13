@@ -21,6 +21,8 @@ export const baseAi: Settings["ai"] = {
   claudeStrictMcp: true,
   limits: { reviewTurns: 60, reviewMinutes: 20, chatTurns: 30, chatMinutes: 10 },
   rules: {},
+  claude: { binaryPath: null, configDir: null },
+  codex: { binaryPath: null, configDir: null },
 };
 
 export const baseSettings: Settings = {
@@ -35,7 +37,7 @@ export const baseSettings: Settings = {
   ai: baseAi,
   risk: { repos: {} },
   riskDefaults: ["word:auth", "infra/**", "**/go.sum"],
-  checkout: { enabled: true, cleanupDays: 7 },
+  checkout: { enabled: true, cleanupDays: 7, scanRoots: [] },
   update: { check: true },
 };
 

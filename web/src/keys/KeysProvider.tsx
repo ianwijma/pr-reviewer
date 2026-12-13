@@ -72,6 +72,8 @@ export function KeysProvider({ children, ui = defaultUiStore }: { children?: Rea
         const typing = isTypingTarget(event.target);
         // Enter (and Space) on a focused button or link activates that control, not a page shortcut.
         if ((keys === "Enter" || keys === "Space") && event.target instanceof HTMLElement && event.target.closest("button, a[href], summary, [role='button']")) return;
+        // Escape inside a native modal dialog belongs to the dialog: our preventDefault would cancel its close.
+        if (keys === "Escape" && event.target instanceof Element && event.target.closest("dialog[open]")) return;
         for (const s of shortcuts) {
           if (s.later || s.keys !== keys || !api.scopes.isActive(s)) continue;
           if (typing && !s.allowTyping) continue;

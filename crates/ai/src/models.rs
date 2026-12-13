@@ -77,7 +77,16 @@ pub fn parse_codex_models(json: &str) -> Option<Vec<ModelOption>> {
 
 /// Run `codex debug models` with `bin`; any failure gives the fallback.
 pub async fn codex_models(bin: &Path) -> Vec<ModelOption> {
-    let spec = ProcSpec::new(bin, LIST_TIMEOUT).args(["debug", "models"]);
+    codex_models_with_env(bin, &[]).await
+}
+
+/// Like [`codex_models`] with extra env for the child (`CODEX_HOME`).
+pub async fn codex_models_with_env(
+    bin: &Path,
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+) -> Vec<ModelOption> {
+    let mut spec = ProcSpec::new(bin, LIST_TIMEOUT).args(["debug", "models"]);
+    spec.env = env.to_vec();
     let Ok((outcome, lines)) = run_capture(spec, CancellationToken::new()).await else {
         return fallback_models();
     };

@@ -15,10 +15,12 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::Engine;
-use crate::detect::{TtlCache, detect_engine, find_binary};
+use crate::detect::{TtlCache, detect_engine_with, engine_env, resolve_binary};
 use crate::models::claude_models;
 use crate::process::{Ending, ProcSpec, spawn};
-use crate::types::{Detect, EngineEvent, EngineId, EngineJob, ErrorKind, ModelOption, Usage};
+use crate::types::{
+    Detect, EngineEvent, EngineId, EngineJob, EngineSetup, ErrorKind, ModelOption, Usage,
+};
 
 /// The read-only settings, copied from `spikes/ai-cli/`.
 pub const READONLY_SETTINGS: &str = include_str!("../assets/claude-readonly.settings.json");
@@ -29,11 +31,20 @@ pub const SETTINGS_FILE: &str = "claude-readonly.settings.json";
 #[derive(Default)]
 pub struct ClaudeEngine {
     detect_cache: TtlCache<Detect>,
+    setup: EngineSetup,
 }
 
 impl ClaudeEngine {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// With the user's binary path and config folder (settings, spec 8).
+    pub fn with_setup(setup: EngineSetup) -> Self {
+        Self {
+            detect_cache: TtlCache::new(),
+            setup,
+        }
     }
 }
 
@@ -47,7 +58,7 @@ impl Engine for ClaudeEngine {
         if let Some(d) = self.detect_cache.get() {
             return d;
         }
-        let d = detect_engine(EngineId::ClaudeCode).await;
+        let d = detect_engine_with(EngineId::ClaudeCode, &self.setup).await;
         self.detect_cache.set(d.clone());
         d
     }
@@ -58,7 +69,7 @@ impl Engine for ClaudeEngine {
 
     fn run(&self, job: EngineJob, cancel: CancellationToken) -> BoxStream<'static, EngineEvent> {
         let (tx, mut rx) = mpsc::channel::<EngineEvent>(64);
-        tokio::spawn(run_job(job, cancel, tx));
+        tokio::spawn(run_job(self.setup.clone(), job, cancel, tx));
         futures_util::stream::poll_fn(move |cx| rx.poll_recv(cx)).boxed()
     }
 }
@@ -343,12 +354,24 @@ fn failure(kind: ErrorKind, message: impl Into<String>) -> EngineEvent {
     }
 }
 
-async fn run_job(job: EngineJob, cancel: CancellationToken, tx: mpsc::Sender<EngineEvent>) {
-    let Some(bin) = find_binary(EngineId::ClaudeCode) else {
+async fn run_job(
+    setup: EngineSetup,
+    job: EngineJob,
+    cancel: CancellationToken,
+    tx: mpsc::Sender<EngineEvent>,
+) {
+    let Some(bin) = resolve_binary(EngineId::ClaudeCode, &setup) else {
         let _ = tx
             .send(failure(ErrorKind::Missing, "Claude Code is not installed"))
             .await;
         return;
+    };
+    let env = match engine_env(EngineId::ClaudeCode, &setup) {
+        Ok(env) => env,
+        Err(e) => {
+            let _ = tx.send(failure(ErrorKind::Process, e)).await;
+            return;
+        }
     };
     let settings: PathBuf = job.private_dir.join(SETTINGS_FILE);
     let written = std::fs::create_dir_all(&job.private_dir)
@@ -365,6 +388,7 @@ async fn run_job(job: EngineJob, cancel: CancellationToken, tx: mpsc::Sender<Eng
     let mut spec = ProcSpec::new(&bin, job.timeout).args(build_args(&job, &settings));
     spec.cwd = Some(job.workdir.clone());
     spec.stdin = Some(job.prompt.clone().into_bytes());
+    spec.env = env;
 
     let run_cancel = cancel.child_token();
     let mut handle = match spawn(spec, run_cancel.clone()) {

@@ -624,10 +624,14 @@ async fn token_invalid_banner_and_recovery() {
     assert!(seen.iter().any(|v| v["type"] == "syncStarted"));
     assert!(seen.iter().any(|v| v["type"] == "syncError"));
 
-    // A new client gets the banner on connect.
+    // A new client gets the last sync error and the banner on connect.
     let mut late = e.events().await;
     let seen = read_events(&mut late, |v| v["type"] == "banner").await;
-    assert_eq!(seen[0]["kind"], "tokenInvalid");
+    assert_eq!(seen.last().unwrap()["kind"], "tokenInvalid");
+    assert!(
+        seen.iter().any(|v| v["type"] == "syncError"),
+        "no syncError on connect: {seen:?}"
+    );
 
     // Token fixed: the next sync clears it.
     bad.delete_async().await;
@@ -640,6 +644,14 @@ async fn token_invalid_banner_and_recovery() {
             "missing {want}: {seen:?}"
         );
     }
+
+    // Recovered: a new client is not told about the old error.
+    let mut after = e.events().await;
+    let seen = read_events(&mut after, |v| v["type"] == "budget").await;
+    assert!(
+        seen.iter().all(|v| v["type"] != "syncError"),
+        "stale syncError: {seen:?}"
+    );
 }
 
 #[tokio::test]

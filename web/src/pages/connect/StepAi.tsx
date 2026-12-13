@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { useRefreshEngines } from "../../api/ai";
+import { useEnginesRecheck } from "../../api/ai";
 import { ENGINE_LABEL, ENGINES, useAiEngineChoice } from "../../api/aiChoice";
-import { EngineDetail, EngineRadio, EngineSegmented, INSTALL_DOCS } from "../../components/AiEngineParts";
+import { EngineDetail, EngineRadio, EngineSegmented, INSTALL_DOCS, RecheckButton, RecheckResult } from "../../components/AiEngineParts";
 import { isTypingTarget } from "../../keys/scopes";
 import { ForgeBadge } from "./ForgeBadge";
 
@@ -10,18 +10,18 @@ const P = "connect-ai";
 /** Connect step 3: detect Claude Code and Codex, re-check, install links and the engine selector (`connect-ai.html`). */
 export function StepAi({ login, repoCount, error }: { login?: string; repoCount: number; error?: string }) {
   const choice = useAiEngineChoice();
-  const recheck = useRefreshEngines();
-  const { mutate } = recheck;
+  const recheck = useEnginesRecheck();
+  const { run } = recheck;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "r" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || isTypingTarget(e.target)) return;
       e.preventDefault();
-      mutate();
+      run();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mutate]);
+  }, [run]);
 
   return (
     <div className="wi" data-prr={`${P}.content`}>
@@ -55,36 +55,19 @@ export function StepAi({ login, repoCount, error }: { login?: string; repoCount:
                     <b data-prr={`${P}.engines.item.name`}>{ENGINE_LABEL[e]}</b>{" "}
                     {e === "claude-code" && <span className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${P}.engines.item.badge`}>default</span>}
                     <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.engines.item.detail`}>
-                      <EngineDetail engine={e} status={choice.statusFor(e)} prr={`${P}.engines.item`} usesSubscription />
+                      <EngineDetail engine={e} status={choice.statusFor(e)} prr={`${P}.engines.item`} usesSubscription checking={recheck.busy} />
                     </div>
                   </div>
                   <div className="acts" data-prr={`${P}.engines.item.actions`}>
                     <a href={INSTALL_DOCS[e]} target="_blank" rel="noreferrer" data-ui="link" style={{ fontSize: 12 }} onClick={(ev) => ev.stopPropagation()} data-prr={`${P}.engines.item.docs`}>
                       Install docs ↗
                     </a>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      data-ui="button"
-                      data-size="sm"
-                      disabled={recheck.isPending}
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        recheck.mutate();
-                      }}
-                      data-prr={`${P}.engines.item.recheck`}
-                    >
-                      Re-check <span className="kbd" data-ui="keycap" data-prr={`${P}.engines.item.recheck.key`}>r</span>
-                    </button>
+                    <RecheckButton busy={recheck.busy} onClick={run} stopPropagation prr={`${P}.engines.item.recheck`} />
                   </div>
                 </div>
               );
             })}
-            {recheck.isError && (
-              <div data-ui="notice" data-tone="bad" style={{ padding: "6px 8px", fontSize: 12 }} data-prr={`${P}.engines.error`}>
-                <b data-prr={`${P}.engines.error.title`}>Could not check the engines.</b> {recheck.error.message}
-              </div>
-            )}
+            <RecheckResult result={recheck.result} error={recheck.error} prr={`${P}.engines.result`} />
             <div className="field" data-prr={`${P}.engines.select`}>
               <label data-ui="field-label" data-prr={`${P}.engines.select.label`}>Engine used for AI reviews and chat</label>
               <EngineSegmented value={choice.engine} onChange={choice.setEngine} prr={`${P}.engines.select.options`} />

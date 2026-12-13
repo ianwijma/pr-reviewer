@@ -31,3 +31,25 @@
 .engsel span { padding: 5px 14px; font-weight: 600; }
 .engsel span.on { font-weight: 650; }
 .glob { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+/* Token how-to: ONE ordered list, every step on the same left edge; chips sit inside their step. */
+.howto { margin: 0; padding-left: 18px; list-style: decimal; display: grid; gap: 6px; font-size: 12px; }
+.howto > li { padding-left: 2px; }
+.howto > li > .glob { margin-top: 5px; }
+/* GitHub token panels: classic and fine-grained side by side, equal weight. */
+.tokpanels { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; align-items: stretch; }
+.tokpanel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+.tokpanel h3 { font-size: 13px; font-weight: 650; margin: 0; }
+.tokpanel .note { margin-top: auto; font-size: 12px; }
+/* Where the CLIs live: one block per engine, path fields fill the row. */
+.setup { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--border, transparent); }
+.pathopt .inp { flex: 1; min-width: 0; }
+/* Re-check feedback: busy button keeps its normal look and cursor; the result line sits next to it. */
+.btn.busy, .btn.busy[disabled] { cursor: progress; }
+.spinner { display: inline-block; animation: prr-spin 0.9s linear infinite; }
+@keyframes prr-spin { to { transform: rotate(360deg); } }
+.recheck-result { display: block; width: 100%; font-size: 12px; line-height: 1.5; color: var(--text-2, inherit); }
+.recheck-result:empty { display: none; }
+.recheck-result .rr-item { white-space: nowrap; }
+.recheck-result-row { padding: 6px 14px; border-bottom: 1px solid var(--border); }
+.recheck-result-row:has(.recheck-result:empty) { display: none; }
+.recheck-result[data-tone="bad"] { color: var(--bad, inherit); }

@@ -75,7 +75,7 @@ describe("settings > repos > checkout mode", () => {
     const input = await screen.findByLabelText("Local clone path for acme/api");
     expect(input).toHaveAttribute("title", long);
     expect(input).toHaveStyle({ textOverflow: "ellipsis", minWidth: "0px" });
-    expect((input as HTMLElement).style.flex).toContain("100%");
+    expect((input.parentElement as HTMLElement).style.flex).toContain("100%");
   });
 
   it("a long path is cut in the middle (the end stays visible) and shows whole while editing", async () => {
@@ -121,7 +121,7 @@ describe("settings > repos > checkout mode", () => {
     const { calls } = await open([repo()]);
     await user.click(await screen.findByRole("switch", { name: "Checkout mode" }));
     await waitFor(() => expect(settingsPuts(calls)).toHaveLength(1));
-    expect(settingsPuts(calls)[0]!.checkout).toEqual({ enabled: false, cleanupDays: 7 });
+    expect(settingsPuts(calls)[0]!.checkout).toEqual({ enabled: false, cleanupDays: 7, scanRoots: [] });
     expect(settingsPuts(calls)[0]!.theme).toBe(baseSettings.theme);
   });
 
@@ -130,7 +130,7 @@ describe("settings > repos > checkout mode", () => {
     const { calls } = await open([repo()]);
     await user.selectOptions(await screen.findByLabelText("Clean up worktrees after"), "14");
     await waitFor(() => expect(settingsPuts(calls)).toHaveLength(1));
-    expect(settingsPuts(calls)[0]!.checkout).toEqual({ enabled: true, cleanupDays: 14 });
+    expect(settingsPuts(calls)[0]!.checkout).toEqual({ enabled: true, cleanupDays: 14, scanRoots: [] });
   });
 
   it("saves the path on Enter", async () => {

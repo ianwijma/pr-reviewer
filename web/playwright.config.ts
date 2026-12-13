@@ -20,5 +20,10 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  projects: [
+    { name: "chromium", use: { browserName: "chromium" } },
+    // Other engines run only the cross-browser spec (decision 214): they differ in what a sandboxed frame sends.
+    { name: "firefox", use: { browserName: "firefox" }, testMatch: /theme-previews\.spec\.ts/ },
+    { name: "webkit", use: { browserName: "webkit" }, testMatch: /theme-previews\.spec\.ts/ },
+  ],
 });

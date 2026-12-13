@@ -217,6 +217,18 @@ async fn token_401_shows_the_banner_and_pauses() {
     assert!(wait >= Duration::from_secs(60 * 60), "{wait:?}");
 }
 
+#[tokio::test]
+async fn last_error_is_cleared_when_no_account_remains() {
+    let env = start(INVALID_TOKEN, real_repos()).await;
+    let mut schedule = Schedule::default();
+    env.cycle(true, Instant::now(), &mut schedule).await;
+    assert!(env.ctx.status().last_error.is_some());
+    // Without a reset (a late write raced in), a cycle with no accounts still clears it.
+    assert!(env.db.delete_account(env.account_id).await.unwrap());
+    env.cycle(true, Instant::now(), &mut schedule).await;
+    assert!(env.ctx.status().last_error.is_none());
+}
+
 fn budget(remaining: u32) -> RateBudget {
     RateBudget {
         forge: Forge::Bitbucket,

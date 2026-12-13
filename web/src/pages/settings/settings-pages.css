@@ -5,6 +5,10 @@
 .content .card .cb .acct-actions .spacer { flex: 1; }
 .content .picker-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--r); }
 .content .picker-list .ph label { display: flex; align-items: center; gap: 8px; flex: 1; cursor: pointer; }
+/* Keyboard focus (arrow keys move it between rows): the whole row shows it, not just the tiny checkbox. */
+.content .picker-list .ph:has(input:focus-visible) { background: var(--sel-bg, var(--surface)); outline: var(--focus-width, 2px) solid var(--focus, var(--accent)); outline-offset: -2px; }
+.content .picker-toolbar { display: flex; align-items: center; gap: 6px; }
+.content .picker-owner { display: flex; align-items: center; gap: 8px; }
 .content .picker-owner { padding: 4px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
 
 /* Settings > People: a group header, its people nested one step in under a guide line, then the add form. */
@@ -30,6 +34,15 @@
 .tc > * { min-width: 0; }
 .tc .pv { position: relative; height: 112px; overflow: hidden; }
 .tc .pv iframe { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; border: 0; transform: scale(.145); transform-origin: 0 0; pointer-events: none; }
+.tc .pv { cursor: zoom-in; }
+.tc .pv:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+/* Enlarged preview: about 80% of the viewport; the frame fills it and lays out at its real size. */
+dialog.pvbig { width: 80vw; height: 80vh; max-width: none; max-height: none; margin: auto; padding: 0; border: 1px solid var(--border); background: var(--bg, canvas); color: var(--text, inherit); overflow: hidden; }
+dialog.pvbig[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+dialog.pvbig::backdrop { background: rgb(0 0 0 / .55); }
+dialog.pvbig .pvh { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-weight: 600; }
+dialog.pvbig .pvh .spacer { flex: 1; }
+dialog.pvbig iframe { width: 100%; height: 100%; border: 0; display: block; }
 .tc .nm { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .tc .nm > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tc .nm .chip, .tc .row2 .chip, .tc .row2 .btn { flex: none; }

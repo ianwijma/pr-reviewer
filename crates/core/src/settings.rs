@@ -88,6 +88,17 @@ pub struct AiRepoRules {
     pub path: String,
 }
 
+/// Where one AI CLI lives (spec setup-review-ux-fixes 8). Empty = the default lookup.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct AiEngineSetup {
+    /// Absolute path (`~` expanded) or a bare name on `PATH`. No shell, no aliases.
+    pub binary_path: Option<String>,
+    /// Passed as `CLAUDE_CONFIG_DIR` (Claude) or `CODEX_HOME` (Codex).
+    pub config_dir: Option<String>,
+}
+
 /// AI settings (spec section 11), stored as one JSON value under the `ai` key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
@@ -105,6 +116,10 @@ pub struct AiSettings {
     pub limits: AiLimits,
     /// Repo key to rules file switch.
     pub rules: BTreeMap<String, AiRepoRules>,
+    /// Claude Code binary and config folder.
+    pub claude: AiEngineSetup,
+    /// Codex binary and config folder.
+    pub codex: AiEngineSetup,
 }
 
 impl Default for AiSettings {
@@ -118,6 +133,8 @@ impl Default for AiSettings {
             verify: true,
             limits: AiLimits::default(),
             rules: BTreeMap::new(),
+            claude: AiEngineSetup::default(),
+            codex: AiEngineSetup::default(),
         }
     }
 }
@@ -168,6 +185,8 @@ pub struct CheckoutSettings {
     pub enabled: bool,
     /// Worktrees unused for this many days are removed.
     pub cleanup_days: u32,
+    /// Folders scanned for local clones ("Find local clones"). User edited; empty by default.
+    pub scan_roots: Vec<String>,
 }
 
 impl Default for CheckoutSettings {
@@ -175,6 +194,7 @@ impl Default for CheckoutSettings {
         Self {
             enabled: true,
             cleanup_days: 7,
+            scan_roots: Vec::new(),
         }
     }
 }
@@ -497,6 +517,7 @@ mod tests {
         let set = CheckoutSettings {
             enabled: false,
             cleanup_days: 14,
+            scan_roots: vec!["/home/u/code".into()],
         };
         Settings::set_checkout(&db, &set).await.unwrap();
         assert_eq!(Settings::load(&db).await.unwrap().checkout, set);

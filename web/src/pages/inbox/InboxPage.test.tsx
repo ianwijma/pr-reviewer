@@ -32,6 +32,9 @@ interface Opts {
   syncedAt?: string | null;
   inboxStatus?: number;
   truncated?: string[];
+  live?: LiveStore;
+  watchedRepoCount?: number;
+  tokenKind?: "classic" | "fineGrained";
 }
 
 function renderInbox(opts: Opts & { path?: string } = {}) {
@@ -47,7 +50,11 @@ function renderInbox(opts: Opts & { path?: string } = {}) {
       calls.push({ method, path, body });
       let data: unknown = {};
       let status = 200;
-      if (method === "GET" && path === "/api/state") data = baseState;
+      if (method === "GET" && path === "/api/state") data = {
+        ...baseState,
+        watchedRepoCount: opts.watchedRepoCount ?? baseState.watchedRepoCount,
+        accounts: baseState.accounts.map((a) => ({ ...a, tokenKind: opts.tokenKind ?? a.tokenKind })),
+      };
       else if (method === "GET" && path === "/api/settings") data = baseSettings;
       else if (method === "PUT" && path === "/api/settings") data = body;
       else if (method === "GET" && path === "/api/inbox") {
@@ -79,7 +86,7 @@ function renderInbox(opts: Opts & { path?: string } = {}) {
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = makeRouter(createMemoryHistory({ initialEntries: [opts.path ?? "/inbox"] }));
-  const utils = render(<App router={router} queryClient={queryClient} live={new LiveStore()} />);
+  const utils = render(<App router={router} queryClient={queryClient} live={opts.live ?? new LiveStore()} />);
   return { calls, utils, db, router };
 }
 
@@ -356,6 +363,42 @@ describe("toolbar", () => {
     expectAllHooked(document.querySelector('[data-prr="inbox.content"]')!);
   });
 
+  it("opens on the first non-empty section when Review requested is empty", async () => {
+    renderInbox({ prs: [makePr(1, { title: "My own PR", section: "mine" })] });
+    await screen.findByText("My own PR");
+  });
+
+  it("an empty section lists the other sections with PRs as links that switch", async () => {
+    renderInbox({
+      prs: [makePr(1, { title: "My own PR", section: "mine" })],
+      path: "/inbox?section=watched",
+    });
+    const link = await screen.findByText("1 in Mine");
+    fireEvent.click(link);
+    await screen.findByText("My own PR");
+  });
+
+  it("shows the sync error with Retry instead of the skeleton when the first sync failed", async () => {
+    const live = new LiveStore();
+    renderInbox({ prs: [], syncedAt: null, live });
+    await screen.findByLabelText("Loading pull requests");
+    act(() => live.apply({ type: "syncError", message: "Bad credentials" }));
+    await screen.findByText("Bad credentials");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.queryByLabelText("Loading pull requests")).toBeNull();
+  });
+
+  it("Refresh shows Refreshing… until the sync cycle ends, then a status line", async () => {
+    const live = new LiveStore();
+    renderInbox({ prs: [], live });
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    act(() => live.apply({ type: "syncStarted" }));
+    await screen.findByRole("button", { name: "Refreshing…" });
+    act(() => live.apply({ type: "syncDone" }));
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toBe("Updated just now · 0 pull requests");
+  });
+
   it("shows the stale marker when the last sync is older than 2 minutes", async () => {
     renderInbox({ prs: three(), syncedAt: new Date(Date.now() - 5 * 60_000).toISOString() });
     await screen.findByText("Newest activity");
@@ -606,6 +649,30 @@ describe("states", () => {
     renderInbox({ prs: [] });
     expect(await screen.findByText("Inbox zero")).toBeInTheDocument();
     expect(screen.getByText("Nothing needs your review right now.")).toBeInTheDocument();
+  });
+
+  it("an all-empty inbox explains likely causes with settings links", async () => {
+    renderInbox({ prs: [], watchedRepoCount: 0, tokenKind: "fineGrained" });
+    await screen.findByText("Inbox zero");
+    expect(screen.getByText(/No repos watched yet/)).toBeInTheDocument();
+    expect(screen.getByText(/only cover one owner/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Settings > Repos" }));
+    await waitFor(() => expect(screen.queryByText("Inbox zero")).not.toBeInTheDocument());
+  });
+
+  it("hides the one-owner cause for a classic token", async () => {
+    renderInbox({ prs: [], watchedRepoCount: 2, tokenKind: "classic" });
+    await screen.findByText("Inbox zero");
+    await screen.findByText(/Nothing here at all/);
+    expect(screen.getByText(/open pull request that involves you/)).toBeInTheDocument();
+    expect(screen.queryByText(/only cover one owner/)).not.toBeInTheDocument();
+  });
+
+  it("hides the no-repos cause when repos are watched", async () => {
+    renderInbox({ prs: [], watchedRepoCount: 2 });
+    await screen.findByText("Inbox zero");
+    expect(screen.queryByText(/No repos watched yet/)).not.toBeInTheDocument();
   });
 
   it("shows No matches when filters hide everything", async () => {

@@ -29,7 +29,6 @@ const SCOPE_USER: &str = "read:user:bitbucket";
 const SCOPE_WORKSPACE: &str = "read:workspace:bitbucket";
 const SCOPE_REPOSITORY: &str = "read:repository:bitbucket";
 /// Cannot be probed without a write (spec 5.3 step 4).
-const SCOPE_WRITE: &str = "write:pullrequest:bitbucket";
 
 #[derive(Debug, Clone)]
 pub struct BitbucketAdapter {
@@ -238,7 +237,6 @@ impl ForgeAdapter for BitbucketAdapter {
                 SCOPE_REPOSITORY.to_owned(),
             ],
             missing_scopes: vec![],
-            optional_scopes: vec![SCOPE_WRITE.to_owned()],
             warnings,
         })
     }

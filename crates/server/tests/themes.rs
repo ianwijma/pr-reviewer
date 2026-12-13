@@ -76,7 +76,9 @@ async fn settings_round_trip() {
         "engine": "claude-code", "models": {"claudeCode": null, "codex": null},
         "maxConcurrent": 2, "handOver": false, "claudeStrictMcp": true,
         "limits": {"reviewTurns": 60, "reviewMinutes": 20, "chatTurns": 30, "chatMinutes": 10},
-        "rules": {}, "verify": true
+        "rules": {}, "verify": true,
+        "claude": {"binaryPath": null, "configDir": null},
+        "codex": {"binaryPath": null, "configDir": null}
     });
     let defaults = json!(prr_core::risk::default_sensitive());
     assert!(defaults.as_array().is_some_and(|a| !a.is_empty()));
@@ -87,7 +89,7 @@ async fn settings_round_trip() {
             "diffLayout": "unified", "diffContinuous": false,
             "hideNoise": true, "hideWhitespace": false, "fileOrder": "concern", "ai": ai,
             "risk": {"repos": {}}, "riskDefaults": defaults,
-            "checkout": {"enabled": true, "cleanupDays": 7},
+            "checkout": {"enabled": true, "cleanupDays": 7, "scanRoots": []},
             "update": {"check": true}
         })
     );
@@ -103,7 +105,7 @@ async fn settings_round_trip() {
     body["ai"] = ai;
     body["risk"] = json!({"repos": {}});
     body["riskDefaults"] = defaults;
-    body["checkout"] = json!({"enabled": true, "cleanupDays": 7});
+    body["checkout"] = json!({"enabled": true, "cleanupDays": 7, "scanRoots": []});
     body["update"] = json!({"check": true});
     assert_eq!(r.json::<Value>().await.unwrap(), body);
 
@@ -123,6 +125,48 @@ async fn settings_round_trip() {
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+}
+
+/// Relative binary and config paths, and bad scan roots, are refused on save.
+#[tokio::test]
+async fn relative_ai_paths_and_bad_scan_roots_are_rejected() {
+    let e = start().await;
+    let put = |extra: Value| {
+        let mut body = json!({"theme": "raycast", "modes": {}, "sort": "risk"});
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        e.put_settings(&body)
+    };
+    let ai = |claude: Value| {
+        json!({"ai": {
+            "engine": "claude-code", "models": {"claudeCode": null, "codex": null},
+            "maxConcurrent": 2, "handOver": false, "claudeStrictMcp": true,
+            "limits": {"reviewTurns": 60, "reviewMinutes": 20, "chatTurns": 30, "chatMinutes": 10},
+            "rules": {}, "verify": true,
+            "claude": claude, "codex": {"binaryPath": null, "configDir": null}
+        }})
+    };
+    for bad in [
+        json!({"binaryPath": "bin/claude", "configDir": null}),
+        json!({"binaryPath": null, "configDir": "cfg"}),
+        json!({"binaryPath": "~bob/claude", "configDir": null}),
+    ] {
+        let r = put(ai(bad)).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+    let ok = json!({"binaryPath": "claude2", "configDir": "/tmp/cfg"});
+    assert_eq!(put(ai(ok)).send().await.unwrap().status(), StatusCode::OK);
+
+    let co =
+        |roots: Value| json!({"checkout": {"enabled": true, "cleanupDays": 7, "scanRoots": roots}});
+    let too_many: Vec<String> = (0..51).map(|i| format!("/r{i}")).collect();
+    for bad in [json!(["code"]), json!(["../x"]), json!(too_many)] {
+        let r = put(co(bad)).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+    let r = put(co(json!(["~/code", "/srv/git"]))).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
 }
 
 /// The update switch is saved by a PUT; a PUT without it leaves it alone; the skipped version cannot be written.

@@ -7,6 +7,7 @@ import {
   groupByCluster,
   isStale,
   nextReviewable,
+  pickInitialSection,
   pruneSelection,
   rangeKeys,
   repoCounts,
@@ -270,5 +271,20 @@ describe("bulk helpers (M7)", () => {
       { prKeys: ["p1", "p2"], add: ["bug"], remove: [] },
       { prKeys: ["p4"], add: [], remove: ["old"] },
     ]);
+  });
+});
+
+describe("pickInitialSection", () => {
+  const zero = sectionCounts([]);
+  it("keeps Review requested when it has PRs or everything is empty", () => {
+    expect(pickInitialSection({ ...zero, reviewRequested: 2, mine: 5 })).toBeNull();
+    expect(pickInitialSection(zero)).toBeNull();
+  });
+  it("picks the first non-empty section in sidebar order", () => {
+    expect(pickInitialSection({ ...zero, mine: 3, watched: 12 })).toBe("mine");
+    expect(pickInitialSection({ ...zero, changesSinceReview: 1, mine: 3 })).toBe("changesSinceReview");
+  });
+  it("skips Done and Snoozed", () => {
+    expect(pickInitialSection({ ...zero, done: 4, snoozed: 1 })).toBeNull();
   });
 });

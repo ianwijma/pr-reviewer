@@ -86,6 +86,31 @@ pub struct Detect {
     pub installed: bool,
     pub version: Option<String>,
     pub logged_in: bool,
+    /// The executable in use (settings, env or PATH); `None` when not found.
+    #[serde(default)]
+    pub binary: Option<String>,
+    /// A setup problem, e.g. "Config folder not found".
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// Where an engine's executable and config folder come from (settings, spec 8).
+/// Empty = the default lookup. Plain strings as the user typed them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EngineSetup {
+    /// Absolute path (a leading `~` is expanded) or a bare name looked up on `PATH`.
+    pub binary: Option<String>,
+    /// Passed as `CLAUDE_CONFIG_DIR` / `CODEX_HOME`; overrides the inherited var.
+    pub config_dir: Option<String>,
+}
+
+/// One executable on `PATH` whose name starts with the engine name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PathCandidate {
+    pub name: String,
+    pub path: String,
 }
 
 /// One entry of a model dropdown. `value: None` is "Default" (no `--model`).

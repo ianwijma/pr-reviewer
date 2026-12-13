@@ -68,6 +68,9 @@ pub struct SyncStatus {
     /// Forges that poll only some of their watched repos per cycle (spec 5.4).
     pub repo_caps: Vec<RepoCap>,
     pub banner: Option<BannerState>,
+    /// The message of the last failed sync, until a cycle ends with no failure. Resent to
+    /// clients that connect later (the SSE stream only carries live events).
+    pub last_error: Option<String>,
 }
 
 impl SyncStatus {
@@ -403,6 +406,8 @@ pub async fn run_cycle(
         .failed
         .retain(|f, _| accounts.iter().any(|(a, _)| a == f));
     if accounts.is_empty() {
+        // No account left: an old failure must not replay to clients that connect later.
+        ctx.lock().last_error = None;
         return interval;
     }
     let wait = |schedule: &Schedule| {
@@ -444,6 +449,7 @@ pub async fn run_cycle(
             }
             Err(e) => {
                 tracing::warn!(manual, forge = %forge, "sync failed: {e}");
+                ctx.lock().last_error = Some(e.to_string());
                 ctx.emit(ServerEvent::SyncError {
                     message: e.to_string(),
                 });
@@ -454,6 +460,7 @@ pub async fn run_cycle(
         schedule.due.insert(*forge, now + d);
     }
     if schedule.failed.is_empty() {
+        ctx.lock().last_error = None;
         ctx.clear_banner();
         ctx.emit(ServerEvent::SyncDone);
     } else if let Some(b) = accounts

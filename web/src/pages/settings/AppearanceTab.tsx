@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { queryKeys, useThemes } from "../../api/hooks";
 import { builtinThemes, themeHref, useTheme, type Mode } from "../../theme/switch";
 
@@ -70,6 +70,57 @@ const PREVIEW_ROWS = [0, 1, 2]
   )
   .join("");
 
+/**
+ * Sandbox of the preview frames: `allow-same-origin` and NOTHING else (never `allow-scripts`).
+ * Verified cause (Firefox 159, decision 214): with `sandbox=""` the srcdoc frame has an opaque origin, and
+ * Firefox then sends `Origin: null` on its plain stylesheet requests. The server's Origin guard
+ * (crates/server/src/security.rs, `origin_ok`) answers 403 to anything but the app's own origin, so the app
+ * CSS and every theme file failed ("NS_ERROR_CORRUPTED_CONTENT") and all previews showed unstyled text.
+ * Chromium sends no Origin on such requests, which is why it looked fine there. The opaque origin also drops
+ * the SameSite=Strict session cookie (`/themes/user/*` would 403) and breaks CORS-mode loads (fonts).
+ * Keeping the page's origin makes them ordinary same-origin requests. Without scripts the frame cannot run
+ * anything, and its content is generated here from our own markup and CSS.
+ */
+const PREVIEW_SANDBOX = "allow-same-origin";
+
+/** Larger preview in a native modal dialog (Escape closes it, focus stays inside). */
+function ThemeDialog(props: { name: string; doc: string; active: boolean; onUse: () => void; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) {
+      if (typeof d.showModal === "function") d.showModal();
+      else d.setAttribute("open", "");
+    }
+  }, []);
+  const p = "settings.appearance.themes.dialog";
+  return (
+    <dialog
+      ref={ref}
+      className="pvbig"
+      data-ui="dialog"
+      aria-label={`${props.name} preview`}
+      onClose={props.onClose}
+      onClick={(e) => {
+        if (e.target === ref.current) props.onClose();
+      }}
+      data-prr={p}
+    >
+      <div className="pvh" data-prr={`${p}.header`}>
+        <span data-prr={`${p}.name`}>{props.name}</span>
+        <span className="spacer" data-prr={`${p}.spacer`} />
+        {props.active ? (
+          <span className="chip info" data-ui="chip" data-tone="info" data-prr={`${p}.active`}>In use</span>
+        ) : (
+          <button type="button" className="btn sm primary" data-ui="button" data-variant="primary" data-size="sm" onClick={props.onUse} data-prr={`${p}.use`}>Use this theme</button>
+        )}
+        <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={props.onClose} data-prr={`${p}.close`}>Close</button>
+      </div>
+      <iframe title={`${props.name} large preview`} sandbox={PREVIEW_SANDBOX} srcDoc={props.doc} data-prr={`${p}.frame`} />
+    </dialog>
+  );
+}
+
 export function AppearanceTab() {
   const themes = useThemes();
   const theme = useTheme();
@@ -79,6 +130,8 @@ export function AppearanceTab() {
     [themes.data],
   );
   const folder = themes.data?.userFolder ?? "";
+  const [big, setBig] = useState<string | null>(null);
+  const bigTheme = big ? list.find((t) => t.id === big) : undefined;
 
   return (
     <>
@@ -97,11 +150,25 @@ export function AppearanceTab() {
               const p = "settings.appearance.themes.item";
               return (
                 <div key={t.id} className="tc" data-ui="theme-card" data-selected={active ? "" : undefined} data-theme-id={t.id} data-prr={p}>
-                  <div className="pv" data-ui="theme-swatch" data-prr={`${p}.preview`}>
+                  <div
+                    className="pv"
+                    data-ui="theme-swatch"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Enlarge ${t.name} preview`}
+                    onClick={() => setBig(t.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setBig(t.id);
+                      }
+                    }}
+                    data-prr={`${p}.preview`}
+                  >
                     <iframe
                       title={`${t.name} preview`}
                       tabIndex={-1}
-                      sandbox=""
+                      sandbox={PREVIEW_SANDBOX}
                       srcDoc={previewDoc(themeHref(t.id), mode)}
                       data-prr={`${p}.preview.frame`}
                     />
@@ -148,6 +215,19 @@ export function AppearanceTab() {
           </div>
         </div>
       </div>
+
+      {bigTheme && (
+        <ThemeDialog
+          name={bigTheme.name}
+          doc={previewDoc(themeHref(bigTheme.id), theme.modes[bigTheme.id] ?? "system")}
+          active={bigTheme.id === theme.theme}
+          onUse={() => {
+            theme.setTheme(bigTheme.id);
+            setBig(null);
+          }}
+          onClose={() => setBig(null)}
+        />
+      )}
 
       <div className="card" data-ui="card" data-prr="settings.appearance.folder">
         <div className="ch" data-ui="card-header" data-prr="settings.appearance.folder.header">

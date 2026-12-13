@@ -5,6 +5,8 @@ import type { Thread } from "../../generated/Thread";
 import {
   applyPatches,
   commentTree,
+  concernJumpTarget,
+  toggleKey,
   filesUrl,
   lazyWanted,
   needsPatch,
@@ -247,6 +249,31 @@ describe("tasks", () => {
     expect(taskComment(d, "p1")?.where).toBeUndefined();
     expect(taskComment(d, "gone")).toBeUndefined();
     expect(quoteText(c)).toBe("“Round per day, not per month”");
+  });
+});
+
+describe("concernJumpTarget and toggleKey", () => {
+  const prep = (files: FileDiff[]) => prepareFiles(files, false);
+
+  it("jumps to the first file of concern N in tree order", () => {
+    const files = prep([file("a.ts"), file("b.ts"), file("c.ts")]);
+    const cf = [["b.ts", "a.ts"], ["c.ts"], []];
+    expect(concernJumpTarget(files, ["One", "Two", "Three"], cf, 0)).toBe("a.ts");
+    expect(concernJumpTarget(files, ["One", "Two", "Three"], cf, 1)).toBe("c.ts");
+  });
+
+  it("falls back to the listed path when the file is hidden, and to undefined without files", () => {
+    const files = prep([file("a.ts")]);
+    expect(concernJumpTarget(files, ["One", "Two"], [["gone.ts"], []], 0)).toBe("gone.ts");
+    expect(concernJumpTarget(files, ["One", "Two"], [["gone.ts"], []], 1)).toBeUndefined();
+  });
+
+  it("toggles a group key without mutating the old set", () => {
+    const a = new Set<string>();
+    const b = toggleKey(a, "src");
+    expect([...b]).toEqual(["src"]);
+    expect(a.size).toBe(0);
+    expect(toggleKey(b, "src").size).toBe(0);
   });
 });
 

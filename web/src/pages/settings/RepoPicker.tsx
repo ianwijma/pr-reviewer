@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { useForgeRepos } from "../../api/hooks";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useAppState, useForgeRepos } from "../../api/hooks";
+import { groupState, mineKeys, selectAllVisible, selectNoneVisible, selectRange, setMany } from "./repoSelection";
 import type { WatchedReposBody } from "../../api/client";
 import type { Forge } from "../../generated/Forge";
 import { ForgeLogo, forgeName } from "../inbox/ForgeLogo";
@@ -41,12 +42,72 @@ export function RepoPicker({
   const q = filter.trim().toLowerCase();
   const shown = useMemo(() => (["github", "bitbucket"] as const).filter((f) => forges.includes(f)), [forges]);
 
-  const toggle = (key: string) =>
-    setPicked((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+  const appState = useAppState();
+  const ghLogin = (appState.data?.accounts ?? []).find((a) => a.forge === "github")?.login;
+  const listRef = useRef<HTMLDivElement>(null);
+  const filterRef = useRef<HTMLInputElement>(null);
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [active, setActive] = useState<string | null>(null);
+
+  /** Rows shown after the filter, per forge and owner group; `flat` is the visible order of keys. */
+  const { groups, flat } = useMemo(() => {
+    const out: Record<string, Array<{ owner: string; rows: Array<{ key: string; full: string; private: boolean }> }>> = {};
+    const flatKeys: string[] = [];
+    for (const forge of shown) {
+      out[forge] = (queries[forge].data ?? []).map((g) => {
+        const rows = g.repos
+          .filter((r) => !q || `${g.owner}/${r.name}`.toLowerCase().includes(q))
+          .map((r) => ({ key: watchKey({ forge, owner: g.owner, name: r.name }), full: `${g.owner}/${r.name}`, private: !!r.private }));
+        for (const r of rows) flatKeys.push(r.key);
+        return { owner: g.owner, rows };
+      }).filter((g) => g.rows.length > 0);
+    }
+    return { groups: out, flat: flatKeys };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, q, gh.data, bb.data]);
+
+  const mine = useMemo(
+    () =>
+      mineKeys(gh.data ?? [], ghLogin, (owner, g) => g.repos.map((r) => watchKey({ forge: "github", owner, name: r.name }))),
+    [gh.data, ghLogin],
+  );
+  const pickedVisible = useMemo(() => flat.reduce((n, k) => n + (picked.has(k) ? 1 : 0), 0), [flat, picked]);
+
+  const onCheck = (key: string, shift: boolean) => {
+    const on = !picked.has(key);
+    setPicked((prev) => (shift ? selectRange(prev, flat, anchor, key, on) : setMany(prev, [key], on)));
+    setAnchor(key);
+    setActive(key);
+  };
+
+  const focusKey = (key: string | undefined) => {
+    if (!key) return;
+    setActive(key);
+    listRef.current?.querySelector<HTMLInputElement>(`input[data-repo-key="${CSS.escape(key)}"]`)?.focus();
+  };
+
+  const onListKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const key = (e.target as HTMLElement).getAttribute("data-repo-key");
+    if (key === null || flat.length === 0) return;
+    const i = flat.indexOf(key);
+    if (e.key === "ArrowDown") focusKey(flat[Math.min(i + 1, flat.length - 1)]);
+    else if (e.key === "ArrowUp") {
+      if (i <= 0) filterRef.current?.focus();
+      else focusKey(flat[i - 1]);
+    } else if (e.key === "Home") focusKey(flat[0]);
+    else if (e.key === "End") focusKey(flat[flat.length - 1]);
+    else return;
+    e.preventDefault();
+  };
+
+  const onFilterKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" && flat.length > 0) {
+      e.preventDefault();
+      focusKey(flat[0]);
+    }
+  };
+
+  const tabKey = active !== null && flat.includes(active) ? active : flat[0];
 
   return (
     <div className="card" data-ui="card" data-prr="settings.repos.picker">
@@ -59,6 +120,8 @@ export function RepoPicker({
           <input
             type="search"
             value={filter}
+            ref={filterRef}
+            onKeyDown={onFilterKeyDown}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter repos…"
             aria-label="Filter repos"
@@ -66,33 +129,72 @@ export function RepoPicker({
             data-prr="settings.repos.picker.filter.input"
           />
         </div>
-        <div className="picker-list" data-ui="list" data-prr="settings.repos.picker.list">
+        <div className="picker-toolbar" data-prr="settings.repos.picker.toolbar">
+          <button type="button" className="btn sm" data-ui="button" data-size="sm" disabled={flat.length === 0} onClick={() => setPicked((p) => selectAllVisible(p, flat))} data-prr="settings.repos.picker.toolbar.all">Select all</button>
+          <button type="button" className="btn sm" data-ui="button" data-size="sm" disabled={flat.length === 0} onClick={() => setPicked((p) => selectNoneVisible(p, flat))} data-prr="settings.repos.picker.toolbar.none">Select none</button>
+          <span className="spacer" data-prr="settings.repos.picker.toolbar.spacer" />
+          <span data-text="secondary" role="status" data-prr="settings.repos.picker.toolbar.count">{pickedVisible} of {flat.length} selected</span>
+        </div>
+        <div className="picker-list" ref={listRef} onKeyDown={onListKeyDown} data-ui="list" data-prr="settings.repos.picker.list">
           {shown.map((forge) => {
             const repos = queries[forge];
             return (
               <div key={forge} data-forge={forge === "github" ? "gh" : "bb"} data-prr="settings.repos.picker.forge">
-                <div className="picker-owner" data-text="secondary" data-prr="settings.repos.picker.forge.title">{forgeName(forge)}</div>
+                <div className="picker-owner" data-text="secondary" data-prr="settings.repos.picker.forge.title">
+                  {forgeName(forge)}
+                  {forge === "github" && ghLogin && (
+                    <button
+                      type="button"
+                      className="btn sm"
+                      data-ui="button"
+                      data-size="sm"
+                      disabled={mine.length === 0}
+                      onClick={() => setPicked((p) => setMany(p, mine, true))}
+                      data-prr="settings.repos.picker.forge.mine"
+                    >
+                      Watch all my repos ({mine.length})
+                    </button>
+                  )}
+                </div>
                 {repos.isPending && <div className="ph" data-text="secondary" data-prr="settings.repos.picker.loading">Loading repos…</div>}
                 {repos.isError && (
                   <div className="ph" data-text="secondary" data-tone="bad" data-prr="settings.repos.picker.error">
                     Could not load {forgeName(forge)} repos. {repos.error.message}
                   </div>
                 )}
-                {(repos.data ?? []).map((g) => {
-                  const rows = g.repos.filter((r) => !q || `${g.owner}/${r.name}`.toLowerCase().includes(q));
-                  if (rows.length === 0) return null;
+                {(groups[forge] ?? []).map((g) => {
+                  const keys = g.rows.map((r) => r.key);
+                  const st = groupState(picked, keys);
                   return (
                     <div key={g.owner} data-prr="settings.repos.picker.group">
-                      <div className="picker-owner" data-text="secondary" data-prr="settings.repos.picker.group.title">
+                      <label className="picker-owner" data-text="secondary" data-prr="settings.repos.picker.group.title">
+                        <input
+                          type="checkbox"
+                          checked={st === "all"}
+                          ref={(el) => {
+                            if (el) el.indeterminate = st === "some";
+                          }}
+                          onChange={() => setPicked((p) => setMany(p, keys, st !== "all"))}
+                          aria-label={`Select all in ${g.owner}`}
+                          data-prr="settings.repos.picker.group.check"
+                        />{" "}
                         {forge === "bitbucket" ? `${g.owner} · workspace` : g.owner}
-                      </div>
-                      {rows.map((r) => {
-                        const full = `${g.owner}/${r.name}`;
-                        const key = watchKey({ forge, owner: g.owner, name: r.name });
+                      </label>
+                      {g.rows.map((r) => {
+                        const full = r.full;
+                        const key = r.key;
                         return (
                           <div key={key} className="ph" data-prr="settings.repos.picker.item">
                             <label data-prr="settings.repos.picker.item.label">
-                              <input type="checkbox" checked={picked.has(key)} onChange={() => toggle(key)} data-prr="settings.repos.picker.item.check" />
+                              <input
+                                type="checkbox"
+                                checked={picked.has(key)}
+                                data-repo-key={key}
+                                tabIndex={key === tabKey ? 0 : -1}
+                                onFocus={() => setActive(key)}
+                                onChange={(e) => onCheck(key, (e.nativeEvent as MouseEvent).shiftKey === true)}
+                                data-prr="settings.repos.picker.item.check"
+                              />
                               <ForgeLogo forge={forge} prr="settings.repos.picker.item.forge" />
                               <span className="mono" data-prr="settings.repos.picker.item.name">{full}</span>
                               {r.private && <span className="chip outline" data-ui="chip" data-tone="outline" data-prr="settings.repos.picker.item.private">private</span>}

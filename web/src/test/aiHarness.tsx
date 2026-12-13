@@ -15,7 +15,7 @@ export const enginesOk: EnginesStatus = {
   engines: [
     {
       engine: "claude-code",
-      detect: { installed: true, version: "2.1.4", loggedIn: true },
+      detect: { installed: true, version: "2.1.4", loggedIn: true, binary: "/usr/bin/claude", error: null },
       models: [
         { value: null, label: "Default" },
         { value: "sonnet", label: "Sonnet" },
@@ -26,10 +26,14 @@ export const enginesOk: EnginesStatus = {
       pauseReason: null,
       running: 0,
       queued: 0,
+      pathCandidates: [
+        { name: "claude", path: "/usr/bin/claude" },
+        { name: "claude2", path: "/opt/bin/claude2" },
+      ],
     },
     {
       engine: "codex",
-      detect: { installed: true, version: "0.9.2", loggedIn: false },
+      detect: { installed: true, version: "0.9.2", loggedIn: false, binary: "/usr/bin/codex", error: null },
       models: [
         { value: null, label: "Default" },
         { value: "gpt-5", label: "GPT-5" },
@@ -39,6 +43,7 @@ export const enginesOk: EnginesStatus = {
       pauseReason: null,
       running: 0,
       queued: 0,
+      pathCandidates: [],
     },
   ],
   pausedAll: false,

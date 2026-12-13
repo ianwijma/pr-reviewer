@@ -5,14 +5,16 @@ import { SecretStoreNotice, useTokensInFile } from "../../shell/SecretStoreNotic
 import { ForgeBadge } from "./ForgeBadge";
 
 const P = "connect";
-const FINE_GRAINED_URL = "https://github.com/settings/personal-access-tokens/new";
-const CLASSIC_URL = "https://github.com/settings/tokens/new?scopes=repo&description=prr";
+const FINE_GRAINED_URL =
+  "https://github.com/settings/personal-access-tokens/new?name=prr&description=prr%20pull%20request%20reviewer&expires_in=90&metadata=read&contents=write&pull_requests=write&statuses=read&workflows=write";
+const CLASSIC_URL = "https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=prr";
+const CLASSIC_NEEDED = ["repo", "workflow", "read:org"];
 const NEEDED = [
-  "Pull requests: read and write",
-  "Contents: read",
-  "Checks: read",
-  "Commit statuses: read",
   "Metadata: read",
+  "Contents: read and write",
+  "Pull requests: read and write",
+  "Commit statuses: read",
+  "Workflows: read and write",
 ];
 
 function kindLabel(kind: string): string {
@@ -44,14 +46,6 @@ function Result({ result }: { result: TokenTestResult }) {
           <span data-text="secondary" data-prr={`${P}.github.result.missing.label`}>Missing</span>
           {result.missingScopes.map((s) => (
             <span key={s} className="chip high" data-ui="chip" data-tone="high" data-prr={`${P}.github.result.missing.item`}>missing: {s}</span>
-          ))}
-        </div>
-      )}
-      {result.optionalScopes.length > 0 && (
-        <div className="r" data-prr={`${P}.github.result.optional`}>
-          <span data-text="secondary" data-prr={`${P}.github.result.optional.label`}>Optional</span>
-          {result.optionalScopes.map((s) => (
-            <span key={s} className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${P}.github.result.optional.item`}>{s} (optional, for merging)</span>
           ))}
         </div>
       )}
@@ -139,19 +133,50 @@ export function StepGithub({
                 </button>
               </div>
             </div>
-            <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.github.help`}>
-              <a href={FINE_GRAINED_URL} target="_blank" rel="noreferrer noopener" data-ui="link" data-prr={`${P}.github.help.link`}>Create a fine-grained token ↗</a>
-              {" · "}
-              <a href={CLASSIC_URL} target="_blank" rel="noreferrer noopener" data-ui="link" data-prr={`${P}.github.help.classic`}>or a classic token (scope repo) ↗</a>
-            </div>
-            <div className="glob" data-prr={`${P}.github.needed`}>
-              {NEEDED.map((s) => (
-                <span key={s} className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${P}.github.needed.scope`}>{s}</span>
-              ))}
-            </div>
-            <div className="glob" data-prr={`${P}.github.extra`}>
-              <span data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.github.extra.label`}>Optional extra</span>
-              <span className="chip outline" data-ui="chip" data-tone="outline" data-optional data-prr={`${P}.github.extra.scope`}>Contents: write (optional, for merging)</span>
+            <div className="tokpanels" data-prr={`${P}.github.panels`}>
+              <section className="tokpanel" data-ui="tile" aria-labelledby="connect-gh-classic" data-prr={`${P}.github.classic`}>
+                <h3 id="connect-gh-classic" data-prr={`${P}.github.classic.title`}>Classic token</h3>
+                <ol className="howto" data-text="secondary" data-prr={`${P}.github.classic.help`}>
+                  <li data-prr={`${P}.github.classic.help.create`}>
+                    <a href={CLASSIC_URL} target="_blank" rel="noreferrer noopener" data-ui="link" data-prr={`${P}.github.help.classic`}>Create a classic token on GitHub ↗</a>
+                    {" "}(scopes are pre-filled)
+                  </li>
+                  <li data-prr={`${P}.github.classic.help.scopes`}>
+                    Keep these scopes ticked:
+                    <div className="glob" data-prr={`${P}.github.classic.needed`}>
+                      {CLASSIC_NEEDED.map((s) => (
+                        <span key={s} className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${P}.github.classic.needed.scope`}>{s}</span>
+                      ))}
+                    </div>
+                  </li>
+                  <li data-prr={`${P}.github.classic.help.paste`}>Generate, copy, paste above</li>
+                </ol>
+                <div className="note" data-text="secondary" data-prr={`${P}.github.classic.note`}>
+                  Works for your own and org repos, shows check runs, can merge.
+                </div>
+              </section>
+              <section className="tokpanel" data-ui="tile" aria-labelledby="connect-gh-fine" data-prr={`${P}.github.fine`}>
+                <h3 id="connect-gh-fine" data-prr={`${P}.github.fine.title`}>Fine-grained token</h3>
+                <ol className="howto" data-text="secondary" data-prr={`${P}.github.fine.help`}>
+                  <li data-prr={`${P}.github.fine.help.create`}>
+                    <a href={FINE_GRAINED_URL} target="_blank" rel="noreferrer noopener" data-ui="link" data-prr={`${P}.github.help.link`}>Create a fine-grained token on GitHub ↗</a>
+                    {" "}(permissions are pre-filled)
+                  </li>
+                  <li data-prr={`${P}.github.fine.help.access`}>Under Repository access pick All repositories (or the ones to review)</li>
+                  <li data-prr={`${P}.github.fine.help.permissions`}>
+                    Keep these permissions:
+                    <div className="glob" data-prr={`${P}.github.needed`}>
+                      {NEEDED.map((s) => (
+                        <span key={s} className="chip outline" data-ui="chip" data-tone="outline" data-prr={`${P}.github.needed.scope`}>{s}</span>
+                      ))}
+                    </div>
+                  </li>
+                  <li data-prr={`${P}.github.fine.help.paste`}>Generate, copy, paste above</li>
+                </ol>
+                <div className="note" data-text="secondary" data-prr={`${P}.github.fine.note`}>
+                  One owner per token: for org repos pick the org as Resource owner. GitHub shows no check runs to these tokens.
+                </div>
+              </section>
             </div>
             {test.data && <Result result={test.data} />}
             {test.error && (

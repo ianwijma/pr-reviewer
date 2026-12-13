@@ -16,10 +16,12 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::Engine;
-use crate::detect::{TtlCache, detect_with_binary, find_binary};
-use crate::models::{codex_models, fallback_models};
+use crate::detect::{TtlCache, detect_engine_with, engine_env, resolve_binary};
+use crate::models::{codex_models_with_env, fallback_models};
 use crate::process::{Ending, ProcSpec, redact_home, spawn};
-use crate::types::{Detect, EngineEvent, EngineId, EngineJob, ErrorKind, ModelOption, Usage};
+use crate::types::{
+    Detect, EngineEvent, EngineId, EngineJob, EngineSetup, ErrorKind, ModelOption, Usage,
+};
 
 /// Profile template; the placeholder is resolved at run time.
 pub const PROFILE_TEMPLATE: &str = include_str!("../assets/codex-readonly-profile.toml");
@@ -122,18 +124,26 @@ pub fn profile_overrides(packages_dir: &Path) -> Vec<String> {
 /// Codex npm package: its `package.json` names `@openai/codex`, or the binary sits under
 /// `node_modules`. Never widened to a home dir, and a plain `bin/` such as `~/.cargo/bin`
 /// or `~/bin` never widens (a stray `package.json` or credentials live there).
+/// `None` for a missing binary, and for a result that is `/`, the home dir or an ancestor of
+/// it: the sandbox must not get read access to all of `$HOME`.
 pub fn packages_dir(bin: &Path) -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").and_then(|h| std::fs::canonicalize(h).ok());
+    packages_dir_with(bin, home.as_deref())
+}
+
+fn packages_dir_with(bin: &Path, home: Option<&Path>) -> Option<PathBuf> {
     let real = std::fs::canonicalize(bin).ok()?;
     let dir = real.parent()?;
+    let too_broad = |d: &Path| d.parent().is_none() || home.is_some_and(|h| h.starts_with(d));
     if dir.file_name().is_some_and(|n| n == "bin")
         && let Some(parent) = dir.parent()
-        && !is_home_dir(parent)
+        && !too_broad(parent)
         && (real.components().any(|c| c.as_os_str() == "node_modules")
             || names_codex_package(&parent.join("package.json")))
     {
         return Some(parent.to_path_buf());
     }
-    Some(dir.to_path_buf())
+    (!too_broad(dir)).then(|| dir.to_path_buf())
 }
 
 fn names_codex_package(package_json: &Path) -> bool {
@@ -141,12 +151,6 @@ fn names_codex_package(package_json: &Path) -> bool {
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .is_some_and(|v| v.get("name").and_then(Value::as_str) == Some("@openai/codex"))
-}
-
-fn is_home_dir(dir: &Path) -> bool {
-    std::env::var_os("HOME")
-        .and_then(|h| std::fs::canonicalize(h).ok())
-        .is_some_and(|h| h == dir)
 }
 
 /// The argv (without the program) of spec 5.3. Never `--sandbox`, never `--trust`.
@@ -373,11 +377,21 @@ fn failure_event(message: &str) -> EngineEvent {
 pub struct CodexEngine {
     detect_cache: TtlCache<Detect>,
     models_cache: TtlCache<Vec<ModelOption>>,
+    setup: EngineSetup,
 }
 
 impl CodexEngine {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// With the user's binary path and config folder (settings, spec 8).
+    pub fn with_setup(setup: EngineSetup) -> Self {
+        Self {
+            detect_cache: TtlCache::new(),
+            models_cache: TtlCache::new(),
+            setup,
+        }
     }
 }
 
@@ -391,10 +405,7 @@ impl Engine for CodexEngine {
         if let Some(d) = self.detect_cache.get() {
             return d;
         }
-        let d = match find_binary(EngineId::Codex) {
-            Some(bin) => detect_with_binary(EngineId::Codex, &bin).await,
-            None => Detect::default(),
-        };
+        let d = detect_engine_with(EngineId::Codex, &self.setup).await;
         self.detect_cache.set(d.clone());
         d
     }
@@ -403,9 +414,11 @@ impl Engine for CodexEngine {
         if let Some(m) = self.models_cache.get() {
             return m;
         }
-        let m = match find_binary(EngineId::Codex) {
-            Some(bin) => codex_models(&bin).await,
-            None => fallback_models(),
+        let bin = resolve_binary(EngineId::Codex, &self.setup);
+        let env = engine_env(EngineId::Codex, &self.setup);
+        let m = match (bin, env) {
+            (Some(bin), Ok(env)) => codex_models_with_env(&bin, &env).await,
+            _ => fallback_models(),
         };
         self.models_cache.set(m.clone());
         m
@@ -413,16 +426,22 @@ impl Engine for CodexEngine {
 
     fn run(&self, job: EngineJob, cancel: CancellationToken) -> BoxStream<'static, EngineEvent> {
         let (tx, mut rx) = mpsc::channel::<EngineEvent>(64);
+        let setup = self.setup.clone();
         tokio::spawn(async move {
             let stop = cancel.child_token();
-            run_job(job, stop, &tx).await;
+            run_job(setup, job, stop, &tx).await;
         });
         futures_util::stream::poll_fn(move |cx| rx.poll_recv(cx)).boxed()
     }
 }
 
-async fn run_job(job: EngineJob, cancel: CancellationToken, tx: &mpsc::Sender<EngineEvent>) {
-    let Some(bin) = find_binary(EngineId::Codex) else {
+async fn run_job(
+    setup: EngineSetup,
+    job: EngineJob,
+    cancel: CancellationToken,
+    tx: &mpsc::Sender<EngineEvent>,
+) {
+    let Some(bin) = resolve_binary(EngineId::Codex, &setup) else {
         let _ = tx
             .send(error_event(
                 ErrorKind::Missing,
@@ -432,11 +451,19 @@ async fn run_job(job: EngineJob, cancel: CancellationToken, tx: &mpsc::Sender<En
             .await;
         return;
     };
+    let env = match engine_env(EngineId::Codex, &setup) {
+        Ok(env) => env,
+        Err(e) => {
+            let _ = tx.send(error_event(ErrorKind::Process, e, None)).await;
+            return;
+        }
+    };
     let Some(pkg) = packages_dir(&bin) else {
         let _ = tx
             .send(error_event(
                 ErrorKind::Missing,
-                "codex binary not found".into(),
+                "codex binary not found, or it sits in your home folder or `/`: move it into a subfolder"
+                    .into(),
                 None,
             ))
             .await;
@@ -467,6 +494,7 @@ async fn run_job(job: EngineJob, cancel: CancellationToken, tx: &mpsc::Sender<En
     let mut spec = ProcSpec::new(&bin, job.timeout).args(build_args(&job, &pkg, files.as_ref()));
     spec.cwd = Some(job.workdir.clone());
     spec.stdin = Some(job.prompt.clone().into_bytes());
+    spec.env = env;
     let mut handle = match spawn(spec, cancel.clone()) {
         Ok(h) => h,
         Err(e) => {
@@ -794,6 +822,33 @@ mod tests {
             Some(root.join("pkg"))
         );
         assert_eq!(packages_dir(&root.join("missing")), None);
+    }
+
+    #[test]
+    fn packages_dir_refuses_home_and_its_ancestors() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let home = root.join("u");
+        std::fs::create_dir_all(home.join("sub")).unwrap();
+        std::fs::write(home.join("codex"), "").unwrap();
+        std::fs::write(home.join("sub/codex"), "").unwrap();
+        std::fs::write(root.join("codex"), "").unwrap();
+        // Binary directly in home, or in an ancestor of home: refused.
+        assert_eq!(packages_dir_with(&home.join("codex"), Some(&home)), None);
+        assert_eq!(packages_dir_with(&root.join("codex"), Some(&home)), None);
+        // A subfolder of home is fine.
+        assert_eq!(
+            packages_dir_with(&home.join("sub/codex"), Some(&home)),
+            Some(home.join("sub"))
+        );
+        // `~/bin/codex` with a Codex package.json in home does not widen to home.
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        std::fs::write(home.join("bin/codex"), "").unwrap();
+        std::fs::write(home.join("package.json"), r#"{"name":"@openai/codex"}"#).unwrap();
+        assert_eq!(
+            packages_dir_with(&home.join("bin/codex"), Some(&home)),
+            Some(home.join("bin"))
+        );
     }
 
     #[test]

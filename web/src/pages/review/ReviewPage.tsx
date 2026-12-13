@@ -33,7 +33,10 @@ import {
   prepareFiles,
   reviewTabs,
   stepFile,
+  guidedOrder,
   hasConcernFiles,
+  concernJumpTarget,
+  toggleKey,
   treeGroups,
   visibleFiles,
   type ReviewTab,
@@ -204,6 +207,12 @@ function ReviewLoaded({ prKey, detail, fresh }: { prKey: string; detail: PrDetai
     [prepared, hideNoise, fileOrder, concerns, concernFiles],
   );
   const visible = useMemo(() => groupsAll.flatMap((g) => g.files), [groupsAll]);
+  // Per concern, the files of its group in the Files tab (same grouping); unknown until the files load.
+  const concernCounts = useMemo(() => {
+    if (!concernAvailable || prepared.length === 0) return undefined;
+    const groups = guidedOrder(visibleFiles(prepared, hideNoise), concerns, concernFiles);
+    return concerns.map((_, i) => groups.find((g) => g.concern === i + 1)?.files.length ?? 0);
+  }, [concernAvailable, prepared, hideNoise, concerns, concernFiles]);
   const [filter, setFilter] = useState("");
   const listedGroups = useMemo(
     () => groupsAll.map((g) => ({ ...g, files: filterFiles(g.files, filter) })).filter((g) => g.files.length > 0),
@@ -227,9 +236,31 @@ function ReviewLoaded({ prKey, detail, fresh }: { prKey: string; detail: PrDetai
   const currentKey = current?.file.path;
   useEffect(() => setHunkIndex(0), [currentKey]);
 
+  // Collapsed tree groups, kept in memory for this PR view. Moving to a file (j/k, a click elsewhere)
+  // expands the group that holds it.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleGroup = (key: string) => setCollapsed((c) => toggleKey(c, key));
+  const currentGroupKey = currentGroup?.key;
+  useEffect(() => {
+    if (currentGroupKey == null) return;
+    setCollapsed((c) => {
+      if (!c.has(currentGroupKey)) return c;
+      const next = new Set(c);
+      next.delete(currentGroupKey);
+      return next;
+    });
+  }, [currentKey, currentGroupKey]);
+
   const select = (path: string) => {
     setCurrentPath(path);
     setHunkIndex(0);
+  };
+  // Overview concern link: Files tab, ordered by concern, on the concern's first file.
+  const openConcern = (index: number) => {
+    const path = concernJumpTarget(visibleFiles(prepared, hideNoise), concerns, concernFiles, index);
+    if (fileOrder !== "concern") update({ fileOrder: "concern" });
+    if (path) select(path);
+    setTab("files");
   };
 
   const setViewed = useSetViewed(prKey);
@@ -392,7 +423,7 @@ function ReviewLoaded({ prKey, detail, fresh }: { prKey: string; detail: PrDetai
       )}
       <CheckoutBanner prKey={prKey} />
       <SecretsWarning prKey={prKey} />
-      {tab === "overview" && <OverviewTab detail={detail} now={now} prKey={prKey} />}
+      {tab === "overview" && <OverviewTab detail={detail} now={now} prKey={prKey} onOpenConcern={openConcern} concernCounts={concernCounts} />}
       {tab === "conversation" && <ConversationTab detail={detail} now={now} onTab={setTab} focusToken={prCommentToken} />}
       {tab === "tasks" && (
         <TasksTab detail={detail} prKey={prKey} now={now} onTab={setTab} request={taskRequest} onRequestHandled={clearTaskRequest} actionsRef={tasksActions} />
@@ -419,6 +450,8 @@ function ReviewLoaded({ prKey, detail, fresh }: { prKey: string; detail: PrDetai
           order={fileOrder}
           concernAvailable={concernAvailable}
           onOrder={(o) => update({ fileOrder: o })}
+          collapsed={collapsed}
+          onToggleGroup={toggleGroup}
           concern={currentConcern}
           noiseCount={noiseCount}
           filesState={filesState}

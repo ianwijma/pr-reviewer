@@ -2,6 +2,7 @@
 import type { Detect } from "./Detect";
 import type { EngineId } from "./EngineId";
 import type { ModelOption } from "./ModelOption";
+import type { PathCandidate } from "./PathCandidate";
 import type { PauseReason } from "./PauseReason";
 
 export type EngineStatus = { engine: EngineId, detect: Detect, models: Array<ModelOption>, 
@@ -12,4 +13,8 @@ paused: boolean, pausedUntil: string | null,
 /**
  * `user` or `limit`.
  */
-pauseReason: PauseReason | null, running: number, queued: number, };
+pauseReason: PauseReason | null, running: number, queued: number, 
+/**
+ * Executables on PATH named like the engine (`claude`, `claude2`), for the dropdown.
+ */
+pathCandidates: Array<PathCandidate>, };

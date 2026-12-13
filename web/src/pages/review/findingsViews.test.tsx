@@ -158,6 +158,14 @@ describe("SummaryCard (Overview)", () => {
     expectAllHooked(container);
   });
 
+  it("counts the files of the concern's tree group, not the paths the AI listed", async () => {
+    stub({ "/summary": reply({ concernFiles: [["a.ts", "gone.ts", "b.ts"], ["c.ts"]] }) });
+    withQuery(<SummaryCard prKey={KEY} now={now} onOpenConcern={() => {}} concernCounts={[2, 1]} />);
+    expect(await screen.findByText("2 files →")).toBeInTheDocument();
+    expect(screen.getByText("1 file →")).toBeInTheDocument();
+    expect(screen.queryByText("3 files →")).not.toBeInTheDocument();
+  });
+
   it("shows no numbered list for an old summary without concerns", async () => {
     stub({ "/summary": reply({ concerns: [] }) });
     withQuery(<SummaryCard prKey={KEY} now={now} />);
