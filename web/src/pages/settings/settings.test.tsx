@@ -206,6 +206,16 @@ describe("settings", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
   });
 
+  it("Repos picker select all / none act on the visible rows", async () => {
+    await open("repos");
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add repo" }));
+    await screen.findByLabelText(/acme\/docs/);
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    expect(screen.getByRole("status", { name: "" }).textContent).toMatch(/^(\d+) of \1 selected$/);
+    fireEvent.click(screen.getByRole("button", { name: "Select none" }));
+    expect(screen.getByRole("status", { name: "" }).textContent).toMatch(/^0 of \d+ selected$/);
+  });
+
   it.each(SETTINGS_TABS.map((t) => t.slug))("%s tab: every element has data-prr", async (tab) => {
     await open(tab);
     if (tab === "appearance") await screen.findByText("twitch");
