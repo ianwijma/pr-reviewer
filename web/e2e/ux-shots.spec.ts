@@ -1,5 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { aiAppUrl, FAKE_TOKEN, openApp, setAiScenario } from "./support";
 
@@ -67,6 +69,10 @@ test.describe("with account", () => {
       await checks.nth(Math.min(3, n - 1)).click({ modifiers: ["Shift"] });
     }
     await shot(page, "04b");
+    // Keyboard focus: from the filter, Arrow Down a few times; the focused row must be visibly marked.
+    await q(page, "settings.repos.picker.filter.input").focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    await shot(page, "04c");
   });
 
   test("@shots ux 05: settings AI engines right after Re-check", async () => {
@@ -81,6 +87,21 @@ test.describe("with account", () => {
     await shot(page, "05c");
   });
 
+  test("@shots ux 05d: settings AI engines in the middle of Checking…", async () => {
+    await page.goto("/settings/ai");
+    await expect(q(page, "settings.ai.engine.item").first()).toBeVisible();
+    // Hold the answer so the busy state stays on screen.
+    await page.route("**/api/ai/engines/refresh", async (route) => {
+      await new Promise((r) => setTimeout(r, 5000));
+      await route.continue();
+    });
+    await q(page, "settings.ai.engine.header.recheck").click();
+    await page.waitForTimeout(500);
+    await shot(page, "05d");
+    await expect(q(page, "settings.ai.engine.header.result")).toContainText("Checked", { timeout: 15_000 }).catch(() => {});
+    await page.unroute("**/api/ai/engines/refresh");
+  });
+
   test("@shots ux 06: inbox empty state and right after Refresh", async () => {
     await page.goto("/inbox");
     await page.locator('[data-prr="app.sidebar.item"]').filter({ hasText: "Done" }).first().click();
@@ -91,6 +112,39 @@ test.describe("with account", () => {
     await shot(page, "06b");
     await expect(q(page, "inbox.list.state.empty.status")).toBeVisible({ timeout: 20_000 }).catch(() => {});
     await shot(page, "06c");
+    // Mid refresh: the sync request is held for a few seconds.
+    await page.route("**/api/sync", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await new Promise((r) => setTimeout(r, 4000));
+      await route.continue();
+    });
+    await q(page, "inbox.list.state.empty.action").last().click();
+    await page.waitForTimeout(500);
+    await shot(page, "06d");
+    await expect(q(page, "inbox.list.state.empty.status")).toBeVisible({ timeout: 20_000 }).catch(() => {});
+    await page.unroute("**/api/sync");
+  });
+
+  test("@shots ux 06e: inbox with every section empty lists the likely causes", async () => {
+    await page.route("**/api/inbox*", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      await route.fulfill({
+        json: { prs: [], sectionCounts: {}, repoCounts: {}, syncedAt: new Date().toISOString(), budget: null, budgets: [], repoCaps: [], truncated: [] },
+      });
+    });
+    // Show every cause at once: no repos watched and a fine-grained token.
+    await page.route("**/api/state", async (route) => {
+      const res = await route.fetch();
+      const state = (await res.json()) as { accounts: { tokenKind: string }[]; watchedRepoCount: number };
+      state.watchedRepoCount = 0;
+      state.accounts = state.accounts.map((a) => ({ ...a, tokenKind: "fineGrained" }));
+      await route.fulfill({ response: res, json: state });
+    });
+    await page.goto("/inbox");
+    await expect(q(page, "inbox.list.state.empty.causes")).toBeVisible({ timeout: 20_000 });
+    await shot(page, "06e");
+    await page.unroute("**/api/inbox*");
+    await page.unroute("**/api/state");
   });
 
   test("@shots ux 07: review overview concerns and files grouped by concern", async () => {
@@ -128,6 +182,29 @@ test.describe("with account", () => {
     await expect(page.locator("dialog[open] [data-prr$='.item']").first()).toBeVisible({ timeout: 10_000 }).catch(() => {});
     await shot(page, "09b");
     await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  });
+
+  test("@shots ux 09c: checkout settings after Scan for clones", async () => {
+    // A clone of the watched repo under a scan root of its own.
+    const scanRoot = fs.mkdtempSync(path.join(os.tmpdir(), "prr-scan-"));
+    const repo = path.join(scanRoot, "prr-sandbox");
+    fs.mkdirSync(repo);
+    execFileSync("git", ["init", "-q", repo]);
+    execFileSync("git", ["-C", repo, "remote", "add", "origin", "https://github.com/ianwijma/prr-sandbox.git"]);
+    try {
+      await page.goto("/settings/repos");
+      const find = q(page, "settings.repos.checkout.find.title");
+      await expect(find).toBeVisible({ timeout: 15_000 });
+      await q(page, "settings.repos.checkout.find.add.input").fill(scanRoot);
+      await q(page, "settings.repos.checkout.find.add.button").click();
+      await q(page, "settings.repos.checkout.find.scan").click();
+      await expect(q(page, "settings.repos.checkout.find.result")).toContainText("Found 1 clone", { timeout: 20_000 });
+      await find.scrollIntoViewIfNeeded();
+      await shot(page, "09c");
+    } finally {
+      fs.rmSync(scanRoot, { recursive: true, force: true });
+    }
   });
 
   test("@shots ux 10: settings appearance with theme previews", async () => {
