@@ -28,7 +28,6 @@ function makeTree(): { root: string; clone: string } {
     ["experiments", false, 14],
     ["notes", false, 1],
     ["prr-sandbox", true, 0],
-    ["scratch", false, 400],
     ["website", true, 5],
     [".cache", false, 3],
     [".config", false, 8],
@@ -70,12 +69,20 @@ test("@shots folder picker: list, dark theme, error", async ({ browser }) => {
       // Up to the folder that holds the clones.
       await page.keyboard.press("Backspace");
       await expect(dlg.getByText("api-gateway", { exact: true })).toBeVisible();
+      // Same row highlighted in both versions: the new picker selects the folder it came out of, the old one needs arrows.
+      if (old) for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowDown");
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);
       fs.mkdirSync(dir, { recursive: true });
       const file = (n: string) => path.join(dir, `${n}-${tag}.png`);
       await page.screenshot({ path: file(scheme === "light" ? "11" : "11b") });
       if (!old && scheme === "light") {
+        // Hidden folders on: the list is longer than the dialog, so it scrolls (bottom fade).
+        await dlg.getByRole("checkbox", { name: "Show hidden folders" }).check();
+        await expect(dlg.getByText(".config", { exact: true })).toBeVisible();
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: file("11e") });
+        await dlg.getByRole("checkbox", { name: "Show hidden folders" }).uncheck();
         await dlg.getByRole("button", { name: "Edit path" }).click();
         const field = dlg.getByRole("textbox", { name: "Path" });
         await field.fill(path.join(root, "projects", "nope"));

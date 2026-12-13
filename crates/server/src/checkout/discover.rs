@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::{Query, State};
+use axum::http::StatusCode;
 use prr_core::settings::Settings;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -261,16 +262,37 @@ pub(super) struct DirsQuery {
     hidden: Option<String>,
 }
 
+/// Why a folder could not be listed. `code` is stable (the web app switches on it); `message` is for people.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FsError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl FsError {
+    fn new(code: &'static str, message: String) -> Self {
+        Self { code, message }
+    }
+}
+
+impl From<FsError> for ApiError {
+    fn from(e: FsError) -> Self {
+        ApiError::new(StatusCode::BAD_REQUEST, e.code, e.message)
+    }
+}
+
 /// Sub folders of `path` (directories only, symlinks to folders included).
-pub fn list_dirs(path: &FsPath, hidden: bool) -> Result<FsDirs, String> {
+pub fn list_dirs(path: &FsPath, hidden: bool) -> Result<FsDirs, FsError> {
     let shown = path.to_string_lossy().into_owned();
-    if !path.exists() {
-        return Err(format!("{shown} does not exist"));
+    let io_error = |e: std::io::Error| match e.kind() {
+        std::io::ErrorKind::NotFound => FsError::new("fsNotFound", format!("{shown} does not exist")),
+        std::io::ErrorKind::PermissionDenied => FsError::new("fsDenied", format!("no access to {shown}")),
+        _ => FsError::new("fsUnreadable", format!("cannot read {shown}: {e}")),
+    };
+    if !std::fs::metadata(path).map_err(io_error)?.is_dir() {
+        return Err(FsError::new("fsNotFolder", format!("{shown} is not a folder")));
     }
-    if !path.is_dir() {
-        return Err(format!("{shown} is not a folder"));
-    }
-    let rd = std::fs::read_dir(path).map_err(|e| format!("cannot read {shown}: {e}"))?;
+    let rd = std::fs::read_dir(path).map_err(io_error)?;
     let mut dirs: Vec<FsDir> = rd
         .flatten()
         .filter_map(|e| {
@@ -301,12 +323,14 @@ pub fn list_dirs(path: &FsPath, hidden: bool) -> Result<FsDirs, String> {
 pub(super) async fn fs_dirs(Query(q): Query<DirsQuery>) -> ApiResult<Json<FsDirs>> {
     let raw = q.path.as_deref().map(str::trim).filter(|p| !p.is_empty());
     let path = match raw {
-        Some(p) if p.contains('\0') => return Err(ApiError::bad_request("invalid path")),
+        Some(p) if p.contains('\0') => {
+            return Err(ApiError::new(StatusCode::BAD_REQUEST, "fsInvalid", "invalid path"));
+        }
         Some(p) => expand_home(p),
         None => expand_home("~"),
     };
     if !path.is_absolute() {
-        return Err(ApiError::bad_request("path must be absolute"));
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "fsRelative", "path must be absolute"));
     }
     let hidden = matches!(q.hidden.as_deref(), Some("1" | "true"));
     let listed = tokio::task::spawn_blocking(move || {
@@ -316,7 +340,7 @@ pub(super) async fn fs_dirs(Query(q): Query<DirsQuery>) -> ApiResult<Json<FsDirs
     })
     .await
     .map_err(|_| ApiError::bad_request("could not read the folder"))?;
-    listed.map(Json).map_err(ApiError::bad_request)
+    Ok(Json(listed?))
 }
 
 #[cfg(test)]
@@ -484,10 +508,8 @@ mod tests {
         assert!(all.dirs.iter().any(|d| d.name == ".secret"));
         assert!(list_dirs(&r.join("file.txt"), false).is_err());
         assert!(d.dirs.iter().all(|d| d.modified.is_some_and(|m| m > 0)));
-        let missing = list_dirs(&r.join("missing"), false).unwrap_err();
-        assert!(missing.ends_with("does not exist"), "{missing}");
-        let file = list_dirs(&r.join("file.txt"), false).unwrap_err();
-        assert!(file.ends_with("is not a folder"), "{file}");
+        assert_eq!(list_dirs(&r.join("missing"), false).unwrap_err().code, "fsNotFound");
+        assert_eq!(list_dirs(&r.join("file.txt"), false).unwrap_err().code, "fsNotFolder");
     }
 
     #[test]

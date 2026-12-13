@@ -44,25 +44,27 @@ export function typeAheadIndex(names: string[], prefix: string, from: number): n
 
 type Problem = { kind: "missing" | "denied" | "other"; title: string };
 
-/** Sorts a failed listing into a short title; the server message stays as the detail. */
+/** Sorts a failed listing by the server's stable error `code` (`GET /api/fs/dirs`), never by its message. */
 export function classifyError(e: unknown): Problem {
-  const msg = e instanceof Error ? e.message : "";
-  if (/does not exist/i.test(msg)) return { kind: "missing", title: "Folder not found" };
-  if (/permission denied|not permitted|cannot read/i.test(msg)) return { kind: "denied", title: "No access to this folder" };
-  if (/not a folder/i.test(msg)) return { kind: "other", title: "That is not a folder" };
-  if (/absolute/i.test(msg)) return { kind: "other", title: "Enter a full path" };
-  return { kind: "other", title: "Could not read this folder" };
+  const code = e instanceof ApiError && e.body && typeof e.body === "object" ? (e.body as { code?: unknown }).code : undefined;
+  switch (code) {
+    case "fsNotFound":
+      return { kind: "missing", title: "Folder not found" };
+    case "fsDenied":
+      return { kind: "denied", title: "No access to this folder" };
+    case "fsNotFolder":
+      return { kind: "other", title: "That is not a folder" };
+    case "fsRelative":
+      return { kind: "other", title: "Enter a full path" };
+    default:
+      return { kind: "other", title: "Could not read this folder" };
+  }
 }
 
-const DAY = 86_400_000;
-/** "14:05" for today, "Yesterday", else a short date (year only when it differs). */
-export function formatModified(sec: number | null, now: Date = new Date()): string {
+/** One format for every row, e.g. "13 Dec 2026, 16:28" (the order follows the browser's language). */
+export function formatModified(sec: number | null): string {
   if (sec == null) return "";
-  const d = new Date(sec * 1000);
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  if (d.getTime() >= start) return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  if (d.getTime() >= start - DAY) return "Yesterday";
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  return new Date(sec * 1000).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 type IconName = "back" | "up" | "home" | "edit" | "folder" | "search" | "alert" | "close";
@@ -136,8 +138,9 @@ export function FolderPicker(props: {
     placeholderData: keepPreviousData,
   });
   const loaded = dirs.data && !dirs.isPlaceholderData ? dirs.data : null;
-  const here = path ?? dirs.data?.path ?? "";
-  const up = loaded?.parent ?? parentOf(here);
+  // The server answers with the real path (`~` and `..` expanded, symlinks resolved): show that one, keep asking with ours.
+  const here = dirs.data?.path ?? path ?? "";
+  const up = dirs.data?.parent ?? parentOf(here);
   const problem = dirs.isError ? classifyError(dirs.error) : null;
   // While the next folder loads the previous rows stay (dimmed, not interactive) so the list does not flash.
   const stale = !!dirs.data && dirs.isPlaceholderData;
@@ -148,13 +151,28 @@ export function FolderPicker(props: {
   const rowId = (i: number) => `${uid}-row-${i}`;
   const title = props.title && props.title !== "Choose folder" ? props.title : null;
 
+  // Focus goes back to whatever opened the dialog (the Browse button), also when the parent just unmounts us.
+  const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const d = ref.current;
+    if (!opener.current && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) opener.current = document.activeElement;
     if (d && !d.open) {
       if (typeof d.showModal === "function") d.showModal();
       else d.setAttribute("open", "");
     }
+    return () => {
+      const o = opener.current;
+      if (o?.isConnected) queueMicrotask(() => o.focus({ preventScroll: true }));
+    };
   }, []);
+  /** Close the native dialog (its `close` event reports to the parent); `then` runs after, for a choice. */
+  const done = useRef(false);
+  const finish = (then?: () => void) => {
+    done.current = true;
+    const d = ref.current;
+    if (d?.open && typeof d.close === "function") d.close();
+    then ? then() : props.onClose();
+  };
 
   /** Go to `to`; `select` is the folder to highlight there (the one we came out of when going up). */
   const go = (to: string, select: string | null = null) => {
@@ -177,11 +195,6 @@ export function FolderPicker(props: {
     setFilter("");
     setEditing(false);
   };
-
-  // The server shows the real path (symlinks resolved, `~` and `..` expanded): adopt it without a history step.
-  useEffect(() => {
-    if (loaded && loaded.path !== path) setPath(loaded.path);
-  }, [loaded, path]);
 
   // After a listing arrives, focus goes back to the list unless the user is working in a field.
   useEffect(() => {
@@ -258,6 +271,17 @@ export function FolderPicker(props: {
   const target = selIndex >= 0 ? join(names[selIndex]!) : here;
   const targetName = selIndex >= 0 ? names[selIndex]! : (breadcrumbs(here).pop()?.name ?? "");
   const canChoose = !!loaded && !problem;
+  const showList = !problem && rows.length > 0;
+
+  // A soft fade at the bottom edge while more rows wait below the fold.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const measure = () => {
+    const el = bodyRef.current;
+    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(measure, [rows.length, problem, stale]);
   const crumbs = breadcrumbs(here);
 
   return (
@@ -266,9 +290,11 @@ export function FolderPicker(props: {
       className="fp"
       data-ui="dialog"
       aria-labelledby={`${uid}-title`}
-      onClose={props.onClose}
+      onClose={() => {
+        if (!done.current) props.onClose();
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) props.onClose();
+        if (e.target === ref.current) finish();
       }}
       onKeyDown={onDialogKey}
       data-prr={prr}
@@ -278,7 +304,7 @@ export function FolderPicker(props: {
           <h2 id={`${uid}-title`} data-prr={`${prr}.title`}>Choose folder</h2>
           {title && <p data-text="secondary" data-prr={`${prr}.subtitle`}>{title}</p>}
         </div>
-        <button type="button" className="fpbtn" data-ui="button" data-variant="ghost" aria-label="Close" onClick={props.onClose} data-prr={`${prr}.close`}>
+        <button type="button" className="fpbtn" data-ui="button" data-variant="ghost" aria-label="Close" onClick={() => finish()} data-prr={`${prr}.close`}>
           <Icon name="close" prr={`${prr}.close`} />
         </button>
       </header>
@@ -296,7 +322,7 @@ export function FolderPicker(props: {
         {editing ? (
           <form
             className="fppath"
-            data-ui="field"
+            data-surface="well"
             onSubmit={(e) => {
               e.preventDefault();
               const v = draft.trim();
@@ -308,6 +334,7 @@ export function FolderPicker(props: {
             <input
               ref={pathInput}
               type="text"
+              data-ui="input"
               aria-label="Path"
               value={draft}
               spellCheck={false}
@@ -332,7 +359,7 @@ export function FolderPicker(props: {
         ) : (
           <div
             className="fppath"
-            data-ui="field"
+            data-surface="well"
             onClick={(e) => {
               if (e.target === e.currentTarget || (e.target as HTMLElement).tagName === "OL") {
                 setDraft(here);
@@ -341,7 +368,7 @@ export function FolderPicker(props: {
             }}
             data-prr={`${prr}.pathbar`}
           >
-            <nav aria-label="Folder path" className="fpcrumbs" data-prr={`${prr}.crumbs`}>
+            <nav aria-label="Folder path" className="fpcrumbs" data-path={here} data-prr={`${prr}.crumbs`}>
               <ol ref={crumbsRef} data-prr={`${prr}.crumbs.list`}>
                 {crumbs.map((c, i, all) => (
                   <li key={c.path} data-prr={`${prr}.crumb`}>
@@ -370,11 +397,12 @@ export function FolderPicker(props: {
       </div>
 
       <div className="fpfilter" data-prr={`${prr}.filterbar`}>
-        <label className="fpsearch" data-ui="search" data-prr={`${prr}.search`}>
+        <label className="fpsearch" data-surface="well" data-prr={`${prr}.search`}>
           <Icon name="search" prr={`${prr}.search`} size={14} />
           <input
             ref={filterInput}
             type="search"
+            data-ui="input"
             aria-label="Filter folders"
             placeholder="Filter folders"
             value={filter}
@@ -404,25 +432,34 @@ export function FolderPicker(props: {
         </label>
       </div>
 
-      <div className="fpcols" aria-hidden="true" data-text="secondary" data-prr={`${prr}.columns`}>
-        <span data-prr={`${prr}.columns.name`}>Name</span>
-        <span data-prr={`${prr}.columns.modified`}>Modified</span>
-      </div>
+      <div className="fpmain" data-prr={`${prr}.main`}>
+      {showList && (
+        <div className="fpcols" aria-hidden="true" data-text="secondary" data-prr={`${prr}.columns`}>
+          <span data-prr={`${prr}.columns.name`}>Name</span>
+          <span data-prr={`${prr}.columns.modified`}>Modified</span>
+        </div>
+      )}
 
-      <div className="fpbody" data-ui="scroll" aria-busy={dirs.isFetching || undefined} data-stale={stale || undefined} data-prr={`${prr}.body`}>
+      <div
+        className="fpbody"
+        data-ui="scroll"
+        ref={bodyRef}
+        onScroll={measure}
+        data-more={more || undefined}
+        aria-busy={dirs.isFetching || undefined}
+        data-stale={stale || undefined}
+        data-prr={`${prr}.body`}
+      >
         {problem ? (
           <div className="fpstate" role="alert" data-prr={`${prr}.error`}>
             <span className="fpstate-icon" data-tone="bad" data-prr={`${prr}.error.mark`}><Icon name="alert" prr={`${prr}.error.mark`} size={26} /></span>
             <strong data-prr={`${prr}.error.title`}>{problem.title}</strong>
-            <span className="mono" data-text="secondary" data-prr={`${prr}.error.path`}>{here}</span>
             <span data-text="secondary" data-prr={`${prr}.error.hint`}>
               {problem.kind === "missing"
                 ? "Check the spelling, or go to a folder that exists."
                 : problem.kind === "denied"
                   ? "prr is not allowed to read it. Pick another folder."
-                  : dirs.error instanceof ApiError && dirs.error.message
-                    ? dirs.error.message
-                    : "Try another folder."}
+                  : "Try another folder."}
             </span>
             <span className="fpstate-actions" data-prr={`${prr}.error.actions`}>
               {up && <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => go(up)} data-prr={`${prr}.error.up`}>Go to parent folder</button>}
@@ -493,10 +530,11 @@ export function FolderPicker(props: {
           </div>
         )}
       </div>
+      {more && <div className="fpfade" aria-hidden="true" data-prr={`${prr}.fade`} />}
+      </div>
 
       <footer className="fpfoot" data-ui="dialog-footer" data-prr={`${prr}.footer`}>
-        <span className="fphint mono" data-text="secondary" title={canChoose ? target : undefined} data-prr={`${prr}.current`}>{canChoose ? target : ""}</span>
-        <button type="button" className="btn" data-ui="button" onClick={props.onClose} data-prr={`${prr}.cancel`}>Cancel</button>
+        <button type="button" className="btn" data-ui="button" onClick={() => finish()} data-prr={`${prr}.cancel`}>Cancel</button>
         <button
           type="button"
           className="btn primary"
@@ -505,7 +543,7 @@ export function FolderPicker(props: {
           disabled={!canChoose}
           data-disabled={!canChoose || undefined}
           aria-label={canChoose ? `Select folder “${targetName}”` : "Select folder"}
-          onClick={() => canChoose && props.onChoose(target)}
+          onClick={() => canChoose && finish(() => props.onChoose(target))}
           data-prr={`${prr}.choose`}
         >
           <span data-prr={`${prr}.choose.label`}>Select folder</span>

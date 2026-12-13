@@ -99,7 +99,7 @@ describe("folder browser and clone discovery", () => {
     await user.click(await within(dlg).findByRole("option", { name: /api/, hidden: true }));
     expect(within(dlg).getByRole("button", { name: /Select folder.*api/, hidden: true })).toBeTruthy();
     await user.dblClick(within(dlg).getByRole("option", { name: /api/, hidden: true }));
-    await waitFor(() => expect(dlg.querySelector('[data-prr$=".current"]')?.textContent).toBe("/home/me/code/api"));
+    await waitFor(() => expect(dlg.querySelector('[data-prr$=".crumbs"]')?.getAttribute("data-path")).toBe("/home/me/code/api"));
     expectAllHooked(dlg);
     await user.click(within(dlg).getByRole("button", { name: /Select folder/, hidden: true }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos/5/checkout-path")).toBe(true));

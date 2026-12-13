@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
 import type { FsDirs } from "../generated/FsDirs";
 import { expectAllHooked } from "../test/hooks";
 import { classifyError, filterDirs, FolderPicker, formatModified, parentOf, typeAheadIndex } from "./FolderPicker";
@@ -23,8 +24,15 @@ beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.setAttribute("open", "");
   };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
   Element.prototype.scrollIntoView = () => {};
 });
+
+/** The folder the dialog shows (the path of its breadcrumb bar). */
+const here = (dlg: HTMLElement) => dlg.querySelector('[data-prr$=".crumbs"]')?.getAttribute("data-path");
 
 afterEach(() => {
   cleanup();
@@ -34,7 +42,7 @@ afterEach(() => {
 function setup(initialPath: string | null = "/home/me") {
   dirsMock.mockImplementation(async (p) => {
     const hit = tree[p ?? "/home/me"];
-    if (!hit) throw new Error(`${p} does not exist`);
+    if (!hit) throw new ApiError(400, `${p} does not exist`, { error: "x", code: "fsNotFound" });
     return hit;
   });
   const onChoose = vi.fn();
@@ -75,20 +83,25 @@ describe("folder picker helpers", () => {
   });
 
   it("sorts failures into not found, no access and other", () => {
-    expect(classifyError(new Error("/x does not exist")).kind).toBe("missing");
-    expect(classifyError(new Error("cannot read /x: Permission denied (os error 13)")).kind).toBe("denied");
-    expect(classifyError(new Error("/x is not a folder")).title).toBe("That is not a folder");
-    expect(classifyError(new Error("boom")).kind).toBe("other");
+    // by the server's stable code, whatever the message (which carries the user's path) says
+    const err = (code: string, message = "anything") => new ApiError(400, message, { error: message, code });
+    expect(classifyError(err("fsNotFound", "permission denied")).kind).toBe("missing");
+    expect(classifyError(err("fsDenied", "/x does not exist")).kind).toBe("denied");
+    expect(classifyError(err("fsNotFolder")).title).toBe("That is not a folder");
+    expect(classifyError(err("fsRelative")).title).toBe("Enter a full path");
+    expect(classifyError(err("fsUnreadable")).kind).toBe("other");
+    expect(classifyError(new Error("/x does not exist")).kind).toBe("other");
   });
 
-  it("formats the modified time as time, Yesterday or a date", () => {
-    const now = new Date(2026, 11, 13, 15, 0, 0);
+  it("formats every modified time the same way: date and time", () => {
     const at = (dt: Date) => Math.floor(dt.getTime() / 1000);
-    expect(formatModified(null, now)).toBe("");
-    expect(formatModified(at(new Date(2026, 11, 13, 9, 5)), now)).toMatch(/9|09/);
-    expect(formatModified(at(new Date(2026, 11, 12, 23, 0)), now)).toBe("Yesterday");
-    expect(formatModified(at(new Date(2026, 5, 3)), now)).not.toMatch(/2026/);
-    expect(formatModified(at(new Date(2024, 5, 3)), now)).toMatch(/2024/);
+    expect(formatModified(null)).toBe("");
+    const a = formatModified(at(new Date(2026, 11, 13, 9, 5)));
+    const b = formatModified(at(new Date(2024, 5, 3, 23, 40)));
+    expect(a).toMatch(/2026/);
+    expect(b).toMatch(/2024/);
+    expect(a).toMatch(/\d:\d\d/);
+    expect(b).toMatch(/\d:\d\d/);
   });
 });
 
@@ -116,7 +129,7 @@ describe("folder picker dialog", () => {
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowUp}");
     expect(list.getAttribute("aria-activedescendant")).toBe(within(list).getAllByRole("option", { hidden: true })[0]!.id);
     await user.keyboard("{ArrowDown}{Enter}");
-    await waitFor(() => expect(dlg.querySelector('[data-prr$=".current"]')?.textContent).toBe("/home/me/Beta"));
+    await waitFor(() => expect(here(dlg)).toBe("/home/me/Beta"));
     await user.keyboard("{Backspace}");
     const back = await within(dlg).findByRole("option", { name: /Beta/, hidden: true });
     expect(back.getAttribute("aria-selected")).toBe("true");
@@ -163,11 +176,11 @@ describe("folder picker dialog", () => {
     await user.type(field, "/home/me/nope{Enter}");
     const alert = await within(dlg).findByRole("alert", { hidden: true });
     expect(within(alert).getByText("Folder not found")).toBeTruthy();
-    expect(within(alert).getByText("/home/me/nope")).toBeTruthy();
+    expect(here(dlg)).toBe("/home/me/nope");
     expect((within(dlg).getByRole("button", { name: "Select folder", hidden: true }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(within(alert).getByRole("button", { name: "Go to parent folder", hidden: true }));
     expect(await within(dlg).findByRole("listbox", { hidden: true })).toBeTruthy();
-    expect(dlg.querySelector('[data-prr$=".current"]')?.textContent).toBe("/home/me");
+    expect(here(dlg)).toBe("/home/me");
   });
 
   it("Back returns to the previous folder and breadcrumbs jump to a parent", async () => {
@@ -176,16 +189,59 @@ describe("folder picker dialog", () => {
     await within(dlg).findByText("No sub folders here");
     await user.click(within(dlg).getByRole("button", { name: "Back", hidden: true }));
     await within(dlg).findByRole("listbox", { hidden: true });
-    expect(dlg.querySelector('[data-prr$=".current"]')?.textContent).toBe("/home/me");
+    expect(here(dlg)).toBe("/home/me");
     await user.click(within(dlg).getByRole("button", { name: "home", hidden: true }));
     expect(await within(dlg).findByRole("option", { name: /me/, hidden: true })).toBeTruthy();
   });
 
-  it("Cancel and Close both call onClose", async () => {
+  it("Cancel and Close both close the dialog and call onClose once each", async () => {
     const { dlg, user, onClose } = setup();
     await within(dlg).findByRole("listbox", { hidden: true });
     await user.click(within(dlg).getByRole("button", { name: "Cancel", hidden: true }));
+    expect(dlg.hasAttribute("open")).toBe(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
     await user.click(within(dlg).getByRole("button", { name: "Close", hidden: true }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("choosing closes the dialog without also reporting a cancel", async () => {
+    const { dlg, user, onClose, onChoose } = setup();
+    await within(dlg).findByRole("listbox", { hidden: true });
+    await user.click(within(dlg).getByRole("button", { name: /Select folder/, hidden: true }));
+    expect(onChoose).toHaveBeenCalledWith("/home/me");
+    expect(dlg.hasAttribute("open")).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's real path for `~` without asking a second time", async () => {
+    dirsMock.mockImplementation(async () => tree["/home/me"]!);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <FolderPicker initialPath="/home/me/../me" onChoose={vi.fn()} onClose={vi.fn()} prr="t.picker" />
+      </QueryClientProvider>,
+    );
+    const dlg = screen.getByRole("dialog", { name: "Choose folder", hidden: true });
+    await within(dlg).findByRole("listbox", { hidden: true });
+    expect(here(dlg)).toBe("/home/me");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(dirsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives focus back to the opener when the parent unmounts it", async () => {
+    dirsMock.mockImplementation(async () => tree["/home/me"]!);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <FolderPicker initialPath="/home/me" onChoose={vi.fn()} onClose={vi.fn()} prr="t.picker" />
+      </QueryClientProvider>,
+    );
+    await within(screen.getByRole("dialog", { hidden: true })).findByRole("listbox", { hidden: true });
+    view.unmount();
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    opener.remove();
   });
 });
