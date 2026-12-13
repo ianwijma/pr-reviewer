@@ -124,12 +124,24 @@ describe("connect step 1", () => {
     expect(screen.getByText("Org needs SSO approval")).toBeInTheDocument();
     expect(document.querySelector("[data-prr='connect.github.extra']")).toBeNull();
     const needed = Array.from(document.querySelectorAll("[data-prr='connect.github.needed.scope']")).map((e) => e.textContent);
-    expect(needed).toEqual(["Metadata: read", "Contents: read and write", "Pull requests: read and write", "Commit statuses: read"]);
+    expect(needed).toEqual(["Metadata: read", "Contents: read and write", "Pull requests: read and write", "Commit statuses: read", "Workflows: read and write"]);
+    const classic = Array.from(document.querySelectorAll("[data-prr='connect.github.classic.needed.scope']")).map((e) => e.textContent);
+    expect(classic).toEqual(["repo", "workflow", "read:org"]);
     expect(screen.getByRole("link", { name: /fine-grained/ })).toHaveAttribute(
       "href",
-      "https://github.com/settings/personal-access-tokens/new?name=prr&description=prr%20pull%20request%20reviewer&expires_in=90&metadata=read&contents=write&pull_requests=write&statuses=read",
+      "https://github.com/settings/personal-access-tokens/new?name=prr&description=prr%20pull%20request%20reviewer&expires_in=90&metadata=read&contents=write&pull_requests=write&statuses=read&workflows=write",
     );
-    expect(screen.getByRole("link", { name: /scope repo/ })).toHaveAttribute("href", "https://github.com/settings/tokens/new?scopes=repo&description=prr");
+    expect(screen.getByRole("link", { name: /classic token/ })).toHaveAttribute("href", "https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=prr");
+    // Two equal panels; each one's chips sit inside its own numbered step, in step order.
+    for (const [panelKey, chipKey] of [["classic", "classic.needed.scope"], ["fine", "needed.scope"]]) {
+      const panelEl = document.querySelector(`[data-prr='connect.github.${panelKey}']`) as HTMLElement;
+      const steps = Array.from(panelEl.querySelectorAll(`ol > li`));
+      expect(steps).toHaveLength(3 + (panelKey === "fine" ? 1 : 0));
+      const holder = panelEl.querySelector(`[data-prr='connect.github.${chipKey}']`)?.closest("li");
+      expect(holder?.getAttribute("data-prr")).toMatch(/\.help\.(scopes|permissions)$/);
+      expect(steps.indexOf(holder as Element)).toBe(1 + (panelKey === "fine" ? 1 : 0));
+      expect(panelEl.querySelector("[data-prr$='.note']")).not.toBeNull();
+    }
     expectAllHooked(panel());
   });
 
@@ -161,6 +173,11 @@ describe("connect step 1", () => {
     expect(screen.getByRole("img", { name: "GitHub" })).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: /Open Atlassian API tokens/ })).toHaveAttribute("href", BITBUCKET_TOKEN_URL);
     expect(card.querySelectorAll("[data-prr='connect.bitbucket.needed.scope']")).toHaveLength(5);
+    // One aligned ordered list: 4 steps, scope chips inside step 3, "Paste" is step 4.
+    const steps = Array.from(card.querySelectorAll("[data-prr='connect.bitbucket.help'] > li"));
+    expect(steps).toHaveLength(4);
+    expect(steps[2]!.querySelectorAll("[data-prr='connect.bitbucket.needed.scope']")).toHaveLength(5);
+    expect(steps[3]).toHaveTextContent("Paste the token above.");
     const test = within(card).getByRole("button", { name: "Test" });
     expect(test).toBeDisabled();
     await user.type(within(card).getByLabelText("Atlassian email"), "ian@example.com");

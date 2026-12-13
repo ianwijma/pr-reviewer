@@ -106,7 +106,7 @@ async fn auth_add_then_doctor() {
         "ianwijma",
         "valid for ianwijma",
         "scopes found",
-        "repo, read:org",
+        "repo, workflow, read:org",
         "scopes missing",
         "watched repos",
         "fine-grained live checks",

@@ -128,6 +128,9 @@ describe("settings", () => {
     expect(screen.getByRole("img", { name: "Bitbucket" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open Atlassian API tokens/ })).toHaveAttribute("href", BITBUCKET_TOKEN_URL);
     expect(document.querySelectorAll('[data-prr="settings.accounts.connected.account.bitbucket.needed.scope"]')).toHaveLength(5);
+    const steps = document.querySelectorAll('[data-prr="settings.accounts.connected.account.bitbucket.help"] > li');
+    expect(steps).toHaveLength(4);
+    expect(steps[2]!.querySelectorAll('[data-prr$="bitbucket.needed.scope"]')).toHaveLength(5);
   });
 
   it("Accounts connects Bitbucket with email and token", async () => {

@@ -51,7 +51,23 @@ async fn viewer_and_classic_token() {
     assert!(v.avatar_url.unwrap().contains("avatars"));
     let t = a.test_token().await.unwrap();
     assert_eq!(t.token_kind, TokenKind::Classic);
-    assert_eq!(t.scopes_found, vec!["repo", "read:org"]);
+    assert_eq!(t.scopes_found, vec!["repo", "workflow", "read:org"]);
+    assert!(t.missing_scopes.is_empty());
+}
+
+#[tokio::test]
+async fn classic_token_with_all_scopes_has_none_missing() {
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET).path("/user");
+            then.status(200)
+                .header("x-oauth-scopes", "repo, workflow, admin:org")
+                .json_body(user_json());
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let t = a.test_token().await.unwrap();
     assert!(t.missing_scopes.is_empty());
 }
 
@@ -68,7 +84,7 @@ async fn classic_token_without_repo_scope_is_missing_repo() {
         .await;
     let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
     let t = a.test_token().await.unwrap();
-    assert_eq!(t.missing_scopes, vec!["repo"]);
+    assert_eq!(t.missing_scopes, vec!["repo", "workflow"]);
 }
 
 #[tokio::test]
