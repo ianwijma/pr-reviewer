@@ -406,6 +406,8 @@ pub async fn run_cycle(
         .failed
         .retain(|f, _| accounts.iter().any(|(a, _)| a == f));
     if accounts.is_empty() {
+        // No account left: an old failure must not replay to clients that connect later.
+        ctx.lock().last_error = None;
         return interval;
     }
     let wait = |schedule: &Schedule| {

@@ -727,6 +727,9 @@ pub struct AiCtx {
     engines: Mutex<HashMap<EngineId, Arc<dyn Engine>>>,
     /// The setups the current engines were built with.
     setups: Mutex<Setups>,
+    /// Serializes rebuilds, so the settings are read inside the lock (an async one: the read
+    /// awaits) and the newest save always wins.
+    rebuild_gate: tokio::sync::Mutex<()>,
     state: Mutex<State>,
 }
 
@@ -765,6 +768,7 @@ impl AiCtx {
             events,
             engines: Mutex::new(make_engines(&Setups::default())),
             setups: Mutex::new(Setups::default()),
+            rebuild_gate: tokio::sync::Mutex::new(()),
             state: Mutex::new(State::default()),
         })
     }
@@ -826,6 +830,7 @@ impl AiCtx {
     /// Builds the engines from the saved binary and config settings. Without `force` it does
     /// nothing when they did not change (keeps the 60 s detect caches).
     async fn rebuild_engines(&self, force: bool) -> bool {
+        let _gate = self.rebuild_gate.lock().await;
         let wanted = setups_of(&self.settings().await);
         // The setups lock is held across the swap, so a concurrent rebuild cannot interleave.
         let mut cur = self.setups.lock().unwrap_or_else(PoisonError::into_inner);

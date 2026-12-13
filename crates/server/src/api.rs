@@ -313,6 +313,7 @@ async fn remove_account(
         return Err(not_found());
     }
     st.adapters.forget_all();
+    // Also clears `last_error`, so no stale sync error replays on the next SSE connect.
     st.sync.reset();
     Ok(StatusCode::NO_CONTENT)
 }

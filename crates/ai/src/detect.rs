@@ -70,7 +70,16 @@ pub fn find_binary(engine: EngineId) -> Option<PathBuf> {
 /// or a bare name looked up on `PATH`. `None` when not found. The result is
 /// spawned directly, never through a shell.
 pub fn resolve_binary(engine: EngineId, setup: &EngineSetup) -> Option<PathBuf> {
-    resolve_with(
+    resolve_binary_noted(engine, setup).0
+}
+
+/// `resolve_binary` plus the warning to show when the configured binary was unusable
+/// ("Binary not found: /x/claude — using claude from PATH"). A bad setting falls back to `PATH`.
+pub fn resolve_binary_noted(
+    engine: EngineId,
+    setup: &EngineSetup,
+) -> (Option<PathBuf>, Option<String>) {
+    resolve_noted(
         engine,
         setup,
         std::env::var_os(engine.bin_env()),
@@ -79,6 +88,7 @@ pub fn resolve_binary(engine: EngineId, setup: &EngineSetup) -> Option<PathBuf> 
     )
 }
 
+#[cfg(test)]
 fn resolve_with(
     engine: EngineId,
     setup: &EngineSetup,
@@ -86,24 +96,51 @@ fn resolve_with(
     path: Option<OsString>,
     home: Option<OsString>,
 ) -> Option<PathBuf> {
+    resolve_noted(engine, setup, env_bin, path, home).0
+}
+
+/// Like `resolve_with`, plus a warning when the configured binary was not usable and the
+/// `PATH` binary was taken (or nothing was found) instead.
+fn resolve_noted(
+    engine: EngineId,
+    setup: &EngineSetup,
+    env_bin: Option<OsString>,
+    path: Option<OsString>,
+    home: Option<OsString>,
+) -> (Option<PathBuf>, Option<String>) {
     if let Some(v) = env_bin.filter(|v| !v.is_empty()) {
         let p = PathBuf::from(v);
-        return is_executable(&p).then_some(p);
+        return (is_executable(&p).then_some(p), None);
     }
+    let on_path = |name: &str| path.as_deref().and_then(|p| lookup_in(p, name));
     if let Some(s) = setup
         .binary
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        if s.contains('/') || s.starts_with('~') {
+        let found = if s.contains('/') || s.starts_with('~') {
             // Never a relative path: children run inside the PR worktree.
-            let p = absolute_with(s, home.as_deref()).ok()?;
-            return is_executable(&p).then_some(p);
+            absolute_with(s, home.as_deref())
+                .ok()
+                .filter(|p| is_executable(p))
+        } else {
+            on_path(s)
+        };
+        if found.is_some() {
+            return (found, None);
         }
-        return lookup_in(path.as_deref()?, s);
+        let fallback = on_path(engine.bin_name());
+        let note = match fallback {
+            Some(_) => format!(
+                "Binary not found: {s} \u{2014} using {} from PATH",
+                engine.bin_name()
+            ),
+            None => format!("Binary not found: {s}"),
+        };
+        return (fallback, Some(note));
     }
-    lookup_in(path.as_deref()?, engine.bin_name())
+    (on_path(engine.bin_name()), None)
 }
 
 /// Looks `name` up in the absolute `PATH` entries (a relative entry would resolve inside the
@@ -203,7 +240,8 @@ pub fn list_on_path(engine: EngineId) -> Vec<PathCandidate> {
 
 fn list_in(path: &OsStr, prefix: &str) -> Vec<PathCandidate> {
     let mut out: Vec<PathCandidate> = Vec::new();
-    for dir in std::env::split_paths(path) {
+    // Relative entries are left out: a saved relative path is rejected.
+    for dir in std::env::split_paths(path).filter(|d| d.is_absolute()) {
         let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -239,7 +277,7 @@ pub async fn detect_engine(engine: EngineId) -> Detect {
 
 /// Probe an engine with the user's setup (uncached).
 pub async fn detect_engine_with(engine: EngineId, setup: &EngineSetup) -> Detect {
-    let bin = resolve_binary(engine, setup);
+    let (bin, note) = resolve_binary_noted(engine, setup);
     let binary = bin.as_ref().map(|b| b.to_string_lossy().into_owned());
     let env = match engine_env(engine, setup) {
         Ok(e) => e,
@@ -253,9 +291,15 @@ pub async fn detect_engine_with(engine: EngineId, setup: &EngineSetup) -> Detect
         }
     };
     let Some(bin) = bin else {
-        return Detect::default();
+        return Detect {
+            error: note,
+            ..Detect::default()
+        };
     };
-    detect_with_env(engine, &bin, &env).await
+    Detect {
+        error: note,
+        ..detect_with_env(engine, &bin, &env).await
+    }
 }
 
 /// Probe a given binary (uncached).
@@ -443,8 +487,32 @@ esac"#,
         assert_eq!(r(&s, None), Some(custom.clone()));
         // Env beats the setting.
         assert_eq!(r(&s, Some(&envbin)), Some(envbin.clone()));
-        // A bad setting does not fall back to PATH.
-        assert_eq!(r(&setup_bin("/nonexistent/claude"), None), None);
+        // A bad setting falls back to PATH, with a note naming the bad path.
+        assert_eq!(
+            r(&setup_bin("/nonexistent/claude"), None),
+            Some(on_path.clone())
+        );
+        let (p, note) = resolve_noted(
+            c,
+            &setup_bin("/nonexistent/claude"),
+            None,
+            path.clone(),
+            None,
+        );
+        assert_eq!(p, Some(on_path.clone()));
+        assert_eq!(
+            note.as_deref(),
+            Some("Binary not found: /nonexistent/claude \u{2014} using claude from PATH")
+        );
+        // Nothing on PATH either: no binary, the note still names the path.
+        let (p, note) = resolve_noted(c, &setup_bin("/nonexistent/claude"), None, None, None);
+        assert_eq!(p, None);
+        assert_eq!(
+            note.as_deref(),
+            Some("Binary not found: /nonexistent/claude")
+        );
+        // A good setting has no note.
+        assert_eq!(resolve_noted(c, &s, None, path.clone(), None).1, None);
         // Empty setting = default.
         assert_eq!(r(&setup_bin("  "), None), Some(on_path));
     }
@@ -493,6 +561,26 @@ esac"#,
             expand_tilde_with("/a/b", h.as_deref()),
             PathBuf::from("/a/b")
         );
+    }
+
+    #[test]
+    fn path_listing_skips_relative_entries() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        exe(a.path(), "claude");
+        exe(b.path(), "claude-rel");
+        // `b` as a relative path from the cwd (up to `/`, then down): it exists, yet is skipped.
+        let up = std::env::current_dir().unwrap().components().count() - 1;
+        let rel: PathBuf = std::iter::repeat_n("..", up)
+            .collect::<PathBuf>()
+            .join(b.path().strip_prefix("/").unwrap());
+        assert!(rel.is_relative() && rel.is_dir());
+        let path = std::env::join_paths([rel.as_path(), a.path()]).unwrap();
+        let names: Vec<String> = list_in(&path, "claude")
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(names, ["claude"]);
     }
 
     #[test]

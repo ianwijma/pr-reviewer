@@ -65,7 +65,7 @@ export function EngineDetail({ engine, status, prr, usesSubscription = false, ch
     return <span data-prr={`${prr}.detail.checking`}>Checking…</span>;
   }
   const d = status.detect;
-  if (d.error && !d.installed) {
+  if (d.error && !(d.installed && (d.version || d.loggedIn))) {
     return <span data-ui="warn-text" style={{ color: "var(--warn)", fontWeight: 600 }} data-prr={`${prr}.warning`}>{d.error}</span>;
   }
   if (d.error) {

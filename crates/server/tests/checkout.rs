@@ -545,14 +545,14 @@ async fn discover_finds_the_clone_and_the_folder_browser_lists_dirs() {
         .send()
         .await
         .unwrap();
-    assert!(r.status().is_client_error(), "{}", r.status());
+    assert_eq!(r.status(), 403);
     let r = env
         .c
         .post(format!("http://{}/api/checkout/discover", env.addr))
         .send()
         .await
         .unwrap();
-    assert!(r.status().is_client_error(), "{}", r.status());
+    assert_eq!(r.status(), 403);
 }
 
 // ---- 4.8 ----
