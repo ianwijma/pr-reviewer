@@ -117,32 +117,33 @@ export function SummaryCard({ prKey, now, onOpenConcern }: { prKey: string; now:
                   const n = data?.outdated ? 0 : (data?.concernFiles?.[i]?.length ?? 0);
                   const go = n > 0 && onOpenConcern ? () => onOpenConcern(i) : undefined;
                   return (
-                    <li
-                      key={i}
-                      className="cn"
-                      style={{ display: "flex", gap: 10, alignItems: "baseline", cursor: go ? "pointer" : undefined }}
-                      role={go ? "button" : undefined}
-                      tabIndex={go ? 0 : undefined}
-                      onClick={go}
-                      onKeyDown={
-                        go
-                          ? (e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                go();
-                              }
-                            }
-                          : undefined
-                      }
-                      data-prr={`${prr}.concern`}
-                    >
-                      <span className="step" style={{ minWidth: 22, textAlign: "center", fontSize: 12 }} data-prr={`${prr}.concern.step`}>{i + 1}</span>
-                      <span className="flex-1" data-prr={`${prr}.concern.text`}>{c}</span>
-                      {go && (
-                        <span className="files" data-ui="link" style={{ whiteSpace: "nowrap", fontSize: 12 }} data-prr={`${prr}.concern.files`}>
-                          {n === 1 ? "1 file →" : `${n} files →`}
-                        </span>
-                      )}
+                    <li key={i} className="cn" data-prr={`${prr}.concern`}>
+                      {(() => {
+                        const inner = (
+                          <>
+                            <span className="step" style={{ minWidth: 22, textAlign: "center", fontSize: 12 }} data-prr={`${prr}.concern.step`}>{i + 1}</span>
+                            <span className="flex-1" data-prr={`${prr}.concern.text`}>{c}</span>
+                            {go && (
+                              <span className="files" data-ui="link" style={{ whiteSpace: "nowrap", fontSize: 12 }} data-prr={`${prr}.concern.files`}>
+                                {n === 1 ? "1 file →" : `${n} files →`}
+                              </span>
+                            )}
+                          </>
+                        );
+                        const row = { display: "flex", gap: 10, alignItems: "baseline" } as const;
+                        return go ? (
+                          <button
+                            type="button"
+                            onClick={go}
+                            style={{ ...row, width: "100%", padding: 0, border: 0, background: "none", font: "inherit", color: "inherit", textAlign: "left", cursor: "pointer" }}
+                            data-prr={`${prr}.concern.open`}
+                          >
+                            {inner}
+                          </button>
+                        ) : (
+                          <div style={row} data-prr={`${prr}.concern.row`}>{inner}</div>
+                        );
+                      })()}
                     </li>
                   );
                 })}

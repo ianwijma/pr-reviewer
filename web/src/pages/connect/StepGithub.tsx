@@ -131,7 +131,7 @@ export function StepGithub({
                 </button>
               </div>
             </div>
-            <ol data-text="secondary" style={{ fontSize: 12, margin: 0, paddingLeft: 18 }} data-prr={`${P}.github.help`}>
+            <ol data-text="secondary" style={{ fontSize: 12, margin: 0, paddingLeft: 18, listStyle: "decimal" }} data-prr={`${P}.github.help`}>
               <li data-prr={`${P}.github.help.create`}>
                 <a href={FINE_GRAINED_URL} target="_blank" rel="noreferrer noopener" data-ui="link" data-prr={`${P}.github.help.link`}>Create a fine-grained token on GitHub ↗</a>
                 {" "}(permissions are pre-filled)

@@ -1,4 +1,4 @@
-import { useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type CSSProperties } from "react";
 import { fsApi, useCheckoutRepos, useCheckoutSettings, useDiscoverClones, useSetCheckoutPath } from "../../api/checkout";
 import { Switch } from "../../components/AiEngineParts";
@@ -194,10 +194,10 @@ function FindClones({
   const [draft, setDraft] = useState("");
   const [browsing, setBrowsing] = useState(false);
   const [failed, setFailed] = useState(0);
-  const exist = useQueries({
-    queries: SUGGESTED_ROOTS.map((p) => ({ queryKey: ["fs", "root", p], queryFn: () => fsApi.dirs(p, false), retry: false, staleTime: 60_000 })),
-  });
-  const offered = SUGGESTED_ROOTS.filter((p, i) => exist[i]?.isSuccess && !roots.includes(p));
+  // One look at the home folder (always there); a missing folder would log a 400 per probe.
+  const home = useQuery({ queryKey: ["fs", "home"], queryFn: () => fsApi.dirs("~", false), retry: false, staleTime: 60_000 });
+  const homeDirs = new Set((home.data?.dirs ?? []).map((d) => d.name));
+  const offered = SUGGESTED_ROOTS.filter((p) => homeDirs.has(p.slice(2)) && !roots.includes(p));
   const add = (p: string) => {
     const v = p.trim();
     if (v && !roots.includes(v)) setRoots([...roots, v]);

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useEnginesRecheck } from "../../api/ai";
 import { ENGINE_LABEL, ENGINES, useAiEngineChoice, useAiSettings } from "../../api/aiChoice";
+import { FolderPicker } from "../../components/FolderPicker";
 import { EngineDetail, EngineRadio, EngineSegmented, RecheckButton, RecheckResult, Switch } from "../../components/AiEngineParts";
 import type { AiLimits } from "../../generated/AiLimits";
 import type { EngineId } from "../../generated/EngineId";
@@ -47,8 +48,9 @@ function NumberField({ label, value, min, max, unit, onCommit, prr }: { label: s
 }
 
 /** Text input that saves on blur or Enter; empty saves `null`. */
-function PathField({ label, value, placeholder, onCommit, prr }: { label: string; value: string | null; placeholder: string; onCommit: (v: string | null) => void; prr: string }) {
+function PathField({ label, value, placeholder, onCommit, prr, folder }: { label: string; value: string | null; placeholder: string; onCommit: (v: string | null) => void; prr: string; folder?: boolean }) {
   const [text, setText] = useState(value ?? "");
+  const [browsing, setBrowsing] = useState(false);
   const id = useId();
   useEffect(() => setText(value ?? ""), [value]);
   const commit = () => {
@@ -77,6 +79,32 @@ function PathField({ label, value, placeholder, onCommit, prr }: { label: string
         }}
         data-prr={`${prr}.input`}
       />
+      {folder && (
+        <button
+          type="button"
+          className="btn sm"
+          data-ui="button"
+          data-size="sm"
+          aria-label={`Browse for ${label.toLowerCase()}`}
+          onClick={() => setBrowsing(true)}
+          data-prr={`${prr}.browse`}
+        >
+          Browse…
+        </button>
+      )}
+      {browsing && (
+        <FolderPicker
+          title={label}
+          initialPath={value}
+          onClose={() => setBrowsing(false)}
+          onChoose={(p) => {
+            setBrowsing(false);
+            setText(p);
+            if (p !== value) onCommit(p);
+          }}
+          prr={`${prr}.picker`}
+        />
+      )}
     </div>
   );
 }
@@ -120,7 +148,7 @@ function EngineSetupRows({ engine }: { engine: EngineId }) {
         </select>
       </div>
       <PathField label="Custom path" value={setup.binaryPath} placeholder={`/path/to/${engine === "claude-code" ? "claude" : "codex"} or a name on PATH`} onCommit={(v) => set({ binaryPath: v })} prr={`${prr}.binary`} />
-      <PathField label="Config folder" value={setup.configDir} placeholder={`Default (${CONFIG_ENV[engine]} not set)`} onCommit={(v) => set({ configDir: v })} prr={`${prr}.config`} />
+      <PathField label="Config folder" value={setup.configDir} placeholder={`Default (${CONFIG_ENV[engine]})`} onCommit={(v) => set({ configDir: v })} prr={`${prr}.config`} folder />
       <div data-text="secondary" style={{ fontSize: 12 }} data-prr={`${prr}.inuse`}>
         {status?.detect.error ? (
           <span data-ui="warn-text" style={{ color: "var(--warn)", fontWeight: 600 }} data-prr={`${prr}.inuse.error`}>{status.detect.error}</span>

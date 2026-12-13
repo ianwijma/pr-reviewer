@@ -87,7 +87,7 @@ export function BitbucketForm({
           {children}
         </div>
       </div>
-      <ol data-text="secondary" style={{ fontSize: 12, margin: 0, paddingLeft: 18 }} data-prr={`${prr}.help`}>
+      <ol data-text="secondary" style={{ fontSize: 12, margin: 0, paddingLeft: 18, listStyle: "decimal" }} data-prr={`${prr}.help`}>
         <li data-prr={`${prr}.help.open`}>
           <a href={BITBUCKET_TOKEN_URL} target="_blank" rel="noreferrer noopener" data-ui="link" data-prr={`${prr}.help.link`}>
             Open Atlassian API tokens ↗

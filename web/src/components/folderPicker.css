@@ -1,4 +1,4 @@
-dialog.fp { width: min(560px, 92vw); height: min(560px, 80vh); max-width: none; max-height: none; padding: 0; border: 1px solid var(--border); background: var(--bg, canvas); color: var(--text, inherit); overflow: hidden; }
+dialog.fp { width: min(560px, 92vw); height: min(560px, 80vh); max-width: none; max-height: none; margin: auto; padding: 0; border: 1px solid var(--border); background: var(--bg, canvas); color: var(--text, inherit); overflow: hidden; }
 dialog.fp[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 dialog.fp::backdrop { background: rgb(0 0 0 / .55); }
 dialog.fp .fph { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
