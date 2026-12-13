@@ -1,0 +1,12 @@
+dialog.fp { width: min(560px, 92vw); height: min(560px, 80vh); max-width: none; max-height: none; padding: 0; border: 1px solid var(--border); background: var(--bg, canvas); color: var(--text, inherit); overflow: hidden; }
+dialog.fp[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+dialog.fp::backdrop { background: rgb(0 0 0 / .55); }
+dialog.fp .fph { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+dialog.fp .fpcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 8px 12px; font-size: 12.5px; border-bottom: 1px solid var(--border); }
+dialog.fp .fpcrumbs button { background: none; border: 0; padding: 2px 4px; color: inherit; cursor: pointer; border-radius: var(--r); }
+dialog.fp .fpcrumbs button:hover, dialog.fp .fpcrumbs button:focus-visible { background: var(--sel-bg, var(--surface)); }
+dialog.fp .fplist { overflow: auto; padding: 4px; display: flex; flex-direction: column; }
+dialog.fp .fprow { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; border-radius: var(--r); font-size: 13px; }
+dialog.fp .fprow:hover, dialog.fp .fprow:focus-visible { background: var(--sel-bg, var(--surface)); }
+dialog.fp .fpfoot { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+dialog.fp .fpfoot .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

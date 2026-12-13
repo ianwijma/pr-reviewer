@@ -1,5 +1,6 @@
 //! Checkout mode part A: git runner, remote matching and the worktree manager.
 
+pub mod discover;
 pub mod git;
 pub mod remote;
 pub mod routes;

@@ -74,7 +74,7 @@ pub async fn find_matching_remote(
 
 /// The urls as written in the config (`remote.<name>.url`), then the fetch lines of `git remote -v`
 /// (which shows urls after `url.<base>.insteadOf` rewriting).
-async fn list_remotes(git: &Git, dir: &Path) -> Option<Vec<(String, String)>> {
+pub(crate) async fn list_remotes(git: &Git, dir: &Path) -> Option<Vec<(String, String)>> {
     let out = git.run(dir, &["remote", "-v"], Kind::Normal).await.ok()?;
     let mut remotes = Vec::new();
     let raw = git

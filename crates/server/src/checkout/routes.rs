@@ -3,7 +3,7 @@
 use std::path::{Path as FsPath, PathBuf};
 
 use axum::extract::{Path, State};
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use prr_core::settings::Settings;
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,8 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/prs/{key}/checkout", get(pr_checkout))
         .route("/api/checkout/repos", get(list_repos))
+        .route("/api/checkout/discover", post(super::discover::discover))
+        .route("/api/fs/dirs", get(super::discover::fs_dirs))
         .route("/api/watched-repos/{id}/checkout-path", put(put_path))
         .route("/api/worktrees", get(usage).delete(clear))
 }

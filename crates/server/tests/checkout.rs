@@ -483,6 +483,77 @@ async fn mutating_routes_need_the_session() {
     assert!(r.status().is_client_error(), "{}", r.status());
 }
 
+#[tokio::test]
+async fn discover_finds_the_clone_and_the_folder_browser_lists_dirs() {
+    let env = start(false).await;
+    // A scan root that holds the user's clone (the fixture dir) next to a plain folder.
+    let root = env.fx.user.parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(root.join("plain")).unwrap();
+    let (s, v) = env
+        .send(
+            env.req(reqwest::Method::POST, "/api/checkout/discover")
+                .json(&json!({ "roots": [root.to_str().unwrap(), "relative"] })),
+        )
+        .await;
+    assert_eq!(s, 400, "{v}");
+    let (s, v) = env
+        .send(
+            env.req(reqwest::Method::POST, "/api/checkout/discover")
+                .json(&json!({ "roots": [root.to_str().unwrap()] })),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    let hits: Vec<_> = v["suggestions"].as_array().unwrap().iter().collect();
+    assert!(
+        hits.iter().any(|h| h["watchedRepoId"] == env.repo_id
+            && h["path"] == env.fx.user.to_str().unwrap()),
+        "{v}"
+    );
+    assert!(v["reposFound"].as_u64().unwrap() >= 1);
+    assert_eq!(v["truncated"], false);
+    // Nothing is stored by a scan.
+    assert!(env.repos().await["checkoutPath"].is_null());
+
+    let enc_path = root.to_str().unwrap().replace('/', "%2F");
+    let (s, v) = env.get(&format!("/api/fs/dirs?path={enc_path}")).await;
+    assert_eq!(s, 200, "{v}");
+    let dirs = v["dirs"].as_array().unwrap();
+    let user_name = env.fx.user.file_name().unwrap().to_str().unwrap();
+    assert!(
+        dirs.iter()
+            .any(|d| d["name"] == user_name && d["isGit"] == true),
+        "{v}"
+    );
+    assert!(
+        dirs.iter()
+            .any(|d| d["name"] == "plain" && d["isGit"] == false)
+    );
+    assert!(v["parent"].is_string());
+    // Default path is the home folder; non-folders and relative paths are 400.
+    let (s, _) = env.get("/api/fs/dirs").await;
+    assert!(s == 200 || s == 400);
+    let (s, _) = env.get("/api/fs/dirs?path=relative").await;
+    assert_eq!(s, 400);
+    let file = format!("{enc_path}%2Fplain%2Fnope");
+    let (s, _) = env.get(&format!("/api/fs/dirs?path={file}")).await;
+    assert_eq!(s, 400);
+    // Both routes need the session.
+    let r = env
+        .c
+        .get(format!("http://{}/api/fs/dirs", env.addr))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_client_error(), "{}", r.status());
+    let r = env
+        .c
+        .post(format!("http://{}/api/checkout/discover", env.addr))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_client_error(), "{}", r.status());
+}
+
 // ---- 4.8 ----
 
 #[tokio::test]

@@ -35,7 +35,7 @@ export const baseSettings: Settings = {
   ai: baseAi,
   risk: { repos: {} },
   riskDefaults: ["word:auth", "infra/**", "**/go.sum"],
-  checkout: { enabled: true, cleanupDays: 7 },
+  checkout: { enabled: true, cleanupDays: 7, scanRoots: [] },
   update: { check: true },
 };
 

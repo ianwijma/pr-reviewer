@@ -11,4 +11,8 @@ enabled: boolean,
 /**
  * Worktrees unused for this many days are removed.
  */
-cleanupDays: number, };
+cleanupDays: number, 
+/**
+ * Folders scanned for local clones ("Find local clones"). User edited; empty by default.
+ */
+scanRoots: Array<string>, };
