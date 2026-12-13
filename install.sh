@@ -8,6 +8,7 @@
 #   --version X.Y.Z  install exactly this version          (PRR_VERSION=X.Y.Z)
 #   --dir PATH       install into PATH, default ~/.local/bin (PRR_INSTALL_DIR=PATH)
 #   --no-modify-path do not add the install directory to your shell's startup file (PRR_NO_MODIFY_PATH=1)
+# GITHUB_TOKEN, when set, is sent to api.github.com for the --pre lookup only (it lifts GitHub's anonymous rate limit).
 #
 # By default it installs the latest full release; pre-releases (X.Y.Z-rc.N) only with --pre. It downloads the archive for
 # this platform from the GitHub release over https, checks it against the release's SHA256SUMS, and puts the `prr`
@@ -22,6 +23,7 @@ set -euo pipefail
 
 # Everything runs from main, called on the last line, so a download that was cut off halfway runs nothing.
 main() {
+  tmp="" # global, so the EXIT trap can read it after main returns
   local repo="ianwijma/pr-reviewer"
   local version="${PRR_VERSION:-}" dir="${PRR_INSTALL_DIR:-$HOME/.local/bin}"
   local no_path="${PRR_NO_MODIFY_PATH:-}" pre="${PRR_PRE:-}"
@@ -31,7 +33,7 @@ main() {
       --version) version="${2:?--version needs a value}"; shift ;;
       --no-modify-path) no_path=1 ;;
       --dir) dir="${2:?--dir needs a value}"; shift ;;
-      -h | --help) sed -n '2,19p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//'; return 0 ;;
+      -h | --help) sed -n '2,20p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//'; return 0 ;;
       *) die "unknown option: $1" ;;
     esac
     shift
@@ -41,11 +43,15 @@ main() {
   # https only, unless the test override is set.
   proto="=https"
   download_base="https://github.com/${repo}/releases/download"
-  latest_url="https://api.github.com/repos/${repo}/releases/latest"
+  # The latest full release is read from the github.com redirect, not the API: the API allows only 60 anonymous requests
+  # an hour per IP address (shared by offices and VPNs) and then answers 403, which looked like "no release".
+  latest_page="https://github.com/${repo}/releases/latest"
+  latest_url=""
   list_url="https://api.github.com/repos/${repo}/releases?per_page=30"
   if [[ -n "${PRR_RELEASE_BASE_URL:-}" ]]; then
     proto="=http,https"
     download_base="${PRR_RELEASE_BASE_URL%/}"
+    latest_page=""
     latest_url="${PRR_RELEASE_BASE_URL%/}/latest.json"
     list_url="${PRR_RELEASE_BASE_URL%/}/releases.json"
     say "TEST MODE: using ${PRR_RELEASE_BASE_URL}"
@@ -69,11 +75,14 @@ main() {
   target="${arch}-${os}"
 
   if [[ -z "$version" ]]; then
+    local found=0
     if [[ -n "$pre" ]]; then
-      version="$(latest "$list_url")" || true
+      version="$(latest_listed "$list_url")" || found=$?
+      [[ "$found" -ne 3 ]] || exit 1 # latest_listed already explained the rate limit
       [[ -n "$version" ]] || die "no release found for ${repo}"
     else
-      version="$(latest "$latest_url")" || true
+      version="$(latest_full)" || found=$?
+      [[ "$found" -ne 3 ]] || exit 1
       [[ -n "$version" ]] || die "no full release found for ${repo} (pre-releases only? run again with --pre)"
     fi
   fi
@@ -84,10 +93,9 @@ main() {
   # Work inside the install directory, not the system temp dir: /tmp may be mounted noexec, which would stop the
   # smoke test below. The folder is removed on every exit path.
   mkdir -p "$dir"
-  local tmp
   tmp="$(mktemp -d "${dir%/}/.prr-install.XXXXXX")"
-  # shellcheck disable=SC2064
-  trap "rm -rf '$tmp'" EXIT
+  # Single quotes: $tmp is read when the trap runs, so a quote in the path cannot break it.
+  trap 'rm -rf "$tmp"' EXIT
 
   say "Downloading prr ${version} for ${target}"
   fetch "${base}/${asset}" "$tmp/$asset" || die "could not download ${asset} (is there a build of ${version} for ${target}?)"
@@ -171,20 +179,44 @@ sha256() {
   else die "\`sha256sum\` or \`shasum\` is required"; fi
 }
 
-# latest <url>: the newest release version, without the leading v. With the `releases/latest` URL that is the newest full
-# release (the API skips pre-releases and drafts); with the release list URL (--pre) it is the highest version in the list.
-latest() {
-  local json
-  json="$(curl -fsSL --proto "$proto" --proto-redir "$proto" --tlsv1.2 -H 'Accept: application/vnd.github+json' -H 'User-Agent: prr-install' "$1" 2>/dev/null)" || return 1
+# latest_full: the newest full release version, without the leading v. github.com redirects /releases/latest to
+# /releases/tag/vX.Y.Z (pre-releases and drafts are skipped); with no full release it lands on /releases.
+latest_full() {
+  local page
+  if [[ -z "$latest_page" ]]; then latest_listed "$latest_url"; return; fi # test override: a JSON file
+  page="$(curl -fsSIL --proto "$proto" --proto-redir "$proto" --tlsv1.2 -o /dev/null -w '%{url_effective}' "$latest_page" 2>/dev/null)" || return 1
+  case "$page" in */releases/tag/v[0-9]*) printf '%s\n' "${page##*/releases/tag/v}"; return 0 ;; esac
+  return 1
+}
+
+# latest_listed <url>: the highest version in a release list (--pre), without the leading v. Returns 3 after printing a
+# message when GitHub's API rate limit was hit.
+latest_listed() {
+  local auth=() out code json
+  # The token goes to GitHub's API only, never to the test override.
+  if [[ -n "${GITHUB_TOKEN:-}" && "$1" == https://api.github.com/* ]]; then auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}"); fi
+  out="$(curl -sSL --proto "$proto" --proto-redir "$proto" --tlsv1.2 -H 'Accept: application/vnd.github+json' -H 'User-Agent: prr-install' ${auth[@]+"${auth[@]}"} -w '\n%{http_code}' "$1" 2>/dev/null)" || return 1
+  code="${out##*$'\n'}"
+  json="${out%$'\n'*}"
+  if [[ "$code" == 403 || "$code" == 429 ]]; then
+    printf '%s\n' "install.sh: GitHub's API rate limit was hit while listing releases for --pre. Wait an hour, set GITHUB_TOKEN, or pass --version X.Y.Z" >&2
+    return 3
+  fi
+  [[ "$code" == 200 ]] || return 1
   # Tags look like v1.2.3 or v1.2.3-rc.0; take the highest version, not the most recently created one.
   printf '%s' "$json" | grep -oE '"tag_name": *"v[0-9][^"]*"' | sed -E 's/.*"v([^"]*)"/\1/' | sort_versions | tail -n 1
 }
 
-# Sorts semver lines ascending; a pre-release sorts before its release (1.3.0-rc.1 < 1.3.0).
+# Sorts semver lines ascending; a pre-release sorts before its release (1.3.0-rc.1 < 1.3.0). Plain C-locale sort on a
+# built key, because `sort -V` differs between BSD (macOS) and GNU.
 sort_versions() {
-  # Fields: padded core, final flag (0 pre-release, 1 final), pre-release text, original. Version sort never ranks "~" last.
-  awk '{ v = $0; core = v; flag = 1; pre = "-"; i = index(v, "-"); if (i) { core = substr(v, 1, i - 1); pre = substr(v, i + 1); flag = 0 }
-         split(core, p, "."); printf "%09d.%09d.%09d %d %s %s\n", p[1], p[2], p[3], flag, pre, v }' | LC_ALL=C sort -k1,1 -k2,2n -k3,3V | awk '{print $4}'
+  awk '{ v = $0; core = v; pre = ""; i = index(v, "-"); if (i) { core = substr(v, 1, i - 1); pre = substr(v, i + 1) }
+         split(core, p, "."); key = sprintf("%09d.%09d.%09d", p[1], p[2], p[3])
+         if (pre == "") key = key " 1"
+         else { n = split(pre, ids, "."); out = ""
+                for (j = 1; j <= n; j++) out = out "." (ids[j] ~ /^[0-9]+$/ ? sprintf("0%09d", ids[j]) : "1" ids[j])
+                key = key " 0" out }
+         print key "\t" v }' | LC_ALL=C sort -t "$(printf '\t')" -k1,1 | awk -F '\t' '{print $2}'
 }
 
 main "$@"
