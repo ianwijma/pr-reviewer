@@ -505,8 +505,9 @@ async fn discover_finds_the_clone_and_the_folder_browser_lists_dirs() {
     assert_eq!(s, 200, "{v}");
     let hits: Vec<_> = v["suggestions"].as_array().unwrap().iter().collect();
     assert!(
-        hits.iter().any(|h| h["watchedRepoId"] == env.repo_id
-            && h["path"] == env.fx.user.to_str().unwrap()),
+        hits.iter().any(
+            |h| h["watchedRepoId"] == env.repo_id && h["path"] == env.fx.user.to_str().unwrap()
+        ),
         "{v}"
     );
     assert!(v["reposFound"].as_u64().unwrap() >= 1);

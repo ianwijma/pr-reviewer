@@ -184,9 +184,10 @@ pub(super) async fn discover(
         }
     }
     let deadline = started + MAX_TIME;
-    let scan = tokio::task::spawn_blocking(move || scan_roots(&roots, MAX_DEPTH, MAX_DIRS, deadline))
-        .await
-        .map_err(|_| ApiError::bad_request("scan failed"))?;
+    let scan =
+        tokio::task::spawn_blocking(move || scan_roots(&roots, MAX_DEPTH, MAX_DIRS, deadline))
+            .await
+            .map_err(|_| ApiError::bad_request("scan failed"))?;
     let git = st.ai.worktrees().git();
     let mut found = Vec::new();
     let mut truncated = scan.truncated;
@@ -348,7 +349,10 @@ mod tests {
             w(1, "bitbucket.org", "acme", "api"),
         ];
         let found = [
-            (PathBuf::from("/b"), vec!["git@github.com:acme/api.git".into()]),
+            (
+                PathBuf::from("/b"),
+                vec!["git@github.com:acme/api.git".into()],
+            ),
             (
                 PathBuf::from("/a"),
                 vec![
@@ -358,7 +362,10 @@ mod tests {
             ),
         ];
         let got = match_clones(&found, &wanted);
-        let flat: Vec<_> = got.iter().map(|s| (s.watched_repo_id, s.path.as_str())).collect();
+        let flat: Vec<_> = got
+            .iter()
+            .map(|s| (s.watched_repo_id, s.path.as_str()))
+            .collect();
         assert_eq!(flat, [(1, "/a"), (2, "/a"), (2, "/b")]);
     }
 
@@ -409,7 +416,12 @@ mod tests {
         let s = scan_roots(&[t.path().to_path_buf()], MAX_DEPTH, 3, far());
         assert!(s.truncated);
         assert_eq!(s.visited, 3);
-        let s = scan_roots(&[t.path().to_path_buf()], MAX_DEPTH, MAX_DIRS, Instant::now());
+        let s = scan_roots(
+            &[t.path().to_path_buf()],
+            MAX_DEPTH,
+            MAX_DIRS,
+            Instant::now(),
+        );
         assert!(s.truncated);
     }
 

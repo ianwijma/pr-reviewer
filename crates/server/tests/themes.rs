@@ -76,7 +76,9 @@ async fn settings_round_trip() {
         "engine": "claude-code", "models": {"claudeCode": null, "codex": null},
         "maxConcurrent": 2, "handOver": false, "claudeStrictMcp": true,
         "limits": {"reviewTurns": 60, "reviewMinutes": 20, "chatTurns": 30, "chatMinutes": 10},
-        "rules": {}, "verify": true
+        "rules": {}, "verify": true,
+        "claude": {"binaryPath": null, "configDir": null},
+        "codex": {"binaryPath": null, "configDir": null}
     });
     let defaults = json!(prr_core::risk::default_sensitive());
     assert!(defaults.as_array().is_some_and(|a| !a.is_empty()));
@@ -87,7 +89,7 @@ async fn settings_round_trip() {
             "diffLayout": "unified", "diffContinuous": false,
             "hideNoise": true, "hideWhitespace": false, "fileOrder": "concern", "ai": ai,
             "risk": {"repos": {}}, "riskDefaults": defaults,
-            "checkout": {"enabled": true, "cleanupDays": 7},
+            "checkout": {"enabled": true, "cleanupDays": 7, "scanRoots": []},
             "update": {"check": true}
         })
     );
@@ -103,7 +105,7 @@ async fn settings_round_trip() {
     body["ai"] = ai;
     body["risk"] = json!({"repos": {}});
     body["riskDefaults"] = defaults;
-    body["checkout"] = json!({"enabled": true, "cleanupDays": 7});
+    body["checkout"] = json!({"enabled": true, "cleanupDays": 7, "scanRoots": []});
     body["update"] = json!({"check": true});
     assert_eq!(r.json::<Value>().await.unwrap(), body);
 
