@@ -72,11 +72,14 @@ const PREVIEW_ROWS = [0, 1, 2]
 
 /**
  * Sandbox of the preview frames: `allow-same-origin` and NOTHING else (never `allow-scripts`).
- * With `sandbox=""` the srcdoc frame gets an opaque origin, so its requests are cross-site: the
- * session cookie (SameSite=Strict) is not sent, so `/themes/user/*` answers 403, and CORS-mode
- * requests (fonts, `crossorigin` stylesheets) carry `Origin: null`, which the server's Origin guard
- * rejects. Keeping the page's origin makes them ordinary same-origin requests. Without scripts the
- * frame cannot run anything, and its content is generated here from our own markup and CSS.
+ * Verified cause (Firefox 159, decision 214): with `sandbox=""` the srcdoc frame has an opaque origin, and
+ * Firefox then sends `Origin: null` on its plain stylesheet requests. The server's Origin guard
+ * (crates/server/src/security.rs, `origin_ok`) answers 403 to anything but the app's own origin, so the app
+ * CSS and every theme file failed ("NS_ERROR_CORRUPTED_CONTENT") and all previews showed unstyled text.
+ * Chromium sends no Origin on such requests, which is why it looked fine there. The opaque origin also drops
+ * the SameSite=Strict session cookie (`/themes/user/*` would 403) and breaks CORS-mode loads (fonts).
+ * Keeping the page's origin makes them ordinary same-origin requests. Without scripts the frame cannot run
+ * anything, and its content is generated here from our own markup and CSS.
  */
 const PREVIEW_SANDBOX = "allow-same-origin";
 
