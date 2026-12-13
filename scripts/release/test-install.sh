@@ -2,8 +2,8 @@
 # Tests install.sh against a local fake release, without the network: a fake `curl` first on PATH answers the three
 # kinds of request install.sh makes (the /releases/latest redirect, release downloads, the API release list) from a
 # folder with tarballs that hold a fake `prr` and SHA256SUMS files. Cases: good install, re-run and upgrade in place,
-# latest version lookup, --pre and --version (and their environment variables), rate limit, bad checksum refused,
-# unsupported processor and system messages, https-only flags, PATH line.
+# a foreign prr left alone, latest version lookup, --pre and --version (and their environment variables), rate limit,
+# bad checksum and wrong version refused, unsupported processor and system messages, https-only flags, PATH line.
 #
 #   scripts/release/test-install.sh
 set -euo pipefail
@@ -48,6 +48,11 @@ printf '[{"tag_name": "v%s"}, {"tag_name": "v10.0.0-rc.0"}, {"tag_name": "v%s"},
 mkdir -p "$site/v8.8.8"
 cp "$site/v${version}/${asset}" "$site/v8.8.8/prr-8.8.8-${arch}-${os}.tar.gz"
 echo "0000000000000000000000000000000000000000000000000000000000000000  prr-8.8.8-${arch}-${os}.tar.gz" > "$site/v8.8.8/SHA256SUMS"
+
+# A third release whose archive holds another version than its name says (checksum correct).
+mkdir -p "$site/v7.7.7"
+cp "$site/v${version}/${asset}" "$site/v7.7.7/prr-7.7.7-${arch}-${os}.tar.gz"
+(cd "$site/v7.7.7" && sha256sum "prr-7.7.7-${arch}-${os}.tar.gz" > SHA256SUMS)
 
 # The fake curl: logs its arguments, then serves from $FAKE_SITE. FAKE_API_STATUS sets the API's HTTP status.
 stub="$work/stubbin"
@@ -125,21 +130,35 @@ else
 fi
 if [[ "$before" == "$(path_lines)" ]]; then ok "second install adds no second PATH line"; else bad "PATH line duplicated"; fi
 
-# 2b. Without --dir the copy already on PATH is upgraded where it is: no second copy in ~/.local/bin.
+# 2b. Without --dir the copy this installer put on PATH is upgraded where it is: no second copy in ~/.local/bin.
 mkdir -p "$work/home-b" "$work/bin-b"
 HOME_DIR="$work/home-b" run_install --version "$version" --dir "$work/bin-b" --no-modify-path || true
 if HOME_DIR="$work/home-b" PATH="$work/bin-b:$PATH" run_install --pre \
   && grep -q "upgraded v${version} -> v${pre}" "$work/out" \
-  && [[ "$("$work/bin-b/prr" --version)" == "prr ${pre}" ]] && [[ ! -e "$work/home-b/.local" ]]; then
+  && [[ "$("$work/bin-b/prr" --version)" == "prr ${pre}" ]] && [[ ! -e "$work/home-b/.local/bin" ]]; then
   ok "re-run without --dir upgrades the installed copy in place"
 else
   bad "upgrade in place"; cat "$work/out"
 fi
 
-# 3. --no-modify-path leaves the startup files alone.
+# 2c. Another program called prr on PATH (not installed by this script) is left alone: the install goes to ~/.local/bin.
+mkdir -p "$work/home-c" "$work/bin-c"
+printf '#!/bin/sh\necho "prr 1.0.0 (someone else)"\n' > "$work/bin-c/prr"
+chmod +x "$work/bin-c/prr"
+if HOME_DIR="$work/home-c" PATH="$work/bin-c:$PATH" run_install --no-modify-path \
+  && grep -q "another prr" "$work/out" \
+  && [[ "$("$work/bin-c/prr" --version)" == "prr 1.0.0 (someone else)" ]] \
+  && [[ "$("$work/home-c/.local/bin/prr" --version)" == "prr ${version}" ]]; then
+  ok "a foreign prr on PATH is left alone, with a note"
+else
+  bad "foreign prr"; cat "$work/out"
+fi
+
+# 3. --no-modify-path leaves the startup files alone: HOME gets only the install receipt (~/.local/state).
 rm -rf "$work/home2" && mkdir -p "$work/home2"
 if HOME_DIR="$work/home2" run_install --no-modify-path --dir "$work/bin3" \
-  && [[ -z "$(ls -A "$work/home2")" ]] && grep -q 'not on your PATH' "$work/out"; then
+  && [[ "$(ls -A "$work/home2")" == ".local" ]] && [[ "$(ls -A "$work/home2/.local")" == "state" ]] \
+  && grep -qxF "$work/bin3/prr" "$work/home2/.local/state/prr-install/receipt" && grep -q 'not on your PATH' "$work/out"; then
   ok "--no-modify-path writes no startup file"
 else
   bad "--no-modify-path"; cat "$work/out"
@@ -153,6 +172,18 @@ elif grep -q 'checksum mismatch' "$work/out" && [[ -z "$(ls -A "$dir" 2>/dev/nul
   ok "bad checksum refused, nothing installed"
 else
   bad "bad checksum: wrong message or file installed"; cat "$work/out"
+fi
+
+# 4a. A download that reports another version than asked for is refused; the installed copy stays.
+dir="$work/bin16"
+run_install --version "$version" --dir "$dir" || true
+if run_install --version 7.7.7 --dir "$dir"; then
+  bad "wrong-version download was accepted"
+elif grep -q "reports version ${version}, expected 7.7.7" "$work/out" && [[ "$(ls -A "$dir")" == "prr" ]] \
+  && [[ "$("$dir/prr" --version)" == "prr ${version}" ]]; then
+  ok "download that reports the wrong version refused, nothing replaced"
+else
+  bad "wrong version: wrong message or file replaced"; cat "$work/out"
 fi
 
 # 4b. The default ignores pre-releases, even a newer one, and does not call the API.
@@ -193,13 +224,15 @@ else
   bad "PRR_PRE"; cat "$work/out"
 fi
 
-# 4c2. --pre when the API is rate limited: says so, names GITHUB_TOKEN, installs the latest full release.
+# 4c2. --pre when the API is rate limited: stops, names GITHUB_TOKEN and --version, never installs stable instead.
 dir="$work/bin12"
-if FAKE_API_STATUS=403 run_install --pre --dir "$dir" && grep -q 'rate limit' "$work/out" && grep -q 'GITHUB_TOKEN' "$work/out" \
-  && [[ "$("$dir/prr" --version)" == "prr ${version}" ]]; then
-  ok "--pre with a rate-limited API names GITHUB_TOKEN and installs the latest full release"
+if FAKE_API_STATUS=403 run_install --pre --dir "$dir"; then
+  bad "--pre installed something although the API was rate limited"; cat "$work/out"
+elif grep -q 'rate limit' "$work/out" && grep -q 'GITHUB_TOKEN' "$work/out" && grep -q -- '--version' "$work/out" \
+  && [[ ! -e "$dir/prr" ]]; then
+  ok "--pre with a rate-limited API stops and names GITHUB_TOKEN and --version"
 else
-  bad "--pre rate limit"; cat "$work/out"
+  bad "--pre rate limit: wrong message or file installed"; cat "$work/out"
 fi
 
 # 4c3. GITHUB_TOKEN goes to api.github.com only.

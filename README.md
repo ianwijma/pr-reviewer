@@ -18,7 +18,7 @@ Linux (x86_64, aarch64) and macOS (Intel, Apple silicon):
 curl -fsSL https://raw.githubusercontent.com/ianwijma/pr-reviewer/main/install.sh | sh
 ```
 
-The script downloads the latest release, checks it against `SHA256SUMS` and puts `prr` in `~/.local/bin`. If that folder is not on your `PATH`, it adds one line to your shell startup file. Run it again to upgrade: it replaces the `prr` that is already installed.
+The script downloads the latest release, checks it against `SHA256SUMS` and puts `prr` in `~/.local/bin`. If that folder is not on your `PATH`, it adds one line to your shell startup file. Run it again to upgrade: it replaces the `prr` it installed before. Another program that is also called `prr` is left alone.
 
 Pass flags after `sh -s --`:
 
@@ -28,9 +28,9 @@ curl -fsSL https://raw.githubusercontent.com/ianwijma/pr-reviewer/main/install.s
 
 | Flag | Variable | Effect |
 | --- | --- | --- |
-| `--pre` | `PRR_PRE=1` | Also consider pre-releases. Uses the GitHub API; set `GITHUB_TOKEN` when rate limited |
+| `--pre` | `PRR_PRE=1` | Install the newest release, pre-releases included. Uses the GitHub API; when rate limited it stops, set `GITHUB_TOKEN` then |
 | `--version X.Y.Z` | `PRR_VERSION` | Install exactly this version |
-| `--dir PATH` | `PRR_INSTALL_DIR` | Install into `PATH` (default: where `prr` already is, else `~/.local/bin`) |
+| `--dir PATH` | `PRR_INSTALL_DIR` | Install into `PATH` (default: where this script put `prr` before, else `~/.local/bin`) |
 | `--no-modify-path` | `PRR_NO_MODIFY_PATH=1` | Do not touch your shell startup file |
 | `--force` | | Reinstall even when this version is already installed |
 | `--dry-run` | | Print the download URL and stop |
