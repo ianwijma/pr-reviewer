@@ -27,7 +27,7 @@ dialog.fp [data-surface="well"] {
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md, 6px); box-shadow: none;
   height: 30px; box-sizing: border-box; display: flex; align-items: center;
 }
-dialog.fp [data-surface="well"]:focus-within { border-color: var(--focus); outline: 1px solid var(--focus); outline-offset: 0; }
+dialog.fp [data-surface="well"]:focus-within { border-color: var(--focus); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 28%, transparent); }
 dialog.fp [data-surface="well"] input { border: 0; outline: none; box-shadow: none; background: none; color: inherit; font: inherit; font-size: 13px; padding: 0; min-width: 0; height: 100%; }
 
 /* toolbar: back, up, home, path */
@@ -62,14 +62,18 @@ dialog.fp .fpbody { grid-row: 2; background: transparent; border-radius: 0; box-
 dialog.fp .fpmain:not(:has(.fpcols)) .fpbody { grid-row: 1 / -1; }
 dialog.fp .fpbody[data-stale] { opacity: .55; pointer-events: none; transition: opacity .15s .12s; }
 dialog.fp .fpfade { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--dialog-fade, var(--surface))); }
-dialog.fp .fplist { padding: 0; outline-offset: -2px; }
+dialog.fp .fplist { padding: 0; border-radius: 0; }
+/* focus on the list: the selected row's fill is the indicator; with no selection, a square inset ring */
+dialog.fp .fplist:focus-visible { outline: none; }
+dialog.fp .fplist:focus-visible:not(:has([aria-selected="true"])) { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: -2px; }
 dialog.fp .fprow { padding: 0 22px; height: 36px; cursor: default; user-select: none; content-visibility: auto; contain-intrinsic-size: auto 36px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
 dialog.fp .fprow:hover { background: var(--surface-2); }
 /* a solid fill, the same pair of tokens the primary button uses, so text always has contrast; hover stays a faint wash */
-dialog.fp .fprow[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); border-bottom-color: var(--accent); }
-dialog.fp .fplist:focus-visible .fprow[aria-selected="true"] { outline: var(--focus-width, 2px) solid var(--focus); outline-offset: 1px; position: relative; }
-dialog.fp .fprow[aria-selected="true"] :is(.fpfolder, .fpdate) { color: inherit; }
-dialog.fp .fprow[aria-selected="true"] .chip { background: color-mix(in srgb, var(--accent-fg) 20%, transparent); color: var(--accent-fg); border-color: color-mix(in srgb, var(--accent-fg) 40%, transparent); }
+dialog.fp .fplist:focus .fprow[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); border-bottom-color: var(--accent); }
+dialog.fp .fplist:focus .fprow[aria-selected="true"] :is(.fpfolder, .fpdate) { color: inherit; }
+dialog.fp .fplist:focus .fprow[aria-selected="true"] .chip { background: color-mix(in srgb, var(--accent-fg) 20%, transparent); color: var(--accent-fg); border-color: color-mix(in srgb, var(--accent-fg) 40%, transparent); }
+/* the list lost focus (the filter or a button has it): the selection stays, but quiet */
+dialog.fp .fprow[aria-selected="true"] { background: var(--surface-3, var(--surface-2)); }
 dialog.fp .fpname { display: flex; align-items: center; gap: 10px; min-width: 0; }
 dialog.fp .fpfolder { display: grid; flex: none; color: var(--accent); }
 dialog.fp .fpnametext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
