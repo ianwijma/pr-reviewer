@@ -88,6 +88,17 @@ Files: `web/src/pages/settings/AppearanceTab.tsx`, maybe `crates/server/src/secu
 - Clicking a preview opens a larger preview in a dialog (about 80% of the viewport, same theme and mode, Escape closes, "Use this theme" button). The card's mode switch still works.
 - Test: preview frames load the theme stylesheet (e2e or unit asserting attributes).
 
+## Fix round (decisions 211-214)
+
+- **P. GitHub setup side by side (212).** Two equal-weight panels inside the GitHub card: "Classic token" and "Fine-grained token", each with its own pre-filled link, its permission chips placed inside its own numbered step (chips read in step order), and a one-line trade-off note.
+  - Classic: `https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=prr`. Note: "Works for your own and org repos, shows check runs, can merge."
+  - Fine-grained: current link plus `&workflows=write`; chips gain "Workflows: read and write". Note: "One owner per token: for org repos pick the org as Resource owner. GitHub shows no check runs to these tokens."
+  - Bitbucket how-to: all steps in one aligned ordered list (step 4 aligned with 1-3), chips inside step 3.
+  - Classic token test: missing `repo` stays required; also report missing `workflow`/`read:org` from `X-OAuth-Scopes` as missing.
+- **Q. Theme previews in all browsers (214).** Reproduce in Playwright Firefox and WebKit, find the real cause, fix, verify in all three. Enlarged preview stays in-app.
+- **R. Rust review findings.** codex packages_dir never home or an ancestor; invalid configured binary shows an error naming the path and falls back to PATH; PATH dropdown only absolute dirs; sync `last_error` cleared when no accounts remain; `rebuild_engines` reads settings inside the lock; checkout auth test asserts exact status.
+- **S. Inbox + AI layout.** Empty state explains likely causes (token covers one owner, no repos watched yet, first sync still running) with links to Settings > Accounts / Repos; confirm the first sync starts right after setup; Re-check result line laid out on its own row below the button, no awkward wrap.
+
 ## Screenshots
 
 `web/e2e/ux-shots.spec.ts` (SHOTS gated) writes `NN-before.png` / `NN-after.png` into the scratchpad `shots/` folder.
