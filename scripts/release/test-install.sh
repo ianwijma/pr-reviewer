@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# Tests install.sh against a local fake release: a tarball with a fake `prr` and a SHA256SUMS file, served over plain
-# http by a throwaway file server, installed into a temp directory. Cases: good install, latest version lookup,
-# --pre and --version (and their environment variables), bad checksum refused, unsupported processor and system messages, https-only without the test override.
+# Tests install.sh against a local fake release, without the network: a fake `curl` first on PATH answers the three
+# kinds of request install.sh makes (the /releases/latest redirect, release downloads, the API release list) from a
+# folder with tarballs that hold a fake `prr` and SHA256SUMS files. Cases: good install, re-run and upgrade in place,
+# latest version lookup, --pre and --version (and their environment variables), rate limit, bad checksum refused,
+# unsupported processor and system messages, https-only flags, PATH line.
 #
 #   scripts/release/test-install.sh
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="$(mktemp -d)"
-server_pid=""
-cleanup() {
-  [[ -z "$server_pid" ]] || kill "$server_pid" 2>/dev/null || true
-  rm -rf "$work"
-}
-trap cleanup EXIT
+trap 'rm -rf "$work"' EXIT
 
 fails=0
 ok() { echo "ok:   $1"; }
@@ -23,6 +20,7 @@ version=9.9.9
 case "$(uname -s)" in Darwin) os=apple-darwin ;; *) os=unknown-linux-musl ;; esac
 case "$(uname -m)" in arm64 | aarch64) arch=aarch64 ;; *) arch=x86_64 ;; esac
 asset="prr-${version}-${arch}-${os}.tar.gz"
+gh_repo="https://github.com/ianwijma/pr-reviewer"
 
 # The fake release.
 site="$work/site"
@@ -32,7 +30,8 @@ chmod +x "$work/stage/prr"
 echo "fake licence" > "$work/stage/LICENSE"
 tar -czf "$site/v${version}/${asset}" -C "$work/stage" prr LICENSE
 (cd "$site/v${version}" && sha256sum "$asset" > SHA256SUMS)
-printf '{"tag_name": "v%s"}\n' "$version" > "$site/latest.json"
+# The tag that /releases/latest redirects to.
+echo "v${version}" > "$site/latest"
 
 # A pre-release newer than the latest full release: only --pre (or --version) may pick it.
 pre=10.0.0-rc.1
@@ -50,41 +49,96 @@ mkdir -p "$site/v8.8.8"
 cp "$site/v${version}/${asset}" "$site/v8.8.8/prr-8.8.8-${arch}-${os}.tar.gz"
 echo "0000000000000000000000000000000000000000000000000000000000000000  prr-8.8.8-${arch}-${os}.tar.gz" > "$site/v8.8.8/SHA256SUMS"
 
-# Throwaway file server on a free port.
-port="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-python3 -I -m http.server "$port" --bind 127.0.0.1 --directory "$site" > "$work/server.log" 2>&1 &
-server_pid=$!
-for _ in $(seq 1 50); do
-  curl -fs "http://127.0.0.1:${port}/latest.json" > /dev/null 2>&1 && break
-  sleep 0.1
+# The fake curl: logs its arguments, then serves from $FAKE_SITE. FAKE_API_STATUS sets the API's HTTP status.
+stub="$work/stubbin"
+mkdir -p "$stub"
+cat > "$stub/curl" <<'EOF'
+#!/bin/sh
+# printf, not echo: the --write-out value holds a backslash, which echo would turn into a line break in some shells.
+printf '%s\n' "$*" >> "$CURL_LOG"
+out=""
+url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --output) out="$2"; shift ;;
+    --write-out | --proto | --proto-redir | --retry | --retry-delay | --header) shift ;;
+    http*) url="$1" ;;
+  esac
+  shift
 done
-url="http://127.0.0.1:${port}"
+repo=https://github.com/ianwijma/pr-reviewer
+case "$url" in
+  "$repo/releases/latest")
+    if [ -f "$FAKE_SITE/latest" ]; then printf '%s/releases/tag/%s' "$repo" "$(cat "$FAKE_SITE/latest")"
+    else printf '%s/releases' "$repo"; fi
+    ;;
+  "$repo/releases/download/"*)
+    file="$FAKE_SITE/${url#"$repo/releases/download/"}"
+    [ -f "$file" ] || exit 22
+    cp "$file" "$out"
+    ;;
+  https://api.github.com/repos/ianwijma/pr-reviewer/releases*)
+    status="${FAKE_API_STATUS:-200}"
+    if [ "$status" = 200 ]; then cat "$FAKE_SITE/releases.json"; else echo '{"message": "API rate limit exceeded"}'; fi
+    printf '\n%s' "$status"
+    ;;
+  *) exit 22 ;;
+esac
+EOF
+chmod +x "$stub/curl"
+log="$work/curl.log"
+: > "$log"
 
-# run_install <name> [args...]: runs install.sh with a clean HOME; output in $work/out.
+# run_install [args...]: runs install.sh under sh with the fake curl and a clean HOME; output in $work/out.
+# RUNNER picks another shell, HOME_DIR another home.
 run_install() {
-  HOME="$work/home" SHELL=/bin/bash PATH="$PATH" PRR_RELEASE_BASE_URL="$url" bash "$root/install.sh" "$@" > "$work/out" 2>&1
+  HOME="${HOME_DIR:-$work/home}" SHELL=/bin/bash PATH="$stub:$PATH" TMPDIR="$work/tmp" CURL_LOG="$log" FAKE_SITE="$site" \
+    "${RUNNER:-sh}" "$root/install.sh" "$@" > "$work/out" 2>&1
 }
-mkdir -p "$work/home"
+mkdir -p "$work/home" "$work/tmp"
+path_lines() { cat "$work/home/.bashrc" "$work/home/.profile" 2>/dev/null | grep -c 'Added by the prr installer' || true; }
 
 # 1. Latest version, good install, PATH line added.
 dir="$work/bin1"
 if run_install --dir "$dir" \
   && [[ -x "$dir/prr" ]] && [[ "$("$dir/prr" --version)" == "prr ${version}" ]] \
+  && grep -q "installed v${version}" "$work/out" \
   && grep -hqF "export PATH=\"$dir:\$PATH\"" "$work/home/.bashrc" "$work/home/.profile" 2>/dev/null; then
   ok "good install of the latest version, PATH line written"
 else
   bad "good install"; cat "$work/out"
 fi
 
-# 2. Installing again does not duplicate the PATH line.
-before="$(cat "$work/home/.bashrc" "$work/home/.profile" 2>/dev/null | grep -c 'Added by the prr installer' || true)"
-run_install --dir "$dir" || true
-after="$(cat "$work/home/.bashrc" "$work/home/.profile" 2>/dev/null | grep -c 'Added by the prr installer' || true)"
-if [[ "$before" == "$after" ]]; then ok "second install adds no second PATH line"; else bad "PATH line duplicated"; fi
+# 2. Installing again: already up to date, nothing downloaded; --force reinstalls; no second PATH line either way.
+before="$(path_lines)"
+: > "$log"
+if run_install --dir "$dir" && grep -q 'already up to date' "$work/out" && ! grep -q 'releases/download' "$log"; then
+  ok "second install says already up to date and downloads nothing"
+else
+  bad "second install"; cat "$work/out"
+fi
+if run_install --dir "$dir" --force && ! grep -q 'already up to date' "$work/out" && grep -q 'releases/download' "$log" \
+  && [[ "$(ls -A "$dir")" == "prr" ]]; then
+  ok "--force reinstalls, still one binary"
+else
+  bad "--force"; cat "$work/out"
+fi
+if [[ "$before" == "$(path_lines)" ]]; then ok "second install adds no second PATH line"; else bad "PATH line duplicated"; fi
+
+# 2b. Without --dir the copy already on PATH is upgraded where it is: no second copy in ~/.local/bin.
+mkdir -p "$work/home-b" "$work/bin-b"
+HOME_DIR="$work/home-b" run_install --version "$version" --dir "$work/bin-b" --no-modify-path || true
+if HOME_DIR="$work/home-b" PATH="$work/bin-b:$PATH" run_install --pre \
+  && grep -q "upgraded v${version} -> v${pre}" "$work/out" \
+  && [[ "$("$work/bin-b/prr" --version)" == "prr ${pre}" ]] && [[ ! -e "$work/home-b/.local" ]]; then
+  ok "re-run without --dir upgrades the installed copy in place"
+else
+  bad "upgrade in place"; cat "$work/out"
+fi
 
 # 3. --no-modify-path leaves the startup files alone.
 rm -rf "$work/home2" && mkdir -p "$work/home2"
-if HOME="$work/home2" SHELL=/bin/bash PRR_RELEASE_BASE_URL="$url" bash "$root/install.sh" --no-modify-path --dir "$work/bin3" > "$work/out" 2>&1 \
+if HOME_DIR="$work/home2" run_install --no-modify-path --dir "$work/bin3" \
   && [[ -z "$(ls -A "$work/home2")" ]] && grep -q 'not on your PATH' "$work/out"; then
   ok "--no-modify-path writes no startup file"
 else
@@ -95,18 +149,19 @@ fi
 dir="$work/bin2"
 if run_install --version 8.8.8 --dir "$dir"; then
   bad "bad checksum was accepted"
-elif grep -q 'checksum mismatch' "$work/out" && [[ ! -e "$dir/prr" ]]; then
+elif grep -q 'checksum mismatch' "$work/out" && [[ -z "$(ls -A "$dir" 2>/dev/null)" ]]; then
   ok "bad checksum refused, nothing installed"
 else
   bad "bad checksum: wrong message or file installed"; cat "$work/out"
 fi
 
-# 4b. The default ignores pre-releases, even a newer one.
+# 4b. The default ignores pre-releases, even a newer one, and does not call the API.
 dir="$work/bin6"
-if run_install --dir "$dir" && [[ "$("$dir/prr" --version)" == "prr ${version}" ]]; then
-  ok "default installs the latest full release, not the newer pre-release"
+: > "$log"
+if run_install --dir "$dir" && [[ "$("$dir/prr" --version)" == "prr ${version}" ]] && ! grep -q 'api.github.com' "$log"; then
+  ok "default installs the latest full release, not the newer pre-release, without the API"
 else
-  bad "default picked the wrong version"; cat "$work/out"
+  bad "default picked the wrong version or called the API"; cat "$work/out"
 fi
 
 # 4b2. Version order (semver): a final release ranks above its own pre-releases, numbers compare as numbers.
@@ -138,6 +193,25 @@ else
   bad "PRR_PRE"; cat "$work/out"
 fi
 
+# 4c2. --pre when the API is rate limited: says so, names GITHUB_TOKEN, installs the latest full release.
+dir="$work/bin12"
+if FAKE_API_STATUS=403 run_install --pre --dir "$dir" && grep -q 'rate limit' "$work/out" && grep -q 'GITHUB_TOKEN' "$work/out" \
+  && [[ "$("$dir/prr" --version)" == "prr ${version}" ]]; then
+  ok "--pre with a rate-limited API names GITHUB_TOKEN and installs the latest full release"
+else
+  bad "--pre rate limit"; cat "$work/out"
+fi
+
+# 4c3. GITHUB_TOKEN goes to api.github.com only.
+: > "$log"
+GITHUB_TOKEN=secret-token run_install --pre --dir "$work/bin13" || true
+with_token="$(grep -c 'secret-token' "$log" || true)"
+if [[ "$with_token" == 1 ]] && grep -q 'Bearer secret-token.*https://api\.github\.com/' "$log"; then
+  ok "GITHUB_TOKEN is sent to the API only"
+else
+  bad "GITHUB_TOKEN"; cat "$log"
+fi
+
 # 4d. --version pins a version, also a pre-release, and a leading v is accepted.
 dir="$work/bin9"
 if run_install --version "v${pre}" --dir "$dir" && [[ "$("$dir/prr" --version)" == "prr ${pre}" ]]; then
@@ -152,16 +226,32 @@ else
   bad "PRR_VERSION"; cat "$work/out"
 fi
 
-# 4e. No full release yet: the default says so and points at --pre.
-mv "$site/latest.json" "$site/latest.json.off"
+# 4e. No full release yet: the default fails with a clear message.
+mv "$site/latest" "$site/latest.off"
 if run_install --dir "$work/bin11"; then
   bad "install succeeded without a full release"
-elif grep -q -- '--pre' "$work/out" && [[ ! -e "$work/bin11/prr" ]]; then
-  ok "no full release: clear message that mentions --pre"
+elif grep -q 'could not find the latest release' "$work/out" && [[ ! -e "$work/bin11/prr" ]]; then
+  ok "no full release: clear message, nothing installed"
 else
   bad "no full release: wrong message"; cat "$work/out"
 fi
-mv "$site/latest.json.off" "$site/latest.json"
+mv "$site/latest.off" "$site/latest"
+
+# 4f. --dry-run prints the download URL last and installs nothing.
+if run_install --dry-run --dir "$work/bin14" \
+  && [[ "$(tail -n 1 "$work/out")" == "${gh_repo}/releases/download/v${version}/${asset}" ]] && [[ ! -e "$work/bin14" ]]; then
+  ok "--dry-run prints the download URL and installs nothing"
+else
+  bad "--dry-run"; cat "$work/out"
+fi
+
+# 4g. The script also runs under bash (`curl ... | bash` from older instructions).
+dir="$work/bin15"
+if RUNNER=bash run_install --dir "$dir" && [[ "$("$dir/prr" --version)" == "prr ${version}" ]]; then
+  ok "runs under bash too"
+else
+  bad "bash"; cat "$work/out"
+fi
 
 # 5. Unsupported processor and system: a fake `uname` first on PATH.
 fake="$work/fakebin"
@@ -176,8 +266,7 @@ EOF
 chmod +x "$fake/uname"
 for case_ in "Linux riscv64 unsupported processor" "FreeBSD x86_64 unsupported system" "MINGW64_NT-10.0 x86_64 WSL"; do
   read -r s m want <<< "$case_"
-  if FAKE_UNAME_S="$s" FAKE_UNAME_M="$m" HOME="$work/home" PATH="$fake:$PATH" PRR_RELEASE_BASE_URL="$url" \
-    bash "$root/install.sh" --dir "$work/bin4" > "$work/out" 2>&1; then
+  if FAKE_UNAME_S="$s" FAKE_UNAME_M="$m" PATH="$fake:$PATH" run_install --dir "$work/bin4"; then
     bad "$s $m was accepted"
   elif grep -q "$want" "$work/out" && [[ ! -e "$work/bin4/prr" ]]; then
     ok "$s $m refused with a clear message"
@@ -186,52 +275,34 @@ for case_ in "Linux riscv64 unsupported processor" "FreeBSD x86_64 unsupported s
   fi
 done
 
-# 6. Without the test override every download is https only: a stub curl records its arguments and fails.
-stub="$work/stubbin"
-mkdir -p "$stub"
-cat > "$stub/curl" <<'EOF'
-#!/bin/sh
-echo "$*" >> "$CURL_LOG"
-exit 22
-EOF
-chmod +x "$stub/curl"
-: > "$work/curl.log"
-if CURL_LOG="$work/curl.log" HOME="$work/home" PATH="$stub:$PATH" bash "$root/install.sh" --version 9.9.9 --dir "$work/bin5" > "$work/out" 2>&1; then
-  bad "install succeeded with a failing curl"
-elif [[ -s "$work/curl.log" ]] && grep -q -- '--proto =https' "$work/curl.log" && ! grep -q 'http,https' "$work/curl.log" \
-  && grep -q -- '--proto-redir =https' "$work/curl.log" && grep -q -- '--tlsv1.2' "$work/curl.log" \
-  && grep -q 'https://github.com/ianwijma/pr-reviewer/releases/download/v9.9.9/' "$work/curl.log"; then
-  ok "without the override downloads use --proto =https, --proto-redir, --tlsv1.2 and the GitHub release URL"
+# 6. Every request is https only, to GitHub: the lookup, the downloads and the API call.
+: > "$log"
+run_install --pre --dir "$work/bin5" || true
+if [[ "$(grep -c . "$log")" -eq 3 ]] && ! grep -qv -- '--proto =https --proto-redir =https --tlsv1.2' "$log" \
+  && ! grep -q 'http,https' "$log" && ! grep -q 'http://' "$log" \
+  && grep -q "${gh_repo}/releases/download/v${pre}/" "$log"; then
+  ok "all requests use --proto =https, --proto-redir =https, --tlsv1.2 and GitHub URLs"
 else
-  bad "https-only default"; cat "$work/curl.log"
-fi
-# The release lookup (no --version) is hardened the same way.
-: > "$work/curl.log"
-CURL_LOG="$work/curl.log" HOME="$work/home" PATH="$stub:$PATH" bash "$root/install.sh" --dir "$work/bin5" > "$work/out" 2>&1 || true
-if grep -q 'api.github.com' "$work/curl.log" && grep -q -- '--proto =https' "$work/curl.log" \
-  && grep -q -- '--proto-redir =https' "$work/curl.log" && grep -q -- '--tlsv1.2' "$work/curl.log"; then
-  ok "the release lookup uses --proto =https, --proto-redir and --tlsv1.2"
-else
-  bad "release lookup flags"; cat "$work/curl.log"
+  bad "https-only"; cat "$log"
 fi
 
-# 7. Nothing is left in the install directory but prr (the work folder lives there and is removed).
-if [[ "$(ls -A "$work/bin1")" == "prr" && -z "$(ls -A "$work/bin5" 2>/dev/null)" ]]; then
-  ok "no temp files left in the install directory"
+# 7. Nothing is left in the install directory but prr, and nothing in the temp directory.
+if [[ "$(ls -A "$work/bin1")" == "prr" && -z "$(ls -A "$work/tmp")" ]]; then
+  ok "no temp files left behind"
 else
-  bad "leftovers in the install directory"; ls -A "$work/bin1" "$work/bin5"
+  bad "leftovers"; ls -A "$work/bin1" "$work/tmp"
 fi
 
 # 8. The PATH line shortens only the "$HOME/" prefix: /home/ian2/bin is not $HOME2/bin when HOME=/home/ian.
 rm -rf "$work/h" "$work/h2" && mkdir -p "$work/h" "$work/h2"
-HOME="$work/h" SHELL=/bin/bash PRR_RELEASE_BASE_URL="$url" bash "$root/install.sh" --dir "$work/h2/bin" > "$work/out" 2>&1 || true
+HOME_DIR="$work/h" run_install --dir "$work/h2/bin" || true
 if grep -qF "export PATH=\"$work/h2/bin:\$PATH\"" "$work/h/.bashrc" "$work/h/.profile" 2>/dev/null; then
   ok "a directory that only shares the HOME prefix is written in full"
 else
   bad "HOME prefix replaced inside a longer name"; cat "$work/out"; cat "$work/h/.bashrc" 2>/dev/null || true
 fi
 rm -rf "$work/h"; mkdir -p "$work/h"
-HOME="$work/h" SHELL=/bin/bash PRR_RELEASE_BASE_URL="$url" bash "$root/install.sh" --dir "$work/h/bin" > "$work/out" 2>&1 || true
+HOME_DIR="$work/h" run_install --dir "$work/h/bin" || true
 # shellcheck disable=SC2016 # the file must hold the literal text $HOME, not its value
 if grep -qF 'export PATH="$HOME/bin:$PATH"' "$work/h/.bashrc" "$work/h/.profile" 2>/dev/null; then
   ok "a directory under HOME is written as \$HOME/..."
