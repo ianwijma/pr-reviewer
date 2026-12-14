@@ -2,6 +2,7 @@ import type { KeyboardEvent } from "react";
 import type { Forge } from "../../generated/Forge";
 import type { RepoGroup } from "../../generated/RepoGroup";
 import type { RepoOption } from "../../generated/RepoOption";
+import { useSentinel } from "../../api/repoPages";
 import { ForgeBadge } from "./ForgeBadge";
 
 const P = "connect-repos";
@@ -59,10 +60,25 @@ export function StepRepos({
   search,
   onSearch,
   saveError,
+  forges,
+  warnings,
+  hasMore,
+  loadingMore,
+  pagesLoaded,
+  onLoadMore,
 }: {
+  forges: Forge[];
   groups: RepoGroup[] | undefined;
   loading: boolean;
   error?: string;
+  /** Notes from the pages, e.g. a skipped Bitbucket workspace. */
+  warnings: string[];
+  /** Another page exists on at least one forge. */
+  hasMore: boolean;
+  loadingMore: boolean;
+  /** Pages fetched so far; makes the sentinel look again after each page. */
+  pagesLoaded: number;
+  onLoadMore: () => void;
   onRetry: () => void;
   selected: Set<string>;
   onToggle: (key: string) => void;
@@ -73,15 +89,16 @@ export function StepRepos({
   const q = search.trim().toLowerCase();
   const tagged = (groups ?? []).map((g) => ({ ...g, repos: g.repos.map((r): Entry => ({ ...r, forge: g.forge })) }));
   const all = tagged.flatMap((g) => g.repos);
-  const match = (r: RepoOption) => q === "" || repoKey(r).toLowerCase().includes(q);
-  const suggested = all.filter((r) => r.suggested && match(r));
+  // The server filters by the search text (decision 215); the pages are shown as they come.
+  const suggested = all.filter((r) => r.suggested);
   const owners = tagged
-    .map((g) => ({ forge: g.forge, owner: g.owner, repos: g.repos.filter((r) => !r.suggested && match(r)) }))
+    .map((g) => ({ forge: g.forge, owner: g.owner, repos: g.repos.filter((r) => !r.suggested) }))
     .filter((g) => g.repos.length > 0);
   const shown = suggested.length + owners.reduce((n, g) => n + g.repos.length, 0);
   const bbSelected = [...selected].filter((k) => k.startsWith("bitbucket:"));
   const bbWorkspaces = new Set(bbSelected.map((k) => parseSelectionKey(k).owner)).size;
   const ghSelected = selected.size - bbSelected.length;
+  const sentinelRef = useSentinel(onLoadMore, hasMore && !loadingMore && !error, pagesLoaded);
   let i = 0;
   const row = (r: Entry) => (
     <Row key={selectionKey(r)} repo={r} checked={selected.has(selectionKey(r))} alt={i++ % 2 === 1} onToggle={() => onToggle(selectionKey(r))} />
@@ -100,7 +117,7 @@ export function StepRepos({
         <div className="card" data-ui="card" data-prr={`${P}.list`}>
           <div className="ch" data-ui="card-header" data-prr={`${P}.list.header`}>
             <h2 data-prr={`${P}.list.header.title`}>Repos your tokens can see</h2>
-            <span className="chip" data-ui="chip" data-prr={`${P}.list.header.count`}>{all.length}</span>
+            <span className="chip" data-ui="chip" data-prr={`${P}.list.header.count`}>{all.length}{hasMore ? "+" : ""}</span>
             <span className="spacer" data-prr={`${P}.list.header.spacer`} />
             <span data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.list.header.hint`}>
               <span className="kbd" data-ui="keycap" data-prr={`${P}.list.header.hint.key`}>Space</span> tick
@@ -140,7 +157,15 @@ export function StepRepos({
               </div>
             )}
 
-            {!loading && !error && shown === 0 && (
+            {warnings.length > 0 && (
+              <div data-ui="notice" data-tone="warn" style={{ padding: "6px 8px", fontSize: 12 }} data-prr={`${P}.warnings`}>
+                {warnings.map((w) => (
+                  <div key={w} data-prr={`${P}.warnings.item`}>{w}</div>
+                ))}
+              </div>
+            )}
+
+            {!loading && !error && !hasMore && shown === 0 && (
               <div className="emp" data-ui="empty" data-prr={`${P}.empty`}>
                 <b data-prr={`${P}.empty.title`}>{q ? "No matches" : "No repos found"}</b>
                 <span data-prr={`${P}.empty.hint`}>{q ? "Try a shorter query." : "The token can not see any repo."}</span>
@@ -162,7 +187,18 @@ export function StepRepos({
                   {g.repos.map(row)}
                 </div>
               ))}
+              {hasMore && <div ref={sentinelRef} aria-hidden="true" style={{ height: 1 }} data-prr={`${P}.sentinel`} />}
             </div>
+
+            {loadingMore && (
+              <span data-ui="status-text" role="status" data-prr={`${P}.loading-more`}>Loading more…</span>
+            )}
+            {hasMore && !loadingMore && (
+              <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={onLoadMore} data-prr={`${P}.load-more`}>Load more</button>
+            )}
+            {!hasMore && !loading && !error && groups !== undefined && shown > 0 && (
+              <span data-text="secondary" style={{ fontSize: 12 }} data-prr={`${P}.all-loaded`}>All repos loaded</span>
+            )}
           </div>
         </div>
 
@@ -176,17 +212,18 @@ export function StepRepos({
                 <b data-prr={`${P}.summary.row.value`}>{selected.size} {selected.size === 1 ? "repo" : "repos"}</b>
                 <span data-text="secondary" data-prr={`${P}.summary.row.label`}>selected</span>
               </div>
-              {(ghSelected > 0 || bbSelected.length === 0) && (
+              {(ghSelected > 0 || forges.includes("github")) && (
                 <div className="row" data-prr={`${P}.summary.row`}>
                   <ForgeBadge forge="gh" prr={`${P}.summary.row.forge`} />
                   <span data-prr={`${P}.summary.row.value`}>{ghSelected} GitHub {ghSelected === 1 ? "repo" : "repos"}</span>
                 </div>
               )}
-              {bbSelected.length > 0 && (
+              {(bbSelected.length > 0 || forges.includes("bitbucket")) && (
                 <div className="row" data-prr={`${P}.summary.row`}>
                   <ForgeBadge forge="bb" prr={`${P}.summary.row.forge`} />
                   <span data-prr={`${P}.summary.row.value`}>
-                    {bbSelected.length} Bitbucket {bbSelected.length === 1 ? "repo" : "repos"} in {bbWorkspaces} {bbWorkspaces === 1 ? "workspace" : "workspaces"}
+                    {bbSelected.length} Bitbucket {bbSelected.length === 1 ? "repo" : "repos"}
+                    {bbSelected.length > 0 && ` in ${bbWorkspaces} ${bbWorkspaces === 1 ? "workspace" : "workspaces"}`}
                   </span>
                 </div>
               )}

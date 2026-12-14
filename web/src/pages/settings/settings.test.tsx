@@ -7,6 +7,7 @@ import { BITBUCKET_TOKEN_URL } from "../../components/BitbucketForm";
 import type { AppState } from "../../generated/AppState";
 import type { Forge } from "../../generated/Forge";
 import type { InboxResponse } from "../../generated/InboxResponse";
+import type { RepoOption } from "../../generated/RepoOption";
 import { baseState } from "../../test/harness";
 import { expectAllHooked } from "../../test/hooks";
 import { SETTINGS_TABS } from "./tabs";
@@ -25,7 +26,13 @@ afterEach(() => {
 
 async function open(
   tab: string,
-  extra: { watched?: Array<{ forge?: Forge; owner: string; name: string }>; state?: AppState; inbox?: InboxResponse } = {},
+  extra: {
+    watched?: Array<{ forge?: Forge; owner: string; name: string }>;
+    state?: AppState;
+    inbox?: InboxResponse;
+    repoPages?: RepoOption[][];
+    repoWarnings?: string[];
+  } = {},
 ) {
   const r = renderWithData({ path: `/settings/${tab}`, ...extra });
   await waitFor(() => expect(document.querySelector(`[data-prr="settings.content"][data-tab="${tab}"]`)).not.toBeNull());
@@ -227,6 +234,24 @@ describe("settings", () => {
     fireEvent.click(await screen.findByLabelText(/acme\/docs/));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/watched-repos")).toBe(true));
+  });
+
+  it("Repos picker pages: first page, Load more, ticks kept, warnings, search sends q", async () => {
+    const mk = (from: number, n: number): RepoOption[] =>
+      Array.from({ length: n }, (_, k) => ({ owner: "acme", name: `r-${from + k}`, private: false, suggested: false }));
+    const { calls } = await open("repos", { repoPages: [mk(1, 2), mk(3, 1)], repoWarnings: ["Bitbucket workspace old skipped: boom"] });
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add repo" }));
+    fireEvent.click(await screen.findByLabelText(/acme\/r-1/));
+    expect(await screen.findByText(/Bitbucket workspace old skipped/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/acme\/r-3/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByLabelText(/acme\/r-3/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/acme\/r-1/)).toBeChecked();
+    expect(document.querySelector("[data-prr='settings.repos.picker.all-loaded']")).not.toBeNull();
+    fireEvent.change(screen.getByLabelText("Filter repos"), { target: { value: "r-3" } });
+    await waitFor(() => expect(calls.some((c) => c.path.includes("repos/page?q=r-3"))).toBe(true));
+    // The tick on r-1 (3 repos were watched already) survives the search even though the new result hides it.
+    expect(document.querySelector("[data-prr='settings.repos.picker.header.count']")?.textContent).toBe("4");
   });
 
   it("Repos picker select all / none act on the visible rows", async () => {

@@ -29,6 +29,20 @@ function setup(engines: EnginesStatus = enginesOk) {
 const items = () => [...document.querySelectorAll<HTMLElement>('[data-prr="connect-ai.engines.item"]')];
 
 describe("connect step 3: AI engines", () => {
+  it("shows the Bitbucket badge for a Bitbucket login and no GitHub one", async () => {
+    const server = stubAiServer({ engines: enginesOk });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(["settings"], server.settings());
+    render(
+      <QueryClientProvider client={queryClient}>
+        <StepAi login="ianw" forge="bitbucket" repoCount={1} />
+      </QueryClientProvider>,
+    );
+    const row = (await screen.findByText("ianw · connected")).closest(".row") as HTMLElement;
+    expect(within(row).getByRole("img", { name: "Bitbucket" })).toBeInTheDocument();
+    expect(within(row).queryByRole("img", { name: "GitHub" })).toBeNull();
+  });
+
   it("lists both engines with version and login state, Claude Code selected", async () => {
     setup();
     await waitFor(() => expect(items()[0]).toHaveTextContent("v2.1.4"));

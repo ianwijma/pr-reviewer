@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveStore } from "../../api/events";
 import { App } from "../../App";
 import { BITBUCKET_TOKEN_URL } from "../../components/BitbucketForm";
+import type { Forge } from "../../generated/Forge";
 import type { RepoGroup } from "../../generated/RepoGroup";
+import type { RepoOption } from "../../generated/RepoOption";
+import type { RepoPage } from "../../generated/RepoPage";
 import type { TokenTestResult } from "../../generated/TokenTestResult";
 import { makeRouter } from "../../router";
 import { FakeEventSource, baseSettings } from "../../test/harness";
@@ -52,12 +55,33 @@ const testResult: TokenTestResult = {
   workspaces: [],
 };
 
+/** Answer of `/repos/page`: explicit pages by cursor, else every repo of `groups` matching `q` in one page. */
+function pageOf(forge: Forge, path: string, groups: RepoGroup[], pages?: RepoOption[][], warnings: string[] = []): RepoPage {
+  const url = new URL(path, "http://x");
+  const cursor = url.searchParams.get("cursor");
+  const q = (url.searchParams.get("q") ?? "").toLowerCase();
+  if (pages) {
+    const i = cursor ? Number(cursor.slice(1)) : 0;
+    return { forge, repos: pages[i] ?? [], nextCursor: i + 1 < pages.length ? `c${i + 1}` : null, warnings: i === 0 ? warnings : [] };
+  }
+  const repos = groups.flatMap((g) => g.repos).filter((r) => `${r.owner}/${r.name}`.toLowerCase().includes(q));
+  return { forge, repos, nextCursor: null, warnings };
+}
+
+const mkRepos = (owner: string, from: number, n: number): RepoOption[] =>
+  Array.from({ length: n }, (_, k) => ({ owner, name: `repo-${String(from + k).padStart(3, "0")}`, private: false, suggested: false }));
+
 function setup(
   opts: {
     state?: unknown;
     repos?: RepoGroup[];
     reposFail?: boolean;
+    bbFail?: boolean;
     watched?: Array<{ forge: "github" | "bitbucket"; owner: string; name: string; enabled: boolean }>;
+    /** Several pages (cursor `c<n>` = index n); default is one page with all repos, filtered by `q`. */
+    ghPages?: RepoOption[][];
+    bbPages?: RepoOption[][];
+    bbWarnings?: string[];
   } = {},
 ) {
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
@@ -83,12 +107,17 @@ function setup(
         } else data = { login: "ianw", displayName: "Ian W", tokenKind: "apiToken", scopesFound: [], missingScopes: [], warnings: [], workspaces: ["payco", "prr-sandbox"] };
       } else if (path === "/api/accounts/bitbucket")
         data = { id: 2, forge: "bitbucket", host: "bitbucket.org", login: "ianw", tokenKind: "apiToken", createdAt: "x" };
-      else if (path === "/api/forges/bitbucket/repos") data = bbGroups;
-      else if (path === "/api/forges/github/repos") {
+      else if (path.startsWith("/api/forges/bitbucket/repos/page")) {
+        if (opts.bbFail) {
+          status = 502;
+          data = { message: "Bitbucket unreachable" };
+        } else data = pageOf("bitbucket", path, bbGroups, opts.bbPages, opts.bbWarnings);
+      }
+      else if (path.startsWith("/api/forges/github/repos/page")) {
         if (opts.reposFail) {
           status = 502;
           data = { message: "GitHub unreachable" };
-        } else data = opts.repos ?? repoGroups;
+        } else data = pageOf("github", path, opts.repos ?? repoGroups, opts.ghPages);
       }
       return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     }),
@@ -214,7 +243,7 @@ describe("connect step 1", () => {
     expect(await screen.findByText("payco/billing")).toBeInTheDocument();
     expect(screen.getByText("payco · Bitbucket workspace (1)")).toBeInTheDocument();
     // GitHub is not asked for repos when only Bitbucket is connected.
-    expect(calls.some((c) => c.path === "/api/forges/github/repos")).toBe(false);
+    expect(calls.some((c) => c.path.startsWith("/api/forges/github/repos"))).toBe(false);
     await waitFor(() =>
       expect(document.querySelector("[data-prr='connect-repos.group.repo'][aria-checked='true']")?.getAttribute("aria-label")).toBe("payco/billing"),
     );
@@ -225,6 +254,35 @@ describe("connect step 1", () => {
     expect(calls.find((c) => c.method === "PUT" && c.path === "/api/watched-repos")?.body).toEqual({
       repos: [{ forge: "bitbucket", owner: "payco", name: "billing" }],
     });
+  });
+
+  it("Bitbucket-only: the selection has a Bitbucket row (also at 0) and no GitHub row", async () => {
+    const user = userEvent.setup();
+    setup();
+    const card = (await screen.findByLabelText(/^Token/)).closest(".wi")!.querySelector("[data-prr='connect.bitbucket']") as HTMLElement;
+    await user.type(within(card).getByLabelText("Atlassian email"), "ian@example.com");
+    await user.type(within(card).getByLabelText("API token"), "ATATT-fake");
+    await user.click(screen.getByRole("button", { name: /Next: pick repos/ }));
+    await screen.findByText("payco/billing");
+    await waitFor(() => expect(screen.getByText("1 Bitbucket repo in 1 workspace")).toBeInTheDocument());
+    await user.click(screen.getByRole("checkbox", { name: "payco/billing" }));
+    expect(screen.getByText("0 Bitbucket repos")).toBeInTheDocument();
+    const summary = document.querySelector("[data-prr='connect-repos.summary']") as HTMLElement;
+    expect(within(summary).queryByText(/GitHub/)).toBeNull();
+    expect(within(summary).queryByRole("img", { name: "GitHub" })).toBeNull();
+  });
+
+  it("Bitbucket-only: Retry does not ask GitHub for repos", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup({ bbFail: true });
+    const card = (await screen.findByLabelText(/^Token/)).closest(".wi")!.querySelector("[data-prr='connect.bitbucket']") as HTMLElement;
+    await user.type(within(card).getByLabelText("Atlassian email"), "ian@example.com");
+    await user.type(within(card).getByLabelText("API token"), "ATATT-fake");
+    await user.click(screen.getByRole("button", { name: /Next: pick repos/ }));
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
+    const bbCalls = () => calls.filter((c) => c.path.startsWith("/api/forges/bitbucket/repos/page"));
+    await waitFor(() => expect(bbCalls()).toHaveLength(2));
+    expect(calls.some((c) => c.path.startsWith("/api/forges/github/repos"))).toBe(false);
   });
 
   it("Next saves the token", async () => {
@@ -238,14 +296,83 @@ describe("connect step 1", () => {
 describe("connect step 2 and 3", () => {
   it("search filters, suggested on top", async () => {
     const user = userEvent.setup();
-    setup();
+    const { calls } = setup();
     await toStep2(user);
     const names = async () => [...document.querySelectorAll("[data-prr='connect-repos.group.repo.name']")].map((e) => e.textContent);
     await screen.findByText("acme/api");
     expect((await names())[0]).toBe("acme/api");
     expect(await names()).toHaveLength(4);
     await user.type(screen.getByLabelText("Search repos"), "dot");
-    expect(await names()).toEqual(["ian/dotfiles"]);
+    await waitFor(() => expect(calls.some((c) => c.path.includes("repos/page?q=dot"))).toBe(true));
+    await waitFor(async () => expect(await names()).toEqual(["ian/dotfiles"]));
+    expectAllHooked(panel());
+  });
+
+  it("shows the first page, Load more adds the next, then says all loaded", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup({ ghPages: [mkRepos("acme", 1, 3), mkRepos("acme", 4, 2)] });
+    await toStep2(user);
+    await screen.findByText("acme/repo-001");
+    expect(screen.queryByText("acme/repo-004")).toBeNull();
+    expect(document.querySelector("[data-prr='connect-repos.list.header.count']")?.textContent).toBe("3+");
+    expect(document.querySelector("[data-prr='connect-repos.all-loaded']")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("acme/repo-004");
+    expect(calls.some((c) => c.path.includes("cursor=c1"))).toBe(true);
+    expect(document.querySelector("[data-prr='connect-repos.list.header.count']")?.textContent).toBe("5");
+    expect(document.querySelector("[data-prr='connect-repos.all-loaded']")?.textContent).toBe("All repos loaded");
+    expect(document.querySelector("[data-prr='connect-repos.load-more']")).toBeNull();
+    expectAllHooked(panel());
+  });
+
+  it("loads the next page when the sentinel scrolls into view", async () => {
+    const user = userEvent.setup();
+    let fire: (() => void) | undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: (e: Array<{ isIntersecting: boolean }>) => void) {
+          fire = () => cb([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    setup({ ghPages: [mkRepos("acme", 1, 3), mkRepos("acme", 4, 2)] });
+    await toStep2(user);
+    await screen.findByText("acme/repo-001");
+    await waitFor(() => expect(fire).toBeDefined());
+    fire!();
+    await screen.findByText("acme/repo-004");
+  });
+
+  it("keeps ticks across a search and across pages", async () => {
+    const user = userEvent.setup();
+    setup({ ghPages: [mkRepos("acme", 1, 3), mkRepos("acme", 4, 2)], watched: [{ forge: "github", owner: "acme", name: "repo-001", enabled: true }] });
+    await toStep2(user);
+    await screen.findByText("acme/repo-002");
+    await user.click(screen.getByRole("checkbox", { name: "acme/repo-002" }));
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("acme/repo-004");
+    await user.click(screen.getByRole("checkbox", { name: "acme/repo-004" }));
+    expect(screen.getByText("3 repos")).toBeInTheDocument();
+    // A search that hides every ticked repo does not drop them.
+    await user.type(screen.getByLabelText("Search repos"), "zzz");
+    await waitFor(() => expect(document.querySelectorAll("[data-prr='connect-repos.group.repo']")).toHaveLength(3));
+    expect(screen.queryByRole("checkbox", { name: "acme/repo-004" })).toBeNull();
+    expect(screen.getByText("3 repos")).toBeInTheDocument();
+  });
+
+  it("shows page warnings, and the other forge's repos survive one forge failing", async () => {
+    const user = userEvent.setup();
+    setup({ bbWarnings: ["Bitbucket workspace acme-legacy skipped: HTTP 500"], bbPages: [mkRepos("payco", 1, 2)], reposFail: true, state: { ...noAccountState, accounts: [
+      { id: 1, forge: "github", host: "github.com", login: "octo", tokenKind: "fineGrained", createdAt: "x" },
+      { id: 2, forge: "bitbucket", host: "bitbucket.org", login: "ianw", tokenKind: "apiToken", createdAt: "x" },
+    ] } });
+    await user.click(await screen.findByRole("button", { name: /Next: pick repos/ }));
+    expect(await screen.findByText(/Bitbucket workspace acme-legacy skipped/)).toBeInTheDocument();
+    expect(await screen.findByText("payco/repo-001")).toBeInTheDocument();
+    expect(screen.getByText(/GitHub unreachable/)).toBeInTheDocument();
     expectAllHooked(panel());
   });
 

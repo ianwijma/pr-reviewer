@@ -1,10 +1,11 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { DiffRangeKind } from "../generated/DiffRangeKind";
 import type { FileContent } from "../generated/FileContent";
 import type { FileStatus } from "../generated/FileStatus";
 import type { FilesResponse } from "../generated/FilesResponse";
 import type { Forge } from "../generated/Forge";
 import type { LocalUpdate } from "../generated/LocalUpdate";
+import type { RepoPage } from "../generated/RepoPage";
 import type { Settings } from "../generated/Settings";
 import type { ViewedState } from "../generated/ViewedState";
 import { api, ApiError, type BitbucketCredentials, type WatchedReposBody } from "./client";
@@ -29,7 +30,18 @@ export const useThemes = () => useQuery({ queryKey: queryKeys.themes, queryFn: a
 /** Repos one forge's token can see, grouped by owner (GitHub) or workspace (Bitbucket). */
 export const useForgeRepos = (forge: Forge, enabled = true) =>
   useQuery({ queryKey: queryKeys.repos(forge), queryFn: () => api.forgeRepos(forge), enabled, retry: false });
-export const useWatchedRepos = (enabled = true) =>
+/** Paged repos of one forge, optionally filtered by `q` on the server (decision 215). */
+export const useForgeRepoPages = (forge: Forge, q: string, enabled = true) =>
+  useInfiniteQuery({
+    queryKey: ["forge-repos-page", forge, q] as const,
+    queryFn: ({ pageParam }) => api.forgeReposPage(forge, pageParam, q),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: RepoPage) => last.nextCursor,
+    placeholderData: keepPreviousData,
+    enabled,
+    retry: false,
+  });
+export const useWatchedRepos =(enabled = true) =>
   useQuery({ queryKey: queryKeys.watched, queryFn: api.watchedRepos, enabled });
 
 export function useSaveSettings() {

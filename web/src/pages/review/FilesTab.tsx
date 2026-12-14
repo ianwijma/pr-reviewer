@@ -265,7 +265,7 @@ export function FilesTab(p: FilesTabProps) {
       // Continuous scroll lists a file without a text diff as a per-file notice (B15).
       const n = p.continuous ? fileNotice(f.file) : null;
       if (n) {
-        out.push({ ...base, patch: "", notice: { text: NOTICE_TITLE[n], href: n === "noContent" ? undefined : githubFilesUrl } });
+        out.push({ ...base, patch: "", notice: { text: NOTICE_TITLE[n], href: n === "noContent" ? undefined : githubFilesUrl, forgeName: forgeLabel } });
       } else if (p.continuous && needsPatch(f.file)) {
         // A lazy diff that has not arrived: the file keeps its place in the scroll.
         out.push({ ...base, patch: "", notice: { text: p.lazyStatus.get(f.file.path) === "error" ? "Could not load this diff" : "Loading diff…" } });

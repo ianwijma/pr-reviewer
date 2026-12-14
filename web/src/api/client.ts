@@ -10,6 +10,7 @@ import type { LocalUpdate } from "../generated/LocalUpdate";
 import type { MetricEventIn } from "../generated/MetricEventIn";
 import type { PrDetail } from "../generated/PrDetail";
 import type { RepoGroup } from "../generated/RepoGroup";
+import type { RepoPage } from "../generated/RepoPage";
 import type { Settings } from "../generated/Settings";
 import type { ThemeList } from "../generated/ThemeList";
 import type { TokenTestResult } from "../generated/TokenTestResult";
@@ -113,6 +114,14 @@ export const api = {
   addBitbucketAccount: (c: BitbucketCredentials) => request<AccountView>("POST", "/api/accounts/bitbucket", c),
   removeAccount: (id: number) => request<void>("DELETE", `/api/accounts/${id}`),
   forgeRepos: (forge: Forge) => request<Array<RepoGroup>>("GET", `/api/forges/${forge}/repos`),
+  /** One page of the repo picker; `cursor` is opaque (decision 215). */
+  forgeReposPage: (forge: Forge, cursor: string | null, q: string) => {
+    const params = new URLSearchParams();
+    if (cursor) params.set("cursor", cursor);
+    if (q) params.set("q", q);
+    const qs = params.toString();
+    return request<RepoPage>("GET", `/api/forges/${forge}/repos/page${qs ? `?${qs}` : ""}`);
+  },
   watchedRepos: () => request<Array<WatchedRepoView>>("GET", "/api/watched-repos"),
   setWatchedRepos: (body: WatchedReposBody) => request<void>("PUT", "/api/watched-repos", body),
   /** `tags` narrows the inbox to PRs carrying all of them (repeated `?tag=`). */
