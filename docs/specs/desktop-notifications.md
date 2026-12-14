@@ -111,6 +111,16 @@ pub trait Notifier: Send + Sync { fn notify(&self, n: DesktopNotification); }
   - **Sender filter:** the match rules also set `sender("org.freedesktop.Notifications")`, and the stream filter checks
     that the message's sender is the unique name owning `org.freedesktop.Notifications` (resolve with
     `GetNameOwner` once after subscribing), so only the notification service's signals count.
+  - **Order on the Linux thread (round 4):** open the session connection; call `GetCapabilities` on it (a method call
+    auto-starts an installed but stopped daemon, so this is the explicit start; its result drives markup escaping and
+    the actions check); then `GetNameOwner`, match rules, `Notify`, wait. If capabilities lack `actions`: send a plain
+    notification (no action, no slot, no wait) and return. The waiter slot is taken only for the clickable path.
+  - **Every D-Bus call has a timeout (round 4):** connect, `GetCapabilities`, `GetNameOwner`, add-match, `Notify`,
+    `CloseNotification` and any notify-rust `show()` fallback each run under a short timeout (`DBUS_CALL_TIMEOUT = 5 s`);
+    blocking notify-rust calls run on a helper thread joined with that timeout (or are replaced by zbus calls on the
+    same connection). So `WAIT_TIMEOUT` plus a few seconds is the true upper bound and the slot is always freed.
+  - **Non-Linux build:** every item used only by Linux code (statics, consts, helpers, imports) carries the same `cfg`,
+    so `clippy -D warnings` passes on macOS and Windows targets.
   - **Outcome:** the Linux show function returns an outcome enum (`Clicked(url opened ok?)`, `ClosedWithoutClick`,
     `TimedOut`, `Failed`) and takes the wait timeout as a parameter (`WAIT_TIMEOUT` in production). `OsNotifier::notify`
     ignores the outcome. Used by the manual click check below.
