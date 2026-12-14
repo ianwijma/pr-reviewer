@@ -254,6 +254,7 @@ describe("keys", () => {
       hideNoise: true,
       hideWhitespace: false,
       fileOrder: "concern",
+      notify: "reviewRequests",
       ai: baseAi,
       risk: { repos: {} },
       riskDefaults: baseSettings.riskDefaults,
