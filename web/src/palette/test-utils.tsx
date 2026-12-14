@@ -9,6 +9,7 @@ import type { Forge } from "../generated/Forge";
 import type { InboxResponse } from "../generated/InboxResponse";
 import type { PrSummary } from "../generated/PrSummary";
 import type { RepoGroup } from "../generated/RepoGroup";
+import type { RepoOption } from "../generated/RepoOption";
 import type { ThemeList } from "../generated/ThemeList";
 import { makeRouter } from "../router";
 import { baseState, checkoutDefaults, FakeEventSource } from "../test/harness";
@@ -85,8 +86,21 @@ export function renderWithData(
     inbox?: InboxResponse;
     state?: AppState;
     watched?: Array<{ forge?: Forge; owner: string; name: string }>;
+    /** GitHub repo pages for `/repos/page`, and the warnings of the first one. */
+    repoPages?: RepoOption[][];
+    repoWarnings?: string[];
+    /** The GitHub repo page with this index fails once (502). */
+    repoFailOnce?: number;
+    /** The GitHub repo page with this index answers 400 badCursor once. */
+    repoBadCursorOnce?: number;
+    /** The full GitHub repo list (`/repos`) fails (502). */
+    repoFullFails?: boolean;
+    /** The full GitHub repo list (`/repos`) answers only after this many ms. */
+    repoFullDelayMs?: number;
   } = {},
 ): Rendered {
+  let repoFailed = false;
+  let repoBadCursor = false;
   const calls: Rendered["calls"] = [];
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -113,7 +127,28 @@ export function renderWithData(
         });
         data = (opts.watched ?? fromInbox).map((r) => ({ forge: "github", ...r, enabled: true }));
       } else if (method === "GET" && path === "/api/themes") data = themeList;
-      else if (method === "GET" && path === "/api/forges/github/repos") data = repoGroups;
+      else if (method === "GET" && path === "/api/forges/github/repos") {
+        if (opts.repoFullDelayMs) await new Promise((r) => setTimeout(r, opts.repoFullDelayMs));
+        if (opts.repoFullFails) {
+          status = 502;
+          data = { message: "GitHub unreachable" };
+        } else data = repoGroups;
+      }
+      else if (method === "GET" && path.startsWith("/api/forges/github/repos/page")) {
+        // Optional pages (cursor `c<n>` = index n); default is one page with every repo.
+        const cursor = new URL(path, "http://x").searchParams.get("cursor");
+        const i = cursor ? Number(cursor.slice(1)) : 0;
+        const pages = opts.repoPages ?? [repoGroups.flatMap((g) => g.repos)];
+        if (opts.repoBadCursorOnce === i && !repoBadCursor) {
+          repoBadCursor = true;
+          status = 400;
+          data = { error: "bad cursor", code: "badCursor" };
+        } else if (opts.repoFailOnce === i && !repoFailed) {
+          repoFailed = true;
+          status = 502;
+          data = { message: "GitHub unreachable" };
+        } else data = { forge: "github", repos: pages[i] ?? [], nextCursor: i + 1 < pages.length ? `c${i + 1}` : null, warnings: i === 0 ? (opts.repoWarnings ?? []) : [] };
+      }
       else if (method === "PUT" && path === "/api/settings") data = body;
       return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     }),

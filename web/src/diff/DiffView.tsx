@@ -379,7 +379,7 @@ export function DiffView({
                 <>
                   {" "}
                   <a href={n.href} target="_blank" rel="noopener noreferrer" data-ui="link" data-prr="review.viewer.diff.file-notice.link">
-                    Open on GitHub ↗
+                    Open on {n.forgeName ?? "GitHub"} ↗
                   </a>
                 </>
               )}

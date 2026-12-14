@@ -1,11 +1,12 @@
 {
   "data": {
     "rateLimit": { "cost": 1, "remaining": 4989, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
+    "viewer": { "login": "ianwijma" },
     "search": {
       "nodes": [
-        { "repository": { "nameWithOwner": "acme/widgets" } },
-        { "repository": { "nameWithOwner": "ianwijma/prr-sandbox" } },
-        { "repository": { "nameWithOwner": "ianwijma/prr-sandbox" } }
+        { "repository": { "nameWithOwner": "acme/widgets", "isPrivate": false, "viewerPermission": "WRITE", "owner": { "login": "acme" } } },
+        { "repository": { "nameWithOwner": "ianwijma/prr-sandbox", "isPrivate": true, "viewerPermission": "ADMIN", "owner": { "login": "ianwijma" } } },
+        { "repository": { "nameWithOwner": "ianwijma/prr-sandbox", "isPrivate": true, "viewerPermission": "ADMIN", "owner": { "login": "ianwijma" } } }
       ]
     }
   }

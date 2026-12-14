@@ -921,7 +921,7 @@ describe("Bitbucket (M4 step 12)", () => {
     await loaded();
     await waitFor(() => expect(lastDiff().continuous).toBe(true));
     const byPath = new Map(lastDiff().files.map((f) => [f.path, f]));
-    expect(byPath.get("src/a.ts")?.notice).toEqual({ text: "Diff too large to show here", href: PR.url });
+    expect(byPath.get("src/a.ts")?.notice).toEqual({ text: "Diff too large to show here", href: PR.url, forgeName: "Bitbucket" });
     expect(patchCalls).not.toContain("src/a.ts");
   });
 

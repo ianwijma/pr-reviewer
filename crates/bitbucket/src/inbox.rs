@@ -38,6 +38,8 @@ pub fn repo_cap(remaining: u32) -> usize {
 pub struct RepoPlan {
     pub polled: Vec<RepoKey>,
     pub skipped: Vec<RepoKey>,
+    /// Repos eligible this cycle (quiet repos waiting for their turn excluded).
+    pub candidates: usize,
 }
 
 /// Round-robin over the repos by `cycle`, at most `cap` per cycle. Quiet repos
@@ -87,7 +89,11 @@ pub fn plan_repos(
     } else {
         skipped.extend(candidates.into_iter().cloned());
     }
-    RepoPlan { polled, skipped }
+    RepoPlan {
+        polled,
+        skipped,
+        candidates: n,
+    }
 }
 
 fn section_rank(s: Section) -> u8 {
@@ -180,6 +186,16 @@ fn fatal(e: &ForgeError) -> bool {
             | ForgeError::Offline
             | ForgeError::Timeout
     )
+}
+
+/// `/repositories/{ws}/{repo}/pullrequests`, each segment percent-encoded.
+fn repo_prs_path(ws: &str, repo: &str) -> String {
+    format!("/repositories/{}/{}/pullrequests", pct(ws), pct(repo))
+}
+
+/// `/workspaces/{ws}/pullrequests/{user}`, each segment percent-encoded.
+pub(crate) fn workspace_prs_path(ws: &str, user_id: &str) -> String {
+    format!("/workspaces/{}/pullrequests/{}", pct(ws), pct(user_id))
 }
 
 /// List URL of a PR collection. `pagelen` is added when given (`get_all` adds its own).
@@ -280,11 +296,7 @@ async fn fetch_limited(
     let vid = Some(viewer_id);
 
     for (ws, repo) in polled {
-        let url = list_url(
-            client,
-            &format!("/repositories/{ws}/{repo}/pullrequests"),
-            None,
-        )?;
+        let url = list_url(client, &repo_prs_path(ws, repo), None)?;
         match client.get_all::<WirePr>(&url, pagelen::PR_LIST).await {
             Ok(list) => {
                 let mut newest = Timestamp::UNIX_EPOCH;
@@ -317,7 +329,7 @@ async fn fetch_limited(
     }
 
     for ws in workspaces {
-        let path = format!("/workspaces/{ws}/pullrequests/{}", pct(viewer_id));
+        let path = workspace_prs_path(ws, viewer_id);
         let url = list_url(client, &path, None)?;
         match client.get_all::<WirePr>(&url, pagelen::PR_LIST).await {
             Ok(list) => {
@@ -460,6 +472,22 @@ mod tests {
     }
 
     #[test]
+    fn workspace_and_repo_segments_are_percent_encoded() {
+        assert_eq!(
+            repo_prs_path("a b", "r/x?y"),
+            "/repositories/a%20b/r%2Fx%3Fy/pullrequests"
+        );
+        assert_eq!(
+            workspace_prs_path("w#1", "{u-id}"),
+            "/workspaces/w%231/pullrequests/%7Bu-id%7D"
+        );
+        assert_eq!(
+            repo_prs_path("ws-1", "repo_a.b"),
+            "/repositories/ws-1/repo_a.b/pullrequests"
+        );
+    }
+
+    #[test]
     fn cap_is_half_the_bucket_and_at_most_30() {
         assert_eq!(repo_cap(900), 30);
         assert_eq!(repo_cap(40), 20);
@@ -491,6 +519,25 @@ mod tests {
         assert_eq!(p.skipped, vec![w[1].clone()]);
         let p = plan_repos(&w, &a, now(), 4, 30);
         assert_eq!(p.polled.len(), 2);
+    }
+
+    #[test]
+    fn candidates_exclude_quiet_repos_waiting_for_their_turn() {
+        // 40 watched, 25 quiet, cap 30, non-quiet turn: the cap cuts nothing.
+        let w = repos(40);
+        let mut a = HashMap::new();
+        for r in &w[..25] {
+            a.insert(r.clone(), "2026-11-01T00:00:00Z".parse().unwrap());
+        }
+        let p = plan_repos(&w, &a, now(), 1, 30);
+        assert_eq!(p.candidates, 15);
+        assert!(30 >= p.candidates, "no budget warning");
+        assert_eq!(p.polled.len(), 15);
+        // Quiet turn: all 40 are candidates and the cap of 30 does cut.
+        let p = plan_repos(&w, &a, now(), 4, 30);
+        assert_eq!(p.candidates, 40);
+        assert!(30 < p.candidates, "budget warning");
+        assert_eq!(p.polled.len(), 30);
     }
 
     #[tokio::test]

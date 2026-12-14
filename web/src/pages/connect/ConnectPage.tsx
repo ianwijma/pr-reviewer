@@ -4,11 +4,12 @@ import {
   useAddBitbucketAccount,
   useAddGithubAccount,
   useAppState,
-  useForgeRepos,
+  useForgeRepoPages,
   useSetWatchedRepos,
   useSync,
   useWatchedRepos,
 } from "../../api/hooks";
+import { flattenPages, useDebounced } from "../../api/repoPages";
 import type { Forge } from "../../generated/Forge";
 import { useUiStore } from "../../keys/ui";
 import "./connect.css";
@@ -58,36 +59,59 @@ export function ConnectPage() {
   const bbTyped = bbEmail.trim() !== "" && bbToken.trim() !== "";
 
   // GitHub is the default; with only Bitbucket connected, its repo call would just fail.
-  const ghRepos = useForgeRepos("github", step >= 2 && (hasAccount || !hasBitbucket));
-  const bbRepos = useForgeRepos("bitbucket", step >= 2 && hasBitbucket);
+  const ghEnabled = step >= 2 && (hasAccount || !hasBitbucket);
+  const connectedForges: Forge[] = [...(hasAccount ? (["github"] as const) : []), ...(hasBitbucket ? (["bitbucket"] as const) : [])];
+  if (connectedForges.length === 0) connectedForges.push("github");
+  // The search goes to the server (decision 215), debounced; the selection is independent of it.
+  const q = useDebounced(search.trim(), 250);
+  const bbEnabled = step >= 2 && hasBitbucket;
+  const ghRepos = useForgeRepoPages("github", q, ghEnabled);
+  const bbRepos = useForgeRepoPages("bitbucket", q, bbEnabled);
+  const ghView = useMemo(() => flattenPages(ghRepos.data), [ghRepos.data]);
+  const bbView = useMemo(() => flattenPages(bbRepos.data), [bbRepos.data]);
   const groups = useMemo(
-    () => (ghRepos.data || bbRepos.data ? [...(ghRepos.data ?? []), ...(bbRepos.data ?? [])] : undefined),
-    [ghRepos.data, bbRepos.data],
+    () => (ghRepos.data || bbRepos.data ? [...ghView.groups, ...bbView.groups] : undefined),
+    [ghRepos.data, bbRepos.data, ghView, bbView],
   );
-  const reposLoading = groups === undefined && (ghRepos.isFetching || bbRepos.isFetching);
-  const reposError = ghRepos.error?.message ?? bbRepos.error?.message;
+  const warnings = useMemo(() => [...ghView.warnings, ...bbView.warnings], [ghView, bbView]);
+  const queries = [
+    { enabled: ghEnabled, q: ghRepos },
+    { enabled: bbEnabled, q: bbRepos },
+  ].filter((x) => x.enabled).map((x) => x.q);
+  // Skeleton only until the first page of any forge has arrived.
+  const reposLoading = groups === undefined && queries.some((x) => x.isFetching);
+  const reposError = (ghEnabled ? ghRepos.error?.message : undefined) ?? (bbEnabled ? bbRepos.error?.message : undefined);
+  // A failed forge waits for Retry (shown with the error); only healthy forges count as "more".
+  const hasMore = queries.some((x) => x.hasNextPage && !x.isError);
+  const loadingMore = queries.some((x) => x.isFetchingNextPage);
+  const pagesLoaded = (ghRepos.data?.pages.length ?? 0) + (bbRepos.data?.pages.length ?? 0);
+  const loadMore = () => {
+    for (const x of queries) if (x.hasNextPage && !x.isFetchingNextPage && !x.isError) void x.fetchNextPage();
+  };
 
   const watched = useWatchedRepos(step >= 2);
   const watchedSettled = watched.isSuccess || watched.isError;
-  // Wait for every forge that is loading, so the suggested repos of both are known.
-  const reposSettled = groups !== undefined && !ghRepos.isFetching && !bbRepos.isFetching;
+  // Suggested repos come from the unfiltered GitHub first page (Bitbucket has none, so a failing
+  // Bitbucket page must not block). Only finalize once that real (non-placeholder) page succeeded: a
+  // failed GitHub page would pre-tick without its suggestions, and Retry could not add them later.
+  // (Once the user toggled something, `selected` is set and this is moot.)
+  const firstPagesSettled = q === "" && (!ghEnabled || (ghRepos.isSuccess && !ghRepos.isPlaceholderData));
 
-  // Already watched repos start ticked; with none, the suggested ones are.
+  // Already watched repos start ticked as soon as they are known; with none, the suggested ones of the first page.
   useEffect(() => {
-    if (selected === null && reposSettled && watchedSettled) {
-      const current = (watched.data ?? []).filter((w) => w.enabled).map(selectionKey);
+    if (selected !== null || !watchedSettled) return;
+    const current = (watched.data ?? []).filter((w) => w.enabled).map(selectionKey);
+    if (current.length > 0) setSelected(new Set(current));
+    else if (firstPagesSettled)
       setSelected(
         new Set(
-          current.length > 0
-            ? current
-            : (groups ?? [])
-                .flatMap((g) => g.repos.map((r) => ({ ...r, forge: g.forge })))
-                .filter((r) => r.suggested)
-                .map(selectionKey),
+          (groups ?? [])
+            .flatMap((g) => g.repos.map((r) => ({ ...r, forge: g.forge })))
+            .filter((r) => r.suggested)
+            .map(selectionKey),
         ),
       );
-    }
-  }, [groups, reposSettled, watched.data, watchedSettled, selected]);
+  }, [groups, firstPagesSettled, watched.data, watchedSettled, selected]);
 
   const toggle = useCallback((key: string) => {
     setSelected((prev) => {
@@ -280,10 +304,16 @@ export function ConnectPage() {
             groups={groups}
             loading={reposLoading}
             error={reposError}
+            warnings={warnings}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            pagesLoaded={pagesLoaded}
+            onLoadMore={loadMore}
             onRetry={() => {
-              void ghRepos.refetch();
-              if (hasBitbucket) void bbRepos.refetch();
+              // Only failed, enabled forges; a failed next page retries just that page.
+              for (const x of queries) if (x.isError) x.retry();
             }}
+            forges={connectedForges}
             selected={selected ?? new Set()}
             onToggle={toggle}
             search={search}
@@ -291,7 +321,7 @@ export function ConnectPage() {
             saveError={error?.message}
           />
         )}
-        {step === 3 && <StepAi login={login ?? bbLogin} repoCount={selected?.size ?? appState.data?.watchedRepoCount ?? 0} error={error?.message} />}
+        {step === 3 && <StepAi accounts={[...(login !== undefined ? [{ forge: "github" as const, login }] : []), ...(bbLogin !== undefined ? [{ forge: "bitbucket" as const, login: bbLogin }] : [])]} repoCount={selected?.size ?? appState.data?.watchedRepoCount ?? 0} error={error?.message} />}
       </div>
 
       <div className="wf" data-prr={`${P}.footer`}>

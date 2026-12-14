@@ -1846,6 +1846,8 @@ name = "prr-bitbucket"
 version = "0.2.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
+ "futures-util",
  "httpmock",
  "jiff",
  "prr-core",
@@ -1931,6 +1933,7 @@ name = "prr-github"
 version = "0.2.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "httpmock",
  "jiff",
  "prr-core",

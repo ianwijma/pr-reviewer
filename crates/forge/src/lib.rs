@@ -8,7 +8,7 @@ use jiff::Timestamp;
 pub use prr_core::model::{Caps, CommentKind};
 use prr_core::model::{
     DiffSide, FileDiff, Forge, PersonCandidate, PrDetail, PrRef, PrState, PrSummary, RateBudget,
-    RepoGroup, Section, Task, TokenTestResult, ViewedState,
+    RepoGroup, RepoPage, Section, Task, TokenTestResult, ViewedState,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -417,6 +417,34 @@ pub trait ForgeAdapter: Send + Sync {
     async fn viewer(&self) -> ForgeResult<Viewer>;
     async fn test_token(&self) -> ForgeResult<TokenTestResult>;
     async fn list_repos(&self) -> ForgeResult<Vec<RepoGroup>>;
+    /// One page of the repo picker. `cursor` is opaque (from the previous page's
+    /// `next_cursor`); `query` filters by name. Default: the full list as one page,
+    /// filtered by a case-insensitive substring of `owner/name`.
+    async fn list_repos_page(
+        &self,
+        cursor: Option<&str>,
+        query: Option<&str>,
+    ) -> ForgeResult<RepoPage> {
+        let _ = cursor;
+        let needle = query.map(str::to_lowercase).filter(|q| !q.is_empty());
+        let repos = self
+            .list_repos()
+            .await?
+            .into_iter()
+            .flat_map(|g| g.repos)
+            .filter(|r| {
+                needle
+                    .as_ref()
+                    .is_none_or(|n| format!("{}/{}", r.owner, r.name).to_lowercase().contains(n))
+            })
+            .collect();
+        Ok(RepoPage {
+            forge: self.forge(),
+            repos,
+            next_cursor: None,
+            warnings: vec![],
+        })
+    }
     async fn list_inbox(&self, q: InboxQuery) -> ForgeResult<InboxPage>;
     /// Full PR detail (fresh on each call).
     async fn get_pr(&self, pr: &PrRef) -> ForgeResult<PrDetail>;

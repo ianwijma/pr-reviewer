@@ -9,7 +9,7 @@ use prr_core::model::{PersonCandidate, PrSummary, Section, WatchedReason};
 use prr_forge::{ForgeError, ForgeResult, WatchedPersonRef};
 
 use crate::client::{BITBUCKET_BUDGET_CAPACITY, BitbucketClient, pagelen, spare_budget};
-use crate::inbox::{list_url, merge_row};
+use crate::inbox::{list_url, merge_row, workspace_prs_path};
 use crate::mapping::{Extras, map_summary, my_verdict_on};
 use crate::review::pct;
 use crate::wire::{WirePr, WireUser};
@@ -184,7 +184,7 @@ async fn fetch_person(
 ) -> ForgeResult<Option<Vec<WirePr>>> {
     let mut url = list_url(
         client,
-        &format!("/workspaces/{ws}/pullrequests/{}", pct(user_id)),
+        &workspace_prs_path(ws, user_id),
         Some(pagelen::PR_LIST),
     )?;
     let mut out = Vec::new();

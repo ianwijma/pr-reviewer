@@ -10,7 +10,7 @@ export interface DiffFile {
   /** Language hint; defaults to the path's extension. */
   lang?: string;
   /** A file with no text diff (binary, too large): `patch` is empty and the header shows this instead. */
-  notice?: { text: string; href?: string };
+  notice?: { text: string; href?: string; forgeName?: string };
 }
 
 export interface HunkStart {

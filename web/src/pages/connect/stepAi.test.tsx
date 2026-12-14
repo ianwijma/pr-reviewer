@@ -20,7 +20,7 @@ function setup(engines: EnginesStatus = enginesOk) {
   queryClient.setQueryData(["settings"], server.settings());
   render(
     <QueryClientProvider client={queryClient}>
-      <StepAi login="octo" repoCount={2} />
+      <StepAi accounts={[{ forge: "github", login: "octo" }]} repoCount={2} />
     </QueryClientProvider>,
   );
   return server;
@@ -29,6 +29,49 @@ function setup(engines: EnginesStatus = enginesOk) {
 const items = () => [...document.querySelectorAll<HTMLElement>('[data-prr="connect-ai.engines.item"]')];
 
 describe("connect step 3: AI engines", () => {
+  it("shows the Bitbucket badge for a Bitbucket login and no GitHub one", async () => {
+    const server = stubAiServer({ engines: enginesOk });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(["settings"], server.settings());
+    render(
+      <QueryClientProvider client={queryClient}>
+        <StepAi accounts={[{ forge: "bitbucket", login: "ianw" }]} repoCount={1} />
+      </QueryClientProvider>,
+    );
+    const row = (await screen.findByText("ianw · connected")).closest(".row") as HTMLElement;
+    expect(within(row).getByRole("img", { name: "Bitbucket" })).toBeInTheDocument();
+    expect(within(row).queryByRole("img", { name: "GitHub" })).toBeNull();
+  });
+
+  it("shows one row per connected forge, and the GitHub hint with none", async () => {
+    const server = stubAiServer({ engines: enginesOk });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(["settings"], server.settings());
+    const both = render(
+      <QueryClientProvider client={queryClient}>
+        <StepAi
+          accounts={[
+            { forge: "github", login: "octo" },
+            { forge: "bitbucket", login: "ianw" },
+          ]}
+          repoCount={1}
+        />
+      </QueryClientProvider>,
+    );
+    const gh = (await screen.findByText("octo · connected")).closest(".row") as HTMLElement;
+    const bb = screen.getByText("ianw · connected").closest(".row") as HTMLElement;
+    expect(within(gh).getByRole("img", { name: "GitHub" })).toBeInTheDocument();
+    expect(within(bb).getByRole("img", { name: "Bitbucket" })).toBeInTheDocument();
+    both.unmount();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <StepAi accounts={[]} repoCount={0} />
+      </QueryClientProvider>,
+    );
+    const none = (await screen.findByText("No GitHub account connected yet")).closest(".row") as HTMLElement;
+    expect(within(none).getByRole("img", { name: "GitHub" })).toBeInTheDocument();
+  });
+
   it("lists both engines with version and login state, Claude Code selected", async () => {
     setup();
     await waitFor(() => expect(items()[0]).toHaveTextContent("v2.1.4"));

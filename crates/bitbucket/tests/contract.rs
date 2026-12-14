@@ -157,6 +157,417 @@ async fn repos_are_grouped_by_workspace() {
     );
 }
 
+/// Every page of the picker from the first one: (repos, warnings, pages read).
+async fn all_pages(
+    a: &BitbucketAdapter,
+    q: Option<&str>,
+) -> (Vec<(String, String)>, Vec<String>, usize) {
+    let mut cursor: Option<String> = None;
+    let (mut repos, mut warnings, mut pages) = (Vec::new(), Vec::new(), 0);
+    loop {
+        let page = a.list_repos_page(cursor.as_deref(), q).await.unwrap();
+        assert_eq!(page.forge, Forge::Bitbucket);
+        pages += 1;
+        assert!(pages < 1000, "cursor never ends");
+        repos.extend(page.repos.into_iter().map(|r| (r.owner, r.name)));
+        warnings.extend(page.warnings);
+        match page.next_cursor {
+            Some(c) => cursor = Some(c),
+            None => return (repos, warnings, pages),
+        }
+    }
+}
+
+#[tokio::test]
+async fn repo_pages_read_one_call_each_and_reach_every_repo_once() {
+    let (f, a) = setup().await;
+    f.add_workspaces(30, 120);
+    let first = a.list_repos_page(None, None).await.unwrap();
+    assert_eq!(first.repos.len(), 50);
+    assert!(
+        first
+            .repos
+            .iter()
+            .all(|r| r.owner == "ws-01" && !r.suggested)
+    );
+    assert!(first.warnings.is_empty());
+    assert_eq!(
+        f.repo_list_calls().len(),
+        1,
+        "one repo call for the first page"
+    );
+    let call = &f.repo_list_calls()[0];
+    assert_eq!(call.0, "ws-01");
+    for part in ["role=member", "sort=slug", "pagelen=50", "page=1"] {
+        assert!(call.1.contains(part), "{part} in {}", call.1);
+    }
+    assert!(!call.1.contains("q="));
+
+    let (repos, warnings, pages) = all_pages(&a, None).await;
+    assert_eq!(repos.len(), 3600);
+    let unique: std::collections::HashSet<_> = repos.iter().collect();
+    assert_eq!(unique.len(), 3600, "no duplicates");
+    assert!(warnings.is_empty());
+    assert_eq!(pages, 90, "30 workspaces x 3 pages of 50, 50 and 20");
+}
+
+#[tokio::test]
+async fn repo_search_is_filtered_server_side() {
+    let (f, a) = setup().await;
+    f.add_workspaces(30, 120);
+    let (repos, _, _) = all_pages(&a, Some("  repo-11 ")).await;
+    // repo-110..repo-119 of every workspace.
+    assert_eq!(repos.len(), 30 * 10);
+    assert!(repos.iter().all(|(_, n)| n.contains("repo-11")));
+    let calls = f.repo_list_calls();
+    assert!(!calls.is_empty());
+    assert!(
+        calls
+            .iter()
+            .all(|(_, q)| q.contains("q=name%20~%20%22repo-11%22")),
+        "{calls:?}"
+    );
+    // `"` and `\` are escaped inside the BBQL string.
+    f.add_workspaces(1, 1);
+    let fresh = adapter_for(&f.base_url(), VALID_TOKEN);
+    let before = f.repo_list_calls().len();
+    fresh.list_repos_page(None, Some("a\"b\\c")).await.unwrap();
+    let last = f.repo_list_calls().pop().unwrap();
+    assert_eq!(f.repo_list_calls().len(), before + 1);
+    assert!(
+        last.1.contains("q=name%20~%20%22a%5C%22b%5C%5Cc%22"),
+        "{}",
+        last.1
+    );
+}
+
+#[tokio::test]
+async fn a_failing_workspace_is_skipped_with_a_warning_in_both_listings() {
+    let (f, a) = setup().await;
+    f.add_workspaces(3, 60);
+    f.fail_workspace("ws-02");
+    let (repos, warnings, _) = all_pages(&a, None).await;
+    assert_eq!(repos.len(), 120);
+    assert!(repos.iter().all(|(o, _)| o != "ws-02"));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("Bitbucket workspace ws-02 skipped:"),
+        "{warnings:?}"
+    );
+    // The full list skips it too.
+    let groups = a.list_repos().await.unwrap();
+    let owners: Vec<&str> = groups.iter().map(|g| g.owner.as_str()).collect();
+    assert_eq!(owners, vec!["ws-01", "ws-03"]);
+}
+
+#[tokio::test]
+async fn a_403_workspace_is_skipped_but_every_workspace_failing_is_one_error() {
+    let (f, a) = setup().await;
+    f.add_workspaces(3, 10);
+    f.fail_workspace_with("ws-02", 403);
+    let (repos, warnings, _) = all_pages(&a, None).await;
+    assert_eq!(repos.len(), 20);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("Bitbucket workspace ws-02 skipped:"),
+        "{warnings:?}"
+    );
+    // All three failing: an error for the page and for the full list, never Ok.
+    f.fail_workspace("ws-01");
+    f.fail_workspace_with("ws-03", 404);
+    let e = a.list_repos_page(None, None).await.unwrap_err();
+    assert!(
+        matches!(
+            e,
+            ForgeError::Http { .. } | ForgeError::TokenPermission { .. } | ForgeError::NotFound
+        ),
+        "{e:?}"
+    );
+    assert!(a.list_repos().await.is_err());
+}
+
+#[tokio::test]
+async fn a_failing_last_workspace_ends_the_listing_with_a_warning() {
+    let (f, a) = setup().await;
+    f.add_workspaces(3, 60);
+    f.fail_workspace("ws-03");
+    let (repos, warnings, _) = all_pages(&a, None).await;
+    assert_eq!(repos.len(), 120);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("Bitbucket workspace ws-03 skipped:"),
+        "{warnings:?}"
+    );
+}
+
+#[tokio::test]
+async fn search_lists_a_matching_workspace_whole_and_filters_the_others_by_name() {
+    let (f, a) = setup().await;
+    f.add_workspaces(3, 120);
+    let (repos, _, _) = all_pages(&a, Some("WS-02")).await;
+    assert_eq!(repos.len(), 120);
+    assert!(repos.iter().all(|(o, _)| o == "ws-02"));
+    let unique: std::collections::HashSet<_> = repos.iter().collect();
+    assert_eq!(unique.len(), 120, "each repo once");
+    for (ws, query) in f.repo_list_calls() {
+        assert_eq!(query.contains("q="), ws != "ws-02", "{ws}: {query}");
+    }
+}
+
+#[tokio::test]
+async fn a_workspace_with_a_transient_5xx_is_retried_by_the_client_and_then_listed() {
+    let (f, a) = setup().await;
+    f.add_workspaces(3, 10);
+    f.fail_workspace_times("ws-02", 503, 2);
+    let (repos, warnings, _) = all_pages(&a, None).await;
+    assert_eq!(repos.len(), 30);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let ws2 = f
+        .repo_list_calls()
+        .iter()
+        .filter(|c| c.0 == "ws-02")
+        .count();
+    assert_eq!(ws2, 3, "two failures and the answer");
+}
+
+#[tokio::test]
+async fn a_503_workspace_costs_four_calls_and_a_403_workspace_one_then_both_are_skipped() {
+    let (f, a) = setup().await;
+    f.add_workspaces(2, 5);
+    f.fail_workspace_with("ws-01", 503);
+    let page = a.list_repos_page(None, None).await.unwrap();
+    assert_eq!(page.repos.len(), 5);
+    assert_eq!(page.warnings.len(), 1, "{:?}", page.warnings);
+    // The client's 5xx policy: the first try and MAX_RETRIES (3) retries.
+    assert_eq!(
+        f.repo_list_calls()
+            .iter()
+            .filter(|c| c.0 == "ws-01")
+            .count(),
+        4
+    );
+
+    let (f, a) = setup().await;
+    f.add_workspaces(2, 5);
+    f.fail_workspace_with("ws-01", 403);
+    let page = a.list_repos_page(None, None).await.unwrap();
+    assert_eq!(page.repos.len(), 5);
+    assert_eq!(page.warnings.len(), 1, "{:?}", page.warnings);
+    assert_eq!(
+        f.repo_list_calls()
+            .iter()
+            .filter(|c| c.0 == "ws-01")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn failing_workspaces_are_skipped_at_once_and_never_repeated() {
+    let (f, a) = setup().await;
+    f.add_workspaces(14, 5);
+    for i in 1..=12 {
+        f.fail_workspace_with(&format!("ws-{i:02}"), 403);
+    }
+    let first = a.list_repos_page(None, None).await.unwrap();
+    assert!(first.repos.is_empty());
+    assert_eq!(first.warnings.len(), 10, "{:?}", first.warnings);
+    assert!(first.warnings[0].contains("ws-01"));
+    assert_eq!(f.repo_list_calls().len(), 10, "10 workspaces x 1 call");
+    let cursor = first.next_cursor.expect("more workspaces");
+    let second = a.list_repos_page(Some(&cursor), None).await.unwrap();
+    assert_eq!(second.warnings.len(), 2, "{:?}", second.warnings);
+    assert_eq!(second.repos.len(), 5);
+    let later: Vec<String> = f.repo_list_calls()[10..]
+        .iter()
+        .map(|c| c.0.clone())
+        .collect();
+    assert!(
+        later
+            .iter()
+            .all(|ws| ["ws-11", "ws-12", "ws-13"].contains(&ws.as_str())),
+        "{later:?}"
+    );
+}
+
+#[tokio::test]
+async fn every_workspace_failing_is_one_error_even_across_requests() {
+    let (f, a) = setup().await;
+    f.add_workspaces(12, 5);
+    for i in 1..=12 {
+        f.fail_workspace_with(&format!("ws-{i:02}"), 500);
+    }
+    let first = a.list_repos_page(None, None).await.unwrap();
+    let cursor = first.next_cursor.expect("two workspaces left");
+    let e = a.list_repos_page(Some(&cursor), None).await.unwrap_err();
+    assert!(matches!(e, ForgeError::Http { status: 500, .. }), "{e:?}");
+}
+
+#[tokio::test]
+async fn a_dead_network_is_one_error_for_the_page_and_the_full_list() {
+    let server = MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET).path("/user/workspaces");
+            then.status(200).json_body(
+                serde_json::json!({"values": [{"workspace": {"slug": "a"}}, {"workspace": {"slug": "b"}}]}),
+            );
+        })
+        .await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET).path_includes("/repositories/");
+            then.status(200)
+                .json_body(serde_json::json!({"values": [{"slug": "r", "is_private": true}]}));
+        })
+        .await;
+    // A forwarder in front of the mock that can be killed (a dropped MockServer may linger).
+    let target = format!("{}:{}", server.host(), server.port());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let forwarder = tokio::spawn(async move {
+        let mut conns = tokio::task::JoinSet::new();
+        while let Ok((mut inbound, _)) = listener.accept().await {
+            let target = target.clone();
+            conns.spawn(async move {
+                if let Ok(mut out) = tokio::net::TcpStream::connect(target).await {
+                    let _ = tokio::io::copy_bidirectional(&mut inbound, &mut out).await;
+                }
+            });
+        }
+    });
+    let a = adapter_for(&base, VALID_TOKEN);
+    // Workspaces are cached now; then the network goes away.
+    assert_eq!(a.list_repos().await.unwrap().len(), 2);
+    forwarder.abort();
+    let _ = forwarder.await;
+    let e = a.list_repos_page(None, None).await.unwrap_err();
+    assert!(matches!(e, ForgeError::Offline), "{e:?}");
+    let e = a.list_repos().await.unwrap_err();
+    assert!(matches!(e, ForgeError::Offline), "{e:?}");
+}
+
+#[tokio::test]
+async fn the_full_list_sorts_by_slug_too() {
+    let (f, a) = setup().await;
+    a.list_repos().await.unwrap();
+    let calls = f.repo_list_calls();
+    assert!(!calls.is_empty());
+    assert!(
+        calls.iter().all(|(_, q)| q.contains("sort=slug")),
+        "{calls:?}"
+    );
+}
+
+#[tokio::test]
+async fn empty_workspaces_are_skipped_within_ten_calls_per_request() {
+    let (f, a) = setup().await;
+    f.add_workspaces(12, 0);
+    let first = a.list_repos_page(None, None).await.unwrap();
+    assert!(first.repos.is_empty());
+    assert_eq!(f.repo_list_calls().len(), 10);
+    let cursor = first.next_cursor.expect("two workspaces left");
+    let second = a.list_repos_page(Some(&cursor), None).await.unwrap();
+    assert!(second.repos.is_empty() && second.next_cursor.is_none());
+    assert_eq!(f.repo_list_calls().len(), 12);
+}
+
+#[tokio::test]
+async fn a_bad_repo_cursor_is_a_400() {
+    let (_f, a) = setup().await;
+    // Also old/unknown shapes: no version ({"w":1,"p":1}, {"w":1,"p":1,"s":true}), a future
+    // version ({"v":2,...}) and the current version without `s` ({"v":1,"w":1,"p":1}).
+    for c in [
+        "!!!",
+        "e30",
+        "eyJ3Ijo5OTksInAiOjF9",
+        "eyJ3IjoxLCJwIjoxfQ",
+        "eyJ3IjoxLCJwIjoxLCJzIjp0cnVlfQ",
+        "eyJ2IjoyLCJ3IjoxLCJwIjoxLCJzIjp0cnVlfQ",
+        "eyJ2IjoxLCJ3IjoxLCJwIjoxfQ",
+    ] {
+        let e = a.list_repos_page(Some(c), None).await.unwrap_err();
+        assert!(
+            matches!(e, ForgeError::Http { status: 400, .. }),
+            "{c}: {e:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_invalid_token_fails_the_repo_page() {
+    let fake = FakeBitbucket::start().await;
+    let a = adapter_for(&fake.base_url(), INVALID_TOKEN);
+    assert!(matches!(
+        a.list_repos_page(None, None).await,
+        Err(ForgeError::TokenInvalid)
+    ));
+}
+
+#[tokio::test]
+async fn list_repos_asks_for_slim_fields_and_keeps_workspace_order() {
+    let server = MockServer::start_async().await;
+    let base = server.base_url();
+    server
+        .mock_async(|when, then| {
+            when.method(Method::GET).path("/user/workspaces");
+            then.status(200).json_body(serde_json::json!({"values": [
+                {"workspace": {"slug": "zeta"}},
+                {"workspace": {"slug": "alpha"}}
+            ]}));
+        })
+        .await;
+    // zeta is slower, so alpha would finish first without ordered buffering.
+    let zeta_p1 = server
+        .mock_async(|when, then| {
+            when.method(Method::GET)
+                .path("/repositories/zeta")
+                .query_param("role", "member")
+                .query_param("fields", "next,values.slug,values.is_private")
+                .query_param_missing("page");
+            then.status(200)
+                .delay(std::time::Duration::from_millis(150))
+                .json_body(serde_json::json!({
+                    "values": [{"slug": "z1", "is_private": false}],
+                    "next": format!("{base}/repositories/zeta?page=2")
+                }));
+        })
+        .await;
+    let zeta_p2 = server
+        .mock_async(|when, then| {
+            when.method(Method::GET)
+                .path("/repositories/zeta")
+                .query_param("page", "2");
+            then.status(200)
+                .json_body(serde_json::json!({"values": [{"slug": "z2"}]}));
+        })
+        .await;
+    let alpha = server
+        .mock_async(|when, then| {
+            when.method(Method::GET)
+                .path("/repositories/alpha")
+                .query_param("role", "member")
+                .query_param("fields", "next,values.slug,values.is_private");
+            then.status(200)
+                .json_body(serde_json::json!({"values": [{"slug": "a1", "is_private": true}]}));
+        })
+        .await;
+    let a = adapter_for(&base, "tok");
+    let groups = a.list_repos().await.unwrap();
+    let owners: Vec<&str> = groups.iter().map(|g| g.owner.as_str()).collect();
+    assert_eq!(owners, vec!["zeta", "alpha"]);
+    let zeta: Vec<(&str, bool)> = groups[0]
+        .repos
+        .iter()
+        .map(|r| (r.name.as_str(), r.private))
+        .collect();
+    assert_eq!(zeta, vec![("z1", false), ("z2", true)]);
+    assert_eq!(groups[1].repos[0].name, "a1");
+    zeta_p1.assert_async().await;
+    zeta_p2.assert_async().await;
+    alpha.assert_async().await;
+}
+
 #[tokio::test]
 async fn caps_follow_the_table() {
     let (_f, a) = setup().await;
@@ -454,6 +865,36 @@ async fn failed_repo_is_reported_and_others_stay() {
     );
     assert!(page.warnings.iter().any(|w| w.contains("gone")));
     assert!(page.prs.iter().any(|p| p.repo == "prr-sandbox/api"));
+}
+
+/// Quiet repos skipped until their turn are normal, not a budget warning (live run, 2026-12-14).
+#[tokio::test]
+async fn quiet_repos_waiting_for_their_turn_give_no_cycle_warning() {
+    let fake = FakeBitbucket::start().await;
+    let clock = Arc::new(NoSleepClock::default());
+    let client =
+        BitbucketClient::with_clock(Some(&fake.base_url()), EMAIL, VALID_TOKEN, clock.clone())
+            .unwrap();
+    let a = BitbucketAdapter::new(client);
+    let q = || InboxQuery {
+        watched: watched(),
+        viewer_login: None,
+        ..InboxQuery::default()
+    };
+    a.list_inbox(q()).await.unwrap();
+    // Every repo's last activity is now older than 7 days: cycle 2 skips them all.
+    clock.advance(std::time::Duration::from_secs(60 * 24 * 3600));
+    let page = a.list_inbox(q()).await.unwrap();
+    assert_eq!(
+        page.failed_watched.len(),
+        2,
+        "both repos wait for their turn"
+    );
+    assert!(
+        !page.warnings.iter().any(|w| w.contains("repos per cycle")),
+        "{:?}",
+        page.warnings
+    );
 }
 
 #[tokio::test]

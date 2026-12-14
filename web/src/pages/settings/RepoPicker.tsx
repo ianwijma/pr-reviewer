@@ -1,5 +1,9 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { useAppState, useForgeRepos } from "../../api/hooks";
+import { api } from "../../api/client";
+import { useQueryClient } from "@tanstack/react-query";
+import { FULL_LIST_STALE_MS, queryKeys, useAppState, useForgeRepoPages, useForgeRepos } from "../../api/hooks";
+import type { RepoGroup } from "../../generated/RepoGroup";
+import { flattenPages, useDebounced, useSentinel } from "../../api/repoPages";
 import { groupState, mineKeys, selectAllVisible, selectNoneVisible, selectRange, setMany } from "./repoSelection";
 import type { WatchedReposBody } from "../../api/client";
 import type { Forge } from "../../generated/Forge";
@@ -34,13 +38,29 @@ export function RepoPicker({
   onSave: (repos: WatchedReposBody["repos"]) => void;
   onCancel: () => void;
 }) {
-  const gh = useForgeRepos("github", forges.includes("github"));
-  const bb = useForgeRepos("bitbucket", forges.includes("bitbucket"));
-  const queries = { github: gh, bitbucket: bb } as const;
   const [picked, setPicked] = useState<Set<string>>(() => new Set(initial));
   const [filter, setFilter] = useState("");
-  const q = filter.trim().toLowerCase();
+  // The filter goes to the server (decision 215), debounced; ticks stay across filters and pages.
+  const q = useDebounced(filter.trim(), 250);
+  const gh = useForgeRepoPages("github", q, forges.includes("github"));
+  const bb = useForgeRepoPages("bitbucket", q, forges.includes("bitbucket"));
+  const queries = { github: gh, bitbucket: bb } as const;
+  const views = { github: useMemo(() => flattenPages(gh.data), [gh.data]), bitbucket: useMemo(() => flattenPages(bb.data), [bb.data]) };
   const shown = useMemo(() => (["github", "bitbucket"] as const).filter((f) => forges.includes(f)), [forges]);
+  const active_ = shown.map((f) => queries[f]);
+  const hasMore = active_.some((x) => x.hasNextPage);
+  const loadingMore = active_.some((x) => x.isFetchingNextPage);
+  const pagesLoaded = active_.reduce((n, x) => n + (x.data?.pages.length ?? 0), 0);
+  const anyError = active_.some((x) => x.isError);
+  const loadMore = () => {
+    for (const x of active_) if (x.hasNextPage && !x.isFetchingNextPage && !x.isError) void x.fetchNextPage();
+  };
+  // A failed forge waits for its Retry; the others keep loading.
+  const canLoadMore = active_.some((x) => x.hasNextPage && !x.isError);
+  const sentinelRef = useSentinel(loadMore, canLoadMore && !loadingMore, pagesLoaded);
+  const warnings = shown.flatMap((f) => views[f].warnings);
+  const [mineBusy, setMineBusy] = useState(false);
+  const [mineError, setMineError] = useState<string | null>(null);
 
   const appState = useAppState();
   const ghLogin = (appState.data?.accounts ?? []).find((a) => a.forge === "github")?.login;
@@ -54,23 +74,42 @@ export function RepoPicker({
     const out: Record<string, Array<{ owner: string; rows: Array<{ key: string; full: string; private: boolean }> }>> = {};
     const flatKeys: string[] = [];
     for (const forge of shown) {
-      out[forge] = (queries[forge].data ?? []).map((g) => {
-        const rows = g.repos
-          .filter((r) => !q || `${g.owner}/${r.name}`.toLowerCase().includes(q))
-          .map((r) => ({ key: watchKey({ forge, owner: g.owner, name: r.name }), full: `${g.owner}/${r.name}`, private: !!r.private }));
+      out[forge] = views[forge].groups.map((g) => {
+        const rows = g.repos.map((r) => ({ key: watchKey({ forge, owner: g.owner, name: r.name }), full: `${g.owner}/${r.name}`, private: !!r.private }));
         for (const r of rows) flatKeys.push(r.key);
         return { owner: g.owner, rows };
       }).filter((g) => g.rows.length > 0);
     }
     return { groups: out, flat: flatKeys };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, q, gh.data, bb.data]);
+  }, [shown, views.github, views.bitbucket]);
 
-  const mine = useMemo(
-    () =>
-      mineKeys(gh.data ?? [], ghLogin, (owner, g) => g.repos.map((r) => watchKey({ forge: "github", owner, name: r.name }))),
-    [gh.data, ghLogin],
-  );
+  // The full list is read in the background, only after the first page arrived (decision 219), for
+  // the count on "Watch all my repos". If it has not arrived or failed, the click reads it itself.
+  const fullList = useForgeRepos("github", forges.includes("github") && !!ghLogin && gh.data !== undefined);
+  const queryClient = useQueryClient();
+  const mineOf = (all: ReadonlyArray<RepoGroup>) =>
+    mineKeys(all, ghLogin, (owner, g) => g.repos.map((r) => watchKey({ forge: "github", owner, name: r.name })));
+  const mineCount = fullList.data ? mineOf(fullList.data).length : null;
+  /** "Watch all my repos": the full list (the paged list may not have it all). */
+  const watchMine = async () => {
+    setMineBusy(true);
+    setMineError(null);
+    try {
+      // Same key as the background query: reuses its cache or its in-flight request.
+      const all = await queryClient.fetchQuery({
+        queryKey: queryKeys.repos("github"),
+        queryFn: () => api.forgeRepos("github"),
+        staleTime: FULL_LIST_STALE_MS,
+      });
+      const keys = mineOf(all);
+      setPicked((p) => setMany(p, keys, true));
+    } catch (e) {
+      setMineError(e instanceof Error ? e.message : "Could not load repos.");
+    } finally {
+      setMineBusy(false);
+    }
+  };
   const pickedVisible = useMemo(() => flat.reduce((n, k) => n + (picked.has(k) ? 1 : 0), 0), [flat, picked]);
 
   const onCheck = (key: string, shift: boolean) => {
@@ -135,6 +174,13 @@ export function RepoPicker({
           <span className="spacer" data-prr="settings.repos.picker.toolbar.spacer" />
           <span data-text="secondary" role="status" data-prr="settings.repos.picker.toolbar.count">{pickedVisible} of {flat.length} selected</span>
         </div>
+        {warnings.length > 0 && (
+          <div data-ui="notice" data-tone="warn" style={{ padding: "6px 8px", fontSize: 12 }} data-prr="settings.repos.picker.warnings">
+            {warnings.map((w) => (
+              <div key={w} data-prr="settings.repos.picker.warnings.item">{w}</div>
+            ))}
+          </div>
+        )}
         <div className="picker-list" ref={listRef} onKeyDown={onListKeyDown} data-ui="list" data-prr="settings.repos.picker.list">
           {shown.map((forge) => {
             const repos = queries[forge];
@@ -148,18 +194,22 @@ export function RepoPicker({
                       className="btn sm"
                       data-ui="button"
                       data-size="sm"
-                      disabled={mine.length === 0}
-                      onClick={() => setPicked((p) => setMany(p, mine, true))}
+                      disabled={mineBusy}
+                      onClick={() => void watchMine()}
                       data-prr="settings.repos.picker.forge.mine"
                     >
-                      Watch all my repos ({mine.length})
+                      {mineBusy ? "Loading…" : mineCount === null ? "Watch all my repos" : `Watch all my repos (${mineCount})`}
                     </button>
                   )}
                 </div>
+                {forge === "github" && mineError && (
+                  <div className="ph" data-text="secondary" data-tone="bad" data-prr="settings.repos.picker.mine-error">{mineError}</div>
+                )}
                 {repos.isPending && <div className="ph" data-text="secondary" data-prr="settings.repos.picker.loading">Loading repos…</div>}
                 {repos.isError && (
-                  <div className="ph" data-text="secondary" data-tone="bad" data-prr="settings.repos.picker.error">
-                    Could not load {forgeName(forge)} repos. {repos.error.message}
+                  <div className="ph" role="alert" data-text="secondary" data-tone="bad" data-prr="settings.repos.picker.error">
+                    Could not load {forgeName(forge)} repos. {repos.error.message}{" "}
+                    <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => repos.retry()} data-prr="settings.repos.picker.retry">Retry</button>
                   </div>
                 )}
                 {(groups[forge] ?? []).map((g) => {
@@ -208,7 +258,17 @@ export function RepoPicker({
               </div>
             );
           })}
+          {canLoadMore && <div ref={sentinelRef} aria-hidden="true" style={{ height: 1 }} data-prr="settings.repos.picker.sentinel" />}
         </div>
+        {loadingMore && (
+          <span data-ui="status-text" role="status" data-prr="settings.repos.picker.loading-more">Loading more…</span>
+        )}
+        {canLoadMore && !loadingMore && (
+          <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={loadMore} data-prr="settings.repos.picker.load-more">Load more</button>
+        )}
+        {!hasMore && !anyError && flat.length > 0 && shown.every((f) => !queries[f].isPending) && (
+          <span data-text="secondary" data-prr="settings.repos.picker.all-loaded">All repos loaded</span>
+        )}
         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }} data-prr="settings.repos.picker.actions">
           <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={onCancel} data-prr="settings.repos.picker.actions.cancel">Cancel</button>
           <button

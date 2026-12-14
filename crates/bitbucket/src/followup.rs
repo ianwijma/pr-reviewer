@@ -55,7 +55,14 @@ async fn merged_at(client: &BitbucketClient, pr: &PrRef) -> Option<Timestamp> {
         pagelen::PR_LIST
     );
     let page = client.get_page::<Value>(&path).await.ok()?;
-    merged_update(&page.values)
+    let merged = merged_update(&page.values);
+    if merged.is_none() && page.next.is_some() {
+        tracing::warn!(
+            pr = %pr.number,
+            "bitbucket activity feed has more pages; only the first was read for the merge time"
+        );
+    }
+    merged
 }
 
 fn merged_update(feed: &[Value]) -> Option<Timestamp> {
@@ -94,11 +101,22 @@ pub async fn list_prs_created_since(
         pagelen::PR_LIST
     );
     let mut items: Vec<Value> = Vec::new();
-    for _ in 0..MAX_PAGES {
+    for read in 1..=MAX_PAGES {
         let page = client.get_page::<Value>(&url).await?;
         items.extend(page.values);
         match page.next {
-            Some(next) if client.is_own_url(&next) => url = next,
+            Some(next) if client.is_own_url(&next) => {
+                if read == MAX_PAGES {
+                    tracing::warn!(
+                        workspace,
+                        repo,
+                        max_pages = MAX_PAGES,
+                        "bitbucket follow-up window has more pages; results are capped"
+                    );
+                    break;
+                }
+                url = next;
+            }
             _ => break,
         }
     }

@@ -121,6 +121,316 @@ async fn repos_are_paged_grouped_and_suggested_first() {
     assert!(!acme.repos[1].suggested);
 }
 
+/// `/user/repos` served in pages of 50 for `n` repos `acme/r-1..`, with `Link` headers.
+async fn mount_user_repos(server: &MockServer, n: usize) {
+    let base = server.base_url();
+    let pages = n.div_ceil(50);
+    for page in 1..=pages {
+        let items: Vec<Value> = ((page - 1) * 50 + 1..=(page * 50).min(n))
+            .map(|i| json!({"name": format!("r-{i}"), "private": i % 2 == 0, "owner": {"login": "acme"}}))
+            .collect();
+        let link = (page < pages).then(|| {
+            format!(
+                "<{base}/user/repos?per_page=50&page={}>; rel=\"next\"",
+                page + 1
+            )
+        });
+        server
+            .mock_async(move |when, then| {
+                when.method(Method::GET)
+                    .path("/user/repos")
+                    .query_param("per_page", "50")
+                    .query_param("sort", "full_name")
+                    .query_param("direction", "asc")
+                    .query_param("page", page.to_string());
+                let t = then.status(200).header("content-type", "application/json");
+                match link {
+                    Some(l) => t.header("link", l).json_body(json!(items)),
+                    None => t.json_body(json!(items)),
+                };
+            })
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn repo_pages_follow_the_cursor_and_reach_every_repo_once() {
+    let server = MockServer::start_async().await;
+    mount_user_repos(&server, 120).await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let mut cursor: Option<String> = None;
+    let mut names = Vec::new();
+    let mut sizes = Vec::new();
+    loop {
+        let page = a.list_repos_page(cursor.as_deref(), None).await.unwrap();
+        assert_eq!(page.forge, prr_core::model::Forge::Github);
+        assert!(page.warnings.is_empty());
+        sizes.push(page.repos.len());
+        names.extend(page.repos.into_iter().map(|r| r.name));
+        match page.next_cursor {
+            Some(c) => cursor = Some(c),
+            None => break,
+        }
+    }
+    assert_eq!(sizes, vec![50, 50, 20]);
+    let unique: std::collections::HashSet<_> = names.iter().collect();
+    assert_eq!(unique.len(), 120);
+}
+
+#[tokio::test]
+async fn first_repo_page_has_the_suggested_repos_first_and_later_pages_none() {
+    let fake = FakeGitHub::start().await;
+    let (a, _) = adapter(&fake.base_url(), CLASSIC_TOKEN);
+    let first = a.list_repos_page(None, None).await.unwrap();
+    assert!(first.repos[0].suggested);
+    assert_eq!(first.repos[0].name, "prr-sandbox");
+    let suggested: Vec<&str> = first
+        .repos
+        .iter()
+        .take_while(|r| r.suggested)
+        .map(|r| r.name.as_str())
+        .collect();
+    assert!(first.repos.iter().filter(|r| r.suggested).count() == suggested.len());
+    let cursor = first.next_cursor.clone().expect("the fixture has a page 2");
+    let second = a.list_repos_page(Some(&cursor), None).await.unwrap();
+    assert!(second.repos.iter().all(|r| !r.suggested));
+    assert!(second.next_cursor.is_none());
+    let all: Vec<String> = first
+        .repos
+        .iter()
+        .chain(&second.repos)
+        .map(|r| format!("{}/{}", r.owner, r.name))
+        .collect();
+    let unique: std::collections::HashSet<_> = all.iter().collect();
+    assert_eq!(all.len(), 5);
+    assert_eq!(unique.len(), 5, "suggested repos are not repeated");
+}
+
+#[tokio::test]
+async fn a_suggested_repo_on_page_3_is_first_on_page_1_and_not_repeated() {
+    let server = MockServer::start_async().await;
+    mount_user_repos(&server, 150).await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query Suggested(");
+            then.status(200).json_body(json!({
+                "data": {
+                    "rateLimit": { "cost": 1, "remaining": 4989, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
+                    "viewer": { "login": "ianwijma" },
+                    "search": { "nodes": [{ "repository": { "nameWithOwner": "acme/r-120", "isPrivate": true, "viewerPermission": "WRITE", "owner": { "login": "acme" } } }] }
+                }
+            }));
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let first = a.list_repos_page(None, None).await.unwrap();
+    assert_eq!(first.repos.len(), 51);
+    assert_eq!(first.repos[0].name, "r-120");
+    assert!(first.repos[0].suggested && first.repos[0].private);
+    assert!(first.repos[1..].iter().all(|r| !r.suggested));
+    let mut seen = vec![first.repos[0].name.clone()];
+    seen.extend(first.repos[1..].iter().map(|r| r.name.clone()));
+    let mut cursor = first.next_cursor;
+    while let Some(c) = cursor {
+        let page = a.list_repos_page(Some(&c), None).await.unwrap();
+        assert!(page.repos.iter().all(|r| !r.suggested));
+        seen.extend(page.repos.into_iter().map(|r| r.name));
+        cursor = page.next_cursor;
+    }
+    assert_eq!(seen.len(), 150, "r-120 is not repeated on page 3");
+    let unique: std::collections::HashSet<_> = seen.iter().collect();
+    assert_eq!(unique.len(), 150);
+    // A search does not run the suggestion query and flags nothing.
+    let found = a.list_repos_page(None, Some("r-120")).await.unwrap();
+    assert_eq!(found.repos.len(), 1);
+    assert!(!found.repos[0].suggested);
+}
+
+#[tokio::test]
+async fn a_first_page_loaded_elsewhere_does_not_change_what_a_listing_leaves_out() {
+    let server = MockServer::start_async().await;
+    mount_user_repos(&server, 150).await;
+    let suggested = |name: &str| {
+        suggested_body(
+            json!([{ "repository": { "nameWithOwner": format!("acme/{name}"), "isPrivate": true, "viewerPermission": "WRITE", "owner": { "login": "acme" } } }]),
+        )
+    };
+    let first_search = server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query Suggested(");
+            then.status(200).json_body(suggested("r-120"));
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let first = a.list_repos_page(None, None).await.unwrap();
+    assert_eq!(first.repos[0].name, "r-120");
+    // Another listing (another tab) loads its own first page with a different suggestion.
+    first_search.delete_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query Suggested(");
+            then.status(200).json_body(suggested("r-010"));
+        })
+        .await;
+    let other = a.list_repos_page(None, None).await.unwrap();
+    assert_eq!(other.repos[0].name, "r-010");
+    // The first listing still leaves out r-120 (not r-010) on its later pages.
+    let mut seen: Vec<String> = first.repos.iter().map(|r| r.name.clone()).collect();
+    let mut cursor = first.next_cursor;
+    while let Some(c) = cursor {
+        let page = a.list_repos_page(Some(&c), None).await.unwrap();
+        seen.extend(page.repos.into_iter().map(|r| r.name));
+        cursor = page.next_cursor;
+    }
+    let unique: std::collections::HashSet<_> = seen.iter().collect();
+    assert_eq!(seen.len(), 150);
+    assert_eq!(
+        unique.len(),
+        150,
+        "r-010 is shown on its page, r-120 only once"
+    );
+}
+
+/// `/user/repos` of 3 repos plus a `Suggested` search answering `body`; returns the search mock.
+async fn mount_suggested<'a>(
+    server: &'a MockServer,
+    status: u16,
+    body: Value,
+) -> httpmock::Mock<'a> {
+    mount_user_repos(server, 3).await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query Suggested(");
+            then.status(status).json_body(body);
+        })
+        .await
+}
+
+fn suggested_body(nodes: Value) -> Value {
+    json!({ "data": {
+        "rateLimit": { "cost": 1, "remaining": 4989, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
+        "viewer": { "login": "ianwijma" },
+        "search": { "nodes": nodes }
+    } })
+}
+
+#[tokio::test]
+async fn a_suggested_repo_the_viewer_only_reads_is_not_added() {
+    let server = MockServer::start_async().await;
+    let search = mount_suggested(
+        &server,
+        200,
+        suggested_body(json!([
+            { "repository": { "nameWithOwner": "rust-lang/rust", "isPrivate": false, "viewerPermission": "READ", "owner": { "login": "rust-lang" } } },
+            { "repository": { "nameWithOwner": "ianwijma/mine", "isPrivate": true, "viewerPermission": "READ", "owner": { "login": "ianwijma" } } },
+            { "repository": { "nameWithOwner": "acme/triaged", "isPrivate": false, "viewerPermission": "TRIAGE", "owner": { "login": "acme" } } }
+        ])),
+    )
+    .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let first = a.list_repos_page(None, None).await.unwrap();
+    let names: Vec<String> = first
+        .repos
+        .iter()
+        .map(|r| format!("{}/{}", r.owner, r.name))
+        .collect();
+    assert!(!names.contains(&"rust-lang/rust".to_owned()), "{names:?}");
+    // Owned and TRIAGE repos are kept, owned first-class even with READ.
+    assert_eq!(first.repos[0].name, "mine");
+    assert!(first.repos[0].suggested && first.repos[0].private);
+    assert!(first.repos[1].suggested && first.repos[1].name == "triaged");
+    assert_eq!(first.repos.len(), 5);
+    // Later pages / searches never run the search again.
+    a.list_repos_page(None, Some("r-")).await.unwrap();
+    assert_eq!(search.calls(), 1, "the search runs once, on the first page");
+}
+
+#[tokio::test]
+async fn a_failing_suggestion_search_still_returns_the_page() {
+    for status in [500, 403] {
+        let server = MockServer::start_async().await;
+        mount_suggested(&server, status, json!({"message": "nope"})).await;
+        let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+        let first = a.list_repos_page(None, None).await.unwrap();
+        assert_eq!(first.repos.len(), 3, "{status}");
+        assert!(first.repos.iter().all(|r| !r.suggested));
+    }
+}
+
+#[tokio::test]
+async fn offline_is_one_error_for_the_page_and_the_full_list() {
+    // Nothing listens on port 1: connection refused.
+    let (a, _) = adapter("http://127.0.0.1:1", CLASSIC_TOKEN);
+    let e = a.list_repos_page(None, None).await.unwrap_err();
+    assert!(matches!(e, ForgeError::Offline), "{e:?}");
+    let e = a.list_repos().await.unwrap_err();
+    assert!(matches!(e, ForgeError::Offline), "{e:?}");
+}
+
+#[tokio::test]
+async fn repo_search_walks_pages_and_filters_case_insensitively() {
+    let server = MockServer::start_async().await;
+    mount_user_repos(&server, 120).await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    // r-11, r-110..r-119 sit on pages 1 and 3; no suggestion call is made (no graphql mock).
+    let page = a.list_repos_page(None, Some(" ACME/R-11 ")).await.unwrap();
+    assert_eq!(page.repos.len(), 11);
+    assert!(
+        page.repos
+            .iter()
+            .all(|r| r.name.starts_with("r-11") && !r.suggested)
+    );
+    assert!(page.next_cursor.is_none());
+}
+
+#[tokio::test]
+async fn repo_search_stops_after_ten_github_pages_with_a_cursor() {
+    let server = MockServer::start_async().await;
+    mount_user_repos(&server, 600).await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let first = a.list_repos_page(None, Some("zzz")).await.unwrap();
+    assert!(first.repos.is_empty());
+    let cursor = first.next_cursor.expect("pages 11 and 12 remain");
+    let second = a.list_repos_page(Some(&cursor), Some("zzz")).await.unwrap();
+    assert!(second.repos.is_empty());
+    assert!(second.next_cursor.is_none());
+    // 50 matches end the walk early, with a cursor to the next page.
+    let all = a.list_repos_page(None, Some("r-")).await.unwrap();
+    assert_eq!(all.repos.len(), 50);
+    assert!(all.next_cursor.is_some());
+}
+
+#[tokio::test]
+async fn a_bad_repo_cursor_is_a_400() {
+    let fake = FakeGitHub::start().await;
+    let (a, _) = adapter(&fake.base_url(), CLASSIC_TOKEN);
+    // Also old/unknown shapes: no version ({"p":2}, {"p":2,"x":[]}), a future version
+    // ({"v":2,"p":2,"x":[]}) and a current one without `x` ({"v":1,"p":2}).
+    for c in [
+        "!!!",
+        "e30",
+        "eyJwIjowfQ",
+        "eyJwIjoyfQ",
+        "eyJwIjoyLCJ4IjpbXX0",
+        "eyJ2IjoyLCJwIjoyLCJ4IjpbXX0",
+        "eyJ2IjoxLCJwIjoyfQ",
+    ] {
+        let e = a.list_repos_page(Some(c), None).await.unwrap_err();
+        assert!(
+            matches!(e, ForgeError::Http { status: 400, .. }),
+            "{c}: {e:?}"
+        );
+    }
+}
+
 // ---- inbox ----
 
 #[tokio::test]

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::state::{
     DEFAULT_COMMIT_DATE, MergeTask, NOW, PrData, State, WriteRecord, expand_hash, patch_fixture,
-    repo_known, repos, since_view_diffstat, synthetic_patch, users, viewer, viewer_ref, workspaces,
+    repo_known, since_view_diffstat, synthetic_patch, users, viewer, viewer_ref,
 };
 use super::{HUGE_FILE, READ_ONLY_TOKEN, VALID_TOKEN, VIEWER_ACCOUNT_ID, WORKSPACE, auth_header};
 
@@ -242,11 +242,59 @@ fn route(st: &mut State, req: &HttpMockRequest) -> Resp {
     resp
 }
 
+/// The text of `name ~ "<text>"` with `\"` and `\\` unescaped; the whole value when the
+/// shape is another one.
+fn bbql_name_needle(q: &str) -> String {
+    let Some(inner) = q
+        .trim()
+        .strip_prefix("name ~ \"")
+        .and_then(|r| r.strip_suffix('"'))
+    else {
+        return q.to_owned();
+    };
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            out.extend(chars.next());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 fn dispatch(st: &mut State, c: &Ctx, m: &str, segs: &[&str], body: &Value) -> Resp {
     match (m, segs) {
         ("GET", ["user"]) => json_out(c, 200, &viewer()),
-        ("GET", ["user", "workspaces"]) => paged(c, workspaces(), 10, 100),
-        ("GET", ["repositories", ws]) if *ws == WORKSPACE => paged(c, repos(), 10, 100),
+        ("GET", ["user", "workspaces"]) => paged(c, st.workspace_rows(), 10, 100),
+        ("GET", ["repositories", ws]) => {
+            st.repo_list_calls
+                .push(((*ws).to_owned(), c.raw_query.clone().unwrap_or_default()));
+            if let Some((_, status, left)) = st
+                .failing_workspaces
+                .iter_mut()
+                .find(|(f, _, left)| f == ws && *left != Some(0))
+            {
+                if let Some(n) = left {
+                    *n -= 1;
+                }
+                return err(c, *status, "Injected workspace failure");
+            }
+            let Some(mut list) = st.workspace_repos(ws) else {
+                return not_found(c, "Workspace");
+            };
+            // `q=name ~ "x"`: case-insensitive substring of the name.
+            if let Some(q) = c.query.get("q") {
+                let needle = bbql_name_needle(q).to_lowercase();
+                list.retain(|r| {
+                    r["name"]
+                        .as_str()
+                        .is_some_and(|n| n.to_lowercase().contains(&needle))
+                });
+            }
+            paged(c, list, 10, 100)
+        }
         ("GET", ["workspaces", ws, "pullrequests", user]) => {
             let user = pct_decode(user);
             st.author_calls.push(user.clone());
