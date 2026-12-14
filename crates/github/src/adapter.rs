@@ -3,10 +3,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jiff::{SignedDuration, Timestamp};
 use prr_core::model::{
     CommentKind, FileDiff, Forge, PersonCandidate, PrDetail, PrRef, RateBudget, RepoGroup,
-    RepoOption, Section, TokenKind, TokenTestResult, ViewedState,
+    RepoOption, RepoPage, Section, TokenKind, TokenTestResult, ViewedState,
 };
 use prr_forge::{
     Caps, FileContent, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, MergeOptions,
@@ -26,6 +28,28 @@ use crate::{followup, review, write};
 const HOST: &str = "github.com";
 const MAX_REPO_PAGES: usize = 50;
 const REQUIRED_CLASSIC_SCOPE: &str = "repo";
+/// Repos per picker page, and GitHub pages one search request reads at most.
+const PAGE_LEN: usize = 50;
+const MAX_SEARCH_PAGES: usize = 10;
+
+/// Cursor: base64url of `{"p": next GitHub page}`.
+fn encode_cursor(page: u32) -> String {
+    URL_SAFE_NO_PAD.encode(json!({ "p": page }).to_string())
+}
+
+fn decode_cursor(c: &str) -> ForgeResult<u32> {
+    let bad = || ForgeError::Http {
+        status: 400,
+        message: "bad cursor".to_owned(),
+    };
+    let bytes = URL_SAFE_NO_PAD.decode(c).map_err(|_| bad())?;
+    let v: Value = serde_json::from_slice(&bytes).map_err(|_| bad())?;
+    v["p"]
+        .as_u64()
+        .and_then(|p| u32::try_from(p).ok())
+        .filter(|p| *p >= 1)
+        .ok_or_else(bad)
+}
 
 /// Classic scopes the app uses (decision 211): `repo`, `workflow`, `read:org`. A broader scope
 /// that GitHub documents as including a required one counts as having it.
@@ -84,6 +108,40 @@ impl GitHubAdapter {
             .to_owned();
         *self.login.lock().unwrap() = Some(login.clone());
         Ok(login)
+    }
+
+    /// One repo by `owner/name`; `None` when it is gone, hidden or the name is not plain.
+    async fn fetch_repo(
+        &self,
+        client: &GitHubClient,
+        full: &str,
+    ) -> ForgeResult<Option<RepoOption>> {
+        let plain = |s: &str| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        };
+        let Some((owner, name)) = full.split_once('/') else {
+            return Ok(None);
+        };
+        if !plain(owner) || !plain(name) {
+            return Ok(None);
+        }
+        let url = format!("{}/repos/{owner}/{name}", client.base_url());
+        match client.get_json(&url).await {
+            Ok((v, _)) => Ok(v
+                .pointer("/owner/login")
+                .and_then(Value::as_str)
+                .zip(v.get("name").and_then(Value::as_str))
+                .map(|(o, n)| RepoOption {
+                    owner: o.to_owned(),
+                    name: n.to_owned(),
+                    private: v.get("private").and_then(Value::as_bool).unwrap_or(false),
+                    suggested: false,
+                })),
+            Err(ForgeError::Http { .. } | ForgeError::Decode(_) | ForgeError::NotFound) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// Repos of the viewer's PRs and review requests from the last 30 days.
@@ -265,6 +323,105 @@ impl ForgeAdapter for GitHubAdapter {
         }
         groups.sort_by_key(|g| !g.repos.iter().any(|r| r.suggested));
         Ok(groups)
+    }
+
+    /// One `GET /user/repos?per_page=50&sort=full_name&direction=asc&page=n`. With a query: walk pages from
+    /// the cursor, keep matches of `owner/name`, stop at 50 matches or after 10 GitHub pages
+    /// (GitHub has no name search over the repos a token can reach).
+    async fn list_repos_page(
+        &self,
+        cursor: Option<&str>,
+        query: Option<&str>,
+    ) -> ForgeResult<RepoPage> {
+        let client = self.client.no_wait();
+        let mut page_no = match cursor {
+            None => 1,
+            Some(c) => decode_cursor(c)?,
+        };
+        let needle = query
+            .map(|q| q.trim().to_lowercase())
+            .filter(|q| !q.is_empty());
+        let first_plain = cursor.is_none() && needle.is_none();
+        let mut repos: Vec<RepoOption> = Vec::new();
+        let mut next_cursor = None;
+        let mut fetched = 0;
+        loop {
+            // Stable sort: a repo pushed between two page calls is neither skipped nor repeated.
+            let url = format!(
+                "{}/user/repos?per_page={PAGE_LEN}&sort=full_name&direction=asc&page={page_no}",
+                client.base_url()
+            );
+            let (v, meta) = client.get_json(&url).await?;
+            fetched += 1;
+            let items = v
+                .as_array()
+                .ok_or_else(|| ForgeError::Decode("repos: expected array".into()))?;
+            for r in items {
+                let owner = r.pointer("/owner/login").and_then(Value::as_str);
+                let name = r.get("name").and_then(Value::as_str);
+                if let (Some(owner), Some(name)) = (owner, name) {
+                    if let Some(n) = &needle
+                        && !format!("{owner}/{name}").to_lowercase().contains(n)
+                    {
+                        continue;
+                    }
+                    repos.push(RepoOption {
+                        owner: owner.to_owned(),
+                        name: name.to_owned(),
+                        private: r.get("private").and_then(Value::as_bool).unwrap_or(false),
+                        suggested: false,
+                    });
+                }
+            }
+            let has_next = meta.link_next.is_some();
+            if has_next {
+                page_no += 1;
+                next_cursor = Some(encode_cursor(page_no));
+            }
+            let done = needle.is_none() || repos.len() >= PAGE_LEN || fetched >= MAX_SEARCH_PAGES;
+            if !has_next || done {
+                if !has_next {
+                    next_cursor = None;
+                }
+                break;
+            }
+        }
+        // A failed suggestion search must not hide the repo list.
+        let suggested = match self.suggested_repos(&client).await {
+            Ok(s) => s,
+            Err(ForgeError::Http { .. } | ForgeError::Decode(_) | ForgeError::NotFound) => vec![],
+            Err(e) => return Err(e),
+        };
+        let is_suggested = |r: &RepoOption| {
+            suggested
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(&format!("{}/{}", r.owner, r.name)))
+        };
+        for r in &mut repos {
+            r.suggested = is_suggested(r);
+        }
+        if first_plain {
+            // Suggested repos all sit on this page, whatever `/user/repos` page they live on.
+            for full in &suggested {
+                let known = repos
+                    .iter()
+                    .any(|r| format!("{}/{}", r.owner, r.name).eq_ignore_ascii_case(full));
+                if !known && let Some(mut r) = self.fetch_repo(&client, full).await? {
+                    r.suggested = true;
+                    repos.push(r);
+                }
+            }
+            repos.sort_by_key(|r| !r.suggested);
+        } else if needle.is_none() {
+            // Later pages leave them out: the first page already showed them.
+            repos.retain(|r| !r.suggested);
+        }
+        Ok(RepoPage {
+            forge: Forge::Github,
+            repos,
+            next_cursor,
+            warnings: vec![],
+        })
     }
 
     async fn list_inbox(&self, q: InboxQuery) -> ForgeResult<InboxPage> {

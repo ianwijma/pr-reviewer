@@ -6,10 +6,13 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use futures_util::{StreamExt, stream};
 use jiff::Timestamp;
 use prr_core::model::{
     Caps, CommentKind, FileDiff, Forge, PersonCandidate, PrDetail, PrRef, RateBudget, RepoGroup,
-    RepoOption, Task, TokenKind, TokenTestResult, ViewedState,
+    RepoOption, RepoPage, Task, TokenKind, TokenTestResult, ViewedState,
 };
 use prr_forge::{
     FileContent, ForgeAdapter, ForgeError, ForgeResult, InboxPage, InboxQuery, MergeOptions,
@@ -140,6 +143,57 @@ fn step_error(call: &str, scope: &str, e: ForgeError) -> ForgeError {
     }
 }
 
+/// Repos per picker page and the most workspace calls one picker request makes.
+const PAGE_LEN: u32 = 50;
+const MAX_CALLS_PER_PAGE: usize = 10;
+
+/// Network, token and rate-limit errors fail the whole repo listing as one error; only a
+/// genuine per-workspace answer (403, 404, 5xx...) skips the workspace (decision 216).
+fn fails_request(e: &ForgeError) -> bool {
+    matches!(
+        e,
+        ForgeError::Offline
+            | ForgeError::Timeout
+            | ForgeError::TokenInvalid
+            | ForgeError::RateLimited { .. }
+    )
+}
+
+fn bad_cursor() -> ForgeError {
+    ForgeError::Http {
+        status: 400,
+        message: "bad cursor".to_owned(),
+    }
+}
+
+/// Cursor: base64url of `{"w": workspace index, "p": page}`.
+fn encode_cursor(w: usize, p: u32) -> String {
+    URL_SAFE_NO_PAD.encode(serde_json::json!({ "w": w, "p": p }).to_string())
+}
+
+fn decode_cursor(c: &str) -> ForgeResult<(usize, u32)> {
+    let bytes = URL_SAFE_NO_PAD.decode(c).map_err(|_| bad_cursor())?;
+    let v: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| bad_cursor())?;
+    let w = v["w"].as_u64().and_then(|w| usize::try_from(w).ok());
+    let p = v["p"].as_u64().and_then(|p| u32::try_from(p).ok());
+    match (w, p) {
+        (Some(w), Some(p)) if p >= 1 => Ok((w, p)),
+        _ => Err(bad_cursor()),
+    }
+}
+
+fn pct_encode(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            o.push(b as char);
+        } else {
+            o.push_str(&format!("%{b:02X}"));
+        }
+    }
+    o
+}
+
 fn plain_slug(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()
@@ -243,33 +297,151 @@ impl ForgeAdapter for BitbucketAdapter {
 
     async fn list_repos(&self) -> ForgeResult<Vec<RepoGroup>> {
         let slugs = self.workspace_slugs(&self.client).await?;
-        let mut groups = Vec::new();
-        for ws in slugs.iter().filter(|s| plain_slug(s)) {
-            let repos: Vec<WireRepo> = self
-                .client
-                .get_all(
-                    &format!("/repositories/{ws}?role=member&sort=-updated_on"),
-                    100,
-                )
-                .await?;
-            let options: Vec<RepoOption> = repos
-                .into_iter()
-                .filter_map(|r| {
-                    Some(RepoOption {
-                        owner: ws.clone(),
-                        name: r.slug?,
-                        private: r.is_private.unwrap_or(true),
-                        suggested: false,
-                    })
+        let started = std::time::Instant::now();
+        let client = &self.client;
+        // At most 4 workspaces in flight; `buffered` keeps the workspace order.
+        let results: Vec<(String, ForgeResult<RepoGroup>)> =
+            stream::iter(slugs.into_iter().filter(|s| plain_slug(s)))
+                .map(|ws: String| async move {
+                    let res = async {
+                        let repos: Vec<WireRepo> = client
+                            .get_all(
+                                &format!(
+                                    "/repositories/{ws}?role=member&sort=slug&fields=next,values.slug,values.is_private"
+                                ),
+                                100,
+                            )
+                            .await?;
+                        let options: Vec<RepoOption> = repos
+                            .into_iter()
+                            .filter_map(|r| {
+                                Some(RepoOption {
+                                    owner: ws.clone(),
+                                    name: r.slug?,
+                                    private: r.is_private.unwrap_or(true),
+                                    suggested: false,
+                                })
+                            })
+                            .collect();
+                        Ok(RepoGroup {
+                            forge: Forge::Bitbucket,
+                            owner: ws.clone(),
+                            repos: options,
+                        })
+                    }
+                    .await;
+                    (ws, res)
                 })
-                .collect();
-            groups.push(RepoGroup {
-                forge: Forge::Bitbucket,
-                owner: ws.clone(),
-                repos: options,
-            });
+                .buffered(4)
+                .collect()
+                .await;
+        // A failing workspace is skipped (decision 216); network, token and rate-limit errors
+        // fail the listing, and so does every workspace failing. `RepoGroup` cannot carry
+        // warnings, so skipped workspaces are logged only (the paged listing returns them).
+        let mut groups = Vec::new();
+        let mut last_err = None;
+        for (ws, res) in results {
+            match res {
+                Ok(g) => groups.push(g),
+                Err(e) if fails_request(&e) => return Err(e),
+                Err(e) => {
+                    tracing::warn!(workspace = %ws, error = %e, "bitbucket workspace skipped");
+                    last_err = Some(e);
+                }
+            }
         }
+        if groups.is_empty()
+            && let Some(e) = last_err
+        {
+            return Err(e);
+        }
+        tracing::info!(
+            workspaces = groups.len(),
+            repos = groups.iter().map(|g| g.repos.len()).sum::<usize>(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "bitbucket repos listed"
+        );
         Ok(groups)
+    }
+
+    /// One call per workspace page (spec: paged repo picker). Cursor = (workspace index, page).
+    async fn list_repos_page(
+        &self,
+        cursor: Option<&str>,
+        query: Option<&str>,
+    ) -> ForgeResult<RepoPage> {
+        let slugs: Vec<String> = self
+            .workspace_slugs(&self.client)
+            .await?
+            .into_iter()
+            .filter(|s| plain_slug(s))
+            .collect();
+        let (mut w, mut p) = match cursor {
+            None => (0, 1),
+            Some(c) => decode_cursor(c)?,
+        };
+        if w > slugs.len() {
+            return Err(bad_cursor());
+        }
+        let q = query.map(str::trim).filter(|q| !q.is_empty());
+        let mut repos = Vec::new();
+        let mut warnings = Vec::new();
+        let mut calls = 0;
+        let mut ok_calls = 0;
+        let mut last_err = None;
+        while w < slugs.len() && calls < MAX_CALLS_PER_PAGE && repos.is_empty() {
+            calls += 1;
+            let ws = &slugs[w];
+            let mut path = format!(
+                "/repositories/{ws}?role=member&sort=slug&fields=next,values.slug,values.is_private&pagelen={PAGE_LEN}&page={p}"
+            );
+            if let Some(q) = q {
+                let bbql = format!(
+                    "name ~ \"{}\"",
+                    q.replace('\\', "\\\\").replace('"', "\\\"")
+                );
+                path.push_str("&q=");
+                path.push_str(&pct_encode(&bbql));
+            }
+            match self.client.get_page::<WireRepo>(&path).await {
+                Ok(page) => {
+                    ok_calls += 1;
+                    repos.extend(page.values.into_iter().filter_map(|r| {
+                        Some(RepoOption {
+                            owner: ws.clone(),
+                            name: r.slug?,
+                            private: r.is_private.unwrap_or(true),
+                            suggested: false,
+                        })
+                    }));
+                    if page.next.is_some() {
+                        p += 1;
+                    } else {
+                        w += 1;
+                        p = 1;
+                    }
+                }
+                Err(e) if fails_request(&e) => return Err(e),
+                Err(e) => {
+                    warnings.push(format!("Bitbucket workspace {ws} skipped: {e}"));
+                    last_err = Some(e);
+                    w += 1;
+                    p = 1;
+                }
+            }
+        }
+        // Every workspace tried failed: one error, never an empty page with only warnings.
+        if ok_calls == 0
+            && let Some(e) = last_err
+        {
+            return Err(e);
+        }
+        Ok(RepoPage {
+            forge: Forge::Bitbucket,
+            repos,
+            next_cursor: (w < slugs.len()).then(|| encode_cursor(w, p)),
+            warnings,
+        })
     }
 
     async fn list_inbox(&self, q: InboxQuery) -> ForgeResult<InboxPage> {
@@ -312,7 +484,8 @@ impl ForgeAdapter for BitbucketAdapter {
             .extend(fetched.activity.iter().map(|(k, v)| (k.clone(), *v)));
 
         let mut warnings = fetched.warnings;
-        if plan.polled.len() < q.watched.len() {
+        // Only the budget cap is worth a warning; quiet repos waiting for their turn are normal.
+        if cap < q.watched.len() && plan.polled.len() < q.watched.len() {
             warnings.push(format!(
                 "Bitbucket: {} of {} repos per cycle",
                 plan.polled.len(),

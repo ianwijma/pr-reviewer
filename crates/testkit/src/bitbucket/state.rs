@@ -286,9 +286,50 @@ pub(crate) struct State {
     pub author_page_cap: Option<usize>,
     /// Requests to `GET /workspaces/{ws}/members` so far.
     pub members_calls: u32,
+    /// Synthetic workspaces `ws-01..` with `(slug, repo count)`, listed after the fixture one.
+    pub extra_workspaces: Vec<(String, usize)>,
+    /// Workspaces whose `GET /repositories/{ws}` answers this status.
+    pub failing_workspaces: Vec<(String, u16)>,
+    /// `GET /repositories/{ws}` calls so far: workspace and raw query, failed ones count.
+    pub repo_list_calls: Vec<(String, String)>,
+}
+
+/// Synthetic repo `repo-001..` of a synthetic workspace.
+pub(crate) fn synthetic_repo(ws: &str, i: usize) -> Value {
+    let slug = format!("repo-{i:03}");
+    json!({
+        "type": "repository",
+        "slug": slug,
+        "name": slug,
+        "full_name": format!("{ws}/{slug}"),
+        "is_private": i.is_multiple_of(2),
+        "workspace": { "slug": ws },
+    })
 }
 
 impl State {
+    /// `/user/workspaces` rows: the fixture one, or the synthetic ones when there are any.
+    pub(crate) fn workspace_rows(&self) -> Vec<Value> {
+        if self.extra_workspaces.is_empty() {
+            return workspaces();
+        }
+        self.extra_workspaces
+            .iter()
+            .map(|(slug, _)| {
+                json!({ "type": "workspace_access", "workspace": { "type": "workspace", "slug": slug, "name": slug } })
+            })
+            .collect()
+    }
+
+    /// Repos of a workspace, `None` for an unknown one.
+    pub(crate) fn workspace_repos(&self, ws: &str) -> Option<Vec<Value>> {
+        if ws == super::WORKSPACE {
+            return Some(repos());
+        }
+        let (_, n) = self.extra_workspaces.iter().find(|(s, _)| s == ws)?;
+        Some((1..=*n).map(|i| synthetic_repo(ws, i)).collect())
+    }
+
     pub fn seed() -> Self {
         let mut api1 = PrData::new(PR_API_1);
         api1.comments = list(COMMENTS_API_1);
@@ -329,6 +370,9 @@ impl State {
             author_call_workspaces: Vec::new(),
             author_page_cap: None,
             members_calls: 0,
+            extra_workspaces: Vec::new(),
+            failing_workspaces: Vec::new(),
+            repo_list_calls: Vec::new(),
         }
     }
 }

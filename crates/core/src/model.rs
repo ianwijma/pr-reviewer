@@ -338,6 +338,20 @@ pub struct RepoGroup {
     pub repos: Vec<RepoOption>,
 }
 
+/// One page of the repo picker (decision 215).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RepoPage {
+    pub forge: Forge,
+    /// Repos of this page, in display order. `owner` is the GitHub owner / Bitbucket workspace.
+    pub repos: Vec<RepoOption>,
+    /// Pass back as `cursor` for the next page; None = no more.
+    pub next_cursor: Option<String>,
+    /// e.g. "Bitbucket workspace acme-legacy skipped: <message>" (decision 216).
+    pub warnings: Vec<String>,
+}
+
 // ---- Inbox, budget, events ----
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

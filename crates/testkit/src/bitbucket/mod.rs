@@ -230,6 +230,30 @@ impl FakeBitbucket {
         self.st().author_page_cap = n;
     }
 
+    /// Make `GET /user/workspaces` list `n_workspaces` synthetic workspaces `ws-01..` (instead of
+    /// `prr-sandbox`), each with `repos_per_workspace` repos `repo-001..`. Calling it again
+    /// replaces the earlier set.
+    pub fn add_workspaces(&self, n_workspaces: usize, repos_per_workspace: usize) {
+        self.st().extra_workspaces = (1..=n_workspaces)
+            .map(|i| (format!("ws-{i:02}"), repos_per_workspace))
+            .collect();
+    }
+
+    /// Make `GET /repositories/{slug}` answer `500` (the workspace's repo listing fails).
+    pub fn fail_workspace(&self, slug: &str) {
+        self.fail_workspace_with(slug, 500);
+    }
+
+    /// Make `GET /repositories/{slug}` answer `status` (e.g. `403`).
+    pub fn fail_workspace_with(&self, slug: &str, status: u16) {
+        self.st().failing_workspaces.push((slug.to_owned(), status));
+    }
+
+    /// `GET /repositories/{ws}` calls so far as `(workspace, raw query)`, failed ones included.
+    pub fn repo_list_calls(&self) -> Vec<(String, String)> {
+        self.st().repo_list_calls.clone()
+    }
+
     /// Requests to `GET /workspaces/{ws}/members` so far.
     pub fn members_calls(&self) -> u32 {
         self.st().members_calls

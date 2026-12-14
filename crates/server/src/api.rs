@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use prr_core::db::{Account, DbError};
 use prr_core::model::{
     AccountView, AppState as AppStateDto, Forge, InboxResponse, LocalUpdate, PrSummary, RepoGroup,
-    SecretStoreKind, ServerEvent, TokenTestResult, WatchedRepoView,
+    RepoPage, SecretStoreKind, ServerEvent, TokenTestResult, WatchedRepoView,
 };
 use prr_core::secrets::{SecretError, StoreKind};
 use prr_forge::{ForgeAdapter, ForgeError, forge_name};
@@ -42,6 +42,7 @@ pub fn routes() -> Router<AppState> {
             post(add_account).delete(remove_account),
         )
         .route("/api/forges/{forge}/repos", get(forge_repos))
+        .route("/api/forges/{forge}/repos/page", get(forge_repos_page))
         // Alias of `/api/forges/github/repos`.
         .route("/api/github/repos", get(github_repos))
         .route("/api/watched-repos", get(get_watched).put(put_watched))
@@ -328,6 +329,40 @@ async fn forge_repos(
     let account = account_for(&st, forge).await?;
     let adapter = adapter_for(&st, &account)?;
     Ok(Json(adapter.list_repos().await?))
+}
+
+#[derive(Deserialize)]
+struct RepoPageQuery {
+    cursor: Option<String>,
+    q: Option<String>,
+}
+
+const MAX_REPO_QUERY: usize = 100;
+
+/// `GET /api/forges/{forge}/repos/page?cursor=&q=`: one page of the picker (decision 215).
+async fn forge_repos_page(
+    State(st): State<AppState>,
+    Path(forge): Path<String>,
+    Query(params): Query<RepoPageQuery>,
+) -> ApiResult<Json<RepoPage>> {
+    let forge = forge_from_path(&forge)?;
+    let q = params.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    if q.is_some_and(|q| q.chars().count() > MAX_REPO_QUERY) {
+        return Err(ApiError::bad_request(format!(
+            "q is longer than {MAX_REPO_QUERY} characters"
+        )));
+    }
+    let cursor = params.cursor.as_deref().filter(|c| !c.is_empty());
+    let account = account_for(&st, forge).await?;
+    let adapter = adapter_for(&st, &account)?;
+    match adapter.list_repos_page(cursor, q).await {
+        Ok(page) => Ok(Json(page)),
+        Err(ForgeError::Http {
+            status: 400,
+            message,
+        }) if message == "bad cursor" => Err(ApiError::bad_request("bad cursor")),
+        Err(e) => Err(e.into()),
+    }
 }
 
 async fn github_repos(State(st): State<AppState>) -> ApiResult<Json<Vec<RepoGroup>>> {

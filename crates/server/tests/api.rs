@@ -359,6 +359,66 @@ fn inbox_body(remaining: u32, edit: impl Fn(&mut Value)) -> Value {
 // ---- tests ----
 
 #[tokio::test]
+async fn repo_pages_round_trip_the_cursor_and_reject_bad_input() {
+    let fake = FakeGitHub::start().await;
+    let e = start(&fake.base_url(), Duration::from_secs(3600)).await;
+    let (s, v) = e.get("/api/forges/github/repos/page").await;
+    assert_eq!((s, v["code"].as_str()), (409, Some("noAccount")));
+    let (s, _) = e.get("/api/forges/gitlab/repos/page").await;
+    assert_eq!(s, 404);
+    e.connect(CLASSIC_TOKEN).await;
+
+    let (s, first) = e.get("/api/forges/github/repos/page").await;
+    assert_eq!(s, 200, "{first}");
+    assert_eq!(first["forge"], "github");
+    assert_eq!(first["repos"][0]["suggested"], true);
+    assert_eq!(first["warnings"], json!([]));
+    let cursor = first["nextCursor"]
+        .as_str()
+        .expect("a second page")
+        .to_owned();
+
+    let (s, second) = e
+        .get(&format!("/api/forges/github/repos/page?cursor={cursor}"))
+        .await;
+    assert_eq!(s, 200, "{second}");
+    assert!(second["nextCursor"].is_null());
+    let total =
+        first["repos"].as_array().unwrap().len() + second["repos"].as_array().unwrap().len();
+    assert_eq!(total, 5);
+
+    // Search, trimmed and filtered.
+    let (s, found) = e.get("/api/forges/github/repos/page?q=%20widgets%20").await;
+    assert_eq!(s, 200, "{found}");
+    assert!(
+        found["repos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["name"] == "widgets")
+    );
+    assert!(!found["repos"].as_array().unwrap().is_empty());
+
+    // Bad cursor and a too long query.
+    let (s, v) = e.get("/api/forges/github/repos/page?cursor=!!!").await;
+    assert_eq!((s, v["code"].as_str()), (400, Some("badRequest")));
+    let long = "a".repeat(101);
+    let (s, v) = e
+        .get(&format!("/api/forges/github/repos/page?q={long}"))
+        .await;
+    assert_eq!((s, v["code"].as_str()), (400, Some("badRequest")));
+    let ok = "a".repeat(100);
+    let (s, _) = e
+        .get(&format!("/api/forges/github/repos/page?q={ok}"))
+        .await;
+    assert_eq!(s, 200);
+    // The full list stays as it was.
+    let (s, groups) = e.get("/api/github/repos").await;
+    assert_eq!(s, 200);
+    assert!(groups.is_array());
+}
+
+#[tokio::test]
 async fn connect_watch_inbox() {
     let fake = FakeGitHub::start().await;
     let e = start(&fake.base_url(), Duration::from_secs(3600)).await;
