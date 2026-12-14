@@ -30,27 +30,38 @@ Sources and their scope (decision #225: "every new PR in a watched repo"):
 
 Input per call: `observe(input: &Observation, viewer_login, mode) -> Vec<Candidate>` where
 `Observation { prs: &[PrSummary], fetched_repos: HashSet<repo> /* lowercased, watched repos fully fetched OK this cycle */,
-review_feed_ok: bool }`. Derive both from what the fetch code actually did (find the cap / partial-failure paths).
+review_feed_ok: bool, unfetched_repos: HashSet<repo> /* lowercased, watched repos skipped (cap) or failed this cycle */ }`.
+Derive them from what the fetch code actually did (find the cap / partial-failure paths).
 Called after each fetch of the account that wrote the PR cache; a fetch that fails as a whole does not call it.
 
 State per account: `baselined_repos: HashSet<repo>`, `review_feed_baselined: bool`,
-`seen_prs: HashMap<repo, HashSet<pr_key>>` (PRs seen in a successful fetch of that repo),
-`requested: HashSet<pr_key>` (PRs with `Section::ReviewRequested` at the last successful review-feed fetch).
+`ever_ready: HashMap<repo, HashSet<pr_key>>` (PRs seen non-draft in a successful fetch of that repo),
+`requested: HashMap<pr_key, repo>` (PRs with `Section::ReviewRequested` at the last successful review-feed fetch),
+`review_notified: HashSet<pr_key>` (PRs that got a review-request notification this run).
 
 Rules per PR (skip own PRs: `author.login` == `viewer_login`, case-insensitive; skip non-open):
-1. `AllNew` new-PR rule: repo is in `fetched_repos` AND was in `baselined_repos` before this call AND `pr_key` not in
-   `seen_prs[repo]`.
-2. Review rule (`ReviewRequests` and `AllNew`): `review_feed_ok` AND `review_feed_baselined` before this call AND
-   `ReviewRequested` present now AND `pr_key` not in `requested`. This is a **state transition**: a review newly
-   requested on a known PR notifies, and a re-request after removal notifies again (it left `requested`, then came back).
+1. `AllNew` new-PR rule: PR is **not a draft** AND repo is in `fetched_repos` AND was in `baselined_repos` before this
+   call AND `pr_key` not in `ever_ready[repo]` AND `pr_key` not in `review_notified`.
+   Drafts (decision #227): a draft is silent in AllNew until it is marked ready; the first cycle it is seen ready it
+   notifies once as `New pull request`. This also holds for a draft that already existed at baseline and is marked
+   ready later: the ready event happened after the baseline, so it is news, not a flood. Ready -> draft -> ready does not
+   repeat (`ever_ready` remembers). Already notified via a review request -> no second one. (The "ready notifies" part is
+   the lead's reading: keep it one boolean const `NOTIFY_ON_READY = true`.)
+2. Review rule (`ReviewRequests` and `AllNew`, drafts included): `review_feed_ok` AND `review_feed_baselined` before this
+   call AND `ReviewRequested` present now AND `pr_key` not in `requested` AND NOT (repo in `fetched_repos` and repo not in
+   `baselined_repos` before this call). The last clause: Bitbucket has no account-wide review feed, its review flag comes
+   from each watched repo's own PR list (crates/bitbucket/src/inbox.rs:148), so the first successful fetch of a newly
+   added / re-enabled / previously skipped repo records its review state silently as baseline. This is a **state
+   transition**: a review newly requested on a known PR notifies, and a re-request after removal notifies again.
 3. `Off`: no candidates. Tracking still runs.
-4. One candidate per PR per cycle; if both rules hit, it is a review request.
+4. One candidate per PR per cycle; if both rules hit, it is a review request. Add review hits to `review_notified`.
 
-Updates after the loop: `seen_prs[r]` = PRs of repo `r` this call, for each `r` in `fetched_repos` (repos not fetched
-keep their old set); `baselined_repos ∪= fetched_repos`; if `review_feed_ok`: `requested` = PRs with the section now,
-`review_feed_baselined = true` (if not ok, `requested` is left unchanged). There is no once-per-run `notified` set:
-the transition rules are the dedupe. Nothing persists across restarts: everything open at start is baseline.
-- Drafts are not filtered (undecided, leave as is).
+Updates after the loop: for each `r` in `fetched_repos`: `ever_ready[r]` = (old `ever_ready[r]` ∩ PRs of `r` now) ∪
+non-draft PRs of `r` now (repos not fetched keep their old set); `baselined_repos ∪= fetched_repos`; if `review_feed_ok`:
+`requested` = PRs with the section now, **plus** old entries whose repo is in `unfetched_repos` (their PRs are absent
+only because the repo was skipped, so they must not re-fire next cycle); `review_feed_baselined = true`. If not ok,
+`requested` is left unchanged. Prune `review_notified` to keys still present or in unfetched repos (cheap, optional).
+Nothing persists across restarts: everything open at start is baseline.
 
 ## Mode on a settings error
 `run_cycle` keeps the last successfully loaded `NotifyMode`. If loading settings fails it uses that; if none was ever
@@ -74,12 +85,19 @@ pub trait Notifier: Send + Sync { fn notify(&self, n: DesktopNotification); }
   - Linux/BSD: `Notification::new().appname("PR Reviewer").summary(..).body(..).action("default", "Open").show()`,
     then `handle.wait_for_action(|a| if a == "default" { open::that(url) })`. Returns on click, close or expiry.
   - macOS/Windows: `show()` only, no click handler (`#[cfg]`). Notification appears; clicking does not open the PR.
-  - **Markup:** freedesktop servers parse the body as markup. On Linux/BSD escape `&`, `<`, `>` (and `"`, `'`) in the body
-    (pure fn, unit-tested), so `a<b & c` shows as typed and `<a href=…>` in a PR title is plain text. The summary is plain text per the spec: do not escape it.
-  - **Bounded waiters:** at most `MAX_WAITERS = 8` threads may wait for a click (AtomicUsize, decremented by a drop guard).
-    Past the cap, show the notification without waiting (no click), `debug!` once. Each waiter ends after `WAIT_TIMEOUT = 30 min`:
-    a timer closes that notification by id (D-Bus `CloseNotification` via notify-rust's API if it has one, else a direct zbus call),
-    which makes `wait_for_action` return. If neither is possible, report `BLOCKED:` rather than leaving waiters unbounded in time.
+  - **Markup:** freedesktop servers may parse the body as markup. On Linux/BSD escape only `&`, `<`, `>` in the body
+    (pure fn, unit-tested), so `a<b & c` shows as typed and `<a href=…>` in a PR title is plain text. Do not escape `'` or `"`
+    (daemons without markup would show `Don&apos;t`). In the notification thread ask the daemon's capabilities
+    (`notify_rust::get_capabilities()`); if it does not list `body-markup`, do not escape at all. If the call fails, escape.
+    The summary is plain text: never escape it.
+  - **Bounded waiters, hard deadline:** at most `MAX_WAITERS = 8` threads may wait for a click (AtomicUsize, drop guard).
+    Past the cap, show the notification without a click action, `debug!` once. Every waiter **returns and frees its slot
+    within `WAIT_TIMEOUT = 30 min` whatever the daemon does** (also when the daemon restarted and never sends a closed signal).
+    Preferred: replace `wait_for_action` with an own wait: subscribe to `ActionInvoked` and `NotificationClosed` on the
+    session bus with zbus **before** `show()`, then wait for a signal with our id under a deadline (e.g. a current-thread
+    tokio runtime + `tokio::time::timeout`, or zbus/async-io timers). On timeout send `CloseNotification` best-effort and
+    return. Fallback if that is not workable: run `wait_for_action` in an inner thread and have the slot holder wait on a
+    channel with the deadline, freeing the slot on timeout (the inner thread is abandoned; state this in a comment).
   - **Panics:** the whole thread body runs in `catch_unwind`; a panic (notify-rust unwraps D-Bus replies) is reported like an error.
   - On error: `tracing::warn!` the first failure only (static `AtomicBool`), later failures at `debug!`. Same for `open::that` errors.
 - `base_url` = `http://127.0.0.1:<port>` from the bound listener (`crates/server/src/lib.rs` ~:188, `AppState.port`).
@@ -107,6 +125,14 @@ No other UI changes.
   in the body is caught; (3) markup escape of `a<b & c` and `<a href="x">`; (4) PRs from a newly watched person outside watched
   repos never notify in AllNew; (5) review removed then re-requested notifies again, and a failed review feed does not reset `requested`;
   (6) settings load error: keeps last mode, sends nothing when none known (test the mode-choosing helper).
+- Round 2: (a) a newly added Bitbucket repo whose first fetch shows old PRs with `ReviewRequested` notifies nothing, and a
+  review newly requested there next cycle does notify; same for a repo skipped by the cap in its first cycles; (b) a
+  baselined repo skipped one cycle and fetched the next does not re-fire its review requests; (c) waiter returns by the
+  deadline when no signal ever arrives (test the wait helper with a short timeout and a never-firing signal source, no
+  daemon); (d) escape keeps `'` and `"`, and no escaping when capabilities lack `body-markup` (test the pure decision fn);
+  (e) drafts: silent in AllNew; draft with review request notifies (both modes); draft marked ready notifies once
+  (and not again after ready -> draft -> ready); draft that existed at baseline and is marked ready later notifies once;
+  draft that already notified via review request does not notify again when marked ready.
 - Unit test for the sender: 3 candidates -> 3 notifications with `/pr/<key>` urls; 4 -> one summary with `/inbox`.
 - `#[ignore]` test `real_os_notification` that sends one real notification through `OsNotifier` and sleeps a few seconds.
 - Web: existing test pattern for the settings tab if one exists.
