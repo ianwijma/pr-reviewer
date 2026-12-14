@@ -136,6 +136,12 @@ impl NotifyTracker {
         }
         self.baselined_repos
             .extend(input.fetched_repos.iter().cloned());
+        // A repo that is no longer watched is forgotten, so watching it again baselines silently.
+        // A skipped or failed repo is still watched and keeps its state.
+        let watched =
+            |r: &String| input.fetched_repos.contains(r) || input.unfetched_repos.contains(r);
+        self.baselined_repos.retain(watched);
+        self.ever_ready.retain(|r, _| watched(r));
         if input.review_feed_ok {
             // PRs of skipped repos are absent only because of the skip: keep their old state.
             for (key, repo) in &self.requested {
@@ -385,20 +391,37 @@ enum Waited {
     TimedOut,
 }
 
-/// Wait for a signal about notification `id`, but never longer than `timeout`, whatever the
-/// daemon does. A stream that ends counts as closed.
+/// A signal together with the unique bus name that sent it.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[derive(Debug, PartialEq, Eq)]
+struct Incoming {
+    sender: Option<String>,
+    signal: Signal,
+}
+
+/// Wait for a signal about notification `id` sent by `owner` (the unique name that owns the
+/// notification service), but never longer than `timeout`, whatever the daemon does. Signals
+/// from other senders are ignored. A stream that ends counts as closed.
 #[cfg(all(unix, not(target_os = "macos")))]
 async fn wait_for_signal(
-    stream: &mut (impl tokio_stream::Stream<Item = Signal> + Unpin),
+    stream: &mut (impl tokio_stream::Stream<Item = Incoming> + Unpin),
     id: u32,
+    owner: &str,
     timeout: Duration,
 ) -> Waited {
     use tokio_stream::StreamExt;
     let wait = async {
         loop {
             match stream.next().await {
-                Some(Signal::ActionInvoked(i, a)) if i == id => return Waited::Action(a),
-                Some(Signal::Closed(i)) if i == id => return Waited::Closed,
+                Some(m) if m.sender.as_deref() != Some(owner) => {}
+                Some(Incoming {
+                    signal: Signal::ActionInvoked(i, a),
+                    ..
+                }) if i == id => return Waited::Action(a),
+                Some(Incoming {
+                    signal: Signal::Closed(i),
+                    ..
+                }) if i == id => return Waited::Closed,
                 Some(_) => {}
                 None => return Waited::Closed,
             }
@@ -410,39 +433,79 @@ async fn wait_for_signal(
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn parse_signal(msg: &zbus::Message) -> Option<Signal> {
+fn parse_signal(msg: &zbus::Message) -> Option<Incoming> {
     let header = msg.header();
-    match header.member()?.as_str() {
+    let signal = match header.member()?.as_str() {
         "ActionInvoked" => msg
             .body()
             .deserialize::<(u32, String)>()
             .ok()
-            .map(|(i, a)| Signal::ActionInvoked(i, a)),
+            .map(|(i, a)| Signal::ActionInvoked(i, a))?,
         "NotificationClosed" => msg
             .body()
             .deserialize::<(u32, u32)>()
             .ok()
-            .map(|(i, _)| Signal::Closed(i)),
-        _ => None,
-    }
+            .map(|(i, _)| Signal::Closed(i))?,
+        _ => return None,
+    };
+    Some(Incoming {
+        sender: header.sender().map(|s| s.as_str().to_owned()),
+        signal,
+    })
 }
 
-/// Listen for the action and close signals on the session bus. Called before `show()` so a fast
-/// click is not missed.
 #[cfg(all(unix, not(target_os = "macos")))]
-async fn subscribe() -> zbus::Result<(zbus::Connection, zbus::MessageStream)> {
+const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
+
+/// Open the one session connection used for send and listen (GNOME delivers the click signals
+/// only to the connection that sent the notification). Adds the match rules, restricted to the
+/// notification service, and resolves the unique name that owns it. Called before `Notify` so a
+/// fast click is not missed.
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn subscribe() -> zbus::Result<(zbus::Connection, zbus::MessageStream, String)> {
     let conn = zbus::Connection::session().await?;
     let proxy = zbus::fdo::DBusProxy::new(&conn).await?;
     for member in ["ActionInvoked", "NotificationClosed"] {
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
-            .interface("org.freedesktop.Notifications")
+            .sender(NOTIFICATIONS)
+            .interface(NOTIFICATIONS)
             .member(member)
             .build();
         proxy.add_match_rule(rule?).await?;
     }
     let stream = zbus::MessageStream::from(&conn);
-    Ok((conn, stream))
+    let name = zbus::names::BusName::try_from(NOTIFICATIONS)?;
+    let owner = proxy.get_name_owner(name).await?.to_string();
+    Ok((conn, stream, owner))
+}
+
+/// `Notify` on `conn`, with a default action. Returns the notification id.
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn send_notify(conn: &zbus::Connection, summary: &str, body: &str) -> Result<u32, String> {
+    let hints: HashMap<&str, zbus::Variant<'_>> = HashMap::new();
+    let args = (
+        "PR Reviewer",
+        0u32,
+        "",
+        summary,
+        body,
+        vec!["default", "Open"],
+        hints,
+        -1i32,
+    );
+    let call = conn.call_method(
+        Some(NOTIFICATIONS),
+        "/org/freedesktop/Notifications",
+        Some(NOTIFICATIONS),
+        "Notify",
+        &args,
+    );
+    let reply = tokio::time::timeout(Duration::from_secs(10), call)
+        .await
+        .map_err(|_| "Notify timed out".to_owned())?
+        .map_err(|e| e.to_string())?;
+    reply.body().deserialize::<u32>().map_err(|e| e.to_string())
 }
 
 /// Best effort: ask the daemon to close notification `id`, for at most a few seconds.
@@ -463,71 +526,86 @@ async fn close_by_id(conn: &zbus::Connection, id: u32) {
     }
 }
 
+/// How a clickable notification ended.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn show(n: &DesktopNotification) {
+#[derive(Debug, PartialEq, Eq)]
+enum ShowOutcome {
+    /// The default action was clicked; the payload is the result of opening the url.
+    Clicked(Result<(), String>),
+    ClosedWithoutClick,
+    TimedOut,
+    Failed(String),
+}
+
+/// Show `n` with a click action and wait up to `timeout` for the click. Send and listen share
+/// one connection, subscribed before the send. Opens `n.url` on a click.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn show_clickable(n: &DesktopNotification, timeout: Duration) -> ShowOutcome {
     let caps = notify_rust::get_capabilities().ok();
     let body = if escape_wanted(caps.as_deref()) {
         escape_markup(&n.body)
     } else {
         n.body.clone()
     };
-    let mut note = notify_rust::Notification::new();
-    note.appname("PR Reviewer").summary(&n.title).body(&body);
-    let show_plain = |note: &notify_rust::Notification| {
-        if let Err(e) = note.show() {
-            report("cannot show", &e);
-        }
-    };
-    let Some(slot) = WAITERS.try_acquire(MAX_WAITERS) else {
-        if !CAP_LOGGED.swap(true, Ordering::Relaxed) {
-            tracing::debug!("desktop notification: too many waiting, shown without a click action");
-        }
-        show_plain(&note);
-        return;
-    };
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_time()
+        .enable_io()
         .build()
     {
         Ok(rt) => rt,
-        Err(e) => {
-            report("cannot start a runtime", &e);
-            show_plain(&note);
-            return;
-        }
+        Err(e) => return ShowOutcome::Failed(format!("cannot start a runtime: {e}")),
     };
-    // Subscribe before `show()`, so a click right after it is not missed.
-    let (conn, messages) = match rt.block_on(subscribe()) {
+    let (conn, messages, owner) = match rt.block_on(subscribe()) {
         Ok(s) => s,
-        Err(e) => {
-            report("cannot listen for clicks", &e);
-            show_plain(&note);
-            return;
-        }
+        Err(e) => return ShowOutcome::Failed(format!("cannot listen for clicks: {e}")),
     };
-    note.action("default", "Open");
-    let id = match note.show() {
-        Ok(h) => h.id(),
-        Err(e) => {
-            report("cannot show", &e);
-            return;
-        }
+    let id = match rt.block_on(send_notify(&conn, &n.title, &body)) {
+        Ok(id) => id,
+        Err(e) => return ShowOutcome::Failed(format!("cannot show: {e}")),
     };
-    // Our own wait with a hard deadline: `wait_for_action` never returns when the daemon
-    // restarted and no closed signal comes.
+    // Our own wait with a hard deadline: it never hangs when the daemon restarted and no closed
+    // signal comes.
     use tokio_stream::StreamExt;
     let mut signals = messages.filter_map(|m| m.ok().and_then(|m| parse_signal(&m)));
     let waited = rt.block_on(async {
-        let w = wait_for_signal(&mut signals, id, WAIT_TIMEOUT).await;
+        let w = wait_for_signal(&mut signals, id, &owner, timeout).await;
         if w == Waited::TimedOut {
             close_by_id(&conn, id).await;
         }
         w
     });
-    if waited == Waited::Action("default".into())
-        && let Err(e) = open::that(&n.url)
-    {
-        report("cannot open the browser", &e);
+    match waited {
+        Waited::Action(a) if a == "default" => {
+            ShowOutcome::Clicked(open::that(&n.url).map_err(|e| e.to_string()))
+        }
+        Waited::Action(_) | Waited::Closed => ShowOutcome::ClosedWithoutClick,
+        Waited::TimedOut => ShowOutcome::TimedOut,
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn show(n: &DesktopNotification) {
+    let Some(slot) = WAITERS.try_acquire(MAX_WAITERS) else {
+        if !CAP_LOGGED.swap(true, Ordering::Relaxed) {
+            tracing::debug!("desktop notification: too many waiting, shown without a click action");
+        }
+        let caps = notify_rust::get_capabilities().ok();
+        let body = if escape_wanted(caps.as_deref()) {
+            escape_markup(&n.body)
+        } else {
+            n.body.clone()
+        };
+        let mut note = notify_rust::Notification::new();
+        note.appname("PR Reviewer").summary(&n.title).body(&body);
+        if let Err(e) = note.show() {
+            report("cannot show", &e);
+        }
+        return;
+    };
+    match show_clickable(n, WAIT_TIMEOUT) {
+        ShowOutcome::Failed(e) => report("cannot show", &e),
+        ShowOutcome::Clicked(Err(e)) => report("cannot open the browser", &e),
+        _ => {}
     }
     drop(slot);
 }
@@ -829,21 +907,103 @@ mod tests {
     #[cfg(all(unix, not(target_os = "macos")))]
     #[tokio::test]
     async fn the_wait_ends_by_the_deadline_when_no_signal_comes() {
-        let mut never = tokio_stream::pending::<Signal>();
+        let mut never = tokio_stream::pending::<Incoming>();
         let t = Duration::from_millis(50);
-        assert_eq!(wait_for_signal(&mut never, 7, t).await, Waited::TimedOut);
+        let w = |signal| Incoming {
+            sender: Some(":1.5".into()),
+            signal,
+        };
+        assert_eq!(
+            wait_for_signal(&mut never, 7, ":1.5", t).await,
+            Waited::TimedOut
+        );
         // Signals about other notifications do not end it either.
         use tokio_stream::StreamExt;
-        let mut other = tokio_stream::iter([Signal::Closed(1)]).chain(tokio_stream::pending());
-        assert_eq!(wait_for_signal(&mut other, 7, t).await, Waited::TimedOut);
+        let mut other = tokio_stream::iter([w(Signal::Closed(1))]).chain(tokio_stream::pending());
+        assert_eq!(
+            wait_for_signal(&mut other, 7, ":1.5", t).await,
+            Waited::TimedOut
+        );
         let mut click = tokio_stream::iter([
-            Signal::ActionInvoked(1, "default".into()),
-            Signal::ActionInvoked(7, "default".into()),
+            w(Signal::ActionInvoked(1, "default".into())),
+            w(Signal::ActionInvoked(7, "default".into())),
         ]);
         assert_eq!(
-            wait_for_signal(&mut click, 7, t).await,
+            wait_for_signal(&mut click, 7, ":1.5", t).await,
             Waited::Action("default".into())
         );
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[tokio::test]
+    async fn signals_from_another_sender_are_ignored() {
+        use tokio_stream::StreamExt;
+        let t = Duration::from_millis(50);
+        let from = |s: Option<&str>| Incoming {
+            sender: s.map(str::to_owned),
+            signal: Signal::ActionInvoked(7, "default".into()),
+        };
+        // Our id, but from a stranger or with no sender: ignored.
+        let mut fake =
+            tokio_stream::iter([from(Some(":1.99")), from(None)]).chain(tokio_stream::pending());
+        assert_eq!(
+            wait_for_signal(&mut fake, 7, ":1.5", t).await,
+            Waited::TimedOut
+        );
+        // The stranger first, then the real service: the click counts.
+        let mut both = tokio_stream::iter([from(Some(":1.99")), from(Some(":1.5"))]);
+        assert_eq!(
+            wait_for_signal(&mut both, 7, ":1.5", t).await,
+            Waited::Action("default".into())
+        );
+    }
+
+    #[test]
+    fn an_unwatched_repo_is_forgotten_and_baselines_silently_again() {
+        let m = NotifyMode::AllNew;
+        let both = watched(&["o/r", "o/b"]);
+        let prs = [
+            pr(1, "o/r", "bob", vec![]),
+            pr(2, "o/b", "bob", vec![Section::ReviewRequested]),
+        ];
+        let mut t = baselined(&prs, &both, m);
+        // `o/b` is no longer watched for a cycle; a PR opens in it meanwhile.
+        let only_r = watched(&["o/r"]);
+        let during = [pr(1, "o/r", "bob", vec![])];
+        assert!(t.observe(&ok(&during, &only_r), ME, m).is_empty());
+        // Watched again: its PRs (old and new) and old review request are baseline, not news.
+        let back = [
+            pr(1, "o/r", "bob", vec![]),
+            pr(2, "o/b", "bob", vec![Section::ReviewRequested]),
+            pr(3, "o/b", "bob", vec![]),
+        ];
+        assert!(t.observe(&ok(&back, &both), ME, m).is_empty());
+        // After that it notifies as usual.
+        let more = [back.as_slice(), &[pr(4, "o/b", "bob", vec![])]].concat();
+        assert_eq!(keys(&t.observe(&ok(&more, &both), ME, m)), [4]);
+    }
+
+    #[test]
+    fn a_repo_only_skipped_for_a_cycle_keeps_its_baseline() {
+        let m = NotifyMode::AllNew;
+        let both = watched(&["o/r", "o/b"]);
+        let prs = [pr(1, "o/r", "bob", vec![]), pr(2, "o/b", "bob", vec![])];
+        let mut t = baselined(&prs, &both, m);
+        let only_r = [pr(1, "o/r", "bob", vec![])];
+        let skipped = Observation {
+            prs: &only_r,
+            fetched_repos: watched(&["o/r"]),
+            review_feed_ok: true,
+            unfetched_repos: watched(&["o/b"]),
+        };
+        assert!(t.observe(&skipped, ME, m).is_empty());
+        // Back, with a new PR: it still notifies (no re-baseline).
+        let back = [
+            pr(1, "o/r", "bob", vec![]),
+            pr(2, "o/b", "bob", vec![]),
+            pr(3, "o/b", "bob", vec![]),
+        ];
+        assert_eq!(keys(&t.observe(&ok(&back, &both), ME, m)), [3]);
     }
 
     fn ready_drafts_setup(mode: NotifyMode) -> (HashSet<String>, Vec<PrSummary>, NotifyTracker) {
@@ -1009,5 +1169,30 @@ mod tests {
             !WARNED.load(Ordering::Relaxed),
             "the OS notification failed (see the warning above)"
         );
+    }
+
+    /// Sends one real notification through the production Linux path and waits up to 5 minutes
+    /// for a click. Run by hand:
+    /// `cargo test -p prr-server --lib manual_click_check -- --ignored --nocapture`
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    #[ignore = "needs a desktop session and a human click"]
+    fn manual_click_check() {
+        let url = "https://example.com/";
+        let outcome = show_clickable(
+            &DesktopNotification {
+                title: "PR Reviewer click check".into(),
+                body: "Click this notification (within 5 minutes).".into(),
+                url: url.into(),
+            },
+            Duration::from_secs(5 * 60),
+        );
+        match outcome {
+            ShowOutcome::Clicked(Ok(())) => println!("CLICK RECEIVED, opened {url}"),
+            ShowOutcome::Clicked(Err(e)) => println!("FAILED: click received, cannot open: {e}"),
+            ShowOutcome::ClosedWithoutClick => println!("CLOSED WITHOUT CLICK"),
+            ShowOutcome::TimedOut => println!("TIMEOUT"),
+            ShowOutcome::Failed(e) => println!("FAILED: {e}"),
+        }
     }
 }
