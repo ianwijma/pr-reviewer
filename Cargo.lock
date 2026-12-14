@@ -1931,7 +1931,7 @@ dependencies = [
 
 [[package]]
 name = "prr-ai"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -1947,7 +1947,7 @@ dependencies = [
 
 [[package]]
 name = "prr-bitbucket"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1966,7 +1966,7 @@ dependencies = [
 
 [[package]]
 name = "prr-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2002,7 +2002,7 @@ dependencies = [
 
 [[package]]
 name = "prr-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "jiff",
  "keyring",
@@ -2020,7 +2020,7 @@ dependencies = [
 
 [[package]]
 name = "prr-forge"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "jiff",
@@ -2034,7 +2034,7 @@ dependencies = [
 
 [[package]]
 name = "prr-github"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2053,7 +2053,7 @@ dependencies = [
 
 [[package]]
 name = "prr-server"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2086,7 +2086,7 @@ dependencies = [
 
 [[package]]
 name = "prr-testkit"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
  "httpmock",
