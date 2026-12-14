@@ -26,6 +26,9 @@ tracing.workspace = true
 anyhow.workspace = true
 libc.workspace = true
 ts-rs.workspace = true
+open.workspace = true
+# Desktop notifications (decision 224). zbus backend on Linux, native toasts elsewhere.
+notify-rust = "4"
 
 [dev-dependencies]
 # `test-util` gives the paused clock of the pacer test.

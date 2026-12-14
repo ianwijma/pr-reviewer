@@ -7,7 +7,7 @@ use ts_rs::TS;
 
 use crate::ai::EngineId;
 use crate::db::{Db, DbResult};
-use crate::model::{DiffLayout, FileOrder};
+use crate::model::{DiffLayout, FileOrder, NotifyMode};
 
 pub const DEFAULT_THEME: &str = "raycast";
 
@@ -24,6 +24,7 @@ const KEY_RISK: &str = "risk";
 const KEY_CHECKOUT: &str = "checkout";
 const KEY_UPDATE_CHECK: &str = "update_check";
 const KEY_UPDATE_SKIPPED: &str = "update_skipped";
+const KEY_NOTIFY: &str = "notify";
 
 /// Light/dark choice per theme (decision 78).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -237,6 +238,7 @@ pub struct Settings {
     pub risk: RiskSettings,
     pub checkout: CheckoutSettings,
     pub update: UpdateSettings,
+    pub notify: NotifyMode,
 }
 
 impl Default for Settings {
@@ -254,6 +256,7 @@ impl Default for Settings {
             risk: RiskSettings::default(),
             checkout: CheckoutSettings::default(),
             update: UpdateSettings::default(),
+            notify: NotifyMode::default(),
         }
     }
 }
@@ -279,7 +282,13 @@ impl Settings {
             risk: get_or(db, KEY_RISK, d.risk).await?,
             checkout: get_or(db, KEY_CHECKOUT, d.checkout).await?,
             update: Self::load_update(db).await?,
+            notify: get_or(db, KEY_NOTIFY, d.notify).await?,
         })
+    }
+
+    pub async fn set_notify(db: &Db, mode: NotifyMode) -> DbResult<()> {
+        db.set_setting(KEY_NOTIFY, &serde_json::to_value(mode)?)
+            .await
     }
 
     pub async fn load_update(db: &Db) -> DbResult<UpdateSettings> {
@@ -400,6 +409,22 @@ mod tests {
         assert_eq!(s.mode_for("raycast"), ThemeMode::Light);
         assert_eq!(s.mode_for("other"), ThemeMode::System);
         assert_eq!(s.inbox_sort, InboxSort::Size);
+    }
+
+    #[tokio::test]
+    async fn notify_defaults_and_round_trip() {
+        let db = Db::open_in_memory().await.unwrap();
+        assert_eq!(
+            Settings::load(&db).await.unwrap().notify,
+            NotifyMode::ReviewRequests
+        );
+        Settings::set_notify(&db, NotifyMode::AllNew).await.unwrap();
+        assert_eq!(
+            Settings::load(&db).await.unwrap().notify,
+            NotifyMode::AllNew
+        );
+        Settings::set_notify(&db, NotifyMode::Off).await.unwrap();
+        assert_eq!(Settings::load(&db).await.unwrap().notify, NotifyMode::Off);
     }
 
     #[tokio::test]

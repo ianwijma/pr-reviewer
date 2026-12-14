@@ -4,6 +4,7 @@ import type { CheckoutSettings } from "./CheckoutSettings";
 import type { DiffLayout } from "./DiffLayout";
 import type { FileOrder } from "./FileOrder";
 import type { InboxSort } from "./InboxSort";
+import type { NotifyMode } from "./NotifyMode";
 import type { RiskSettings } from "./RiskSettings";
 import type { ThemeMode } from "./ThemeMode";
 import type { UpdateSettings } from "./UpdateSettings";
@@ -32,4 +33,8 @@ checkout: CheckoutSettings,
 /**
  * Update check (decision 196). A PUT without it leaves the switch alone; `skippedVersion` is read-only.
  */
-update: UpdateSettings, };
+update: UpdateSettings, 
+/**
+ * Desktop notification trigger (decision 225). A PUT without it leaves the stored choice alone.
+ */
+notify: NotifyMode, };

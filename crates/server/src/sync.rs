@@ -4,7 +4,7 @@
 //! at once when [`SyncCtx::trigger`] is called. The delay is the poll interval,
 //! doubled while the budget is amber, and "until reset" while it is red.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -23,6 +23,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::factory::{Adapters, parse_forge};
+use crate::notify::{Candidate, Notifier, NotifyTracker};
 
 // The CLI builds GitHub adapters through these.
 pub use crate::factory::{AdapterFactory, github_api_url_from_env, github_factory};
@@ -214,10 +215,15 @@ pub fn spawn(
     db: Db,
     secrets: Arc<dyn SecretStore>,
     adapters: Arc<Adapters>,
+    notifier: Arc<dyn Notifier>,
+    base_url: String,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut manual = true;
-        let mut schedule = Schedule::default();
+        let mut schedule = Schedule {
+            notify: Some((notifier, base_url)),
+            ..Schedule::default()
+        };
         // M9: AI data prune on start and then daily (decision 128).
         let mut last_prune: Option<Instant> = None;
         loop {
@@ -314,6 +320,10 @@ pub fn bitbucket_delay(budget: Option<&RateBudget>, interval: Duration) -> Durat
 pub struct Schedule {
     due: HashMap<Forge, Instant>,
     failed: HashMap<Forge, Option<BannerState>>,
+    /// Desktop notifications: who shows them and the base url of the links. `None` only tracks.
+    pub notify: Option<(Arc<dyn Notifier>, String)>,
+    /// One tracker per account id (decision 224).
+    trackers: HashMap<i64, NotifyTracker>,
 }
 
 fn banner_for(e: &ForgeError, forge: Forge) -> Option<BannerState> {
@@ -425,6 +435,11 @@ pub async fn run_cycle(
     }
 
     ctx.emit(ServerEvent::SyncStarted);
+    let notify_mode = prr_core::settings::Settings::load(db)
+        .await
+        .map(|s| s.notify)
+        .unwrap_or_default();
+    let mut candidates: Vec<Candidate> = Vec::new();
     for (forge, account) in &accounts {
         if !is_due(schedule, forge) {
             continue;
@@ -438,7 +453,15 @@ pub async fn run_cycle(
         }
         let fi = forge_interval(*forge, interval);
         let d = match result {
-            Ok(()) => {
+            Ok(seen) => {
+                if let Some(seen) = seen {
+                    candidates.extend(schedule.trackers.entry(account.id).or_default().observe(
+                        &seen.prs,
+                        &seen.watched,
+                        &account.login,
+                        notify_mode,
+                    ));
+                }
                 tracing::info!(manual, forge = %forge, "sync done");
                 schedule.failed.remove(forge);
                 let status = ctx.status();
@@ -458,6 +481,9 @@ pub async fn run_cycle(
             }
         };
         schedule.due.insert(*forge, now + d);
+    }
+    if let Some((notifier, base_url)) = &schedule.notify {
+        crate::notify::send(notifier.as_ref(), base_url, &candidates);
     }
     if schedule.failed.is_empty() {
         ctx.lock().last_error = None;
@@ -494,6 +520,14 @@ fn error_delay(ctx: &SyncCtx, e: &ForgeError, forge: Forge, interval: Duration) 
     }
 }
 
+/// What a successful fetch saw, for the notification tracker.
+struct Seen {
+    prs: Vec<PrSummary>,
+    /// Lowercased `owner/name` of the enabled watched repos.
+    watched: HashSet<String>,
+}
+
+/// `None` when nothing was fetched (paused) or the outcome is stale.
 async fn fetch(
     ctx: &SyncCtx,
     db: &Db,
@@ -501,7 +535,7 @@ async fn fetch(
     adapters: &Adapters,
     account: &prr_core::db::Account,
     generation: u64,
-) -> ForgeResult<()> {
+) -> ForgeResult<Option<Seen>> {
     let forge = parse_forge(&account.forge).ok_or(ForgeError::Unsupported)?;
     let adapter = adapters.for_account(secrets, account)?;
     // Below 15 % only writes and the open PR run: skip the inbox, show the budget.
@@ -510,7 +544,7 @@ async fn fetch(
     {
         tracing::info!(remaining = b.remaining, "bitbucket inbox paused below 15 %");
         ctx.record_budget(b);
-        return Ok(());
+        return Ok(None);
     }
     let watched: Vec<(String, String)> = db
         .list_watched_repos(account.id)
@@ -519,6 +553,10 @@ async fn fetch(
         .into_iter()
         .filter(|w| w.enabled)
         .map(|w| (w.owner, w.repo))
+        .collect();
+    let watched_set: HashSet<String> = watched
+        .iter()
+        .map(|(o, r)| format!("{o}/{r}").to_lowercase())
         .collect();
     let people: Vec<WatchedPersonRef> = db
         .list_enabled_people(account.id)
@@ -635,7 +673,7 @@ async fn fetch(
     {
         let mut s = ctx.lock();
         if ctx.generation.load(Ordering::SeqCst) != generation {
-            return Ok(());
+            return Ok(None);
         }
         s.synced_at = Some(fetched_at);
         s.put_truncated(forge, page.truncated);
@@ -648,7 +686,10 @@ async fn fetch(
         ctx.emit(ServerEvent::Budget { budget });
     }
     ctx.emit(ServerEvent::InboxChanged);
-    Ok(())
+    Ok(Some(Seen {
+        prs,
+        watched: watched_set,
+    }))
 }
 
 /// What a cached row stored for the risk score (decision 141).
