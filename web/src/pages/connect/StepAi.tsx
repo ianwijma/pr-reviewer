@@ -9,7 +9,7 @@ import { ForgeBadge } from "./ForgeBadge";
 const P = "connect-ai";
 
 /** Connect step 3: detect Claude Code and Codex, re-check, install links and the engine selector (`connect-ai.html`). */
-export function StepAi({ login, forge = "github", repoCount, error }: { login?: string; forge?: Forge; repoCount: number; error?: string }) {
+export function StepAi({ accounts, repoCount, error }: { accounts: ReadonlyArray<{ forge: Forge; login: string }>; repoCount: number; error?: string }) {
   const choice = useAiEngineChoice();
   const recheck = useEnginesRecheck();
   const { run } = recheck;
@@ -85,10 +85,18 @@ export function StepAi({ login, forge = "github", repoCount, error }: { login?: 
           </div>
           <div className="cb" data-prr={`${P}.summary.body`}>
             <div className="sum" data-prr={`${P}.summary.list`}>
-              <div className="row" data-prr={`${P}.summary.row`}>
-                <ForgeBadge forge={forge === "github" ? "gh" : "bb"} prr={`${P}.summary.row.forge`} />
-                <span data-prr={`${P}.summary.row.text`}>{login ? `${login} · connected` : "No GitHub account connected yet"}</span>
-              </div>
+              {accounts.length === 0 && (
+                <div className="row" data-prr={`${P}.summary.row`}>
+                  <ForgeBadge forge="gh" prr={`${P}.summary.row.forge`} />
+                  <span data-prr={`${P}.summary.row.text`}>No GitHub account connected yet</span>
+                </div>
+              )}
+              {accounts.map((a) => (
+                <div className="row" key={a.forge} data-prr={`${P}.summary.row`}>
+                  <ForgeBadge forge={a.forge === "github" ? "gh" : "bb"} prr={`${P}.summary.row.forge`} />
+                  <span data-prr={`${P}.summary.row.text`}>{a.login} · connected</span>
+                </div>
+              ))}
               <div className="row" data-prr={`${P}.summary.row`}>
                 <span data-prr={`${P}.summary.row.text`}>{repoCount} {repoCount === 1 ? "repo" : "repos"} watched</span>
               </div>

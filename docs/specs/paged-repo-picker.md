@@ -51,7 +51,7 @@ Bitbucket (`crates/bitbucket/src/adapter.rs`):
 
 GitHub (`crates/github/src/adapter.rs`):
 - Cursor = `/user/repos` page number. One page = `GET /user/repos?per_page=50&sort=full_name&direction=asc&page={n}` (stable sort, so nothing is skipped between pages).
-- Suggested repos (same rule as the old `list_repos`) are all on the first page without `q`, flagged `suggested: true`, sorted first, whatever `/user/repos` page they live on; later pages leave them out so they are not repeated. With `q`, matching suggested repos are flagged too.
+- Suggested repos (same rule as the old `list_repos`) are all on the first page without `q`, flagged `suggested: true`, sorted first, whatever `/user/repos` page they live on; later pages leave them out so they are not repeated. With `q`, nothing is flagged suggested (the suggestion search runs on the first plain page only). Suggested = from the `involves:@me` search, kept only if the viewer owns the repo or has ADMIN/MAINTAIN/WRITE/TRIAGE (approximation of `/user/repos` membership without listing it all).
 - Offline / timeout / token / rate errors fail the request as one error.
 - With `q`: walk pages from the cursor, keep repos whose `owner/name` contains `q` (case-insensitive), stop when 50 matches are collected or after 10 GitHub pages; cursor = next GitHub page to read. (GitHub has no "search my accessible repos by name" endpoint.)
 - Suggested on the first page without `q` as today; suggested repos are not repeated later.

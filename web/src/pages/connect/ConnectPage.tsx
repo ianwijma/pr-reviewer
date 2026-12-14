@@ -81,7 +81,8 @@ export function ConnectPage() {
   // Skeleton only until the first page of any forge has arrived.
   const reposLoading = groups === undefined && queries.some((x) => x.isFetching);
   const reposError = (ghEnabled ? ghRepos.error?.message : undefined) ?? (bbEnabled ? bbRepos.error?.message : undefined);
-  const hasMore = queries.some((x) => x.hasNextPage);
+  // A failed forge waits for Retry (shown with the error); only healthy forges count as "more".
+  const hasMore = queries.some((x) => x.hasNextPage && !x.isError);
   const loadingMore = queries.some((x) => x.isFetchingNextPage);
   const pagesLoaded = (ghRepos.data?.pages.length ?? 0) + (bbRepos.data?.pages.length ?? 0);
   const loadMore = () => {
@@ -90,8 +91,11 @@ export function ConnectPage() {
 
   const watched = useWatchedRepos(step >= 2);
   const watchedSettled = watched.isSuccess || watched.isError;
-  // Suggested repos come from the unfiltered first page; every enabled forge has answered (or failed).
-  const firstPagesSettled = q === "" && queries.every((x) => !x.isPending);
+  // Suggested repos come from the unfiltered GitHub first page (Bitbucket has none, so a failing
+  // Bitbucket page must not block). Only finalize once that real (non-placeholder) page succeeded: a
+  // failed GitHub page would pre-tick without its suggestions, and Retry could not add them later.
+  // (Once the user toggled something, `selected` is set and this is moot.)
+  const firstPagesSettled = q === "" && (!ghEnabled || (ghRepos.isSuccess && !ghRepos.isPlaceholderData));
 
   // Already watched repos start ticked as soon as they are known; with none, the suggested ones of the first page.
   useEffect(() => {
@@ -309,7 +313,7 @@ export function ConnectPage() {
               // Only failed, enabled forges; a failed next page retries just that page.
               for (const x of queries) {
                 if (!x.isError) continue;
-                if (x.data) void x.fetchNextPage();
+                if (x.isFetchNextPageError) void x.fetchNextPage();
                 else void x.refetch();
               }
             }}
@@ -321,7 +325,7 @@ export function ConnectPage() {
             saveError={error?.message}
           />
         )}
-        {step === 3 && <StepAi login={login ?? bbLogin} forge={login !== undefined ? "github" : "bitbucket"} repoCount={selected?.size ?? appState.data?.watchedRepoCount ?? 0} error={error?.message} />}
+        {step === 3 && <StepAi accounts={[...(login !== undefined ? [{ forge: "github" as const, login }] : []), ...(bbLogin !== undefined ? [{ forge: "bitbucket" as const, login: bbLogin }] : [])]} repoCount={selected?.size ?? appState.data?.watchedRepoCount ?? 0} error={error?.message} />}
       </div>
 
       <div className="wf" data-prr={`${P}.footer`}>

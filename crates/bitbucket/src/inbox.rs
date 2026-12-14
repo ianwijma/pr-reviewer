@@ -38,6 +38,8 @@ pub fn repo_cap(remaining: u32) -> usize {
 pub struct RepoPlan {
     pub polled: Vec<RepoKey>,
     pub skipped: Vec<RepoKey>,
+    /// Repos eligible this cycle (quiet repos waiting for their turn excluded).
+    pub candidates: usize,
 }
 
 /// Round-robin over the repos by `cycle`, at most `cap` per cycle. Quiet repos
@@ -87,7 +89,11 @@ pub fn plan_repos(
     } else {
         skipped.extend(candidates.into_iter().cloned());
     }
-    RepoPlan { polled, skipped }
+    RepoPlan {
+        polled,
+        skipped,
+        candidates: n,
+    }
 }
 
 fn section_rank(s: Section) -> u8 {
@@ -491,6 +497,25 @@ mod tests {
         assert_eq!(p.skipped, vec![w[1].clone()]);
         let p = plan_repos(&w, &a, now(), 4, 30);
         assert_eq!(p.polled.len(), 2);
+    }
+
+    #[test]
+    fn candidates_exclude_quiet_repos_waiting_for_their_turn() {
+        // 40 watched, 25 quiet, cap 30, non-quiet turn: the cap cuts nothing.
+        let w = repos(40);
+        let mut a = HashMap::new();
+        for r in &w[..25] {
+            a.insert(r.clone(), "2026-11-01T00:00:00Z".parse().unwrap());
+        }
+        let p = plan_repos(&w, &a, now(), 1, 30);
+        assert_eq!(p.candidates, 15);
+        assert!(30 >= p.candidates, "no budget warning");
+        assert_eq!(p.polled.len(), 15);
+        // Quiet turn: all 40 are candidates and the cap of 30 does cut.
+        let p = plan_repos(&w, &a, now(), 4, 30);
+        assert_eq!(p.candidates, 40);
+        assert!(30 < p.candidates, "budget warning");
+        assert_eq!(p.polled.len(), 30);
     }
 
     #[tokio::test]

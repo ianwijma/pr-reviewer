@@ -40,8 +40,11 @@ export const useForgeRepoPages = (forge: Forge, q: string, enabled = true) =>
     placeholderData: keepPreviousData,
     enabled,
     retry: false,
+    // A refetch re-reads every loaded page: no refetch on tab focus.
+    refetchOnWindowFocus: false,
+    staleTime: 5 * 60_000,
   });
-export const useWatchedRepos =(enabled = true) =>
+export const useWatchedRepos = (enabled = true) =>
   useQuery({ queryKey: queryKeys.watched, queryFn: api.watchedRepos, enabled });
 
 export function useSaveSettings() {

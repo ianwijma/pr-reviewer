@@ -303,6 +303,16 @@ enum GitErr {
     Other(String),
 }
 
+/// A 403 body that names a missing token permission: Bitbucket "lack one or more required
+/// privilege scopes", GitHub "Resource not accessible by (personal access token|integration)".
+fn missing_scope_body(body: &str) -> bool {
+    let b = body.to_lowercase();
+    b.contains("privilege scopes")
+        || b.contains("resource not accessible")
+        || b.contains("missing scope")
+        || b.contains("required scope")
+}
+
 struct Git {
     c: Client,
     cfg: Cfg,
@@ -357,7 +367,9 @@ impl Git {
             .map_err(|e| GitErr::Other(scrub(&self.cfg, &e.to_string())))?;
         let st = r.status();
         let text = r.text().await.unwrap_or_default();
-        if st.as_u16() == 403 {
+        // Only a 403 that says the scope is missing is "cannot write"; any other 403 (a rate
+        // limit, say) is a step failure.
+        if st.as_u16() == 403 && missing_scope_body(&text) {
             return Err(GitErr::Scope);
         }
         let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
@@ -448,10 +460,11 @@ impl Git {
                 .await?;
             Ok(pr["number"].as_u64().unwrap_or(0))
         } else {
-            // The commit creates the branch on Bitbucket.
+            // The commit creates the branch on Bitbucket. Track the name first: a commit that
+            // fails half way may still have made it (cleanup tolerates a 404).
+            self.track_branch(branch);
             self.commit_file(branch, Some(&sha), &path, "prr live e2e\n")
                 .await?;
-            self.track_branch(branch);
             let body = json!({
                 "title": title,
                 "source": { "branch": { "name": branch } },
@@ -486,6 +499,17 @@ impl Git {
         } else {
             format!("/refs/branches/{branch}")
         };
+        // The branch is tracked before the call that creates it; when that call was refused
+        // the branch does not exist and there is nothing to clean up (read scope is enough).
+        let exists = self
+            .req(Method::GET, &path)
+            .send()
+            .await
+            .map_err(|e| GitErr::Other(scrub(&self.cfg, &e.to_string())))?
+            .status();
+        if exists.as_u16() == 404 {
+            return Ok(());
+        }
         self.send(self.req(Method::DELETE, &path)).await?;
         Ok(())
     }
@@ -1113,6 +1137,7 @@ impl Run {
         }
         if let Some(branch) = self.git.tracked_branch()
             && let Err(e) = self.git.delete_branch(&branch).await
+            && !matches!(&e, GitErr::Other(m) if m.starts_with("HTTP 404"))
         {
             notes.push(format!("delete branch {branch}: {}", gerr(&e)));
         }
@@ -1154,6 +1179,20 @@ async fn live(forge: &'static str) {
         "live e2e {forge}: a step failed (see the table)"
     );
     assert!(notes.is_empty(), "live e2e {forge}: cleanup incomplete");
+}
+
+#[test]
+fn only_a_missing_scope_403_means_cannot_write() {
+    assert!(missing_scope_body(
+        r#"{"error":{"message":"Your credentials lack one or more required privilege scopes."}}"#
+    ));
+    assert!(missing_scope_body(
+        r#"{"message":"Resource not accessible by personal access token"}"#
+    ));
+    assert!(!missing_scope_body(
+        r#"{"message":"API rate limit exceeded for user"}"#
+    ));
+    assert!(!missing_scope_body(""));
 }
 
 #[tokio::test]

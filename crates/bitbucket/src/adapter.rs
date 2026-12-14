@@ -430,8 +430,10 @@ impl ForgeAdapter for BitbucketAdapter {
                 }
             }
         }
-        // Every workspace tried failed: one error, never an empty page with only warnings.
+        // Nothing in the listing ever succeeded (first request, every workspace tried failed):
+        // one error. A later request that only meets failing workspaces ends with warnings.
         if ok_calls == 0
+            && cursor.is_none()
             && let Some(e) = last_err
         {
             return Err(e);
@@ -485,7 +487,7 @@ impl ForgeAdapter for BitbucketAdapter {
 
         let mut warnings = fetched.warnings;
         // Only the budget cap is worth a warning; quiet repos waiting for their turn are normal.
-        if cap < q.watched.len() && plan.polled.len() < q.watched.len() {
+        if cap < plan.candidates {
             warnings.push(format!(
                 "Bitbucket: {} of {} repos per cycle",
                 plan.polled.len(),

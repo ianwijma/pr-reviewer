@@ -82,8 +82,11 @@ function setup(
     ghPages?: RepoOption[][];
     bbPages?: RepoOption[][];
     bbWarnings?: string[];
+    /** One GitHub page request fails once: "first" or a cursor like "c1". */
+    ghFailOnce?: string;
   } = {},
 ) {
+  let ghFailed = false;
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -114,7 +117,10 @@ function setup(
         } else data = pageOf("bitbucket", path, bbGroups, opts.bbPages, opts.bbWarnings);
       }
       else if (path.startsWith("/api/forges/github/repos/page")) {
-        if (opts.reposFail) {
+        const cursor = new URL(path, "http://x").searchParams.get("cursor") ?? "first";
+        const failOnce = opts.ghFailOnce === cursor && !ghFailed;
+        if (failOnce) ghFailed = true;
+        if (opts.reposFail || failOnce) {
           status = 502;
           data = { message: "GitHub unreachable" };
         } else data = pageOf("github", path, opts.repos ?? repoGroups, opts.ghPages);
@@ -325,6 +331,35 @@ describe("connect step 2 and 3", () => {
     expectAllHooked(panel());
   });
 
+  it("a failed next page shows the error with Retry, no Load more and no 'All repos loaded'", async () => {
+    const user = userEvent.setup();
+    setup({ ghPages: [mkRepos("acme", 1, 3), mkRepos("acme", 4, 2)], ghFailOnce: "c1" });
+    await toStep2(user);
+    await screen.findByText("acme/repo-001");
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/GitHub unreachable/);
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    expect(document.querySelector("[data-prr='connect-repos.all-loaded']")).toBeNull();
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+    await screen.findByText("acme/repo-004");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.querySelector("[data-prr='connect-repos.all-loaded']")).not.toBeNull();
+  });
+
+  it("a failed first GitHub page does not pre-tick; Retry then ticks the suggested repos", async () => {
+    const user = userEvent.setup();
+    setup({ ghFailOnce: "first" });
+    await toStep2(user);
+    await screen.findByRole("alert");
+    const checked = () =>
+      [...document.querySelectorAll("[data-prr='connect-repos.group.repo'][aria-checked='true']")].map((e) => e.getAttribute("aria-label"));
+    expect(checked()).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("acme/api");
+    await waitFor(() => expect(checked()).toEqual(["acme/api"]));
+  });
+
   it("loads the next page when the sentinel scrolls into view", async () => {
     const user = userEvent.setup();
     let fire: (() => void) | undefined;
@@ -344,6 +379,46 @@ describe("connect step 2 and 3", () => {
     await waitFor(() => expect(fire).toBeDefined());
     fire!();
     await screen.findByText("acme/repo-004");
+  });
+
+  const bothAccounts = {
+    ...noAccountState,
+    accounts: [
+      { id: 1, forge: "github", host: "github.com", login: "octo", tokenKind: "fineGrained", createdAt: "x" },
+      { id: 2, forge: "bitbucket", host: "bitbucket.org", login: "ianw", tokenKind: "apiToken", createdAt: "x" },
+    ],
+  };
+
+  it("a failing Bitbucket page does not block the GitHub pre-tick", async () => {
+    const user = userEvent.setup();
+    setup({ bbFail: true, state: bothAccounts });
+    await user.click(await screen.findByRole("button", { name: /Next: pick repos/ }));
+    await screen.findByText("acme/api");
+    const checked = () =>
+      [...document.querySelectorAll("[data-prr='connect-repos.group.repo'][aria-checked='true']")].map((e) => e.getAttribute("aria-label"));
+    await waitFor(() => expect(checked()).toEqual(["acme/api"]));
+  });
+
+  it("the sentinel keeps loading the healthy forge while the other is in error", async () => {
+    const user = userEvent.setup();
+    let fire: (() => void) | undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: (e: Array<{ isIntersecting: boolean }>) => void) {
+          fire = () => cb([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    setup({ ghFailOnce: "first", bbPages: [mkRepos("payco", 1, 2), mkRepos("payco", 3, 2)], state: bothAccounts });
+    await user.click(await screen.findByRole("button", { name: /Next: pick repos/ }));
+    await screen.findByText("payco/repo-001");
+    await screen.findByRole("alert");
+    await waitFor(() => expect(fire).toBeDefined());
+    fire!();
+    await screen.findByText("payco/repo-003");
   });
 
   it("keeps ticks across a search and across pages", async () => {

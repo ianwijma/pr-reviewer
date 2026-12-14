@@ -218,16 +218,10 @@ async fn a_suggested_repo_on_page_3_is_first_on_page_1_and_not_repeated() {
             then.status(200).json_body(json!({
                 "data": {
                     "rateLimit": { "cost": 1, "remaining": 4989, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
-                    "search": { "nodes": [{ "repository": { "nameWithOwner": "acme/r-120" } }] }
+                    "viewer": { "login": "ianwijma" },
+                    "search": { "nodes": [{ "repository": { "nameWithOwner": "acme/r-120", "isPrivate": true, "viewerPermission": "WRITE", "owner": { "login": "acme" } } }] }
                 }
             }));
-        })
-        .await;
-    server
-        .mock_async(|when, then| {
-            when.method(Method::GET).path("/repos/acme/r-120");
-            then.status(200)
-                .json_body(json!({"name": "r-120", "private": true, "owner": {"login": "acme"}}));
         })
         .await;
     let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
@@ -248,10 +242,78 @@ async fn a_suggested_repo_on_page_3_is_first_on_page_1_and_not_repeated() {
     assert_eq!(seen.len(), 150, "r-120 is not repeated on page 3");
     let unique: std::collections::HashSet<_> = seen.iter().collect();
     assert_eq!(unique.len(), 150);
-    // With a query the matching suggested repo is flagged, in place.
+    // A search does not run the suggestion query and flags nothing.
     let found = a.list_repos_page(None, Some("r-120")).await.unwrap();
     assert_eq!(found.repos.len(), 1);
-    assert!(found.repos[0].suggested);
+    assert!(!found.repos[0].suggested);
+}
+
+/// `/user/repos` of 3 repos plus a `Suggested` search answering `body`; returns the search mock.
+async fn mount_suggested<'a>(
+    server: &'a MockServer,
+    status: u16,
+    body: Value,
+) -> httpmock::Mock<'a> {
+    mount_user_repos(server, 3).await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query Suggested(");
+            then.status(status).json_body(body);
+        })
+        .await
+}
+
+fn suggested_body(nodes: Value) -> Value {
+    json!({ "data": {
+        "rateLimit": { "cost": 1, "remaining": 4989, "limit": 5000, "resetAt": "2099-01-01T00:00:00Z" },
+        "viewer": { "login": "ianwijma" },
+        "search": { "nodes": nodes }
+    } })
+}
+
+#[tokio::test]
+async fn a_suggested_repo_the_viewer_only_reads_is_not_added() {
+    let server = MockServer::start_async().await;
+    let search = mount_suggested(
+        &server,
+        200,
+        suggested_body(json!([
+            { "repository": { "nameWithOwner": "rust-lang/rust", "isPrivate": false, "viewerPermission": "READ", "owner": { "login": "rust-lang" } } },
+            { "repository": { "nameWithOwner": "ianwijma/mine", "isPrivate": true, "viewerPermission": "READ", "owner": { "login": "ianwijma" } } },
+            { "repository": { "nameWithOwner": "acme/triaged", "isPrivate": false, "viewerPermission": "TRIAGE", "owner": { "login": "acme" } } }
+        ])),
+    )
+    .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let first = a.list_repos_page(None, None).await.unwrap();
+    let names: Vec<String> = first
+        .repos
+        .iter()
+        .map(|r| format!("{}/{}", r.owner, r.name))
+        .collect();
+    assert!(!names.contains(&"rust-lang/rust".to_owned()), "{names:?}");
+    // Owned and TRIAGE repos are kept, owned first-class even with READ.
+    assert_eq!(first.repos[0].name, "mine");
+    assert!(first.repos[0].suggested && first.repos[0].private);
+    assert!(first.repos[1].suggested && first.repos[1].name == "triaged");
+    assert_eq!(first.repos.len(), 5);
+    // Later pages / searches never run the search again.
+    a.list_repos_page(None, Some("r-")).await.unwrap();
+    assert_eq!(search.calls(), 1, "the search runs once, on the first page");
+}
+
+#[tokio::test]
+async fn a_failing_suggestion_search_still_returns_the_page() {
+    for status in [500, 403] {
+        let server = MockServer::start_async().await;
+        mount_suggested(&server, status, json!({"message": "nope"})).await;
+        let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+        let first = a.list_repos_page(None, None).await.unwrap();
+        assert_eq!(first.repos.len(), 3, "{status}");
+        assert!(first.repos.iter().all(|r| !r.suggested));
+    }
 }
 
 #[tokio::test]

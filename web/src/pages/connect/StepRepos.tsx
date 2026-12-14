@@ -98,7 +98,8 @@ export function StepRepos({
   const bbSelected = [...selected].filter((k) => k.startsWith("bitbucket:"));
   const bbWorkspaces = new Set(bbSelected.map((k) => parseSelectionKey(k).owner)).size;
   const ghSelected = selected.size - bbSelected.length;
-  const sentinelRef = useSentinel(onLoadMore, hasMore && !loadingMore && !error, pagesLoaded);
+  // `hasMore` already leaves out a failed forge (it waits for Retry), so a healthy one keeps loading.
+  const sentinelRef = useSentinel(onLoadMore, hasMore && !loadingMore, pagesLoaded);
   let i = 0;
   const row = (r: Entry) => (
     <Row key={selectionKey(r)} repo={r} checked={selected.has(selectionKey(r))} alt={i++ % 2 === 1} onToggle={() => onToggle(selectionKey(r))} />
@@ -150,7 +151,7 @@ export function StepRepos({
             )}
 
             {error && (
-              <div data-ui="notice" data-tone="bad" style={{ padding: "6px 8px", fontSize: 12, display: "flex", gap: 8, alignItems: "center" }} data-prr={`${P}.error`}>
+              <div role="alert" data-ui="notice" data-tone="bad" style={{ padding: "6px 8px", fontSize: 12, display: "flex", gap: 8, alignItems: "center" }} data-prr={`${P}.error`}>
                 <span data-prr={`${P}.error.text`}><b data-prr={`${P}.error.title`}>Could not load repos.</b> {error}</span>
                 <span className="spacer" style={{ flex: 1 }} data-prr={`${P}.error.spacer`} />
                 <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={onRetry} data-prr={`${P}.error.retry`}>Retry</button>

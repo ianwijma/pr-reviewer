@@ -89,8 +89,11 @@ export function renderWithData(
     /** GitHub repo pages for `/repos/page`, and the warnings of the first one. */
     repoPages?: RepoOption[][];
     repoWarnings?: string[];
+    /** The GitHub repo page with this index fails once (502). */
+    repoFailOnce?: number;
   } = {},
 ): Rendered {
+  let repoFailed = false;
   const calls: Rendered["calls"] = [];
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -123,7 +126,11 @@ export function renderWithData(
         const cursor = new URL(path, "http://x").searchParams.get("cursor");
         const i = cursor ? Number(cursor.slice(1)) : 0;
         const pages = opts.repoPages ?? [repoGroups.flatMap((g) => g.repos)];
-        data = { forge: "github", repos: pages[i] ?? [], nextCursor: i + 1 < pages.length ? `c${i + 1}` : null, warnings: i === 0 ? (opts.repoWarnings ?? []) : [] };
+        if (opts.repoFailOnce === i && !repoFailed) {
+          repoFailed = true;
+          status = 502;
+          data = { message: "GitHub unreachable" };
+        } else data = { forge: "github", repos: pages[i] ?? [], nextCursor: i + 1 < pages.length ? `c${i + 1}` : null, warnings: i === 0 ? (opts.repoWarnings ?? []) : [] };
       }
       else if (method === "PUT" && path === "/api/settings") data = body;
       return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });

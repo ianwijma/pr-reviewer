@@ -32,6 +32,7 @@ async function open(
     inbox?: InboxResponse;
     repoPages?: RepoOption[][];
     repoWarnings?: string[];
+    repoFailOnce?: number;
   } = {},
 ) {
   const r = renderWithData({ path: `/settings/${tab}`, ...extra });
@@ -252,6 +253,23 @@ describe("settings", () => {
     await waitFor(() => expect(calls.some((c) => c.path.includes("repos/page?q=r-3"))).toBe(true));
     // The tick on r-1 (3 repos were watched already) survives the search even though the new result hides it.
     expect(document.querySelector("[data-prr='settings.repos.picker.header.count']")?.textContent).toBe("4");
+  });
+
+  it("Repos picker: a failed next page shows an alert with Retry, no Load more and no 'All repos loaded'", async () => {
+    const mk = (from: number, n: number): RepoOption[] =>
+      Array.from({ length: n }, (_, k) => ({ owner: "acme", name: `r-${from + k}`, private: false, suggested: false }));
+    await open("repos", { repoPages: [mk(1, 2), mk(3, 1)], repoFailOnce: 1 });
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add repo" }));
+    await screen.findByLabelText(/acme\/r-1/);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/GitHub unreachable/);
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    expect(document.querySelector("[data-prr='settings.repos.picker.all-loaded']")).toBeNull();
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByLabelText(/acme\/r-3/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.querySelector("[data-prr='settings.repos.picker.all-loaded']")).not.toBeNull();
   });
 
   it("Repos picker select all / none act on the visible rows", async () => {

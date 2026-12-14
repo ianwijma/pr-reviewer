@@ -287,6 +287,20 @@ async fn a_403_workspace_is_skipped_but_every_workspace_failing_is_one_error() {
 }
 
 #[tokio::test]
+async fn a_failing_last_workspace_ends_the_listing_with_a_warning() {
+    let (f, a) = setup().await;
+    f.add_workspaces(3, 60);
+    f.fail_workspace("ws-03");
+    let (repos, warnings, _) = all_pages(&a, None).await;
+    assert_eq!(repos.len(), 120);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("Bitbucket workspace ws-03 skipped:"),
+        "{warnings:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_dead_network_is_one_error_for_the_page_and_the_full_list() {
     let server = MockServer::start_async().await;
     server

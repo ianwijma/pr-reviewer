@@ -49,10 +49,18 @@ export function RepoPicker({
   const hasMore = active_.some((x) => x.hasNextPage);
   const loadingMore = active_.some((x) => x.isFetchingNextPage);
   const pagesLoaded = active_.reduce((n, x) => n + (x.data?.pages.length ?? 0), 0);
+  const anyError = active_.some((x) => x.isError);
   const loadMore = () => {
     for (const x of active_) if (x.hasNextPage && !x.isFetchingNextPage && !x.isError) void x.fetchNextPage();
   };
-  const sentinelRef = useSentinel(loadMore, hasMore && !loadingMore, pagesLoaded);
+  /** Retry the failed forge: its next page when some pages are loaded, else the first load. */
+  const retry = (x: (typeof active_)[number]) => {
+    if (x.isFetchNextPageError) void x.fetchNextPage();
+    else void x.refetch();
+  };
+  // A failed forge waits for its Retry; the others keep loading.
+  const canLoadMore = active_.some((x) => x.hasNextPage && !x.isError);
+  const sentinelRef = useSentinel(loadMore, canLoadMore && !loadingMore, pagesLoaded);
   const warnings = shown.flatMap((f) => views[f].warnings);
   const [mineBusy, setMineBusy] = useState(false);
   const [mineError, setMineError] = useState<string | null>(null);
@@ -190,8 +198,9 @@ export function RepoPicker({
                 )}
                 {repos.isPending && <div className="ph" data-text="secondary" data-prr="settings.repos.picker.loading">Loading repos…</div>}
                 {repos.isError && (
-                  <div className="ph" data-text="secondary" data-tone="bad" data-prr="settings.repos.picker.error">
-                    Could not load {forgeName(forge)} repos. {repos.error.message}
+                  <div className="ph" role="alert" data-text="secondary" data-tone="bad" data-prr="settings.repos.picker.error">
+                    Could not load {forgeName(forge)} repos. {repos.error.message}{" "}
+                    <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => retry(repos)} data-prr="settings.repos.picker.retry">Retry</button>
                   </div>
                 )}
                 {(groups[forge] ?? []).map((g) => {
@@ -240,15 +249,15 @@ export function RepoPicker({
               </div>
             );
           })}
-          {hasMore && <div ref={sentinelRef} aria-hidden="true" style={{ height: 1 }} data-prr="settings.repos.picker.sentinel" />}
+          {canLoadMore && <div ref={sentinelRef} aria-hidden="true" style={{ height: 1 }} data-prr="settings.repos.picker.sentinel" />}
         </div>
         {loadingMore && (
-          <span data-ui="status-text" data-prr="settings.repos.picker.loading-more">Loading more…</span>
+          <span data-ui="status-text" role="status" data-prr="settings.repos.picker.loading-more">Loading more…</span>
         )}
-        {hasMore && !loadingMore && (
+        {canLoadMore && !loadingMore && (
           <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={loadMore} data-prr="settings.repos.picker.load-more">Load more</button>
         )}
-        {!hasMore && flat.length > 0 && shown.every((f) => !queries[f].isPending) && (
+        {!hasMore && !anyError && flat.length > 0 && shown.every((f) => !queries[f].isPending) && (
           <span data-text="secondary" data-prr="settings.repos.picker.all-loaded">All repos loaded</span>
         )}
         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }} data-prr="settings.repos.picker.actions">
