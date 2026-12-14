@@ -463,6 +463,7 @@ pub async fn run_cycle(
                         prs: &seen.prs,
                         fetched_repos: seen.fetched_repos,
                         review_feed_ok: seen.review_feed_ok,
+                        unfetched_repos: seen.unfetched_repos,
                     };
                     candidates.extend(schedule.trackers.entry(account.id).or_default().observe(
                         &obs,
@@ -537,6 +538,8 @@ struct Seen {
     fetched_repos: HashSet<String>,
     /// The review-request data was fetched (the GitHub search did not fail).
     review_feed_ok: bool,
+    /// Enabled watched repos left out (Bitbucket cap) or failed this cycle.
+    unfetched_repos: HashSet<String>,
 }
 
 /// `None` when nothing was fetched (paused) or the outcome is stale.
@@ -630,6 +633,8 @@ async fn fetch(
         .map(|(o, r)| format!("{o}/{r}").to_lowercase())
         .collect();
     let fetched_repos: HashSet<String> = watched_set.difference(&not_fetched).cloned().collect();
+    let unfetched_repos: HashSet<String> =
+        watched_set.intersection(&not_fetched).cloned().collect();
     let review_feed_ok = !page.failed_sections.contains(&Section::ReviewRequested);
     let mut prs = page.prs;
     carry_forward(&mut prs, &cached);
@@ -711,6 +716,7 @@ async fn fetch(
         prs,
         fetched_repos,
         review_feed_ok,
+        unfetched_repos,
     }))
 }
 

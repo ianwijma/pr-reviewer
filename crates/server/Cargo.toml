@@ -30,8 +30,8 @@ open.workspace = true
 # Desktop notifications (decision 224). zbus backend on Linux, native toasts elsewhere.
 notify-rust = "4"
 
-# notify-rust cannot close a notification by id once a handle is waiting, so the click-wait
-# timeout calls `CloseNotification` directly. Same zbus version notify-rust already uses.
+# The click wait listens for the notification signals itself (with a hard deadline) and calls
+# `CloseNotification` on timeout; `wait_for_action` can hang when the daemon restarts.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 zbus = "6"
 

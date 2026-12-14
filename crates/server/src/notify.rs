@@ -37,7 +37,14 @@ pub struct Observation<'a> {
     pub fetched_repos: HashSet<String>,
     /// The account's review-request data was fetched successfully this cycle.
     pub review_feed_ok: bool,
+    /// Lowercased watched repos that were skipped (Bitbucket cap) or failed this cycle. Their PRs
+    /// are absent from `prs` only because of that, so their review state is kept.
+    pub unfetched_repos: HashSet<String>,
 }
+
+/// Decision 227: a draft that is marked ready for review notifies once as a new PR. With `false`
+/// a draft that turns ready is silent (it counts as seen while it is a draft).
+const NOTIFY_ON_READY: bool = true;
 
 /// What one account has shown so far in this server run. A source notifies only after an earlier
 /// successful fetch of it (its baseline). Only watched repos and the review-request feed are
@@ -47,10 +54,13 @@ pub struct NotifyTracker {
     /// Lowercased watched repos that were fetched completely in an earlier call.
     baselined_repos: HashSet<String>,
     review_feed_baselined: bool,
-    /// Per lowercased repo: PR keys seen in a successful fetch of that repo.
-    seen_prs: HashMap<String, HashSet<String>>,
-    /// PRs with the review-requested section at the last successful review-feed fetch.
-    requested: HashSet<String>,
+    /// Per lowercased repo: PR keys seen non-draft in a successful fetch of that repo.
+    ever_ready: HashMap<String, HashSet<String>>,
+    /// PR key -> lowercased repo, for PRs with the review-requested section at the last
+    /// successful review-feed fetch.
+    requested: HashMap<String, String>,
+    /// PRs that got a review-request notification in this run.
+    review_notified: HashSet<String>,
 }
 
 impl NotifyTracker {
@@ -63,12 +73,12 @@ impl NotifyTracker {
         mode: NotifyMode,
     ) -> Vec<Candidate> {
         let mut out = Vec::new();
-        let mut requested_now = HashSet::new();
+        let mut requested_now: HashMap<String, String> = HashMap::new();
         for pr in input.prs {
             let repo = pr.repo.to_lowercase();
             let is_requested = pr.sections.contains(&Section::ReviewRequested);
             if is_requested {
-                requested_now.insert(pr.pr_key.clone());
+                requested_now.insert(pr.pr_key.clone(), repo.clone());
             }
             if mode == NotifyMode::Off
                 || pr.author.login.eq_ignore_ascii_case(viewer_login)
@@ -76,17 +86,27 @@ impl NotifyTracker {
             {
                 continue;
             }
+            let repo_fetched = input.fetched_repos.contains(&repo);
+            let repo_baselined = self.baselined_repos.contains(&repo);
+            // A repo fetched for the first time records its review state silently: Bitbucket's
+            // review flag comes from each repo's own list, not from an account-wide feed.
             let review_hit = input.review_feed_ok
                 && self.review_feed_baselined
                 && is_requested
-                && !self.requested.contains(&pr.pr_key);
+                && !self.requested.contains_key(&pr.pr_key)
+                && !(repo_fetched && !repo_baselined);
             let new_hit = mode == NotifyMode::AllNew
-                && input.fetched_repos.contains(&repo)
-                && self.baselined_repos.contains(&repo)
+                && !pr.draft
+                && repo_fetched
+                && repo_baselined
                 && !self
-                    .seen_prs
+                    .ever_ready
                     .get(&repo)
-                    .is_some_and(|s| s.contains(&pr.pr_key));
+                    .is_some_and(|s| s.contains(&pr.pr_key))
+                && !self.review_notified.contains(&pr.pr_key);
+            if review_hit {
+                self.review_notified.insert(pr.pr_key.clone());
+            }
             if review_hit || new_hit {
                 out.push(Candidate {
                     pr_key: pr.pr_key.clone(),
@@ -99,19 +119,42 @@ impl NotifyTracker {
             }
         }
         for repo in &input.fetched_repos {
-            let keys = input
-                .prs
-                .iter()
-                .filter(|p| p.repo.eq_ignore_ascii_case(repo))
-                .map(|p| p.pr_key.clone())
-                .collect();
-            self.seen_prs.insert(repo.clone(), keys);
+            let in_repo = || {
+                input
+                    .prs
+                    .iter()
+                    .filter(|p| p.repo.eq_ignore_ascii_case(repo))
+            };
+            let present: HashSet<&str> = in_repo().map(|p| p.pr_key.as_str()).collect();
+            let set = self.ever_ready.entry(repo.clone()).or_default();
+            set.retain(|k| present.contains(k.as_str()));
+            set.extend(
+                in_repo()
+                    .filter(|p| !p.draft || !NOTIFY_ON_READY)
+                    .map(|p| p.pr_key.clone()),
+            );
         }
         self.baselined_repos
             .extend(input.fetched_repos.iter().cloned());
         if input.review_feed_ok {
+            // PRs of skipped repos are absent only because of the skip: keep their old state.
+            for (key, repo) in &self.requested {
+                if input.unfetched_repos.contains(repo) {
+                    requested_now
+                        .entry(key.clone())
+                        .or_insert_with(|| repo.clone());
+                }
+            }
             self.requested = requested_now;
             self.review_feed_baselined = true;
+            let present: HashSet<&str> = input.prs.iter().map(|p| p.pr_key.as_str()).collect();
+            let requested = &self.requested;
+            self.review_notified.retain(|k| {
+                present.contains(k.as_str())
+                    || requested
+                        .get(k)
+                        .is_some_and(|r| input.unfetched_repos.contains(r))
+            });
         }
         out
     }
@@ -299,12 +342,18 @@ fn escape_markup(s: &str) -> String {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
+            // Not `'` or `"`: a daemon without markup would show `Don&apos;t`.
             c => out.push(c),
         }
     }
     out
+}
+
+/// Escape the body unless the daemon says it has no `body-markup`. `caps` is `None` when the
+/// capabilities call failed: escape then.
+#[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+fn escape_wanted(caps: Option<&[String]>) -> bool {
+    caps.is_none_or(|c| c.iter().any(|s| s == "body-markup"))
 }
 
 impl Notifier for OsNotifier {
@@ -318,73 +367,168 @@ impl Notifier for OsNotifier {
     }
 }
 
-/// Closes notification `id` on the freedesktop server, which ends `wait_for_action`.
+/// A signal of the freedesktop notification server we care about.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn close_by_id(id: u32) {
-    let res = zbus::block_on(async {
-        let conn = zbus::Connection::session().await?;
-        conn.call_method(
-            Some("org.freedesktop.Notifications"),
-            "/org/freedesktop/Notifications",
-            Some("org.freedesktop.Notifications"),
-            "CloseNotification",
-            &(id,),
-        )
+#[derive(Debug, PartialEq, Eq)]
+enum Signal {
+    ActionInvoked(u32, String),
+    Closed(u32),
+}
+
+/// How the wait for a click ended.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[derive(Debug, PartialEq, Eq)]
+enum Waited {
+    Action(String),
+    Closed,
+    /// No signal for `id` in time (the daemon may have restarted and forgotten us).
+    TimedOut,
+}
+
+/// Wait for a signal about notification `id`, but never longer than `timeout`, whatever the
+/// daemon does. A stream that ends counts as closed.
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn wait_for_signal(
+    stream: &mut (impl tokio_stream::Stream<Item = Signal> + Unpin),
+    id: u32,
+    timeout: Duration,
+) -> Waited {
+    use tokio_stream::StreamExt;
+    let wait = async {
+        loop {
+            match stream.next().await {
+                Some(Signal::ActionInvoked(i, a)) if i == id => return Waited::Action(a),
+                Some(Signal::Closed(i)) if i == id => return Waited::Closed,
+                Some(_) => {}
+                None => return Waited::Closed,
+            }
+        }
+    };
+    tokio::time::timeout(timeout, wait)
         .await
-        .map(|_| ())
-    });
-    if let Err(e) = res {
-        report("cannot close", &e);
+        .unwrap_or(Waited::TimedOut)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn parse_signal(msg: &zbus::Message) -> Option<Signal> {
+    let header = msg.header();
+    match header.member()?.as_str() {
+        "ActionInvoked" => msg
+            .body()
+            .deserialize::<(u32, String)>()
+            .ok()
+            .map(|(i, a)| Signal::ActionInvoked(i, a)),
+        "NotificationClosed" => msg
+            .body()
+            .deserialize::<(u32, u32)>()
+            .ok()
+            .map(|(i, _)| Signal::Closed(i)),
+        _ => None,
+    }
+}
+
+/// Listen for the action and close signals on the session bus. Called before `show()` so a fast
+/// click is not missed.
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn subscribe() -> zbus::Result<(zbus::Connection, zbus::MessageStream)> {
+    let conn = zbus::Connection::session().await?;
+    let proxy = zbus::fdo::DBusProxy::new(&conn).await?;
+    for member in ["ActionInvoked", "NotificationClosed"] {
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.freedesktop.Notifications")
+            .member(member)
+            .build();
+        proxy.add_match_rule(rule?).await?;
+    }
+    let stream = zbus::MessageStream::from(&conn);
+    Ok((conn, stream))
+}
+
+/// Best effort: ask the daemon to close notification `id`, for at most a few seconds.
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn close_by_id(conn: &zbus::Connection, id: u32) {
+    let args = (id,);
+    let call = conn.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "CloseNotification",
+        &args,
+    );
+    match tokio::time::timeout(Duration::from_secs(3), call).await {
+        Ok(Err(e)) => report("cannot close", &e),
+        Err(_) => report("cannot close", &"timed out"),
+        Ok(Ok(_)) => {}
     }
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn show(n: &DesktopNotification) {
+    let caps = notify_rust::get_capabilities().ok();
+    let body = if escape_wanted(caps.as_deref()) {
+        escape_markup(&n.body)
+    } else {
+        n.body.clone()
+    };
     let mut note = notify_rust::Notification::new();
-    note.appname("PR Reviewer")
-        .summary(&n.title)
-        .body(&escape_markup(&n.body));
+    note.appname("PR Reviewer").summary(&n.title).body(&body);
+    let show_plain = |note: &notify_rust::Notification| {
+        if let Err(e) = note.show() {
+            report("cannot show", &e);
+        }
+    };
     let Some(slot) = WAITERS.try_acquire(MAX_WAITERS) else {
         if !CAP_LOGGED.swap(true, Ordering::Relaxed) {
             tracing::debug!("desktop notification: too many waiting, shown without a click action");
         }
-        if let Err(e) = note.show() {
-            report("cannot show", &e);
-        }
+        show_plain(&note);
         return;
     };
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            report("cannot start a runtime", &e);
+            show_plain(&note);
+            return;
+        }
+    };
+    // Subscribe before `show()`, so a click right after it is not missed.
+    let (conn, messages) = match rt.block_on(subscribe()) {
+        Ok(s) => s,
+        Err(e) => {
+            report("cannot listen for clicks", &e);
+            show_plain(&note);
+            return;
+        }
+    };
     note.action("default", "Open");
-    let handle = match note.show() {
-        Ok(h) => h,
+    let id = match note.show() {
+        Ok(h) => h.id(),
         Err(e) => {
             report("cannot show", &e);
             return;
         }
     };
-    let id = handle.id();
-    // Dropping `done` (when the wait ends) stops the timer early.
-    let (done, timer) = std::sync::mpsc::channel::<()>();
-    let timer_thread = std::thread::Builder::new()
-        .name("prr-notify-timer".into())
-        .spawn(move || {
-            if timer.recv_timeout(WAIT_TIMEOUT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-                guarded(|| close_by_id(id));
-            }
-        });
-    if let Err(e) = timer_thread {
-        // No timer, no unbounded wait: leave the notification without a click action.
-        report("cannot start thread", &e);
-        return;
-    }
-    // Returns on click, close or expiry.
-    handle.wait_for_action(|action| {
-        if action == "default"
-            && let Err(e) = open::that(&n.url)
-        {
-            report("cannot open the browser", &e);
+    // Our own wait with a hard deadline: `wait_for_action` never returns when the daemon
+    // restarted and no closed signal comes.
+    use tokio_stream::StreamExt;
+    let mut signals = messages.filter_map(|m| m.ok().and_then(|m| parse_signal(&m)));
+    let waited = rt.block_on(async {
+        let w = wait_for_signal(&mut signals, id, WAIT_TIMEOUT).await;
+        if w == Waited::TimedOut {
+            close_by_id(&conn, id).await;
         }
+        w
     });
-    drop(done);
+    if waited == Waited::Action("default".into())
+        && let Err(e) = open::that(&n.url)
+    {
+        report("cannot open the browser", &e);
+    }
     drop(slot);
 }
 
@@ -474,6 +618,7 @@ mod tests {
             prs,
             fetched_repos: w.clone(),
             review_feed_ok: true,
+            unfetched_repos: HashSet::new(),
         }
     }
 
@@ -581,6 +726,7 @@ mod tests {
             prs: &prs,
             fetched_repos: watched(&["o/r"]),
             review_feed_ok: true,
+            unfetched_repos: watched(&["o/late"]),
         };
         assert!(t.observe(&first, ME, NotifyMode::AllNew).is_empty());
         // Next cycle it is fetched for the first time: its old PR is baseline, not news.
@@ -620,6 +766,7 @@ mod tests {
                 prs,
                 fetched_repos: HashSet::new(),
                 review_feed_ok: false,
+                unfetched_repos: HashSet::new(),
             }
         }
         let plain = [pr(1, "o/r", "bob", vec![])];
@@ -666,11 +813,144 @@ mod tests {
     #[test]
     fn markup_in_the_body_is_escaped() {
         assert_eq!(escape_markup("a<b & c"), "a&lt;b &amp; c");
+        assert_eq!(escape_markup(r#"<a href="x">"#), r#"&lt;a href="x"&gt;"#);
+        // Quotes stay as typed: a daemon without markup would show `Don&apos;t`.
+        assert_eq!(escape_markup("Don't \"x\""), "Don't \"x\"");
+    }
+
+    #[test]
+    fn escaping_follows_the_daemon_capabilities() {
+        let caps = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(escape_wanted(Some(&caps(&["body", "body-markup"]))));
+        assert!(!escape_wanted(Some(&caps(&["body", "actions"]))));
+        assert!(escape_wanted(None));
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[tokio::test]
+    async fn the_wait_ends_by_the_deadline_when_no_signal_comes() {
+        let mut never = tokio_stream::pending::<Signal>();
+        let t = Duration::from_millis(50);
+        assert_eq!(wait_for_signal(&mut never, 7, t).await, Waited::TimedOut);
+        // Signals about other notifications do not end it either.
+        use tokio_stream::StreamExt;
+        let mut other = tokio_stream::iter([Signal::Closed(1)]).chain(tokio_stream::pending());
+        assert_eq!(wait_for_signal(&mut other, 7, t).await, Waited::TimedOut);
+        let mut click = tokio_stream::iter([
+            Signal::ActionInvoked(1, "default".into()),
+            Signal::ActionInvoked(7, "default".into()),
+        ]);
         assert_eq!(
-            escape_markup(r#"<a href="x">"#),
-            "&lt;a href=&quot;x&quot;&gt;"
+            wait_for_signal(&mut click, 7, t).await,
+            Waited::Action("default".into())
         );
-        assert_eq!(escape_markup("it's"), "it&apos;s");
+    }
+
+    fn ready_drafts_setup(mode: NotifyMode) -> (HashSet<String>, Vec<PrSummary>, NotifyTracker) {
+        let w = watched(&["o/r"]);
+        let mut draft = pr(1, "o/r", "bob", vec![]);
+        draft.draft = true;
+        let prs = vec![draft];
+        let t = baselined(&prs, &w, mode);
+        (w, prs, t)
+    }
+
+    #[test]
+    fn a_new_repo_records_review_state_silently_then_notifies_new_requests() {
+        let m = NotifyMode::ReviewRequests;
+        let mut t = baselined(&[], &watched(&["o/r"]), m);
+        let w = watched(&["o/r", "o/new"]);
+        // First fetch of `o/new` shows an old review request: baseline.
+        let mut prs = vec![pr(1, "o/new", "bob", vec![Section::ReviewRequested])];
+        assert!(t.observe(&ok(&prs, &w), ME, m).is_empty());
+        assert!(t.observe(&ok(&prs, &w), ME, m).is_empty());
+        // A review newly requested there next cycle does notify.
+        prs.push(pr(2, "o/new", "bob", vec![]));
+        prs[1].sections = vec![Section::ReviewRequested];
+        assert_eq!(keys(&t.observe(&ok(&prs, &w), ME, m)), [2]);
+    }
+
+    #[test]
+    fn a_repo_skipped_by_the_cap_records_review_state_silently_when_first_fetched() {
+        let m = NotifyMode::ReviewRequests;
+        let w = watched(&["o/r", "o/late"]);
+        let skipped = |prs| Observation {
+            prs,
+            fetched_repos: watched(&["o/r"]),
+            review_feed_ok: true,
+            unfetched_repos: watched(&["o/late"]),
+        };
+        let mut t = NotifyTracker::default();
+        assert!(t.observe(&skipped(&[]), ME, m).is_empty());
+        assert!(t.observe(&skipped(&[]), ME, m).is_empty());
+        let mut prs = vec![pr(7, "o/late", "bob", vec![Section::ReviewRequested])];
+        assert!(t.observe(&ok(&prs, &w), ME, m).is_empty());
+        prs.push(pr(8, "o/late", "bob", vec![Section::ReviewRequested]));
+        assert_eq!(keys(&t.observe(&ok(&prs, &w), ME, m)), [8]);
+    }
+
+    #[test]
+    fn a_baselined_repo_skipped_one_cycle_does_not_refire_its_review_requests() {
+        let m = NotifyMode::ReviewRequests;
+        let w = watched(&["o/r", "o/b"]);
+        let prs = [
+            pr(1, "o/r", "bob", vec![]),
+            pr(2, "o/b", "bob", vec![Section::ReviewRequested]),
+        ];
+        let mut t = baselined(&prs, &w, m);
+        // `o/b` is skipped: its PR is absent from the cycle, the review feed is ok.
+        let only_r = [pr(1, "o/r", "bob", vec![])];
+        let skipped = Observation {
+            prs: &only_r,
+            fetched_repos: watched(&["o/r"]),
+            review_feed_ok: true,
+            unfetched_repos: watched(&["o/b"]),
+        };
+        assert!(t.observe(&skipped, ME, m).is_empty());
+        assert!(t.observe(&ok(&prs, &w), ME, m).is_empty());
+    }
+
+    #[test]
+    fn drafts_are_silent_in_all_new_and_notify_when_marked_ready_once() {
+        let m = NotifyMode::AllNew;
+        let (w, mut prs, mut t) = ready_drafts_setup(m);
+        // A new draft: silent.
+        let mut d2 = pr(2, "o/r", "bob", vec![]);
+        d2.draft = true;
+        prs.push(d2);
+        assert!(t.observe(&ok(&prs, &w), ME, m).is_empty());
+        // Both marked ready later (one existed at baseline): each notifies once.
+        prs[0].draft = false;
+        assert_eq!(keys(&t.observe(&ok(&prs, &w), ME, m)), [1]);
+        prs[1].draft = false;
+        assert_eq!(keys(&t.observe(&ok(&prs, &w), ME, m)), [2]);
+        assert!(t.observe(&ok(&prs, &w), ME, m).is_empty());
+        // Ready -> draft -> ready does not repeat.
+        prs[0].draft = true;
+        assert!(t.observe(&ok(&prs, &w), ME, m).is_empty());
+        prs[0].draft = false;
+        assert!(t.observe(&ok(&prs, &w), ME, m).is_empty());
+    }
+
+    #[test]
+    fn a_draft_with_a_review_request_notifies_in_both_modes() {
+        for m in [NotifyMode::ReviewRequests, NotifyMode::AllNew] {
+            let (w, mut prs, mut t) = ready_drafts_setup(m);
+            prs[0].sections = vec![Section::ReviewRequested];
+            let c = t.observe(&ok(&prs, &w), ME, m);
+            assert_eq!(keys(&c), [1]);
+            assert!(c[0].review_requested);
+        }
+    }
+
+    #[test]
+    fn a_draft_notified_by_review_request_is_silent_when_marked_ready() {
+        let m = NotifyMode::AllNew;
+        let (w, mut prs, mut t) = ready_drafts_setup(m);
+        prs[0].sections = vec![Section::ReviewRequested];
+        assert_eq!(keys(&t.observe(&ok(&prs, &w), ME, m)), [1]);
+        prs[0].draft = false;
+        assert!(t.observe(&ok(&prs, &w), ME, m).is_empty());
     }
 
     fn cand(n: u32) -> Candidate {
