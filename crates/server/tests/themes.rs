@@ -87,7 +87,8 @@ async fn settings_round_trip() {
         json!({
             "theme": "raycast", "modes": {}, "sort": "risk",
             "diffLayout": "unified", "diffContinuous": false,
-            "hideNoise": true, "hideWhitespace": false, "fileOrder": "concern", "ai": ai,
+            "hideNoise": true, "hideWhitespace": false, "fileOrder": "concern",
+            "notify": "reviewRequests", "ai": ai,
             "risk": {"repos": {}}, "riskDefaults": defaults,
             "checkout": {"enabled": true, "cleanupDays": 7, "scanRoots": []},
             "update": {"check": true}
@@ -102,6 +103,7 @@ async fn settings_round_trip() {
     });
     let r = e.put_settings(&body).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::OK);
+    body["notify"] = json!("reviewRequests");
     body["ai"] = ai;
     body["risk"] = json!({"repos": {}});
     body["riskDefaults"] = defaults;

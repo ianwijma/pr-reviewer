@@ -34,6 +34,7 @@ export const baseSettings: Settings = {
   hideNoise: true,
   hideWhitespace: false,
   fileOrder: "concern",
+  notify: "reviewRequests",
   ai: baseAi,
   risk: { repos: {} },
   riskDefaults: ["word:auth", "infra/**", "**/go.sum"],

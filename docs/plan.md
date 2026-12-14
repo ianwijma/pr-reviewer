@@ -86,7 +86,7 @@ Priority: **M** = must (v1), **S** = should (v1 if time, else v1.1), **L** = lat
 | Show native GitHub labels next to local tags | S |
 | Changes-since-my-review badge (new commits after my last review) | M |
 | Stale PR indicator (waiting on me > N hours) | S |
-| Desktop notification for new review requests | L |
+| Desktop notification for new review requests. Built: OS notification from the local server, click opens the PR (Linux only), setting review requests / all new PRs / off (decisions 224, 225, `docs/specs/desktop-notifications.md`) | L |
 
 ### 2.3 Single-PR review screen
 | Feature | Prio |

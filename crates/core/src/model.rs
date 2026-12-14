@@ -570,6 +570,21 @@ pub enum FileOrder {
     Folder,
 }
 
+/// What sends a desktop notification (decisions 224, 225). The default lives in one place: the
+/// `#[default]` variant.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NotifyMode {
+    Off,
+    /// Only PRs where my review is newly requested.
+    #[default]
+    ReviewRequests,
+    /// Every new PR in a watched repo, plus newly requested reviews. PRs that only arrive through
+    /// a watched person (outside watched repos) never notify.
+    AllNew,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -611,6 +626,10 @@ pub struct Settings {
     #[serde(default)]
     #[ts(as = "crate::settings::UpdateSettings")]
     pub update: Option<crate::settings::UpdateSettings>,
+    /// Desktop notification trigger (decision 225). A PUT without it leaves the stored choice alone.
+    #[serde(default)]
+    #[ts(as = "NotifyMode")]
+    pub notify: Option<NotifyMode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

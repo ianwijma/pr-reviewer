@@ -13,6 +13,7 @@ mod hunks;
 pub mod inbox;
 pub mod metrics;
 pub mod metrics_watch;
+pub mod notify;
 pub mod pacer;
 pub mod people;
 pub mod review;
@@ -214,6 +215,8 @@ pub async fn serve(
         cfg.db.clone(),
         secrets.clone(),
         adapters.clone(),
+        Arc::new(notify::OsNotifier),
+        format!("http://127.0.0.1:{}", addr.port()),
     );
     let cache_dir = cfg
         .cache_dir

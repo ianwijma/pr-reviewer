@@ -72,6 +72,15 @@ describe("settings", () => {
     expect(calls.filter((c) => c.method === "PUT" && c.path === "/api/settings").at(-1)!.body).toMatchObject({ fileOrder: "folder" });
   });
 
+  it("Review tab saves the desktop notification mode", async () => {
+    const { calls } = await open("review");
+    expect(await screen.findByText("Desktop notifications")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Review requests" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "Off" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === "/api/settings")).toBe(true));
+    expect(calls.filter((c) => c.method === "PUT" && c.path === "/api/settings").at(-1)!.body).toMatchObject({ notify: "off" });
+  });
+
   it("Keyboard tab rows equal the registry entries", async () => {
     await open("keyboard");
     const labels = Array.from(document.querySelectorAll('[data-prr$=".row.label"]')).map((e) => e.textContent);
