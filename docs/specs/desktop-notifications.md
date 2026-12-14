@@ -61,6 +61,10 @@ non-draft PRs of `r` now (repos not fetched keep their old set); `baselined_repo
 `requested` = PRs with the section now, **plus** old entries whose repo is in `unfetched_repos` (their PRs are absent
 only because the repo was skipped, so they must not re-fire next cycle); `review_feed_baselined = true`. If not ok,
 `requested` is left unchanged. Prune `review_notified` to keys still present or in unfetched repos (cheap, optional).
+**Unwatched repos are forgotten:** the watched set this call is `fetched_repos ∪ unfetched_repos` (a skipped or failed
+repo is still watched and keeps its state). Remove every repo outside that set from `baselined_repos` and `ever_ready`,
+so a repo disabled and later re-enabled baselines silently again (no "new PR" flood, no repeat Bitbucket review requests).
+`requested` is not pruned by repo (GitHub review requests come from unwatched repos too); it is replaced each feed fetch.
 Nothing persists across restarts: everything open at start is baseline.
 
 ## Mode on a settings error
@@ -98,6 +102,18 @@ pub trait Notifier: Send + Sync { fn notify(&self, n: DesktopNotification); }
     tokio runtime + `tokio::time::timeout`, or zbus/async-io timers). On timeout send `CloseNotification` best-effort and
     return. Fallback if that is not workable: run `wait_for_action` in an inner thread and have the slot holder wait on a
     channel with the deadline, freeing the slot on timeout (the inner thread is abandoned; state this in a comment).
+  - **One connection for send and listen:** GNOME Shell delivers `ActionInvoked` / `NotificationClosed` only to the D-Bus
+    connection that sent the notification. So the waiter opens one zbus session connection, adds the match rules on it,
+    then sends `org.freedesktop.Notifications.Notify` (app_name, replaces_id 0, app_icon "", summary, body,
+    actions `["default", "Open"]`, hints {}, expire_timeout -1) **on that same connection**, takes the returned id, and
+    waits on that connection's stream. notify-rust's `show()` is no longer used on the click path (keep it for the
+    cap-exceeded no-click path and non-Linux). Subscribe-before-send, id filter, hard deadline and slot release stay.
+  - **Sender filter:** the match rules also set `sender("org.freedesktop.Notifications")`, and the stream filter checks
+    that the message's sender is the unique name owning `org.freedesktop.Notifications` (resolve with
+    `GetNameOwner` once after subscribing), so only the notification service's signals count.
+  - **Outcome:** the Linux show function returns an outcome enum (`Clicked(url opened ok?)`, `ClosedWithoutClick`,
+    `TimedOut`, `Failed`) and takes the wait timeout as a parameter (`WAIT_TIMEOUT` in production). `OsNotifier::notify`
+    ignores the outcome. Used by the manual click check below.
   - **Panics:** the whole thread body runs in `catch_unwind`; a panic (notify-rust unwraps D-Bus replies) is reported like an error.
   - On error: `tracing::warn!` the first failure only (static `AtomicBool`), later failures at `debug!`. Same for `open::that` errors.
 - `base_url` = `http://127.0.0.1:<port>` from the bound listener (`crates/server/src/lib.rs` ~:188, `AppState.port`).
@@ -133,6 +149,14 @@ No other UI changes.
   (e) drafts: silent in AllNew; draft with review request notifies (both modes); draft marked ready notifies once
   (and not again after ready -> draft -> ready); draft that existed at baseline and is marked ready later notifies once;
   draft that already notified via review request does not notify again when marked ready.
+- Round 3: (a) repo unwatched then re-watched: its PRs opened meanwhile do not notify in AllNew and its old Bitbucket
+  review requests do not re-fire; a repo only skipped/failed for a cycle keeps its baseline (no re-baseline, new PRs
+  after it comes back still notify); (b) sender filter: a signal with our id from another sender is ignored (test the
+  pure filter / `wait_for_signal` with a fake stream carrying a sender field).
+- **Manual click check** (`#[ignore]`, `manual_click_check` in notify.rs tests): sends one real notification through the
+  production Linux path with url `https://example.com/`, timeout 5 min, then prints exactly one line:
+  `CLICK RECEIVED, opened https://example.com/`, `CLOSED WITHOUT CLICK`, or `TIMEOUT` (or `FAILED: <reason>`).
+  Run: `cargo test -p prr-server --lib manual_click_check -- --ignored --nocapture`.
 - Unit test for the sender: 3 candidates -> 3 notifications with `/pr/<key>` urls; 4 -> one summary with `/inbox`.
 - `#[ignore]` test `real_os_notification` that sends one real notification through `OsNotifier` and sleeps a few seconds.
 - Web: existing test pattern for the settings tab if one exists.
