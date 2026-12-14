@@ -475,7 +475,17 @@ async fn empty_workspaces_are_skipped_within_ten_calls_per_request() {
 #[tokio::test]
 async fn a_bad_repo_cursor_is_a_400() {
     let (_f, a) = setup().await;
-    for c in ["!!!", "e30", "eyJ3Ijo5OTksInAiOjF9"] {
+    // Also old/unknown shapes: no version ({"w":1,"p":1}, {"w":1,"p":1,"s":true}), a future
+    // version ({"v":2,...}) and the current version without `s` ({"v":1,"w":1,"p":1}).
+    for c in [
+        "!!!",
+        "e30",
+        "eyJ3Ijo5OTksInAiOjF9",
+        "eyJ3IjoxLCJwIjoxfQ",
+        "eyJ3IjoxLCJwIjoxLCJzIjp0cnVlfQ",
+        "eyJ2IjoyLCJ3IjoxLCJwIjoxLCJzIjp0cnVlfQ",
+        "eyJ2IjoxLCJ3IjoxLCJwIjoxfQ",
+    ] {
         let e = a.list_repos_page(Some(c), None).await.unwrap_err();
         assert!(
             matches!(e, ForgeError::Http { status: 400, .. }),

@@ -188,6 +188,16 @@ fn fatal(e: &ForgeError) -> bool {
     )
 }
 
+/// `/repositories/{ws}/{repo}/pullrequests`, each segment percent-encoded.
+fn repo_prs_path(ws: &str, repo: &str) -> String {
+    format!("/repositories/{}/{}/pullrequests", pct(ws), pct(repo))
+}
+
+/// `/workspaces/{ws}/pullrequests/{user}`, each segment percent-encoded.
+pub(crate) fn workspace_prs_path(ws: &str, user_id: &str) -> String {
+    format!("/workspaces/{}/pullrequests/{}", pct(ws), pct(user_id))
+}
+
 /// List URL of a PR collection. `pagelen` is added when given (`get_all` adds its own).
 pub(crate) fn list_url(
     client: &BitbucketClient,
@@ -286,11 +296,7 @@ async fn fetch_limited(
     let vid = Some(viewer_id);
 
     for (ws, repo) in polled {
-        let url = list_url(
-            client,
-            &format!("/repositories/{ws}/{repo}/pullrequests"),
-            None,
-        )?;
+        let url = list_url(client, &repo_prs_path(ws, repo), None)?;
         match client.get_all::<WirePr>(&url, pagelen::PR_LIST).await {
             Ok(list) => {
                 let mut newest = Timestamp::UNIX_EPOCH;
@@ -323,7 +329,7 @@ async fn fetch_limited(
     }
 
     for ws in workspaces {
-        let path = format!("/workspaces/{ws}/pullrequests/{}", pct(viewer_id));
+        let path = workspace_prs_path(ws, viewer_id);
         let url = list_url(client, &path, None)?;
         match client.get_all::<WirePr>(&url, pagelen::PR_LIST).await {
             Ok(list) => {
@@ -463,6 +469,22 @@ mod tests {
 
     fn now() -> Timestamp {
         "2026-12-09T12:00:00Z".parse().unwrap()
+    }
+
+    #[test]
+    fn workspace_and_repo_segments_are_percent_encoded() {
+        assert_eq!(
+            repo_prs_path("a b", "r/x?y"),
+            "/repositories/a%20b/r%2Fx%3Fy/pullrequests"
+        );
+        assert_eq!(
+            workspace_prs_path("w#1", "{u-id}"),
+            "/workspaces/w%231/pullrequests/%7Bu-id%7D"
+        );
+        assert_eq!(
+            repo_prs_path("ws-1", "repo_a.b"),
+            "/repositories/ws-1/repo_a.b/pullrequests"
+        );
     }
 
     #[test]

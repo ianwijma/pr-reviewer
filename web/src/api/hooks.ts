@@ -8,7 +8,8 @@ import type { LocalUpdate } from "../generated/LocalUpdate";
 import type { RepoPage } from "../generated/RepoPage";
 import type { Settings } from "../generated/Settings";
 import type { ViewedState } from "../generated/ViewedState";
-import { api, ApiError, type BitbucketCredentials, type WatchedReposBody } from "./client";
+import { useEffect, useRef } from "react";
+import { api, ApiError, isBadCursor, type BitbucketCredentials, type WatchedReposBody } from "./client";
 
 export const queryKeys = {
   pr: (prKey: string) => ["pr", prKey] as const,
@@ -40,9 +41,11 @@ export const useForgeRepos = (forge: Forge, enabled = true) =>
     refetchOnWindowFocus: false,
   });
 /** Paged repos of one forge, optionally filtered by `q` on the server (decision 215). */
-export const useForgeRepoPages = (forge: Forge, q: string, enabled = true) =>
-  useInfiniteQuery({
-    queryKey: ["forge-repos-page", forge, q] as const,
+export const useForgeRepoPages = (forge: Forge, q: string, enabled = true) => {
+  const qc = useQueryClient();
+  const queryKey = ["forge-repos-page", forge, q] as const;
+  const query = useInfiniteQuery({
+    queryKey,
     queryFn: ({ pageParam }) => api.forgeReposPage(forge, pageParam, q),
     initialPageParam: null as string | null,
     getNextPageParam: (last: RepoPage) => last.nextCursor,
@@ -53,6 +56,35 @@ export const useForgeRepoPages = (forge: Forge, q: string, enabled = true) =>
     refetchOnWindowFocus: false,
     staleTime: 5 * 60_000,
   });
+  // A next page the server no longer understands (400 badCursor, e.g. after an upgrade): start
+  // this forge+q list over from page 1, at most ONCE automatically. If the server refuses a cursor
+  // it just handed out, the reset would loop (page 1 -> next page -> badCursor -> reset ...), so
+  // the second refusal shows the normal error. `retry` clears the counter.
+  const resets = useRef({ key: "", n: 0 });
+  const key = `${forge}|${q}`;
+  if (resets.current.key !== key) resets.current = { key, n: 0 };
+  // A next page that loaded proves the cursors work again: a later refusal may reset once more.
+  if ((query.data?.pages.length ?? 0) >= 2) resets.current.n = 0;
+  const badCursor = query.isFetchNextPageError && isBadCursor(query.error);
+  // Until the reset effect has run, the refusal counts as loading, not as an error (no flash).
+  const resetPending = badCursor && resets.current.n === 0;
+  useEffect(() => {
+    if (!resetPending) return;
+    resets.current.n = 1;
+    void qc.resetQueries({ queryKey });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetPending, qc, forge, q]);
+  /** Retry the failed request: the next page when some pages are loaded, else the first load. */
+  const retry = () => {
+    resets.current.n = 0;
+    if (query.isFetchNextPageError) void query.fetchNextPage();
+    else void query.refetch();
+  };
+  const view = resetPending
+    ? ({ ...query, isError: false, error: null, isFetchNextPageError: false, isFetchingNextPage: true } as unknown as typeof query)
+    : query;
+  return { ...view, retry };
+};
 export const useWatchedRepos = (enabled = true) =>
   useQuery({ queryKey: queryKeys.watched, queryFn: api.watchedRepos, enabled });
 

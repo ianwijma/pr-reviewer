@@ -55,11 +55,6 @@ export function RepoPicker({
   const loadMore = () => {
     for (const x of active_) if (x.hasNextPage && !x.isFetchingNextPage && !x.isError) void x.fetchNextPage();
   };
-  /** Retry the failed forge: its next page when some pages are loaded, else the first load. */
-  const retry = (x: (typeof active_)[number]) => {
-    if (x.isFetchNextPageError) void x.fetchNextPage();
-    else void x.refetch();
-  };
   // A failed forge waits for its Retry; the others keep loading.
   const canLoadMore = active_.some((x) => x.hasNextPage && !x.isError);
   const sentinelRef = useSentinel(loadMore, canLoadMore && !loadingMore, pagesLoaded);
@@ -214,7 +209,7 @@ export function RepoPicker({
                 {repos.isError && (
                   <div className="ph" role="alert" data-text="secondary" data-tone="bad" data-prr="settings.repos.picker.error">
                     Could not load {forgeName(forge)} repos. {repos.error.message}{" "}
-                    <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => retry(repos)} data-prr="settings.repos.picker.retry">Retry</button>
+                    <button type="button" className="btn sm" data-ui="button" data-size="sm" onClick={() => repos.retry()} data-prr="settings.repos.picker.retry">Retry</button>
                   </div>
                 )}
                 {(groups[forge] ?? []).map((g) => {

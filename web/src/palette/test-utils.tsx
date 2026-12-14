@@ -91,6 +91,8 @@ export function renderWithData(
     repoWarnings?: string[];
     /** The GitHub repo page with this index fails once (502). */
     repoFailOnce?: number;
+    /** The GitHub repo page with this index answers 400 badCursor once. */
+    repoBadCursorOnce?: number;
     /** The full GitHub repo list (`/repos`) fails (502). */
     repoFullFails?: boolean;
     /** The full GitHub repo list (`/repos`) answers only after this many ms. */
@@ -98,6 +100,7 @@ export function renderWithData(
   } = {},
 ): Rendered {
   let repoFailed = false;
+  let repoBadCursor = false;
   const calls: Rendered["calls"] = [];
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -136,7 +139,11 @@ export function renderWithData(
         const cursor = new URL(path, "http://x").searchParams.get("cursor");
         const i = cursor ? Number(cursor.slice(1)) : 0;
         const pages = opts.repoPages ?? [repoGroups.flatMap((g) => g.repos)];
-        if (opts.repoFailOnce === i && !repoFailed) {
+        if (opts.repoBadCursorOnce === i && !repoBadCursor) {
+          repoBadCursor = true;
+          status = 400;
+          data = { error: "bad cursor", code: "badCursor" };
+        } else if (opts.repoFailOnce === i && !repoFailed) {
           repoFailed = true;
           status = 502;
           data = { message: "GitHub unreachable" };

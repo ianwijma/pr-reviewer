@@ -412,7 +412,17 @@ async fn repo_search_stops_after_ten_github_pages_with_a_cursor() {
 async fn a_bad_repo_cursor_is_a_400() {
     let fake = FakeGitHub::start().await;
     let (a, _) = adapter(&fake.base_url(), CLASSIC_TOKEN);
-    for c in ["!!!", "e30", "eyJwIjowfQ"] {
+    // Also old/unknown shapes: no version ({"p":2}, {"p":2,"x":[]}), a future version
+    // ({"v":2,"p":2,"x":[]}) and a current one without `x` ({"v":1,"p":2}).
+    for c in [
+        "!!!",
+        "e30",
+        "eyJwIjowfQ",
+        "eyJwIjoyfQ",
+        "eyJwIjoyLCJ4IjpbXX0",
+        "eyJ2IjoyLCJwIjoyLCJ4IjpbXX0",
+        "eyJ2IjoxLCJwIjoyfQ",
+    ] {
         let e = a.list_repos_page(Some(c), None).await.unwrap_err();
         assert!(
             matches!(e, ForgeError::Http { status: 400, .. }),

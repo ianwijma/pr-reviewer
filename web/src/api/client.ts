@@ -64,6 +64,12 @@ export function isHeadChanged(e: unknown): boolean {
   return !!body && typeof body === "object" && (body as Record<string, unknown>).code === "headChanged";
 }
 
+/** A repo-page cursor the server no longer understands (400 `badCursor`): restart from page 1. */
+export function isBadCursor(e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.status !== 400) return false;
+  return !!e.body && typeof e.body === "object" && (e.body as Record<string, unknown>).code === "badCursor";
+}
+
 /** The forge refused to show a file's diff as too large (422 `diffTooLarge`). */
 export function isDiffTooLarge(e: unknown): boolean {
   if (!(e instanceof ApiError) || e.status !== 422) return false;

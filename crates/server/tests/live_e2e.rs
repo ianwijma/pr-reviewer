@@ -351,7 +351,10 @@ impl Git {
     }
 
     fn req(&self, m: Method, path: &str) -> RequestBuilder {
-        let rb = self.c.request(m, format!("{}{path}", self.base()));
+        self.auth(self.c.request(m, format!("{}{path}", self.base())))
+    }
+
+    fn auth(&self, rb: RequestBuilder) -> RequestBuilder {
         match &self.cfg.email {
             Some(email) => rb.basic_auth(email, Some(&self.cfg.token)),
             None => rb
@@ -361,11 +364,27 @@ impl Git {
     }
 
     async fn send(&self, rb: RequestBuilder) -> Result<Value, GitErr> {
+        self.send_page(rb).await.map(|(v, _)| v)
+    }
+
+    /// Like `send`, plus the URL of the next page: GitHub's `Link: rel="next"` header.
+    async fn send_page(&self, rb: RequestBuilder) -> Result<(Value, Option<String>), GitErr> {
         let r = rb
             .send()
             .await
             .map_err(|e| GitErr::Other(scrub(&self.cfg, &e.to_string())))?;
         let st = r.status();
+        let link_next = r
+            .headers()
+            .get_all("link")
+            .iter()
+            .filter_map(|h| h.to_str().ok())
+            .flat_map(|h| h.split(','))
+            .find(|part| part.contains("rel=\"next\""))
+            .and_then(|part| {
+                let (a, b) = (part.find('<')?, part.find('>')?);
+                part.get(a + 1..b).map(str::to_string)
+            });
         let text = r.text().await.unwrap_or_default();
         // Only a 403 that says the scope is missing is "cannot write"; any other 403 (a rate
         // limit, say) is a step failure.
@@ -383,7 +402,7 @@ impl Git {
                 &format!("HTTP {}: {}", st.as_u16(), short(msg)),
             )));
         }
-        Ok(v)
+        Ok((v, link_next))
     }
 
     /// (default branch, its head sha)
@@ -476,6 +495,38 @@ impl Git {
                 .await?;
             Ok(pr["id"].as_u64().unwrap_or(0))
         }
+    }
+
+    /// Numbers of the open PRs of the write repo, straight from the forge API (read scope), so
+    /// the run knows at once whether it has to create one instead of waiting for the inbox.
+    async fn open_prs(&self) -> Result<Vec<u64>, GitErr> {
+        let (path, key) = if self.cfg.forge == "github" {
+            ("/pulls?state=open&per_page=100", "number")
+        } else {
+            ("/pullrequests?state=OPEN&pagelen=50&fields=values.id", "id")
+        };
+        // Follow the pagination (Bitbucket `next`, GitHub `Link: rel="next"`), at most 10 pages.
+        let mut out = Vec::new();
+        let mut rb = self.req(Method::GET, path);
+        for _ in 0..10 {
+            let (v, link_next) = self.send_page(rb).await?;
+            let list = if self.cfg.forge == "github" {
+                v.as_array()
+            } else {
+                v["values"].as_array()
+            };
+            out.extend(list.into_iter().flatten().filter_map(|p| p[key].as_u64()));
+            let next = if self.cfg.forge == "github" {
+                link_next
+            } else {
+                v["next"].as_str().map(str::to_string)
+            };
+            match next {
+                Some(url) => rb = self.auth(self.c.get(url)),
+                None => break,
+            }
+        }
+        Ok(out)
     }
 
     async fn close_pr(&self, number: u64) -> Result<(), GitErr> {
@@ -721,7 +772,7 @@ impl Run {
             if Instant::now() >= deadline {
                 return Ok(None);
             }
-            tokio::time::sleep(Duration::from_secs(3)).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
             if last_sync.elapsed() >= Duration::from_secs(15) {
                 last_sync = Instant::now();
                 self.srv.post("/api/sync", &json!({})).await;
@@ -731,23 +782,32 @@ impl Run {
 
     async fn s5(&mut self) -> Out {
         let want = self.cfg.pr;
-        match self.find_pr(want, 90).await {
-            Err(e) => return Out::Fail(e),
-            Ok(Some(pr)) => {
-                let d = format!("PR #{} is open", pr.number);
-                self.pr = Some(pr);
-                return Out::Pass(d);
-            }
-            Ok(None) if want.is_some() => {
-                return Out::Fail(format!(
-                    "PR #{} is not an open PR of {}",
-                    want.unwrap_or(0),
-                    self.repo()
-                ));
-            }
-            Ok(None) => {}
+        // Ask the forge first: an open PR is only worth waiting for in the inbox when it exists.
+        let open = match self.git.open_prs().await {
+            Ok(o) => o,
+            Err(e) => return Out::Fail(format!("listing open PRs: {}", gerr(&e))),
+        };
+        if let Some(w) = want
+            && !open.contains(&w)
+        {
+            return Out::Fail(format!("PR #{w} is not an open PR of {}", self.repo()));
         }
-        // No open PR: make one.
+        if !open.is_empty() {
+            return match self.find_pr(want, 90).await {
+                Err(e) => Out::Fail(e),
+                Ok(Some(pr)) => {
+                    let d = format!("PR #{} is open", pr.number);
+                    self.pr = Some(pr);
+                    Out::Pass(d)
+                }
+                Ok(None) => Out::Fail(format!(
+                    "open PR #{} exists on the forge but did not reach the prr inbox within 90 s ({})",
+                    want.unwrap_or(open[0]),
+                    self.repo()
+                )),
+            };
+        }
+        // No open PR: make one at once.
         let branch = format!("prr-e2e-{}", self.stamp);
         match self.git.create_pr(&branch, self.stamp).await {
             Err(GitErr::Scope) => {
@@ -1086,7 +1146,10 @@ impl Run {
                     .flatten()
                     .find(|p| p["prKey"] == key.as_str())
                     .and_then(|p| p["headSha"].as_str());
-                if let Some(h) = new.filter(|h| *h != old) {
+                // Bitbucket gives short hashes in some places and full ones in others: the same
+                // commit in two lengths is not a new head.
+                let same = |h: &str| !old.is_empty() && (h.starts_with(&old) || old.starts_with(h));
+                if let Some(h) = new.filter(|h| !same(h)) {
                     let (a, b) = (
                         old.chars().take(7).collect::<String>(),
                         h.chars().take(7).collect::<String>(),

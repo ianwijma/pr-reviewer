@@ -360,7 +360,11 @@ async fn forge_repos_page(
         Err(ForgeError::Http {
             status: 400,
             message,
-        }) if message == "bad cursor" => Err(ApiError::bad_request("bad cursor")),
+        }) if message == "bad cursor" => Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "badCursor",
+            "bad cursor",
+        )),
         Err(e) => Err(e.into()),
     }
 }

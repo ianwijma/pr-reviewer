@@ -32,11 +32,14 @@ const REQUIRED_CLASSIC_SCOPE: &str = "repo";
 const PAGE_LEN: usize = 50;
 const MAX_SEARCH_PAGES: usize = 10;
 
-/// Cursor: base64url of `{"p": next GitHub page, "x": lowercased "owner/name" of the suggested
-/// repos the first page showed}`. The listing itself carries what later pages leave out, so
-/// pages loaded by other requests cannot change it.
+/// Current cursor format version; any other (or missing) `v` is a bad cursor.
+const CURSOR_VERSION: u64 = 1;
+
+/// Cursor: base64url of `{"v": 1, "p": next GitHub page, "x": lowercased "owner/name" of the
+/// suggested repos the first page showed}`. The listing itself carries what later pages leave
+/// out, so pages loaded by other requests cannot change it.
 fn encode_cursor(page: u32, suggested: &[String]) -> String {
-    URL_SAFE_NO_PAD.encode(json!({ "p": page, "x": suggested }).to_string())
+    URL_SAFE_NO_PAD.encode(json!({ "v": CURSOR_VERSION, "p": page, "x": suggested }).to_string())
 }
 
 fn decode_cursor(c: &str) -> ForgeResult<(u32, Vec<String>)> {
@@ -46,6 +49,9 @@ fn decode_cursor(c: &str) -> ForgeResult<(u32, Vec<String>)> {
     };
     let bytes = URL_SAFE_NO_PAD.decode(c).map_err(|_| bad())?;
     let v: Value = serde_json::from_slice(&bytes).map_err(|_| bad())?;
+    if v["v"].as_u64() != Some(CURSOR_VERSION) {
+        return Err(bad());
+    }
     let page = v["p"]
         .as_u64()
         .and_then(|p| u32::try_from(p).ok())
@@ -53,12 +59,10 @@ fn decode_cursor(c: &str) -> ForgeResult<(u32, Vec<String>)> {
         .ok_or_else(bad)?;
     let suggested = v["x"]
         .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|s| s.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
+        .ok_or_else(bad)?
+        .iter()
+        .map(|s| s.as_str().map(str::to_owned).ok_or_else(bad))
+        .collect::<ForgeResult<Vec<String>>>()?;
     Ok((page, suggested))
 }
 

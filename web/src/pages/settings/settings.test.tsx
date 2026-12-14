@@ -33,6 +33,7 @@ async function open(
     repoPages?: RepoOption[][];
     repoWarnings?: string[];
     repoFailOnce?: number;
+    repoBadCursorOnce?: number;
     repoFullFails?: boolean;
     repoFullDelayMs?: number;
   } = {},
@@ -272,6 +273,35 @@ describe("settings", () => {
     expect(await screen.findByLabelText(/acme\/r-3/)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(document.querySelector("[data-prr='settings.repos.picker.all-loaded']")).not.toBeNull();
+  });
+
+  it("Repos picker: a badCursor answer on the sentinel path restarts the list from page 1, ticks kept", async () => {
+    let fire: (() => void) | undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: (e: Array<{ isIntersecting: boolean }>) => void) {
+          fire = () => cb([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const mk = (from: number, n: number): RepoOption[] =>
+      Array.from({ length: n }, (_, k) => ({ owner: "acme", name: `r-${from + k}`, private: false, suggested: false }));
+    const { calls } = await open("repos", { repoPages: [mk(1, 2), mk(3, 1)], repoBadCursorOnce: 1 });
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add repo" }));
+    fireEvent.click(await screen.findByLabelText(/acme\/r-1/));
+    const firstPages = () => calls.filter((c) => c.path.startsWith("/api/forges/github/repos/page") && !c.path.includes("cursor=")).length;
+    expect(firstPages()).toBe(1);
+    await waitFor(() => expect(fire).toBeDefined());
+    fire!();
+    await waitFor(() => expect(firstPages()).toBe(2));
+    await screen.findByLabelText(/acme\/r-1/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText(/acme\/r-1/)).toBeChecked();
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    expect(await screen.findByLabelText(/acme\/r-3/)).toBeInTheDocument();
   });
 
   const acmeLogin: AppState = { ...baseState, accounts: baseState.accounts.map((a) => ({ ...a, login: "acme" })) };

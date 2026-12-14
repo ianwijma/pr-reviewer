@@ -305,6 +305,56 @@ async fn request_changes_note_only_without_summary() {
 }
 
 #[tokio::test]
+async fn approve_without_text_posts_only_the_disclosure_note() {
+    let env = start().await;
+    let before = comment_count(&env);
+    let head = env.head().await;
+    let (s, v) = env.submit("approve", "", &[], &head).await;
+    assert_eq!((s, v["ok"].clone()), (200, json!(true)), "{v}");
+    let paths: Vec<_> = env.writes().into_iter().map(|(_, p)| p).collect();
+    assert_eq!(
+        paths,
+        ["/approve", "/comments"],
+        "decisions 11 and 24: the note comes with a verdict that has no text"
+    );
+    let comments = env.fake.comments("api", 1);
+    let new: Vec<_> = comments.iter().filter(|c| c["deleted"] != true).collect();
+    assert_eq!(new.len(), before + 1);
+    let note = raw_of(new[new.len() - 1]);
+    assert!(disclosure::has(note));
+    assert_eq!(disclosure::strip(note), "");
+}
+
+#[tokio::test]
+async fn withdrawing_a_change_request_deletes_it_and_is_audited() {
+    let env = start().await;
+    let head = env.head().await;
+    let (s, v) = env.submit("requestChanges", "", &[], &head).await;
+    assert_eq!((s, v["ok"].clone()), (200, json!(true)), "{v}");
+    let url = format!("/api/prs/{}/withdraw", enc(KEY));
+    let (s, v) = env.post(&url, &json!({"verdict": "requestChanges"})).await;
+    assert_eq!(s, 200, "{v}");
+    assert!(
+        env.writes()
+            .iter()
+            .any(|w| w.0 == "DELETE" && w.1 == "/request-changes")
+    );
+    // Nothing left to withdraw.
+    let (s, v) = env.post(&url, &json!({"verdict": "requestChanges"})).await;
+    assert_eq!(
+        (s, v["code"].clone()),
+        (409, json!("notWithdrawable")),
+        "{v}"
+    );
+    let rows = env.audit().await;
+    assert!(
+        rows.iter()
+            .any(|r| r["action"] == "review.withdraw" && r["forge"] == "bitbucket"),
+        "{rows:?}"
+    );
+}
+
+#[tokio::test]
 async fn failed_draft_stops_and_retry_posts_only_the_rest() {
     let env = start().await;
     let before = comment_count(&env);

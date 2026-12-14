@@ -401,7 +401,16 @@ async fn repo_pages_round_trip_the_cursor_and_reject_bad_input() {
 
     // Bad cursor and a too long query.
     let (s, v) = e.get("/api/forges/github/repos/page?cursor=!!!").await;
-    assert_eq!((s, v["code"].as_str()), (400, Some("badRequest")));
+    assert_eq!((s, v["code"].as_str()), (400, Some("badCursor")));
+    // An older cursor (no version, no `x`) is refused too, never read as page 2.
+    // "eyJwIjoyfQ" is base64url of {"p":2}.
+    let (s, v) = e
+        .get("/api/forges/github/repos/page?cursor=eyJwIjoyfQ")
+        .await;
+    assert_eq!(
+        (s, v["code"].as_str(), v["error"].as_str()),
+        (400, Some("badCursor"), Some("bad cursor"))
+    );
     let long = "a".repeat(101);
     let (s, v) = e
         .get(&format!("/api/forges/github/repos/page?q={long}"))

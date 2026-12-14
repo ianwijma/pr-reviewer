@@ -166,19 +166,27 @@ fn bad_cursor() -> ForgeError {
     }
 }
 
-/// Cursor: base64url of `{"w": workspace index, "p": page, "s": a workspace answered so far}`.
+/// Current cursor format version; any other (or missing) `v` is a bad cursor.
+const CURSOR_VERSION: u64 = 1;
+
+/// Cursor: base64url of `{"v": 1, "w": workspace index, "p": page, "s": a workspace answered
+/// so far}`.
 fn encode_cursor(w: usize, p: u32, any_ok: bool) -> String {
-    URL_SAFE_NO_PAD.encode(serde_json::json!({ "w": w, "p": p, "s": any_ok }).to_string())
+    URL_SAFE_NO_PAD
+        .encode(serde_json::json!({ "v": CURSOR_VERSION, "w": w, "p": p, "s": any_ok }).to_string())
 }
 
 fn decode_cursor(c: &str) -> ForgeResult<(usize, u32, bool)> {
     let bytes = URL_SAFE_NO_PAD.decode(c).map_err(|_| bad_cursor())?;
     let v: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| bad_cursor())?;
+    if v["v"].as_u64() != Some(CURSOR_VERSION) {
+        return Err(bad_cursor());
+    }
     let w = v["w"].as_u64().and_then(|w| usize::try_from(w).ok());
     let p = v["p"].as_u64().and_then(|p| u32::try_from(p).ok());
-    let s = v["s"].as_bool().unwrap_or(false);
-    match (w, p) {
-        (Some(w), Some(p)) if p >= 1 => Ok((w, p, s)),
+    let s = v["s"].as_bool();
+    match (w, p, s) {
+        (Some(w), Some(p), Some(s)) if p >= 1 => Ok((w, p, s)),
         _ => Err(bad_cursor()),
     }
 }

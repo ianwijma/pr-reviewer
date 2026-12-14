@@ -84,9 +84,14 @@ function setup(
     bbWarnings?: string[];
     /** One GitHub page request fails once: "first" or a cursor like "c1". */
     ghFailOnce?: string;
+    /** That GitHub cursor answers 400 badCursor once (an old cursor format). */
+    ghBadCursorOnce?: string;
+    /** That GitHub cursor always answers 400 badCursor (a server that refuses cursors it handed out). */
+    ghBadCursorAlways?: string;
   } = {},
 ) {
   let ghFailed = false;
+  let ghBadCursor = false;
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
   FakeEventSource.instances = [];
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -120,7 +125,12 @@ function setup(
         const cursor = new URL(path, "http://x").searchParams.get("cursor") ?? "first";
         const failOnce = opts.ghFailOnce === cursor && !ghFailed;
         if (failOnce) ghFailed = true;
-        if (opts.reposFail || failOnce) {
+        const badCursor = opts.ghBadCursorAlways === cursor || (opts.ghBadCursorOnce === cursor && !ghBadCursor);
+        if (badCursor) ghBadCursor = true;
+        if (badCursor) {
+          status = 400;
+          data = { error: "bad cursor", code: "badCursor" };
+        } else if (opts.reposFail || failOnce) {
           status = 502;
           data = { message: "GitHub unreachable" };
         } else data = pageOf("github", path, opts.repos ?? repoGroups, opts.ghPages);
@@ -329,6 +339,60 @@ describe("connect step 2 and 3", () => {
     expect(document.querySelector("[data-prr='connect-repos.all-loaded']")?.textContent).toBe("All repos loaded");
     expect(document.querySelector("[data-prr='connect-repos.load-more']")).toBeNull();
     expectAllHooked(panel());
+  });
+
+  it("a badCursor answer on a next page restarts that forge's list from page 1, ticks kept", async () => {
+    const user = userEvent.setup();
+    const { calls } = setup({ ghPages: [mkRepos("acme", 1, 3), mkRepos("acme", 4, 2)], ghBadCursorOnce: "c1" });
+    await toStep2(user);
+    await screen.findByText("acme/repo-001");
+    await user.click(screen.getByRole("checkbox", { name: /acme\/repo-002/ }));
+    const firstPageCalls = () => calls.filter((c) => c.path.startsWith("/api/forges/github/repos/page") && !c.path.includes("cursor=")).length;
+    expect(firstPageCalls()).toBe(1);
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    // No broken state: the list is fetched again from page 1 and no error is shown.
+    await waitFor(() => expect(firstPageCalls()).toBe(2));
+    await screen.findByText("acme/repo-001");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /acme\/repo-002/ })).toBeChecked();
+    await user.click(await screen.findByRole("button", { name: "Load more" }));
+    await screen.findByText("acme/repo-004");
+  });
+
+  it("a server that keeps refusing the cursor gets one automatic reset, then the error with Retry", async () => {
+    const user = userEvent.setup();
+    let fire: (() => void) | undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: (e: Array<{ isIntersecting: boolean }>) => void) {
+          fire = () => cb([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const { calls } = setup({ ghPages: [mkRepos("acme", 1, 3), mkRepos("acme", 4, 2)], ghBadCursorAlways: "c1" });
+    await toStep2(user);
+    await screen.findByText("acme/repo-001");
+    const gh = () => calls.filter((c) => c.path.startsWith("/api/forges/github/repos/page"));
+    const firstPages = () => gh().filter((c) => !c.path.includes("cursor=")).length;
+    const nextPages = () => gh().filter((c) => c.path.includes("cursor=c1")).length;
+    // The sentinel keeps asking for page 2: refused, one reset to page 1, refused again, then the error.
+    const alert = await waitFor(() => {
+      fire?.();
+      return screen.getByRole("alert");
+    });
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    const settled = gh().length;
+    expect(firstPages()).toBe(2);
+    expect(nextPages()).toBe(2);
+    await new Promise((r) => setTimeout(r, 150));
+    fire?.();
+    expect(gh().length).toBe(settled);
+    // Retry clears the counter: it asks again (refused), so one more reset is allowed.
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(firstPages()).toBe(3));
   });
 
   it("a failed next page shows the error with Retry, no Load more and no 'All repos loaded'", async () => {

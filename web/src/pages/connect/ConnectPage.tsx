@@ -311,11 +311,7 @@ export function ConnectPage() {
             onLoadMore={loadMore}
             onRetry={() => {
               // Only failed, enabled forges; a failed next page retries just that page.
-              for (const x of queries) {
-                if (!x.isError) continue;
-                if (x.isFetchNextPageError) void x.fetchNextPage();
-                else void x.refetch();
-              }
+              for (const x of queries) if (x.isError) x.retry();
             }}
             forges={connectedForges}
             selected={selected ?? new Set()}
