@@ -580,7 +580,8 @@ pub enum NotifyMode {
     /// Only PRs where my review is newly requested.
     #[default]
     ReviewRequests,
-    /// Every new PR in a watched repo.
+    /// Every new PR in a watched repo, plus newly requested reviews. PRs that only arrive through
+    /// a watched person (outside watched repos) never notify.
     AllNew,
 }
 

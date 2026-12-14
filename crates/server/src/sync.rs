@@ -13,8 +13,8 @@ use jiff::Timestamp;
 use prr_bitbucket::same_sha;
 use prr_core::db::{Db, PrCacheRow};
 use prr_core::model::{
-    BannerKind, BudgetLevel, Forge, PrSummary, RateBudget, RepoCap, Section, ServerEvent,
-    WatchedReason,
+    BannerKind, BudgetLevel, Forge, NotifyMode, PrSummary, RateBudget, RepoCap, Section,
+    ServerEvent, WatchedReason,
 };
 use prr_core::secrets::SecretStore;
 use prr_forge::{ForgeError, ForgeResult, InboxQuery, WatchedPersonRef, forge_name};
@@ -23,7 +23,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::factory::{Adapters, parse_forge};
-use crate::notify::{Candidate, Notifier, NotifyTracker};
+use crate::notify::{Candidate, Notifier, NotifyTracker, Observation};
 
 // The CLI builds GitHub adapters through these.
 pub use crate::factory::{AdapterFactory, github_api_url_from_env, github_factory};
@@ -324,6 +324,8 @@ pub struct Schedule {
     pub notify: Option<(Arc<dyn Notifier>, String)>,
     /// One tracker per account id (decision 224).
     trackers: HashMap<i64, NotifyTracker>,
+    /// The last notification mode that loaded; used when the settings cannot be read.
+    last_notify_mode: Option<NotifyMode>,
 }
 
 fn banner_for(e: &ForgeError, forge: Forge) -> Option<BannerState> {
@@ -435,10 +437,12 @@ pub async fn run_cycle(
     }
 
     ctx.emit(ServerEvent::SyncStarted);
-    let notify_mode = prr_core::settings::Settings::load(db)
+    // A failed load keeps the last mode; none known yet sends nothing (tracking still runs).
+    let loaded = prr_core::settings::Settings::load(db)
         .await
-        .map(|s| s.notify)
-        .unwrap_or_default();
+        .map(|s| s.notify);
+    let send_mode = crate::notify::choose_mode(loaded, &mut schedule.last_notify_mode);
+    let notify_mode = send_mode.unwrap_or(NotifyMode::Off);
     let mut candidates: Vec<Candidate> = Vec::new();
     for (forge, account) in &accounts {
         if !is_due(schedule, forge) {
@@ -455,9 +459,13 @@ pub async fn run_cycle(
         let d = match result {
             Ok(seen) => {
                 if let Some(seen) = seen {
+                    let obs = Observation {
+                        prs: &seen.prs,
+                        fetched_repos: seen.fetched_repos,
+                        review_feed_ok: seen.review_feed_ok,
+                    };
                     candidates.extend(schedule.trackers.entry(account.id).or_default().observe(
-                        &seen.prs,
-                        &seen.watched,
+                        &obs,
                         &account.login,
                         notify_mode,
                     ));
@@ -523,8 +531,12 @@ fn error_delay(ctx: &SyncCtx, e: &ForgeError, forge: Forge, interval: Duration) 
 /// What a successful fetch saw, for the notification tracker.
 struct Seen {
     prs: Vec<PrSummary>,
-    /// Lowercased `owner/name` of the enabled watched repos.
-    watched: HashSet<String>,
+    /// Lowercased `owner/name` of the enabled watched repos whose PR list was fetched completely
+    /// this cycle: not skipped by the Bitbucket repo cap, not in a failed repo call or GitHub
+    /// watched search.
+    fetched_repos: HashSet<String>,
+    /// The review-request data was fetched (the GitHub search did not fail).
+    review_feed_ok: bool,
 }
 
 /// `None` when nothing was fetched (paused) or the outcome is stale.
@@ -610,6 +622,15 @@ async fn fetch(
     }
 
     let fetched_at = Timestamp::now();
+    // For the notification tracker, before `page` is taken apart: watched repos the forge did not
+    // fetch completely (Bitbucket cap or failed call, failed GitHub watched search) are no source.
+    let not_fetched: HashSet<String> = page
+        .failed_watched
+        .iter()
+        .map(|(o, r)| format!("{o}/{r}").to_lowercase())
+        .collect();
+    let fetched_repos: HashSet<String> = watched_set.difference(&not_fetched).cloned().collect();
+    let review_feed_ok = !page.failed_sections.contains(&Section::ReviewRequested);
     let mut prs = page.prs;
     carry_forward(&mut prs, &cached);
     // Bitbucket reports repos it left out (cap, quiet) or that failed; their previous rows stay.
@@ -688,7 +709,8 @@ async fn fetch(
     ctx.emit(ServerEvent::InboxChanged);
     Ok(Some(Seen {
         prs,
-        watched: watched_set,
+        fetched_repos,
+        review_feed_ok,
     }))
 }
 
