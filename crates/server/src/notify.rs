@@ -459,5 +459,9 @@ mod tests {
             url: "http://127.0.0.1:1/inbox".into(),
         });
         std::thread::sleep(std::time::Duration::from_secs(5));
+        assert!(
+            !WARNED.load(Ordering::Relaxed),
+            "the OS notification failed (see the warning above)"
+        );
     }
 }
