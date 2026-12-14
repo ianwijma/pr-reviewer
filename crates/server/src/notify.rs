@@ -7,7 +7,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(all(unix, not(target_os = "macos")))]
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(all(unix, not(target_os = "macos")))]
 use std::time::Duration;
 
 use prr_core::model::{NotifyMode, PrState, PrSummary, Section};
@@ -288,24 +291,34 @@ fn report(what: &str, e: &dyn std::fmt::Display) {
 }
 
 /// At most this many threads wait for a click at the same time.
+#[cfg(all(unix, not(target_os = "macos")))]
 pub const MAX_WAITERS: usize = 8;
 /// A waiter gives up after this long and closes its notification.
+#[cfg(all(unix, not(target_os = "macos")))]
 pub const WAIT_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// Every single D-Bus call on the notification thread gives up after this long, so
+/// `WAIT_TIMEOUT` plus a few of these is the true upper bound of a thread.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub const DBUS_CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Counts the threads waiting for a click.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[derive(Debug, Default)]
 pub struct Waiters(AtomicUsize);
 
 /// Holds one waiter slot; the slot is free again when it drops.
+#[cfg(all(unix, not(target_os = "macos")))]
 #[derive(Debug)]
 pub struct WaiterGuard<'a>(&'a AtomicUsize);
 
+#[cfg(all(unix, not(target_os = "macos")))]
 impl Drop for WaiterGuard<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
 impl Waiters {
     pub const fn new() -> Self {
         Self(AtomicUsize::new(0))
@@ -322,8 +335,10 @@ impl Waiters {
     }
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
 static WAITERS: Waiters = Waiters::new();
 /// The "no waiter slot left" note is logged once.
+#[cfg(all(unix, not(target_os = "macos")))]
 static CAP_LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// Runs `f`; a panic (notify-rust unwraps D-Bus replies) is reported like an error.
@@ -457,14 +472,69 @@ fn parse_signal(msg: &zbus::Message) -> Option<Incoming> {
 #[cfg(all(unix, not(target_os = "macos")))]
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 
-/// Open the one session connection used for send and listen (GNOME delivers the click signals
-/// only to the connection that sent the notification). Adds the match rules, restricted to the
-/// notification service, and resolves the unique name that owns it. Called before `Notify` so a
-/// fast click is not missed.
+/// Run one D-Bus call under `limit`; a timeout or an error becomes a message naming `what`.
 #[cfg(all(unix, not(target_os = "macos")))]
-async fn subscribe() -> zbus::Result<(zbus::Connection, zbus::MessageStream, String)> {
-    let conn = zbus::Connection::session().await?;
-    let proxy = zbus::fdo::DBusProxy::new(&conn).await?;
+async fn bounded<T, E: std::fmt::Display>(
+    what: &str,
+    limit: Duration,
+    call: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<T, String> {
+    match tokio::time::timeout(limit, call).await {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err(format!("{what}: {e}")),
+        Err(_) => Err(format!("{what}: timed out")),
+    }
+}
+
+/// `GetCapabilities` on our own connection. A method call also starts an installed but stopped
+/// daemon, so this is the explicit start.
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn get_capabilities(conn: &zbus::Connection) -> Result<Vec<String>, String> {
+    let call = async {
+        let reply = conn
+            .call_method(
+                Some(NOTIFICATIONS),
+                "/org/freedesktop/Notifications",
+                Some(NOTIFICATIONS),
+                "GetCapabilities",
+                &(),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        reply
+            .body()
+            .deserialize::<Vec<String>>()
+            .map_err(|e| e.to_string())
+    };
+    bounded("GetCapabilities", DBUS_CALL_TIMEOUT, call).await
+}
+
+/// Without the `actions` capability a click action is pointless: send a plain notification.
+/// `None` (the capabilities call failed) keeps the clickable try; the next call fails loudly.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn has_actions(caps: Option<&[String]>) -> bool {
+    caps.is_none_or(|c| c.iter().any(|s| s == "actions"))
+}
+
+/// The one connection already exists. Add the match rules, restricted to the notification
+/// service, and resolve the unique name that owns it. Called before `Notify` so a fast click is
+/// not missed.
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn subscribe(conn: &zbus::Connection) -> Result<(zbus::MessageStream, String), String> {
+    let proxy = bounded(
+        "D-Bus proxy",
+        DBUS_CALL_TIMEOUT,
+        zbus::fdo::DBusProxy::new(conn),
+    )
+    .await?;
+    let name = zbus::names::BusName::try_from(NOTIFICATIONS).map_err(|e| e.to_string())?;
+    let owner = bounded(
+        "GetNameOwner",
+        DBUS_CALL_TIMEOUT,
+        proxy.get_name_owner(name),
+    )
+    .await?
+    .to_string();
     for member in ["ActionInvoked", "NotificationClosed"] {
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
@@ -472,25 +542,33 @@ async fn subscribe() -> zbus::Result<(zbus::Connection, zbus::MessageStream, Str
             .interface(NOTIFICATIONS)
             .member(member)
             .build();
-        proxy.add_match_rule(rule?).await?;
+        let rule = rule.map_err(|e| e.to_string())?;
+        bounded("AddMatch", DBUS_CALL_TIMEOUT, proxy.add_match_rule(rule)).await?;
     }
-    let stream = zbus::MessageStream::from(&conn);
-    let name = zbus::names::BusName::try_from(NOTIFICATIONS)?;
-    let owner = proxy.get_name_owner(name).await?.to_string();
-    Ok((conn, stream, owner))
+    Ok((zbus::MessageStream::from(conn), owner))
 }
 
-/// `Notify` on `conn`, with a default action. Returns the notification id.
+/// `Notify` on `conn`; with `clickable` it carries a default action. Returns the id.
 #[cfg(all(unix, not(target_os = "macos")))]
-async fn send_notify(conn: &zbus::Connection, summary: &str, body: &str) -> Result<u32, String> {
+async fn send_notify(
+    conn: &zbus::Connection,
+    summary: &str,
+    body: &str,
+    clickable: bool,
+) -> Result<u32, String> {
     let hints: HashMap<&str, zbus::Variant<'_>> = HashMap::new();
+    let actions: Vec<&str> = if clickable {
+        vec!["default", "Open"]
+    } else {
+        Vec::new()
+    };
     let args = (
         "PR Reviewer",
         0u32,
         "",
         summary,
         body,
-        vec!["default", "Open"],
+        actions,
         hints,
         -1i32,
     );
@@ -501,10 +579,7 @@ async fn send_notify(conn: &zbus::Connection, summary: &str, body: &str) -> Resu
         "Notify",
         &args,
     );
-    let reply = tokio::time::timeout(Duration::from_secs(10), call)
-        .await
-        .map_err(|_| "Notify timed out".to_owned())?
-        .map_err(|e| e.to_string())?;
+    let reply = bounded("Notify", DBUS_CALL_TIMEOUT, call).await?;
     reply.body().deserialize::<u32>().map_err(|e| e.to_string())
 }
 
@@ -519,10 +594,8 @@ async fn close_by_id(conn: &zbus::Connection, id: u32) {
         "CloseNotification",
         &args,
     );
-    match tokio::time::timeout(Duration::from_secs(3), call).await {
-        Ok(Err(e)) => report("cannot close", &e),
-        Err(_) => report("cannot close", &"timed out"),
-        Ok(Ok(_)) => {}
+    if let Err(e) = bounded("CloseNotification", DBUS_CALL_TIMEOUT, call).await {
+        report("cannot close", &e);
     }
 }
 
@@ -534,19 +607,71 @@ enum ShowOutcome {
     Clicked(Result<(), String>),
     ClosedWithoutClick,
     TimedOut,
+    /// Shown as a plain notification (no click action): the daemon lacks `actions`, or all
+    /// waiter slots are taken.
+    ShownPlain,
     Failed(String),
 }
 
-/// Show `n` with a click action and wait up to `timeout` for the click. Send and listen share
-/// one connection, subscribed before the send. Opens `n.url` on a click.
+/// The whole D-Bus part on one connection: connect, `GetCapabilities` (starts the daemon),
+/// plain send when there is no `actions` capability, else take a waiter slot, `GetNameOwner`,
+/// match rules, `Notify`, wait up to `timeout`. Every call is bounded by `DBUS_CALL_TIMEOUT`.
+/// The waiter slot is taken only on the clickable path and is freed when this returns.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn show_clickable(n: &DesktopNotification, timeout: Duration) -> ShowOutcome {
-    let caps = notify_rust::get_capabilities().ok();
+async fn run_show(
+    n: &DesktopNotification,
+    timeout: Duration,
+    waiters: &Waiters,
+    cap: usize,
+) -> Result<Option<Waited>, String> {
+    let conn = bounded("connect", DBUS_CALL_TIMEOUT, zbus::Connection::session()).await?;
+    let caps = get_capabilities(&conn).await.ok();
     let body = if escape_wanted(caps.as_deref()) {
         escape_markup(&n.body)
     } else {
         n.body.clone()
     };
+    let plain = async {
+        send_notify(&conn, &n.title, &body, false)
+            .await
+            .map(|_| None)
+            .map_err(|e| format!("cannot show: {e}"))
+    };
+    if !has_actions(caps.as_deref()) {
+        return plain.await;
+    }
+    let Some(_slot) = waiters.try_acquire(cap) else {
+        if !CAP_LOGGED.swap(true, Ordering::Relaxed) {
+            tracing::debug!("desktop notification: too many waiting, shown without a click action");
+        }
+        return plain.await;
+    };
+    let (messages, owner) = subscribe(&conn)
+        .await
+        .map_err(|e| format!("cannot listen for clicks: {e}"))?;
+    let id = send_notify(&conn, &n.title, &body, true)
+        .await
+        .map_err(|e| format!("cannot show: {e}"))?;
+    // Our own wait with a hard deadline: it never hangs when the daemon restarted and no closed
+    // signal comes.
+    use tokio_stream::StreamExt;
+    let mut signals = messages.filter_map(|m| m.ok().and_then(|m| parse_signal(&m)));
+    let w = wait_for_signal(&mut signals, id, &owner, timeout).await;
+    if w == Waited::TimedOut {
+        close_by_id(&conn, id).await;
+    }
+    Ok(Some(w))
+}
+
+/// Show `n` through the production path (the slot logic included) and report how it ended.
+/// Opens `n.url` on a click.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn show_outcome(
+    n: &DesktopNotification,
+    timeout: Duration,
+    waiters: &Waiters,
+    cap: usize,
+) -> ShowOutcome {
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .enable_io()
@@ -555,59 +680,24 @@ fn show_clickable(n: &DesktopNotification, timeout: Duration) -> ShowOutcome {
         Ok(rt) => rt,
         Err(e) => return ShowOutcome::Failed(format!("cannot start a runtime: {e}")),
     };
-    let (conn, messages, owner) = match rt.block_on(subscribe()) {
-        Ok(s) => s,
-        Err(e) => return ShowOutcome::Failed(format!("cannot listen for clicks: {e}")),
-    };
-    let id = match rt.block_on(send_notify(&conn, &n.title, &body)) {
-        Ok(id) => id,
-        Err(e) => return ShowOutcome::Failed(format!("cannot show: {e}")),
-    };
-    // Our own wait with a hard deadline: it never hangs when the daemon restarted and no closed
-    // signal comes.
-    use tokio_stream::StreamExt;
-    let mut signals = messages.filter_map(|m| m.ok().and_then(|m| parse_signal(&m)));
-    let waited = rt.block_on(async {
-        let w = wait_for_signal(&mut signals, id, &owner, timeout).await;
-        if w == Waited::TimedOut {
-            close_by_id(&conn, id).await;
-        }
-        w
-    });
-    match waited {
-        Waited::Action(a) if a == "default" => {
+    match rt.block_on(run_show(n, timeout, waiters, cap)) {
+        Err(e) => ShowOutcome::Failed(e),
+        Ok(None) => ShowOutcome::ShownPlain,
+        Ok(Some(Waited::Action(a))) if a == "default" => {
             ShowOutcome::Clicked(open::that(&n.url).map_err(|e| e.to_string()))
         }
-        Waited::Action(_) | Waited::Closed => ShowOutcome::ClosedWithoutClick,
-        Waited::TimedOut => ShowOutcome::TimedOut,
+        Ok(Some(Waited::Action(_) | Waited::Closed)) => ShowOutcome::ClosedWithoutClick,
+        Ok(Some(Waited::TimedOut)) => ShowOutcome::TimedOut,
     }
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn show(n: &DesktopNotification) {
-    let Some(slot) = WAITERS.try_acquire(MAX_WAITERS) else {
-        if !CAP_LOGGED.swap(true, Ordering::Relaxed) {
-            tracing::debug!("desktop notification: too many waiting, shown without a click action");
-        }
-        let caps = notify_rust::get_capabilities().ok();
-        let body = if escape_wanted(caps.as_deref()) {
-            escape_markup(&n.body)
-        } else {
-            n.body.clone()
-        };
-        let mut note = notify_rust::Notification::new();
-        note.appname("PR Reviewer").summary(&n.title).body(&body);
-        if let Err(e) = note.show() {
-            report("cannot show", &e);
-        }
-        return;
-    };
-    match show_clickable(n, WAIT_TIMEOUT) {
+    match show_outcome(n, WAIT_TIMEOUT, &WAITERS, MAX_WAITERS) {
         ShowOutcome::Failed(e) => report("cannot show", &e),
         ShowOutcome::Clicked(Err(e)) => report("cannot open the browser", &e),
         _ => {}
     }
-    drop(slot);
 }
 
 // macOS and Windows: the toast shows, a click does not open the PR.
@@ -872,6 +962,32 @@ mod tests {
         );
     }
 
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn no_actions_capability_means_a_plain_notification() {
+        let caps = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(has_actions(Some(&caps(&["body", "actions"]))));
+        assert!(!has_actions(Some(&caps(&["body", "body-markup"]))));
+        assert!(!has_actions(Some(&[])));
+        // The capabilities call failed: still try the clickable path.
+        assert!(has_actions(None));
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[tokio::test]
+    async fn a_never_finishing_dbus_call_is_cut_off() {
+        let never = std::future::pending::<Result<(), String>>();
+        let err = bounded("Notify", Duration::from_millis(50), never)
+            .await
+            .unwrap_err();
+        assert_eq!(err, "Notify: timed out");
+        let ok = bounded("x", Duration::from_secs(1), async { Ok::<_, String>(3) }).await;
+        assert_eq!(ok, Ok(3));
+        let bad = bounded("x", Duration::from_secs(1), async { Err::<(), _>("boom") }).await;
+        assert_eq!(bad, Err("x: boom".to_owned()));
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn waiters_are_capped_and_freed_by_the_guard() {
         let w = Waiters::new();
@@ -1179,15 +1295,21 @@ mod tests {
     #[ignore = "needs a desktop session and a human click"]
     fn manual_click_check() {
         let url = "https://example.com/";
-        let outcome = show_clickable(
-            &DesktopNotification {
-                title: "PR Reviewer click check".into(),
-                body: "Click this notification (within 5 minutes).".into(),
-                url: url.into(),
-            },
-            Duration::from_secs(5 * 60),
-        );
+        let n = DesktopNotification {
+            title: "PR Reviewer click check".into(),
+            body: "Click this notification (within 5 minutes).".into(),
+            url: url.into(),
+        };
+        // The production path (slot logic included) on its own thread, joined for the outcome.
+        let outcome = std::thread::spawn(move || {
+            show_outcome(&n, Duration::from_secs(5 * 60), &WAITERS, MAX_WAITERS)
+        })
+        .join()
+        .unwrap_or_else(|_| ShowOutcome::Failed("the notification thread panicked".into()));
         match outcome {
+            ShowOutcome::ShownPlain => {
+                println!("SHOWN WITHOUT CLICK ACTION (daemon lacks actions)");
+            }
             ShowOutcome::Clicked(Ok(())) => println!("CLICK RECEIVED, opened {url}"),
             ShowOutcome::Clicked(Err(e)) => println!("FAILED: click received, cannot open: {e}"),
             ShowOutcome::ClosedWithoutClick => println!("CLOSED WITHOUT CLICK"),

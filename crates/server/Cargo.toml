@@ -27,11 +27,11 @@ anyhow.workspace = true
 libc.workspace = true
 ts-rs.workspace = true
 open.workspace = true
-# Desktop notifications (decision 224). zbus backend on Linux, native toasts elsewhere.
+# Desktop notifications (decision 224). Linux talks D-Bus itself through zbus: send and listen on
+# one connection, every call with a timeout. macOS and Windows use notify-rust toasts.
+[target.'cfg(not(all(unix, not(target_os = "macos"))))'.dependencies]
 notify-rust = "4"
 
-# The click wait listens for the notification signals itself (with a hard deadline) and calls
-# `CloseNotification` on timeout; `wait_for_action` can hang when the daemon restarts.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 zbus = "6"
 
