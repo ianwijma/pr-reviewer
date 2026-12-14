@@ -46,7 +46,9 @@ Bitbucket (`crates/bitbucket/src/adapter.rs`):
 - One page = one call `GET /repositories/{ws}?role=member&sort=slug&fields=next,values.slug,values.is_private&pagelen=50&page={n}`; with `q`: add `q=name ~ "<text>"` (BBQL, `"` and `\` escaped, whole query URL-encoded).
 - `next` present -> (ws, n+1); else next workspace page 1; none left -> `None`.
 - A workspace page with 0 repos (empty workspace or no match): move on to the next workspace within the same request, up to 10 calls per request; then return what there is with a cursor (the web may ask again).
-- Only a genuine per-workspace failure (HTTP 403/404/other 4xx-5xx answer for that one workspace) is skipped with a warning naming it (decision 216). `Offline`, `Timeout`, `TokenInvalid`, `RateLimited` fail the whole request as ONE error (the web shows it with Retry). If every workspace tried fails, that is one error too, never `Ok` with only warnings or an empty list. Same rules in the full `list_repos` (never `Ok([])` when the network is down).
+- Search (decision 220): with `q`, a workspace whose slug contains `q` (case-insensitive) lists ALL its repos (no BBQL filter); other workspaces use `q=name ~ "<q>"`. Each repo appears once.
+- A 5xx workspace answer is tried 3 times by the client (its own backoff, no second retry layer); other per-workspace HTTP failures (403, 404, decode, ...) are skipped at once, decision 221. Failing: skip ahead with a warning naming it and go on to the next workspace; the cursor moves past it, so the next request or a UI Retry never starts at the same failing workspace again. A request that hits the 10-call bound returns Ok with its warnings and a cursor.
+- Only a genuine per-workspace failure (HTTP 403/404/other 4xx-5xx answer for that one workspace) is skipped with a warning naming it (decisions 216, 221). `Offline`, `Timeout`, `TokenInvalid`, `RateLimited` fail the whole request as ONE error (the web shows it with Retry). If EVERY workspace of the account fails (the listing reaches its end without one success), that is one error, never `Ok` with only warnings or an empty list. Same rules in the full `list_repos` (never `Ok([])` when the network is down).
 - Sort is stable: `sort=slug` (not `-updated_on`), so a repo updated between two page calls is neither skipped nor repeated.
 
 GitHub (`crates/github/src/adapter.rs`):
@@ -72,7 +74,7 @@ GitHub (`crates/github/src/adapter.rs`):
   - Selection: the `forge:owner/name` Set stays as is, independent of loaded pages and searches. Pre-tick: watched repos as soon as `/api/watched-repos` answers; if none are watched, the suggested repos of the first GitHub page. Do not wait for all pages.
   - Warnings from pages are shown as a quiet notice above the list ("Skipped workspace X: …").
   - Error on one forge does not hide the other forge's repos; Retry refetches only failed, enabled forges.
-- `web/src/pages/settings/RepoPicker.tsx`: same paging and search. "Watch all my repos" keeps using the full endpoint on click (shows busy state while it loads).
+- `web/src/pages/settings/RepoPicker.tsx`: same paging and search. "Watch all my repos" shows its count up front again (decision 219): the full list is fetched in the background after the first page has arrived (never before it, never blocking it); until it arrives the button shows its label without a count; on error the label stays without a count and the click still works (fetches on click as before). No other visual change (decision 222).
 - Tests: vitest for connect and settings pickers (first page shown, load more, search sends `q`, ticks kept across search and pages, warnings shown). Update `web/e2e/zbitbucket.spec.ts` / `flow.spec.ts` only if selectors break.
 
 ## 3. Live e2e harness (worker C, decisions 217, 218)

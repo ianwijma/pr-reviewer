@@ -288,8 +288,9 @@ pub(crate) struct State {
     pub members_calls: u32,
     /// Synthetic workspaces `ws-01..` with `(slug, repo count)`, listed after the fixture one.
     pub extra_workspaces: Vec<(String, usize)>,
-    /// Workspaces whose `GET /repositories/{ws}` answers this status.
-    pub failing_workspaces: Vec<(String, u16)>,
+    /// Workspaces whose `GET /repositories/{ws}` answers this status; `Some(n)` = the next `n`
+    /// calls only, then it works.
+    pub failing_workspaces: Vec<(String, u16, Option<u32>)>,
     /// `GET /repositories/{ws}` calls so far: workspace and raw query, failed ones count.
     pub repo_list_calls: Vec<(String, String)>,
 }

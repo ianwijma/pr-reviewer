@@ -246,7 +246,16 @@ impl FakeBitbucket {
 
     /// Make `GET /repositories/{slug}` answer `status` (e.g. `403`).
     pub fn fail_workspace_with(&self, slug: &str, status: u16) {
-        self.st().failing_workspaces.push((slug.to_owned(), status));
+        self.st()
+            .failing_workspaces
+            .push((slug.to_owned(), status, None));
+    }
+
+    /// Make the next `times` calls of `GET /repositories/{slug}` answer `status`, then work.
+    pub fn fail_workspace_times(&self, slug: &str, status: u16, times: u32) {
+        self.st()
+            .failing_workspaces
+            .push((slug.to_owned(), status, Some(times)));
     }
 
     /// `GET /repositories/{ws}` calls so far as `(workspace, raw query)`, failed ones included.

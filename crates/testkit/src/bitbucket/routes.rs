@@ -271,7 +271,14 @@ fn dispatch(st: &mut State, c: &Ctx, m: &str, segs: &[&str], body: &Value) -> Re
         ("GET", ["repositories", ws]) => {
             st.repo_list_calls
                 .push(((*ws).to_owned(), c.raw_query.clone().unwrap_or_default()));
-            if let Some((_, status)) = st.failing_workspaces.iter().find(|(f, _)| f == ws) {
+            if let Some((_, status, left)) = st
+                .failing_workspaces
+                .iter_mut()
+                .find(|(f, _, left)| f == ws && *left != Some(0))
+            {
+                if let Some(n) = left {
+                    *n -= 1;
+                }
                 return err(c, *status, "Injected workspace failure");
             }
             let Some(mut list) = st.workspace_repos(ws) else {

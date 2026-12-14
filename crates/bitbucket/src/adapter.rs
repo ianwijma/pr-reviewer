@@ -166,18 +166,19 @@ fn bad_cursor() -> ForgeError {
     }
 }
 
-/// Cursor: base64url of `{"w": workspace index, "p": page}`.
-fn encode_cursor(w: usize, p: u32) -> String {
-    URL_SAFE_NO_PAD.encode(serde_json::json!({ "w": w, "p": p }).to_string())
+/// Cursor: base64url of `{"w": workspace index, "p": page, "s": a workspace answered so far}`.
+fn encode_cursor(w: usize, p: u32, any_ok: bool) -> String {
+    URL_SAFE_NO_PAD.encode(serde_json::json!({ "w": w, "p": p, "s": any_ok }).to_string())
 }
 
-fn decode_cursor(c: &str) -> ForgeResult<(usize, u32)> {
+fn decode_cursor(c: &str) -> ForgeResult<(usize, u32, bool)> {
     let bytes = URL_SAFE_NO_PAD.decode(c).map_err(|_| bad_cursor())?;
     let v: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| bad_cursor())?;
     let w = v["w"].as_u64().and_then(|w| usize::try_from(w).ok());
     let p = v["p"].as_u64().and_then(|p| u32::try_from(p).ok());
+    let s = v["s"].as_bool().unwrap_or(false);
     match (w, p) {
-        (Some(w), Some(p)) if p >= 1 => Ok((w, p)),
+        (Some(w), Some(p)) if p >= 1 => Ok((w, p, s)),
         _ => Err(bad_cursor()),
     }
 }
@@ -304,14 +305,10 @@ impl ForgeAdapter for BitbucketAdapter {
             stream::iter(slugs.into_iter().filter(|s| plain_slug(s)))
                 .map(|ws: String| async move {
                     let res = async {
-                        let repos: Vec<WireRepo> = client
-                            .get_all(
-                                &format!(
-                                    "/repositories/{ws}?role=member&sort=slug&fields=next,values.slug,values.is_private"
-                                ),
-                                100,
-                            )
-                            .await?;
+                        let path = format!(
+                            "/repositories/{ws}?role=member&sort=slug&fields=next,values.slug,values.is_private"
+                        );
+                        let repos: Vec<WireRepo> = client.get_all(&path, 100).await?;
                         let options: Vec<RepoOption> = repos
                             .into_iter()
                             .filter_map(|r| {
@@ -376,8 +373,8 @@ impl ForgeAdapter for BitbucketAdapter {
             .into_iter()
             .filter(|s| plain_slug(s))
             .collect();
-        let (mut w, mut p) = match cursor {
-            None => (0, 1),
+        let (mut w, mut p, mut any_ok) = match cursor {
+            None => (0, 1, false),
             Some(c) => decode_cursor(c)?,
         };
         if w > slugs.len() {
@@ -387,7 +384,6 @@ impl ForgeAdapter for BitbucketAdapter {
         let mut repos = Vec::new();
         let mut warnings = Vec::new();
         let mut calls = 0;
-        let mut ok_calls = 0;
         let mut last_err = None;
         while w < slugs.len() && calls < MAX_CALLS_PER_PAGE && repos.is_empty() {
             calls += 1;
@@ -395,7 +391,11 @@ impl ForgeAdapter for BitbucketAdapter {
             let mut path = format!(
                 "/repositories/{ws}?role=member&sort=slug&fields=next,values.slug,values.is_private&pagelen={PAGE_LEN}&page={p}"
             );
-            if let Some(q) = q {
+            // A workspace whose slug matches lists all its repos (decision 220); the others
+            // filter by repo name.
+            if let Some(q) = q
+                && !ws.to_lowercase().contains(&q.to_lowercase())
+            {
                 let bbql = format!(
                     "name ~ \"{}\"",
                     q.replace('\\', "\\\\").replace('"', "\\\"")
@@ -405,7 +405,7 @@ impl ForgeAdapter for BitbucketAdapter {
             }
             match self.client.get_page::<WireRepo>(&path).await {
                 Ok(page) => {
-                    ok_calls += 1;
+                    any_ok = true;
                     repos.extend(page.values.into_iter().filter_map(|r| {
                         Some(RepoOption {
                             owner: ws.clone(),
@@ -430,10 +430,10 @@ impl ForgeAdapter for BitbucketAdapter {
                 }
             }
         }
-        // Nothing in the listing ever succeeded (first request, every workspace tried failed):
-        // one error. A later request that only meets failing workspaces ends with warnings.
-        if ok_calls == 0
-            && cursor.is_none()
+        // The listing reached its end and no workspace of the account ever answered: one error.
+        // Earlier in the listing, failing workspaces only add warnings (the cursor tracks it).
+        if w >= slugs.len()
+            && !any_ok
             && let Some(e) = last_err
         {
             return Err(e);
@@ -441,7 +441,7 @@ impl ForgeAdapter for BitbucketAdapter {
         Ok(RepoPage {
             forge: Forge::Bitbucket,
             repos,
-            next_cursor: (w < slugs.len()).then(|| encode_cursor(w, p)),
+            next_cursor: (w < slugs.len()).then(|| encode_cursor(w, p, any_ok)),
             warnings,
         })
     }

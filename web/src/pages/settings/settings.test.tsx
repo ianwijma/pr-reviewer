@@ -33,6 +33,8 @@ async function open(
     repoPages?: RepoOption[][];
     repoWarnings?: string[];
     repoFailOnce?: number;
+    repoFullFails?: boolean;
+    repoFullDelayMs?: number;
   } = {},
 ) {
   const r = renderWithData({ path: `/settings/${tab}`, ...extra });
@@ -270,6 +272,43 @@ describe("settings", () => {
     expect(await screen.findByLabelText(/acme\/r-3/)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(document.querySelector("[data-prr='settings.repos.picker.all-loaded']")).not.toBeNull();
+  });
+
+  const acmeLogin: AppState = { ...baseState, accounts: baseState.accounts.map((a) => ({ ...a, login: "acme" })) };
+
+  it("Repos picker: 'Watch all my repos' shows its count only after the first page, fetched in the background", async () => {
+    const { calls } = await open("repos", { state: acmeLogin });
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add repo" }));
+    await screen.findByLabelText(/acme\/docs/);
+    expect(await screen.findByRole("button", { name: "Watch all my repos (2)" })).toBeInTheDocument();
+    const pageAt = calls.findIndex((c) => c.path.startsWith("/api/forges/github/repos/page"));
+    const fullAt = calls.findIndex((c) => c.path === "/api/forges/github/repos");
+    expect(pageAt).toBeGreaterThanOrEqual(0);
+    expect(fullAt).toBeGreaterThan(pageAt);
+    fireEvent.click(screen.getByRole("button", { name: "Watch all my repos (2)" }));
+    await waitFor(() => expect(document.querySelector("[data-prr='settings.repos.picker.header.count']")?.textContent).toBe("4"));
+  });
+
+  it("Repos picker: clicking 'Watch all my repos' while the count loads reuses the one full-list request", async () => {
+    const { calls } = await open("repos", { state: acmeLogin, repoFullDelayMs: 150 });
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add repo" }));
+    await screen.findByLabelText(/acme\/docs/);
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/forges/github/repos")).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Watch all my repos" }));
+    expect(await screen.findByRole("button", { name: "Watch all my repos (2)" })).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector("[data-prr='settings.repos.picker.header.count']")?.textContent).toBe("4"));
+    expect(calls.filter((c) => c.path === "/api/forges/github/repos")).toHaveLength(1);
+  });
+
+  it("Repos picker: when the full list fails the label has no count and the click still works", async () => {
+    const { calls } = await open("repos", { state: acmeLogin, repoFullFails: true });
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add repo" }));
+    await screen.findByLabelText(/acme\/docs/);
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/forges/github/repos")).toBe(true));
+    const button = screen.getByRole("button", { name: "Watch all my repos" });
+    fireEvent.click(button);
+    expect(await screen.findByText(/GitHub unreachable/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === "/api/forges/github/repos").length).toBeGreaterThanOrEqual(2);
   });
 
   it("Repos picker select all / none act on the visible rows", async () => {

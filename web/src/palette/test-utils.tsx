@@ -91,6 +91,10 @@ export function renderWithData(
     repoWarnings?: string[];
     /** The GitHub repo page with this index fails once (502). */
     repoFailOnce?: number;
+    /** The full GitHub repo list (`/repos`) fails (502). */
+    repoFullFails?: boolean;
+    /** The full GitHub repo list (`/repos`) answers only after this many ms. */
+    repoFullDelayMs?: number;
   } = {},
 ): Rendered {
   let repoFailed = false;
@@ -120,7 +124,13 @@ export function renderWithData(
         });
         data = (opts.watched ?? fromInbox).map((r) => ({ forge: "github", ...r, enabled: true }));
       } else if (method === "GET" && path === "/api/themes") data = themeList;
-      else if (method === "GET" && path === "/api/forges/github/repos") data = repoGroups;
+      else if (method === "GET" && path === "/api/forges/github/repos") {
+        if (opts.repoFullDelayMs) await new Promise((r) => setTimeout(r, opts.repoFullDelayMs));
+        if (opts.repoFullFails) {
+          status = 502;
+          data = { message: "GitHub unreachable" };
+        } else data = repoGroups;
+      }
       else if (method === "GET" && path.startsWith("/api/forges/github/repos/page")) {
         // Optional pages (cursor `c<n>` = index n); default is one page with every repo.
         const cursor = new URL(path, "http://x").searchParams.get("cursor");

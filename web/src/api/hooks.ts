@@ -28,8 +28,17 @@ export const useInbox = (tags: readonly string[] = []) =>
 export const useSettings = () => useQuery({ queryKey: queryKeys.settings, queryFn: api.settings });
 export const useThemes = () => useQuery({ queryKey: queryKeys.themes, queryFn: api.themes });
 /** Repos one forge's token can see, grouped by owner (GitHub) or workspace (Bitbucket). */
+export const FULL_LIST_STALE_MS = 5 * 60_000;
 export const useForgeRepos = (forge: Forge, enabled = true) =>
-  useQuery({ queryKey: queryKeys.repos(forge), queryFn: () => api.forgeRepos(forge), enabled, retry: false });
+  useQuery({
+    queryKey: queryKeys.repos(forge),
+    queryFn: () => api.forgeRepos(forge),
+    enabled,
+    retry: false,
+    // The whole list is big: no re-download on focus or reopen.
+    staleTime: FULL_LIST_STALE_MS,
+    refetchOnWindowFocus: false,
+  });
 /** Paged repos of one forge, optionally filtered by `q` on the server (decision 215). */
 export const useForgeRepoPages = (forge: Forge, q: string, enabled = true) =>
   useInfiniteQuery({

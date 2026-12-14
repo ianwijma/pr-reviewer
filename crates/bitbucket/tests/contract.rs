@@ -301,6 +301,109 @@ async fn a_failing_last_workspace_ends_the_listing_with_a_warning() {
 }
 
 #[tokio::test]
+async fn search_lists_a_matching_workspace_whole_and_filters_the_others_by_name() {
+    let (f, a) = setup().await;
+    f.add_workspaces(3, 120);
+    let (repos, _, _) = all_pages(&a, Some("WS-02")).await;
+    assert_eq!(repos.len(), 120);
+    assert!(repos.iter().all(|(o, _)| o == "ws-02"));
+    let unique: std::collections::HashSet<_> = repos.iter().collect();
+    assert_eq!(unique.len(), 120, "each repo once");
+    for (ws, query) in f.repo_list_calls() {
+        assert_eq!(query.contains("q="), ws != "ws-02", "{ws}: {query}");
+    }
+}
+
+#[tokio::test]
+async fn a_workspace_with_a_transient_5xx_is_retried_by_the_client_and_then_listed() {
+    let (f, a) = setup().await;
+    f.add_workspaces(3, 10);
+    f.fail_workspace_times("ws-02", 503, 2);
+    let (repos, warnings, _) = all_pages(&a, None).await;
+    assert_eq!(repos.len(), 30);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let ws2 = f
+        .repo_list_calls()
+        .iter()
+        .filter(|c| c.0 == "ws-02")
+        .count();
+    assert_eq!(ws2, 3, "two failures and the answer");
+}
+
+#[tokio::test]
+async fn a_503_workspace_costs_four_calls_and_a_403_workspace_one_then_both_are_skipped() {
+    let (f, a) = setup().await;
+    f.add_workspaces(2, 5);
+    f.fail_workspace_with("ws-01", 503);
+    let page = a.list_repos_page(None, None).await.unwrap();
+    assert_eq!(page.repos.len(), 5);
+    assert_eq!(page.warnings.len(), 1, "{:?}", page.warnings);
+    // The client's 5xx policy: the first try and MAX_RETRIES (3) retries.
+    assert_eq!(
+        f.repo_list_calls()
+            .iter()
+            .filter(|c| c.0 == "ws-01")
+            .count(),
+        4
+    );
+
+    let (f, a) = setup().await;
+    f.add_workspaces(2, 5);
+    f.fail_workspace_with("ws-01", 403);
+    let page = a.list_repos_page(None, None).await.unwrap();
+    assert_eq!(page.repos.len(), 5);
+    assert_eq!(page.warnings.len(), 1, "{:?}", page.warnings);
+    assert_eq!(
+        f.repo_list_calls()
+            .iter()
+            .filter(|c| c.0 == "ws-01")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn failing_workspaces_are_skipped_at_once_and_never_repeated() {
+    let (f, a) = setup().await;
+    f.add_workspaces(14, 5);
+    for i in 1..=12 {
+        f.fail_workspace_with(&format!("ws-{i:02}"), 403);
+    }
+    let first = a.list_repos_page(None, None).await.unwrap();
+    assert!(first.repos.is_empty());
+    assert_eq!(first.warnings.len(), 10, "{:?}", first.warnings);
+    assert!(first.warnings[0].contains("ws-01"));
+    assert_eq!(f.repo_list_calls().len(), 10, "10 workspaces x 1 call");
+    let cursor = first.next_cursor.expect("more workspaces");
+    let second = a.list_repos_page(Some(&cursor), None).await.unwrap();
+    assert_eq!(second.warnings.len(), 2, "{:?}", second.warnings);
+    assert_eq!(second.repos.len(), 5);
+    let later: Vec<String> = f.repo_list_calls()[10..]
+        .iter()
+        .map(|c| c.0.clone())
+        .collect();
+    assert!(
+        later
+            .iter()
+            .all(|ws| ["ws-11", "ws-12", "ws-13"].contains(&ws.as_str())),
+        "{later:?}"
+    );
+}
+
+#[tokio::test]
+async fn every_workspace_failing_is_one_error_even_across_requests() {
+    let (f, a) = setup().await;
+    f.add_workspaces(12, 5);
+    for i in 1..=12 {
+        f.fail_workspace_with(&format!("ws-{i:02}"), 500);
+    }
+    let first = a.list_repos_page(None, None).await.unwrap();
+    let cursor = first.next_cursor.expect("two workspaces left");
+    let e = a.list_repos_page(Some(&cursor), None).await.unwrap_err();
+    assert!(matches!(e, ForgeError::Http { status: 500, .. }), "{e:?}");
+}
+
+#[tokio::test]
 async fn a_dead_network_is_one_error_for_the_page_and_the_full_list() {
     let server = MockServer::start_async().await;
     server

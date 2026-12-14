@@ -1,6 +1,6 @@
 //! `GitHubAdapter`: `ForgeAdapter` over the thin client.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
@@ -32,23 +32,34 @@ const REQUIRED_CLASSIC_SCOPE: &str = "repo";
 const PAGE_LEN: usize = 50;
 const MAX_SEARCH_PAGES: usize = 10;
 
-/// Cursor: base64url of `{"p": next GitHub page}`.
-fn encode_cursor(page: u32) -> String {
-    URL_SAFE_NO_PAD.encode(json!({ "p": page }).to_string())
+/// Cursor: base64url of `{"p": next GitHub page, "x": lowercased "owner/name" of the suggested
+/// repos the first page showed}`. The listing itself carries what later pages leave out, so
+/// pages loaded by other requests cannot change it.
+fn encode_cursor(page: u32, suggested: &[String]) -> String {
+    URL_SAFE_NO_PAD.encode(json!({ "p": page, "x": suggested }).to_string())
 }
 
-fn decode_cursor(c: &str) -> ForgeResult<u32> {
+fn decode_cursor(c: &str) -> ForgeResult<(u32, Vec<String>)> {
     let bad = || ForgeError::Http {
         status: 400,
         message: "bad cursor".to_owned(),
     };
     let bytes = URL_SAFE_NO_PAD.decode(c).map_err(|_| bad())?;
     let v: Value = serde_json::from_slice(&bytes).map_err(|_| bad())?;
-    v["p"]
+    let page = v["p"]
         .as_u64()
         .and_then(|p| u32::try_from(p).ok())
         .filter(|p| *p >= 1)
-        .ok_or_else(bad)
+        .ok_or_else(bad)?;
+    let suggested = v["x"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok((page, suggested))
 }
 
 /// Classic scopes the app uses (decision 211): `repo`, `workflow`, `read:org`. A broader scope
@@ -80,9 +91,6 @@ pub struct GitHubAdapter {
     client: GitHubClient,
     /// Viewer login, needed as a variable of the inbox query.
     login: Arc<Mutex<Option<String>>>,
-    /// Lowercased `(owner, name)` of the suggested repos the last first page showed, so later
-    /// pages leave them out without a second search.
-    suggested_seen: Arc<Mutex<HashSet<(String, String)>>>,
 }
 
 impl GitHubAdapter {
@@ -90,7 +98,6 @@ impl GitHubAdapter {
         Self {
             client,
             login: Arc::default(),
-            suggested_seen: Arc::default(),
         }
     }
 
@@ -352,8 +359,8 @@ impl ForgeAdapter for GitHubAdapter {
         query: Option<&str>,
     ) -> ForgeResult<RepoPage> {
         let client = self.client.no_wait();
-        let mut page_no = match cursor {
-            None => 1,
+        let (mut page_no, mut shown_suggested) = match cursor {
+            None => (1, Vec::new()),
             Some(c) => decode_cursor(c)?,
         };
         let needle = query
@@ -361,7 +368,7 @@ impl ForgeAdapter for GitHubAdapter {
             .filter(|q| !q.is_empty());
         let first_plain = cursor.is_none() && needle.is_none();
         let mut repos: Vec<RepoOption> = Vec::new();
-        let mut next_cursor = None;
+        let mut next_page = None;
         let mut fetched = 0;
         loop {
             // Stable sort: a repo pushed between two page calls is neither skipped nor repeated.
@@ -394,12 +401,12 @@ impl ForgeAdapter for GitHubAdapter {
             let has_next = meta.link_next.is_some();
             if has_next {
                 page_no += 1;
-                next_cursor = Some(encode_cursor(page_no));
+                next_page = Some(page_no);
             }
             let done = needle.is_none() || repos.len() >= PAGE_LEN || fetched >= MAX_SEARCH_PAGES;
             if !has_next || done {
                 if !has_next {
-                    next_cursor = None;
+                    next_page = None;
                 }
                 break;
             }
@@ -422,19 +429,20 @@ impl ForgeAdapter for GitHubAdapter {
                 }
             }
             repos.sort_by_key(|r| !r.suggested);
-            *self.suggested_seen.lock().unwrap() = repos
+            shown_suggested = repos
                 .iter()
                 .filter(|r| r.suggested)
-                .map(|r| (r.owner.to_lowercase(), r.name.to_lowercase()))
+                .map(|r| format!("{}/{}", r.owner, r.name).to_lowercase())
                 .collect();
         } else if needle.is_none() {
-            let seen = self.suggested_seen.lock().unwrap();
-            repos.retain(|r| !seen.contains(&(r.owner.to_lowercase(), r.name.to_lowercase())));
+            repos.retain(|r| {
+                !shown_suggested.contains(&format!("{}/{}", r.owner, r.name).to_lowercase())
+            });
         }
         Ok(RepoPage {
             forge: Forge::Github,
             repos,
-            next_cursor,
+            next_cursor: next_page.map(|p| encode_cursor(p, &shown_suggested)),
             warnings: vec![],
         })
     }

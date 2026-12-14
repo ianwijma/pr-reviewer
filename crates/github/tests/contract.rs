@@ -248,6 +248,55 @@ async fn a_suggested_repo_on_page_3_is_first_on_page_1_and_not_repeated() {
     assert!(!found.repos[0].suggested);
 }
 
+#[tokio::test]
+async fn a_first_page_loaded_elsewhere_does_not_change_what_a_listing_leaves_out() {
+    let server = MockServer::start_async().await;
+    mount_user_repos(&server, 150).await;
+    let suggested = |name: &str| {
+        suggested_body(
+            json!([{ "repository": { "nameWithOwner": format!("acme/{name}"), "isPrivate": true, "viewerPermission": "WRITE", "owner": { "login": "acme" } } }]),
+        )
+    };
+    let first_search = server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query Suggested(");
+            then.status(200).json_body(suggested("r-120"));
+        })
+        .await;
+    let (a, _) = adapter(&server.base_url(), CLASSIC_TOKEN);
+    let first = a.list_repos_page(None, None).await.unwrap();
+    assert_eq!(first.repos[0].name, "r-120");
+    // Another listing (another tab) loads its own first page with a different suggestion.
+    first_search.delete_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(Method::POST)
+                .path("/graphql")
+                .body_includes("query Suggested(");
+            then.status(200).json_body(suggested("r-010"));
+        })
+        .await;
+    let other = a.list_repos_page(None, None).await.unwrap();
+    assert_eq!(other.repos[0].name, "r-010");
+    // The first listing still leaves out r-120 (not r-010) on its later pages.
+    let mut seen: Vec<String> = first.repos.iter().map(|r| r.name.clone()).collect();
+    let mut cursor = first.next_cursor;
+    while let Some(c) = cursor {
+        let page = a.list_repos_page(Some(&c), None).await.unwrap();
+        seen.extend(page.repos.into_iter().map(|r| r.name));
+        cursor = page.next_cursor;
+    }
+    let unique: std::collections::HashSet<_> = seen.iter().collect();
+    assert_eq!(seen.len(), 150);
+    assert_eq!(
+        unique.len(),
+        150,
+        "r-010 is shown on its page, r-120 only once"
+    );
+}
+
 /// `/user/repos` of 3 repos plus a `Suggested` search answering `body`; returns the search mock.
 async fn mount_suggested<'a>(
     server: &'a MockServer,

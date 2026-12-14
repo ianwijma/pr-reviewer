@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../../api/client";
-import { useAppState, useForgeRepoPages } from "../../api/hooks";
+import { useQueryClient } from "@tanstack/react-query";
+import { FULL_LIST_STALE_MS, queryKeys, useAppState, useForgeRepoPages, useForgeRepos } from "../../api/hooks";
+import type { RepoGroup } from "../../generated/RepoGroup";
 import { flattenPages, useDebounced, useSentinel } from "../../api/repoPages";
 import { groupState, mineKeys, selectAllVisible, selectNoneVisible, selectRange, setMany } from "./repoSelection";
 import type { WatchedReposBody } from "../../api/client";
@@ -87,13 +89,25 @@ export function RepoPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, views.github, views.bitbucket]);
 
-  /** "Watch all my repos" reads the full list on click (the paged list may not have it all). */
+  // The full list is read in the background, only after the first page arrived (decision 219), for
+  // the count on "Watch all my repos". If it has not arrived or failed, the click reads it itself.
+  const fullList = useForgeRepos("github", forges.includes("github") && !!ghLogin && gh.data !== undefined);
+  const queryClient = useQueryClient();
+  const mineOf = (all: ReadonlyArray<RepoGroup>) =>
+    mineKeys(all, ghLogin, (owner, g) => g.repos.map((r) => watchKey({ forge: "github", owner, name: r.name })));
+  const mineCount = fullList.data ? mineOf(fullList.data).length : null;
+  /** "Watch all my repos": the full list (the paged list may not have it all). */
   const watchMine = async () => {
     setMineBusy(true);
     setMineError(null);
     try {
-      const all = await api.forgeRepos("github");
-      const keys = mineKeys(all, ghLogin, (owner, g) => g.repos.map((r) => watchKey({ forge: "github", owner, name: r.name })));
+      // Same key as the background query: reuses its cache or its in-flight request.
+      const all = await queryClient.fetchQuery({
+        queryKey: queryKeys.repos("github"),
+        queryFn: () => api.forgeRepos("github"),
+        staleTime: FULL_LIST_STALE_MS,
+      });
+      const keys = mineOf(all);
       setPicked((p) => setMany(p, keys, true));
     } catch (e) {
       setMineError(e instanceof Error ? e.message : "Could not load repos.");
@@ -189,7 +203,7 @@ export function RepoPicker({
                       onClick={() => void watchMine()}
                       data-prr="settings.repos.picker.forge.mine"
                     >
-                      {mineBusy ? "Loading…" : "Watch all my repos"}
+                      {mineBusy ? "Loading…" : mineCount === null ? "Watch all my repos" : `Watch all my repos (${mineCount})`}
                     </button>
                   )}
                 </div>

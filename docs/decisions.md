@@ -222,3 +222,8 @@ Append only. Confirmed by Ian on 2026-12-07.
 | 216 | When one Bitbucket workspace fails while listing repos, that workspace is skipped and a warning names it. The rest of the list still shows (Ian, 2026-12-14). | code |
 | 217 | There is a scripted live end-to-end test for both forges, GitHub and Bitbucket, on one shared harness. Credentials come from env vars and the test is skipped when they are unset (Ian, 2026-12-14). | code |
 | 218 | Bitbucket live write tests (PR, comments, review, re-sync) run only in Ian's test repo `iwijma/prr-test-repo`. Every other repo stays read-only (Ian, 2026-12-14). | code |
+| 219 | "Watch all my repos" shows its repo count up front, also with the paged picker (Ian, 2026-12-14). Lead's reading, not stated by Ian: the count is fetched in the background so it does not slow the first page. | `docs/specs/paged-repo-picker.md`, code |
+| 220 | Bitbucket repo search also matches workspace names, so the placeholder "Search repos, owners and workspaces" is true for Bitbucket (Ian, 2026-12-14). | `docs/specs/paged-repo-picker.md`, code |
+| 221 | A workspace that fails while listing repos is retried two or three times. If it still fails, loading skips ahead and a warning names it (Ian, 2026-12-14). Refines decision 216. | `docs/specs/paged-repo-picker.md`, code |
+| 222 | The paged picker look is approved from the before/after image: new search placeholder and an "All repos loaded" line (Ian, 2026-12-14). | code |
+| 223 | For live Bitbucket tests the lead may create extra test repos or a test project in Ian's personal workspace `iwijma`, with a token Ian makes for it. Existing repos other than `iwijma/prr-test-repo` stay read-only (Ian, 2026-12-14). Extends decision 218. | code |
